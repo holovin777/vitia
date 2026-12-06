@@ -72,7 +72,7 @@ final class WanderController {
 
         Location threat = perception == null ? null : perception.threatPosition();
         if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
-            if(gear.spiderThreat(entity,this,backpack,needs)){
+            if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;

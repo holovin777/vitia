@@ -20,6 +20,8 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.Material;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -76,12 +78,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
                 wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear);
-                if(vitia.getEquipment()!=null){
-                    ItemStack rod=wander.state().equals("fishing with rod")?backpack.tool(org.bukkit.Material.FISHING_ROD):null;
-                    ItemStack held=vitia.getEquipment().getItemInMainHand();
-                    if(rod!=null&&!rod.equals(held))vitia.getEquipment().setItemInMainHand(rod);
-                    else if(rod==null&&held.getType()==org.bukkit.Material.FISHING_ROD)vitia.getEquipment().setItemInMainHand(null);
-                }
+                syncEquipment();
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
@@ -95,7 +92,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
                 needs.syncHealth(vitia.getHealth());
-                needs.tick(state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.equals("defending with sword") || state.equals("walking to iron ore") || state.equals("mining iron ore") || state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
@@ -121,7 +118,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.0.6 — Mortality and Respawn");
+        getLogger().info("Vitia 1.0.7 — Iron Age");
     }
 
     @Override
@@ -336,7 +333,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (action.equals("gear")) {
-            sender.sendMessage(isActive()?gear.describe()+" | Rod: "+backpack.has(org.bukkit.Material.FISHING_ROD)+" | Bed: "+gear.hasBed(backpack):"Vitia is not loaded.");
+            sender.sendMessage(isActive()?gear.describe()+" | Rod: "+backpack.has(org.bukkit.Material.FISHING_ROD)+" | Bed: "+gear.hasBed(backpack)+" | Iron: "+backpack.count(Material.IRON_INGOT)+" | Sword: "+GearBrain.sword(backpack):"Vitia is not loaded.");
             return true;
         }
         if (action.equals("food")) {
@@ -561,6 +558,35 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             livestock.collectDeath(event, backpack);
             gear.collectDeath(event, backpack);
         }
+    }
+
+    private static final Material[] IRON_ARMOR={Material.IRON_HELMET,Material.IRON_CHESTPLATE,Material.IRON_LEGGINGS,Material.IRON_BOOTS};
+    private static final EquipmentSlot[] ARMOR_SLOTS={EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET};
+
+    private void syncEquipment(){
+        if(!isActive()||vitia.getEquipment()==null)return;
+        var eq=vitia.getEquipment();
+        String state=wander.state();
+        Material heldType=null;
+        if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
+        else if(state.equals("defending with sword")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
+            heldType=GearBrain.sword(backpack);
+        ItemStack held=heldType==null?null:backpack.tool(heldType);
+        ItemStack desired=held==null?new ItemStack(Material.AIR):held;
+        if(!desired.equals(eq.getItemInMainHand()))eq.setItemInMainHand(desired);
+        for(int j=0;j<IRON_ARMOR.length;j++){
+            ItemStack item=backpack.tool(IRON_ARMOR[j]);
+            ItemStack armor=item==null?new ItemStack(Material.AIR):item;
+            if(!armor.equals(eq.getItem(ARMOR_SLOTS[j])))eq.setItem(ARMOR_SLOTS[j],armor);
+        }
+    }
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onVitiaDamage(EntityDamageEvent event){
+        if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
+        // The backpack is authoritative. Approximate wear: one point per positive combat hit.
+        if(!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent))return;
+        for(Material m:IRON_ARMOR)if(backpack.has(m))backpack.useTool(m,null);
     }
 
     private boolean canGive(Player player) {

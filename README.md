@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.7 — Iron Age
+
+After shelter construction and with adequate food, the cooking job also develops stone and iron equipment. An appropriate pickaxe consumes durability per mined block. Stone is harvested from exposed natural stone; exposed iron or deepslate iron ore requires stone tier or better and yields one raw iron. A portable furnace smelts raw iron for 200 active ticks using one plank per ingot. Recipes prioritize a stone sword, iron pickaxe, iron sword, shears and iron armor pieces. Iron armor is equipped from the persistent backpack and receives simplified wear (one durability per positive entity attack); vanilla armor mitigation on mannequins requires testing. A healthy Vitia may defend against one nearby non-creeper hostile mob with a sword, consuming durability; otherwise he evades. No attacking players. Food, threat avoidance and other goals still compete for time. No deep mining, cave excavation, ore generation or guaranteed resources; no physical furnace yet. Build and runtime verification required.
+
 ## v1.0.6 — Mortality and Respawn
 
 Vitia is no longer invulnerable. The mannequin's actual health is synchronized with SurvivalNeeds, including hunger damage and well-fed recovery; starvation can reach zero. After confirmed death, the saved original arrival point becomes the exclusive respawn destination. A pending respawn is persisted in life.yml with full health and hunger, preserving the settlement, backpack, memory and experience. Respawn is attempted after 100 server ticks (about five seconds at 20 TPS); restarting the server may shorten the delay. A blocked or unloaded-world arrival waits for a safe retry rather than respawning elsewhere. No equipment or experience drops from Vitia's death, to avoid duplicating his persistent inventory. Admin removal still disables restoration. `/vitia spawnpoint` shows the original arrival, distinct from the chosen shelter. Vanilla hostile mob targeting of mannequins, actual damage behavior and starvation/respawn require runtime verification. Inventory retention is intentional in this version.
@@ -67,7 +71,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

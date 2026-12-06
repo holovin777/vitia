@@ -34,6 +34,9 @@ final class CookingBrain {
     private int progress, cooldown;
     private Location stone, deferred;
     private int deferTicks;
+    private boolean miningIron;
+    private static final Material[] ARMOR={Material.IRON_CHESTPLATE,Material.IRON_LEGGINGS,Material.IRON_HELMET,Material.IRON_BOOTS};
+    private static final int[] ARMOR_COST={8,7,5,4};
 
     String describe() { return "Kitchen: "+state; }
     void reset() { interrupt(); stone=null; deferred=null; deferTicks=0; cooldown=0; state="waiting for shelter"; }
@@ -55,19 +58,24 @@ final class CookingBrain {
             return recipe(body,nav,bag,woodwork,3,Map.of(Material.STICK,2),Material.WOODEN_PICKAXE,1);
         }
         if(!bag.has(Material.FURNACE)) {
-            if(bag.count(Material.COBBLESTONE)<8) return mine(body,nav,bag);
+            if(bag.count(Material.COBBLESTONE)<8) return mine(body,nav,bag,false);
             return craft(nav,bag,Map.of(Material.COBBLESTONE,8),Material.FURNACE,1);
         }
-        if(bag.has(Material.WOODEN_PICKAXE) && !bag.has(Material.STONE_PICKAXE)
-                && !bag.has(Material.IRON_PICKAXE) && !bag.has(Material.DIAMOND_PICKAXE)
-                && !bag.has(Material.NETHERITE_PICKAXE)) {
-            if(bag.count(Material.COBBLESTONE)>=3 && bag.count(Material.STICK)>=2)
-                return craft(nav,bag,Map.of(Material.COBBLESTONE,3,Material.STICK,2),Material.STONE_PICKAXE,1);
+        // A stone-tier pickaxe is required before iron mining; never mine ore with wood.
+        if(ironPick(bag)==null && needs.food()>12){
+            if(bag.count(Material.STICK)<2)
+                return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
+            if(bag.count(Material.COBBLESTONE)<3)return mine(body,nav,bag,false);
+            return craft(nav,bag,Map.of(Material.COBBLESTONE,3,Material.STICK,2),Material.STONE_PICKAXE,1);
         }
         Material raw=null;
         for(Material m:new Material[]{Material.COD,Material.SALMON,Material.BEEF,Material.PORKCHOP,
                 Material.CHICKEN,Material.MUTTON}) if(bag.count(m)>0) { raw=m; break; }
-        if(raw==null) { interrupt(); state="furnace ready; waiting for raw food"; cooldown=15; return false; }
+        if(raw==null) {
+            if(needs.food()>12 && bag.foodReserve()>=4 && ironPick(bag)!=null)
+                return smith(body,nav,bag,woodwork);
+            interrupt(); state="furnace ready; waiting for food or supplies"; cooldown=15; return false;
+        }
         Material availableFuel=null;
         for(Material p:PLANKS) if(bag.count(p)>0) { availableFuel=p; break; }
         if(availableFuel==null) {
@@ -134,9 +142,60 @@ final class CookingBrain {
         cooldown=20; return false;
     }
 
-    private boolean mine(Mannequin body,WanderController nav,Backpack bag) {
+    private static Material ironPick(Backpack bag){
+        for(Material m:new Material[]{Material.NETHERITE_PICKAXE,Material.DIAMOND_PICKAXE,Material.IRON_PICKAXE,Material.STONE_PICKAXE})
+            if(bag.has(m))return m;
+        return null;
+    }
+    private static Material anyPick(Backpack bag){
+        Material pick=ironPick(bag);
+        if(pick!=null)return pick;
+        for(Material m:PICKS)if(bag.has(m))return m;
+        return null;
+    }
+
+    private boolean smith(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
+        // Make a stone sword first, then iron tools and armor.
+        if(!bag.has(Material.IRON_SWORD)&&!bag.has(Material.STONE_SWORD)){
+            if(bag.count(Material.STICK)<1)return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
+            if(bag.count(Material.COBBLESTONE)<2)return mine(body,nav,bag,false);
+            return craft(nav,bag,Map.of(Material.COBBLESTONE,2,Material.STICK,1),Material.STONE_SWORD,1);
+        }
+        Material wanted=null;int cost=0,sticks=0;
+        if(!bag.has(Material.IRON_PICKAXE)&&!bag.has(Material.DIAMOND_PICKAXE)&&!bag.has(Material.NETHERITE_PICKAXE)){
+            wanted=Material.IRON_PICKAXE;cost=3;sticks=2;
+        }else if(!bag.has(Material.IRON_SWORD)){
+            wanted=Material.IRON_SWORD;cost=2;sticks=1;
+        }else if(!bag.has(Material.SHEARS)){
+            wanted=Material.SHEARS;cost=2;
+        }else{
+            for(int j=0;j<ARMOR.length;j++)if(!bag.has(ARMOR[j])){wanted=ARMOR[j];cost=ARMOR_COST[j];break;}
+        }
+        if(wanted==null){interrupt();state="iron equipment ready";cooldown=40;return false;}
+        if(bag.count(Material.IRON_INGOT)>=cost){
+            if(bag.count(Material.STICK)<sticks)return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
+            return craft(nav,bag,sticks==0?Map.of(Material.IRON_INGOT,cost):Map.of(Material.IRON_INGOT,cost,Material.STICK,sticks),wanted,1);
+        }
+        if(bag.count(Material.RAW_IRON)==0){
+            if(cooking!=null)interrupt();
+            return mine(body,nav,bag,true);
+        }
+        Material plank=null;
+        for(Material p:PLANKS)if(bag.count(p)>0){plank=p;break;}
+        if(plank==null){interrupt();return supplies(body,nav,bag,woodwork);}
+        if(cooking!=Material.RAW_IRON||fuel!=plank){cooking=Material.RAW_IRON;fuel=plank;progress=0;}
+        state="smelting iron";nav.setWorkState(state);
+        if(++progress<100)return true;
+        boolean ok=bag.craft(Map.of(Material.RAW_IRON,1,plank,1),new ItemStack(Material.IRON_INGOT,1));
+        interrupt();state=ok?"smelted iron ingot":"iron storage unavailable";nav.setWorkState(state);cooldown=10;return ok;
+    }
+
+    private boolean mine(Mannequin body,WanderController nav,Backpack bag,boolean iron) {
         Location here=body.getLocation(); World w=here.getWorld();
-        if(stone==null || !validStone(stone)) {
+        if(miningIron!=iron){stone=null;progress=0;miningIron=iron;}
+        Material pick=iron?ironPick(bag):anyPick(bag);
+        if(pick==null)return false;
+        if(stone==null || !validStone(stone,iron)) {
             stone=null; progress=0; double best=Double.POSITIVE_INFINITY;
             for(int dx=-6;dx<=6;dx++) for(int dz=-6;dz<=6;dz++) {
                 int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
@@ -145,18 +204,18 @@ final class CookingBrain {
                     int y=here.getBlockY()+dy;
                     if(y>=w.getMaxHeight()) continue;
                     Location candidate=new Location(w,x,y,z);
-                    if(candidate.equals(deferred) || !validStone(candidate)) continue;
+                    if(candidate.equals(deferred) || !validStone(candidate,iron)) continue;
                     double d=here.distanceSquared(candidate.clone().add(.5,.5,.5));
                     if(d<best) { best=d; stone=candidate; }
                 }
             }
         }
-        if(stone==null) { state="searching for exposed stone"; cooldown=30; return false; }
+        if(stone==null) { state=iron?"searching for exposed iron ore":"searching for exposed stone"; cooldown=30; return false; }
         Location center=stone.clone().add(.5,.5,.5);
         // Keep the mined block above or at feet level and never remove our support.
         if(stone.getBlockY()<here.getBlockY()) { postpone(); return false; }
         if(!visible(body.getEyeLocation(),stone)) {
-            progress=0; state="walking to stone";
+            progress=0; state=iron?"walking to iron ore":"walking to stone";
             if(nav.approachWood(body,center)) { nav.setWorkState(state); return true; }
             postpone(); return false;
         }
@@ -164,8 +223,8 @@ final class CookingBrain {
         if(facing.lengthSquared()>.001) {
             Location look=here.clone().setDirection(facing); body.setRotation(look.getYaw(),look.getPitch());
         }
-        state="mining stone"; nav.setWorkState(state);
-        if(++progress<25) return true;
+        state=iron?"mining iron ore":"mining stone"; nav.setWorkState(state);
+        if(++progress<(iron?35:25)) return true;
         for(var entity:body.getNearbyEntities(4,4,4)) {
             Location feet=entity.getLocation();
             if(entity instanceof LivingEntity && feet.getBlockX()==stone.getBlockX()
@@ -173,24 +232,24 @@ final class CookingBrain {
                 postpone(); return false;
             }
         }
-        if(!validStone(stone) || !bag.add(new ItemStack(Material.COBBLESTONE,1))) {
+        if(!validStone(stone,iron) || !bag.useTool(pick,new ItemStack(iron?Material.RAW_IRON:Material.COBBLESTONE,1))) {
             postpone(); return false;
         }
         stone.getBlock().setType(Material.AIR,false);
         stone=null; progress=0; cooldown=10;
-        state="collected cobblestone"; nav.setWorkState(state); return true;
+        state=iron?"collected raw iron":"collected cobblestone"; nav.setWorkState(state); return true;
     }
 
     private void postpone() {
         deferred=stone; deferTicks=150; stone=null; progress=0; cooldown=15;
     }
 
-    private static boolean validStone(Location loc) {
+    private static boolean validStone(Location loc,boolean iron) {
         World w=loc.getWorld(); int x=loc.getBlockX(),y=loc.getBlockY(),z=loc.getBlockZ();
         if(!w.isChunkLoaded(x>>4,z>>4) || y<=w.getMinHeight() || y+1>=w.getMaxHeight()
                 || !w.getWorldBorder().isInside(loc.clone().add(.5,.5,.5))) return false;
         Material m=loc.getBlock().getType();
-        if(m!=Material.STONE && m!=Material.COBBLESTONE) return false;
+        if(iron ? (m!=Material.IRON_ORE && m!=Material.DEEPSLATE_IRON_ORE) : m!=Material.STONE) return false;
         for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) {
             int a=x+d[0],b=z+d[1];
             if(w.isChunkLoaded(a>>4,b>>4) && w.getBlockAt(a,y,b).getType().isAir()) return true;

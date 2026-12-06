@@ -137,7 +137,7 @@ final class Backpack {
             int damage=meta.getDamage()+1;
             if(damage>=type.getMaxDurability())next.remove(j);
             else {meta.setDamage(damage);tool.setItemMeta(meta);}
-            return insert(next,output)&&commit(next);
+            return (output==null || insert(next,output))&&commit(next);
         }
         return false;
     }

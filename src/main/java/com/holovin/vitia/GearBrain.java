@@ -18,11 +18,12 @@ final class GearBrain {
     private LivingEntity target;
     private UUID attacking;
     private int retry,hitDelay,timeout;
+    private long nextDefenseTick;
     private String state="idle";
 
     String describe(){return "Gear: "+state;}
     void interrupt(){target=null;attacking=null;timeout=0;}
-    void reset(){interrupt();retry=0;hitDelay=0;state="idle";}
+    void reset(){interrupt();retry=0;hitDelay=0;nextDefenseTick=0;state="idle";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -126,9 +127,53 @@ final class GearBrain {
         nav.setWorkState(state);
         if(hitDelay>0){hitDelay--;return true;}
         attacking=prey.getUniqueId();
-        try{prey.damage(3.0,body);}finally{attacking=null;}
+        try{prey.damage(attackDamage(bag),body);}finally{attacking=null;}
         hitDelay=12;
         if(prey.isDead()||!prey.isValid()){interrupt();retry=15;}
+        return true;
+    }
+
+    static Material sword(Backpack bag){
+        for(Material m:new Material[]{Material.NETHERITE_SWORD,Material.DIAMOND_SWORD,Material.IRON_SWORD,Material.STONE_SWORD,Material.WOODEN_SWORD})
+            if(bag.has(m))return m;
+        return null;
+    }
+
+    private static double attackDamage(Backpack bag){
+        Material weapon=sword(bag);
+        if(weapon==null||!bag.useTool(weapon,null))return 3.0;
+        return switch(weapon){
+            case NETHERITE_SWORD -> 8;
+            case DIAMOND_SWORD -> 7;
+            case IRON_SWORD -> 6;
+            case STONE_SWORD -> 5;
+            default -> 4;
+        };
+    }
+
+    /** Defensive melee only: never attack players or chase creepers. */
+    boolean defend(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
+        if(sword(bag)==null||needs.health()<12||needs.food()<6)return false;
+        Monster foe=null;int nearby=0;double best=6.25;
+        for(var e:body.getNearbyEntities(5,4,5)){
+            if(!(e instanceof Monster m)||!m.isValid()||m.isDead())continue;
+            double distance=body.getLocation().distanceSquared(m.getLocation());
+            if(distance>=25)continue;
+            nearby++;
+            if(m instanceof Creeper)return false;
+            if(distance<best&&body.hasLineOfSight(m)){best=distance;foe=m;}
+        }
+        if(nearby!=1||foe==null)return false;
+        state="defending with sword";nav.setWorkState(state);
+        long now=body.getWorld().getFullTime();
+        if(now<nextDefenseTick && nextDefenseTick-now<=24)return true;
+        var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>.001){
+            Location look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());
+        }
+        nextDefenseTick=now+24;
+        attacking=foe.getUniqueId();
+        try{foe.damage(attackDamage(bag),body);}finally{attacking=null;}
         return true;
     }
 
