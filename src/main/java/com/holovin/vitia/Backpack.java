@@ -79,6 +79,15 @@ final class Backpack {
         return insert(next, offered) && commit(next);
     }
 
+    boolean addAll(List<ItemStack> offered) {
+        if (!available) return false;
+        List<ItemStack> next = copy();
+        for (ItemStack stack : offered) {
+            if (stack.getType().isAir() || stack.getAmount()<=0 || !insert(next,stack)) return false;
+        }
+        return commit(next);
+    }
+
     private boolean insert(List<ItemStack> next, ItemStack offered) {
         int remaining = offered.getAmount();
         for (ItemStack stack : next) {

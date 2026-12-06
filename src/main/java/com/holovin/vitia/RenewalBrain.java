@@ -1,0 +1,159 @@
+package com.holovin.vitia;
+
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
+import java.util.ArrayList;
+import java.util.Map;
+
+/** Renewable resource jobs; normal Minecraft random ticks control plant growth. */
+final class RenewalBrain {
+    private static final Material[] SAPLINGS={Material.OAK_SAPLING,Material.BIRCH_SAPLING,
+        Material.SPRUCE_SAPLING,Material.JUNGLE_SAPLING,Material.ACACIA_SAPLING,Material.CHERRY_SAPLING};
+    private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
+    private Location target,stand,deferred;
+    private Material expected,planting;
+    private int cooldown,work,deferTicks;
+    private String state="idle";
+
+    String describe(){return "Renewal: "+state;}
+    void interrupt(){work=0;}
+    void reset(){target=null;stand=null;deferred=null;expected=null;planting=null;
+        cooldown=0;work=0;deferTicks=0;state="idle";}
+
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(deferTicks>0 && --deferTicks==0) deferred=null;
+        if(cooldown>0){cooldown--;return false;}
+        Location here=body.getLocation();
+        if(home==null || !home.getWorld().equals(here.getWorld())) return false;
+        if(target==null){
+            if(bag.count(Material.WHEAT)>=7 && bag.foodReserve()<32
+                    && bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
+                state="crafted bread";nav.setWorkState(state);cooldown=40;return true;
+            }
+            if(!choose(here,home,nav,bag)){cooldown=60;return false;}
+        }
+        if(!valid(target,expected,planting)||!nav.canStand(stand)){abandon();return false;}
+        if(here.distanceSquared(stand)>.12){
+            work=0;state="walking to renewable resource";
+            if(nav.approach(body,stand)){nav.setWorkState(state);return true;}
+            abandon();return false;
+        }
+        if(!visible(body.getEyeLocation(),target)){abandon();return false;}
+        state=planting==null?"gathering seeds or saplings":"planting tree";
+        nav.setWorkState(state);
+        if(++work<10)return true;
+        Block block=target.getBlock();
+        if(planting!=null){
+            BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),
+                    block.getX()+1,block.getY()+1,block.getZ()+1);
+            if(body.getBoundingBox().overlaps(box)){abandon();return false;}
+            for(var entity:body.getNearbyEntities(4,4,4))
+                if(entity instanceof LivingEntity && entity.getBoundingBox().overlaps(box)){
+                    abandon();return false;
+                }
+            if(!bag.consumePlain(planting,1)){abandon();return false;}
+            block.setType(planting,false);state="planted "+planting.name();
+        }else{
+            var drops=new ArrayList<>(block.getDrops());
+            if(!drops.isEmpty()&&!bag.addAll(drops)){abandon();return false;}
+            block.setType(Material.AIR,true);
+            state=drops.isEmpty()?"searched vegetation; no drops":"collected vegetation drops";
+        }
+        nav.setWorkState(state);target=null;stand=null;planting=null;work=0;cooldown=50;return true;
+    }
+
+    private void abandon(){deferred=target;deferTicks=180;target=null;stand=null;planting=null;
+        work=0;cooldown=30;state="looking for accessible resources";}
+
+    private boolean choose(Location here,Location home,WanderController nav,Backpack bag){
+        World w=here.getWorld();
+        Material seedling=null;
+        for(Material m:SAPLINGS)if(bag.count(m)>0){seedling=m;break;}
+        boolean needSeeds=bag.count(Material.WHEAT_SEEDS)<3;
+        boolean needSaplings=seedling==null;
+        double best=Double.POSITIVE_INFINITY;
+        int localSaplings=0;
+        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
+            int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+            if(!w.isChunkLoaded(x>>4,z>>4))continue;
+            for(int dy=-1;dy<=1;dy++){
+                int y=here.getBlockY()+dy;
+                if(y<=w.getMinHeight()||y>=w.getMaxHeight())continue;
+                Material m=w.getBlockAt(x,y,z).getType();
+                for(Material sapling:SAPLINGS)if(m==sapling){localSaplings++;break;}
+            }
+        }
+        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
+            int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+            if(!w.isChunkLoaded(x>>4,z>>4))continue;
+            for(int dy=-1;dy<=3;dy++){
+                int y=here.getBlockY()+dy;
+                if(y<=w.getMinHeight()||y>=w.getMaxHeight())continue;
+                Block block=w.getBlockAt(x,y,z);Location p=block.getLocation();
+                if(p.equals(deferred))continue;
+                Material m=block.getType();
+                if((needSeeds&&(m==Material.SHORT_GRASS||m==Material.FERN))||(needSaplings&&usefulLeaves(m)))
+                    best=consider(p,m,null,here,nav,best);
+                if(seedling!=null&&localSaplings<4&&m.isAir()
+                        &&Math.hypot(x-home.getX(),z-home.getZ())>=9&&valid(p,m,seedling))
+                    best=consider(p,m,seedling,here,nav,best);
+            }
+        }
+        if(target==null)state="waiting for vegetation or planting space";
+        return target!=null;
+    }
+
+    private double consider(Location p,Material current,Material sapling,Location here,WanderController nav,double best){
+        for(int[] d:SIDES)for(int h=-2;h<=1;h++){
+            Location next=p.clone().add(d[0]+.5,h,d[1]+.5);
+            double score=here.distanceSquared(next)+(sapling==null?4:0);
+            if(score>=best||!nav.canStand(next)||!visible(next.clone().add(0,1.62,0),p))continue;
+            best=score;target=p;stand=next;expected=current;planting=sapling;
+        }
+        return best;
+    }
+
+    private static boolean usefulLeaves(Material m){
+        return switch(m){
+            case OAK_LEAVES,BIRCH_LEAVES,SPRUCE_LEAVES,JUNGLE_LEAVES,ACACIA_LEAVES,CHERRY_LEAVES->true;
+            default->false;
+        };
+    }
+
+    private static boolean valid(Location p,Material expected,Material sapling){
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        if(y<=w.getMinHeight()||y>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)
+                ||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
+        if(p.getBlock().getType()!=expected)return false;
+        if(sapling==null)return usefulLeaves(expected)||expected==Material.SHORT_GRASS||expected==Material.FERN;
+        if(!expected.isAir()||y+5>=w.getMaxHeight())return false;
+        Material soil=w.getBlockAt(x,y-1,z).getType();
+        if(soil!=Material.GRASS_BLOCK&&soil!=Material.DIRT&&soil!=Material.PODZOL&&soil!=Material.COARSE_DIRT)return false;
+        for(int a=-1;a<=1;a++)for(int c=-1;c<=1;c++){
+            if(!w.isChunkLoaded((x+a)>>4,(z+c)>>4))return false;
+            for(int h=0;h<=5;h++)if(!w.getBlockAt(x+a,y+h,z+c).getType().isAir())return false;
+        }
+        return true;
+    }
+
+    private static boolean visible(Location eye,Location point){
+        World w=eye.getWorld();
+        if(!w.equals(point.getWorld()))return false;
+        Vector delta=point.clone().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        double distance=delta.length();
+        if(distance<.01||distance>3.0)return false;
+        for(int x=Math.min(eye.getBlockX(),point.getBlockX())>>4;x<=Math.max(eye.getBlockX(),point.getBlockX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),point.getBlockZ())>>4;z<=Math.max(eye.getBlockZ(),point.getBlockZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.normalize(),distance,FluidCollisionMode.NEVER,true);
+        return hit==null||(hit.getHitBlock()!=null&&hit.getHitBlock().getLocation().equals(point));
+    }
+}

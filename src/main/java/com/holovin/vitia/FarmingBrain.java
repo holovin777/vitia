@@ -23,15 +23,15 @@ final class FarmingBrain {
     private boolean harvest;
     private int cooldown, work, failures, deferTicks;
     private String state="waiting for settlement";
-    private int berries, carrots;
+    private int berries, carrots, wheat;
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots;
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat;
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
-        failures=0; deferTicks=0; berries=0; carrots=0; state="waiting for settlement";
+        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; state="waiting for settlement";
     }
 
     void interrupt() { work=0; }
@@ -45,7 +45,7 @@ final class FarmingBrain {
         if (cooldown>0) { cooldown--; return false; }
         if (crop==null) {
             if (here.distanceSquared(home)>18*18) {
-                if (bag.count(Material.CARROT)>0 || bag.count(Material.SWEET_BERRIES)>0) {
+                if (bag.count(Material.CARROT)>0 || bag.count(Material.SWEET_BERRIES)>0 || bag.count(Material.WHEAT_SEEDS)>0) {
                     state="returning to garden";
                     if (nav.approach(body,home)) { nav.setWorkState(state); return true; }
                 }
@@ -72,12 +72,14 @@ final class FarmingBrain {
         }
         if(++work<10) return true;
         Block block=crop.getBlock();
-        Material item=type==Material.CARROTS?Material.CARROT:Material.SWEET_BERRIES;
+        Material item=type==Material.WHEAT?Material.WHEAT_SEEDS:type==Material.CARROTS?Material.CARROT:Material.SWEET_BERRIES;
         if (harvest) {
-            if (bag.add(new ItemStack(item,2)) && block.getBlockData() instanceof Ageable age) {
-                age.setAge(type==Material.CARROTS?0:1);
+            if (block.getBlockData() instanceof Ageable age && (type==Material.WHEAT
+                    ? bag.addAll(java.util.List.of(new ItemStack(Material.WHEAT,1),new ItemStack(Material.WHEAT_SEEDS,1)))
+                    : bag.add(new ItemStack(item,2)))) {
+                age.setAge(type==Material.SWEET_BERRY_BUSH?1:0);
                 block.setBlockData(age,false);
-                state="harvested "+item.name();
+                state="harvested "+(type==Material.WHEAT?Material.WHEAT:item).name();
             } else state="harvest storage unavailable";
         } else {
             BoundingBox box=new BoundingBox(block.getX(),block.getY()-1,block.getZ(),
@@ -88,7 +90,7 @@ final class FarmingBrain {
                     abandon(); return false;
                 }
             if(!bag.consumePlain(item,1)) { abandon(); return false; }
-            if(type==Material.CARROTS) {
+            if(type==Material.CARROTS || type==Material.WHEAT) {
                 Block soil=block.getRelative(0,-1,0);
                 soil.setType(Material.FARMLAND,false);
                 if(soil.getBlockData() instanceof Farmland data) {
@@ -102,7 +104,7 @@ final class FarmingBrain {
                 block.setBlockData(age,false);
             }
             state="planted "+item.name();
-            if(type==Material.CARROTS) carrots++; else berries++;
+            if(type==Material.WHEAT) wheat++; else if(type==Material.CARROTS) carrots++; else berries++;
         }
         nav.setWorkState(state);
         crop=null; stand=null; work=0; failures=0; cooldown=30;
@@ -118,7 +120,7 @@ final class FarmingBrain {
     private boolean choose(Location home,Location here,WanderController nav,Backpack bag) {
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
-        berries=0; carrots=0;
+        berries=0; carrots=0; wheat=0;
         // Count plants from the real world, including after a restart.
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
             if(Math.max(Math.abs(dx),Math.abs(dz))<3) continue;
@@ -130,10 +132,12 @@ final class FarmingBrain {
                 Material m=w.getBlockAt(x,y,z).getType();
                 if(m==Material.CARROTS) carrots++;
                 else if(m==Material.SWEET_BERRY_BUSH) berries++;
+                else if(m==Material.WHEAT) wheat++;
             }
         }
         boolean plantCarrots=carrots<TARGET_PER_CROP && bag.count(Material.CARROT)>0;
         boolean plantBerries=berries<TARGET_PER_CROP && bag.count(Material.SWEET_BERRIES)>0;
+        boolean plantWheat=wheat<TARGET_PER_CROP && bag.count(Material.WHEAT_SEEDS)>0;
         boolean gather=bag.foodReserve()<32;
         double best=Double.POSITIVE_INFINITY;
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
@@ -149,10 +153,13 @@ final class FarmingBrain {
                 Location target=block.getLocation();
                 if(target.equals(deferred)) continue;
                 Material current=block.getType();
-                if(gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH)
+                if(((gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH))
+                        || (current==Material.WHEAT && bag.count(Material.WHEAT)<12))
                         && valid(target,current,true)) {
                     best=consider(target,current,true,here,nav,best);
                 } else if(current.isAir()) {
+                    if(plantWheat && valid(target,Material.WHEAT,false))
+                        best=consider(target,Material.WHEAT,false,here,nav,best);
                     if(plantCarrots && valid(target,Material.CARROTS,false))
                         best=consider(target,Material.CARROTS,false,here,nav,best);
                     if(plantBerries && valid(target,Material.SWEET_BERRY_BUSH,false))
@@ -160,7 +167,7 @@ final class FarmingBrain {
                 }
             }
         }
-        if(crop==null) state=(berries+carrots==0)?"waiting for seeds or suitable soil":"waiting for crop growth or supplies";
+        if(crop==null) state=(berries+carrots+wheat==0)?"waiting for seeds or suitable soil":"waiting for crop growth or supplies";
         return crop!=null;
     }
 

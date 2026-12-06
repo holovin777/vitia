@@ -57,7 +57,7 @@ final class LivestockBrain {
             if(!found && settled && needs.food()>14) {
                 for(Animals a:nearby) {
                     Material feed=feed(a.getType());
-                    if(!ready(a) || bag.count(feed)<(feed==Material.CARROT?3:2)
+                    if(!ready(a) || bag.count(feed)<((feed==Material.CARROT || feed==Material.WHEAT_SEEDS)?3:2)
                             || count(nearby,a.getType())>=6) continue;
                     for(Animals b:nearby) {
                         if(a.equals(b) || a.getType()!=b.getType() || !ready(b)
@@ -100,7 +100,7 @@ final class LivestockBrain {
         }
         if(breeding) {
             Material feed=feed(first.getType());
-            if(!bag.consumePlain(feed,2)) { abandon(); return false; }
+            if(((feed==Material.CARROT || feed==Material.WHEAT_SEEDS) && bag.count(feed)<3) || !bag.consumePlain(feed,2)) { abandon(); return false; }
             first.setLoveModeTicks(600);
             second.setLoveModeTicks(600);
             state="fed a breeding pair of "+first.getType().name();
