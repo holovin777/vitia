@@ -644,7 +644,7 @@ final class WanderController {
                 case LANDSCAPE -> landscape(entity,shelter,backpack);
                 case WORKSHOP -> crafting.tick(entity,this,backpack,woodwork,cooking);
                 case STORAGE -> storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
-                case MINE -> mine!=null&&mine.tick(entity,this,backpack,shelter,needs);
+                case MINE -> mine!=null&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork);
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);
@@ -1804,7 +1804,7 @@ final class WanderController {
         if(goal!=LifePlanner.Goal.HERD&&herd!=null)herd.suspend(this);
         if(goal!=LifePlanner.Goal.RENEW)renewal.interrupt();
         if(goal!=LifePlanner.Goal.MEMORY)memory.interrupt();
-        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY && goal!=LifePlanner.Goal.WORKSHOP)
+        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY && goal!=LifePlanner.Goal.WORKSHOP && goal!=LifePlanner.Goal.MINE && goal!=LifePlanner.Goal.PEN && goal!=LifePlanner.Goal.EXPAND)
             woodwork.interrupt();
     }
 

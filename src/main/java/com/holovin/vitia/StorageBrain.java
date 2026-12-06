@@ -24,7 +24,7 @@ final class StorageBrain {
     private static final Material[] PLANKS={Material.OAK_PLANKS,Material.SPRUCE_PLANKS,
         Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,
         Material.MANGROVE_PLANKS,Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS};
-    private static final Material[] STOCK={Material.COBBLESTONE,Material.DIRT,Material.SAND,
+    private static final Material[] STOCK={Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,Material.SAND,Material.GRAVEL,Material.RAW_COPPER,Material.RAW_GOLD,Material.DIAMOND,Material.REDSTONE,Material.LAPIS_LAZULI,Material.EMERALD,
         Material.STICK,Material.BAMBOO,Material.WHEAT_SEEDS,Material.WHEAT,Material.CARROT,
         Material.EGG,Material.LEATHER,Material.FEATHER,Material.WHITE_WOOL,Material.RAW_IRON,Material.IRON_INGOT,
         Material.COAL,Material.CHARCOAL,
@@ -75,7 +75,7 @@ final class StorageBrain {
     }
     private static int high(Material m){
         return switch(m){case WHEAT_SEEDS->24;case STICK,COAL,CHARCOAL->16;
-            case DIRT,COBBLESTONE->48;case WHEAT,CARROT->12;case EGG,FEATHER,LEATHER->0;
+            case DIRT,COBBLESTONE,COBBLED_DEEPSLATE->48;case RAW_COPPER,RAW_GOLD,DIAMOND,REDSTONE,LAPIS_LAZULI,EMERALD->8;case WHEAT,CARROT->12;case EGG,FEATHER,LEATHER->0;
             case WHITE_WOOL->6;case RAW_IRON,IRON_INGOT->16;default->32;};
     }
     private Transfer choose(Backpack bag,Inventory inv,double food,boolean needSeeds){
@@ -100,7 +100,7 @@ final class StorageBrain {
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,86);
         }
         for(Material m:STOCK){
-            int limit=bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
+            int limit=bag.usedSlots()>=26?Math.min(high(m),low(m)):bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
             int excess=bag.count(m)-limit;
             int nutrition=SurvivalNeeds.nutrition(m);
             if(nutrition>0)excess=Math.min(excess,Math.max(0,(reserve-CARRY_FOOD)/nutrition));

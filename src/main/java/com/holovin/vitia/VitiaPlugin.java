@@ -136,7 +136,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.25 — Homestead and Herd Expeditions");
+        getLogger().info("Vitia 1.2.26 — Staircase Mines");
     }
 
     @Override
@@ -668,7 +668,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         else if(state.startsWith("landscaping:"))heldType=wander.landscapeTool();
         else if(state.equals("tilling garden soil"))heldType=CraftingBrain.bestTool(backpack,"HOE");
         else if(state.equals("gathering wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
-        else if(state.startsWith("mining "))heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
+        else if(state.startsWith("mining "))heldType=state.matches("mining (GRASS_BLOCK|DIRT|COARSE_DIRT|ROOTED_DIRT|PODZOL|MOSS_BLOCK|SAND|RED_SAND|GRAVEL|CLAY)")?CraftingBrain.bestTool(backpack,"SHOVEL"):CraftingBrain.bestTool(backpack,"PICKAXE");
         else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
         else if(state.equals("defending with sword")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
             heldType=GearBrain.sword(backpack);
