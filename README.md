@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.8 — Survival Recovery
+
+Fixes the reported starvation/repeated shore travel loop. Water memories are not food destinations without a rod; failed or exhausted remembered destinations defer nearby same-kind memories for two minutes. Critical hunger prioritizes food, while the SUPPLY goal remains eligible even at zero hunger. Exploration prefers less-visited nearby cells. Navigation no longer runs a different goal during movement cooldown and rejects repeatedly revisited cells on the same route (temporary 60-second target deferral). Adds wild melon harvest and attacks on actual reachable cod/salmon, collecting only actual death drops when no rod is available. No simulated catch without a rod. `/vitia debug` reports current plan, needs, gear, navigation and memory. No inventory reset or world migration. Still cannot swim or guarantee food on an isolated resource-poor island; runtime validation required.
+
 ## v1.0.7 — Iron Age
 
 After shelter construction and with adequate food, the cooking job also develops stone and iron equipment. An appropriate pickaxe consumes durability per mined block. Stone is harvested from exposed natural stone; exposed iron or deepslate iron ore requires stone tier or better and yields one raw iron. A portable furnace smelts raw iron for 200 active ticks using one plank per ingot. Recipes prioritize a stone sword, iron pickaxe, iron sword, shears and iron armor pieces. Iron armor is equipped from the persistent backpack and receives simplified wear (one durability per positive entity attack); vanilla armor mitigation on mannequins requires testing. A healthy Vitia may defend against one nearby non-creeper hostile mob with a sword, consuming durability; otherwise he evades. No attacking players. Food, threat avoidance and other goals still compete for time. No deep mining, cave excavation, ore generation or guaranteed resources; no physical furnace yet. Build and runtime verification required.
@@ -71,7 +75,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

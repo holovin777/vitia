@@ -36,6 +36,8 @@ final class WorldMemory {
     private final Logger logger;
     private final Map<Key,Seen> entries=new LinkedHashMap<>();
     private final Map<Key,Long> retryAfter=new HashMap<>();
+    private record Avoid(Kind kind,Location stand,long until) {}
+    private final java.util.ArrayDeque<Avoid> avoided=new java.util.ArrayDeque<>();
     private boolean readable=true,dirty;
     private Seen destination;
     private int retry,journey;
@@ -111,6 +113,7 @@ final class WorldMemory {
     }
 
     private void prune(){
+        avoided.removeIf(a->a.until()<=System.currentTimeMillis());
         long now=System.currentTimeMillis();
         if(entries.values().removeIf(s->!fresh(s,now)))dirty=true;
         retryAfter.entrySet().removeIf(e->e.getValue()<=now || !entries.containsKey(e.getKey()));
@@ -153,8 +156,8 @@ final class WorldMemory {
                 if(y<w.getMinHeight()||y>=w.getMaxHeight())continue;
                 var block=w.getBlockAt(x,y,z);
                 Material m=block.getType();
-                if((m==Material.SWEET_BERRY_BUSH||m==Material.CARROTS||m==Material.WHEAT)
-                        && block.getBlockData() instanceof Ageable age && age.getAge()==age.getMaximumAge()){
+                if(m==Material.MELON || ((m==Material.SWEET_BERRY_BUSH||m==Material.CARROTS)
+                        && block.getBlockData() instanceof Ageable age && age.getAge()==age.getMaximumAge())){
                     Location p=block.getLocation();
                     double d=here.distanceSquared(p);
                     if(d<fd){food=p;fd=d;}
@@ -202,7 +205,7 @@ final class WorldMemory {
         return switch(k.kind()){
             case WOOD -> m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_");
             case WATER -> m==Material.WATER;
-            case FOOD -> m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH||m==Material.WHEAT;
+            case FOOD -> m==Material.MELON || ((m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH) && w.getBlockAt(k.x(),k.y(),k.z()).getBlockData() instanceof Ageable a && a.getAge()==a.getMaximumAge());
             default -> true;
         };
     }
@@ -214,14 +217,24 @@ final class WorldMemory {
     }
 
     void interrupt(){destination=null;journey=0;}
-    void resetTrip(){interrupt();retry=0;state="observing";}
+    void resetTrip(){interrupt();retry=0;avoided.clear();state="observing";}
 
-    boolean revisit(Mannequin body,WanderController nav,boolean foodNeeded,boolean woodNeeded){
+    private boolean useful(Kind kind,boolean foodNeeded,boolean woodNeeded,boolean rod){
+        return (foodNeeded&&(kind==Kind.FOOD||kind==Kind.ANIMAL||(rod&&kind==Kind.WATER)))
+                || (woodNeeded&&kind==Kind.WOOD);
+    }
+
+    private boolean avoided(Seen s,World w){
+        Location p=s.stand(w);
+        for(Avoid a:avoided)if(a.kind()==s.key().kind()&&a.stand().getWorld().equals(w)&&a.stand().distanceSquared(p)<64)return true;
+        return false;
+    }
+
+    boolean revisit(Mannequin body,WanderController nav,boolean foodNeeded,boolean woodNeeded,boolean rod){
         if(!foodNeeded&&!woodNeeded){interrupt();state="observing";return false;}
         if(retry>0){retry--;return false;}
         Location here=body.getLocation();World w=here.getWorld();
-        if(destination!=null && !(foodNeeded?destination.key().kind()==Kind.FOOD||destination.key().kind()==Kind.WATER
-                ||destination.key().kind()==Kind.ANIMAL:destination.key().kind()==Kind.WOOD))interrupt();
+        if(destination!=null && !useful(destination.key().kind(),foodNeeded,woodNeeded,rod))interrupt();
         if(destination==null){
             prune();
             double best=Double.POSITIVE_INFINITY;
@@ -229,8 +242,8 @@ final class WorldMemory {
             while(iterator.hasNext()){
                 Seen s=iterator.next();Key k=s.key();
                 if(!k.world().equals(w.getUID()))continue;
-                boolean match=foodNeeded?(k.kind()==Kind.WATER||k.kind()==Kind.FOOD||k.kind()==Kind.ANIMAL):k.kind()==Kind.WOOD;
-                if(!match||retryAfter.containsKey(k))continue;
+                boolean match=useful(k.kind(),foodNeeded,woodNeeded,rod);
+                if(!match||retryAfter.containsKey(k)||avoided(s,w))continue;
                 if(!knownPresent(s,w)){iterator.remove();dirty=true;continue;}
                 Location p=s.stand(w);
                 double d=here.distanceSquared(p);
@@ -245,7 +258,11 @@ final class WorldMemory {
         state="revisiting "+destination.key().kind().name().toLowerCase(Locale.ROOT);
         if(--journey<=0||here.distanceSquared(target)<.12||!knownPresent(destination,w)
                 || !nav.approach(body,target)){
-            retryAfter.put(destination.key(),System.currentTimeMillis()+60_000L);
+            long until=System.currentTimeMillis()+120_000L;
+            retryAfter.put(destination.key(),until);
+            if(avoided.size()>=32)avoided.removeFirst();
+            avoided.addLast(new Avoid(destination.key().kind(),target,until));
+            state="remembered destination exhausted or inaccessible";
             interrupt();retry=15;return false;
         }
         nav.setWorkState(state);return true;

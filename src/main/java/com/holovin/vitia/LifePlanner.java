@@ -48,7 +48,7 @@ final class LifePlanner {
         boolean shortage=food<=16 && reserve<8;
         boolean urgent=food<=10;
         ArrayList<Candidate> list=new ArrayList<>(10);
-        if(needRod && food>0)add(list,Goal.SUPPLY,shortage?155:89);
+        if(needRod)add(list,Goal.SUPPLY,urgent?135:shortage?115:89);
         else if(needBed && food>12 && reserve>=4 && !night)add(list,Goal.SUPPLY,68);
         if(shortage){
             add(list,Goal.FOOD,urgent?150:110);

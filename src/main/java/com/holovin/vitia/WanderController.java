@@ -31,6 +31,14 @@ final class WanderController {
     private final Location home;
     private final ArrayDeque<Cell> route = new ArrayDeque<>();
     private Location routeTarget;
+    private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
+    private final java.util.LinkedHashMap<Cell,Long> blockedGoals=new java.util.LinkedHashMap<>();
+    private final java.util.ArrayDeque<Cell> routeHistory=new java.util.ArrayDeque<>();
+    private Cell trackedGoal;
+    private boolean trackedWood;
+    private int blockedCount;
+    private long clock;
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -64,6 +72,7 @@ final class WanderController {
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear) {
         if (paused) return;
+        clock++;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
@@ -91,6 +100,8 @@ final class WanderController {
             stepsRemaining = 0;
             return;
         }
+        // Do not probe a different job while the last physical step is cooling down.
+        if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(island!=null)island.refresh();
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
@@ -117,7 +128,7 @@ final class WanderController {
                         : (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding()));
                 case WOOD -> woodwork.tick(entity,this,backpack);
                 case RENEW -> renewal.tick(entity,this,backpack,shelter);
-                case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded);
+                case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
                 case REST -> restAtHome(entity,shelter,planner);
                 default -> false;
             };
@@ -128,7 +139,7 @@ final class WanderController {
                 return;
             }
         }
-        interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+        if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
@@ -146,20 +157,20 @@ final class WanderController {
             if (!center(entity, from)) rest();
             return;
         }
-        int side = ThreadLocalRandom.current().nextBoolean() ? 1 : -1;
-        for (int offset : new int[]{0,side,-side,2}) {
-            int d = Math.floorMod(direction+offset,4);
-            for (int dy : HEIGHTS) {
-                Cell to = new Cell(from.x()+DIRECTIONS[d][0], from.y()+dy, from.z()+DIRECTIONS[d][1]);
-                if (!legal(current.getWorld(), from, to)) continue;
-                if (move(entity, from, to, "walking")) {
-                    direction = d;
-                    if (--stepsRemaining == 0) rest();
-                    return;
-                }
-            }
+        Cell best=null;int bestDir=direction;double bestScore=Double.POSITIVE_INFINITY;
+        for(int d=0;d<4;d++)for(int dy:HEIGHTS){
+            Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
+            if(!legal(current.getWorld(),from,to))continue;
+            double score=visits.getOrDefault(to,0)*5.0+(d==direction?0:1.0)+ThreadLocalRandom.current().nextDouble();
+            if(score<bestScore){bestScore=score;best=to;bestDir=d;}
+            break;
         }
-        rest();
+        if(best!=null&&move(entity,from,best,"walking")){
+            direction=bestDir;
+            if(--stepsRemaining==0)rest();
+            return;
+        }
+        state="no safe exploration step";rest();
     }
 
     private void interruptOtherJobs(LifePlanner.Goal goal,Woodwork woodwork,ForagingBrain foraging,
@@ -215,10 +226,19 @@ final class WanderController {
         Location here = entity.getLocation();
         if (!here.getWorld().equals(target.getWorld())) return false;
         state = wood ? "approaching wood" : "walking to build site";
-        if (moveCooldown > 0) return true;
         Cell from = Cell.of(here);
+        if (centered(here,from) && goal(here.getWorld(),from,target,wood)){clearRoute();return false;}
+        Cell key=Cell.of(target);
+        blockedGoals.entrySet().removeIf(e->e.getValue()<=clock);
+        if(blockedGoals.containsKey(key))return false;
+        if(moveCooldown>0)return true;
         if (!centered(here, from)) return center(entity, from);
-        if (goal(here.getWorld(), from, target, wood)) { clearRoute(); return false; }
+        if(!key.equals(trackedGoal)||trackedWood!=wood){trackedGoal=key;trackedWood=wood;routeHistory.clear();}
+        long repeats=routeHistory.stream().filter(from::equals).count();
+        if(repeats>=3){
+            if(blockedGoals.size()>=32)blockedGoals.remove(blockedGoals.keySet().iterator().next());
+            blockedGoals.put(key,clock+600);blockedCount++;routeHistory.clear();clearRoute();state="route loop rejected";return false;
+        }
         if (routeTarget == null || !routeTarget.equals(target) || routeWood != wood) clearRoute();
         if (route.isEmpty() || !legal(here.getWorld(), from, route.peekFirst())) {
             clearRoute();
@@ -228,7 +248,10 @@ final class WanderController {
         }
         if (route.isEmpty()) return false;
         Cell next = route.removeFirst();
-        if (move(entity, from, next, state)) return true;
+        if (move(entity, from, next, state)) {
+            if(routeHistory.size()>=24)routeHistory.removeFirst();
+            routeHistory.addLast(from);return true;
+        }
         clearRoute();
         return false;
     }
@@ -336,6 +359,9 @@ final class WanderController {
         if (isHomeDoorCell(from.at(w)) && !openHomeDoor()) return false;
         if (!entity.teleport(next)) return false;
         closeHomeDoor(entity);
+        visits.merge(from,1,Integer::sum);
+        visits.merge(to,1,Integer::sum);
+        while(visits.size()>128)visits.remove(visits.keySet().iterator().next());
         moveCooldown=5; // approximately 2 blocks/sec at 20 TPS
         state=action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
         return true;
