@@ -2,7 +2,7 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
-## v0.9.5 — Farming
+## v0.9.6 — Cooking
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and autonomous wandering. Block-center movement simulates walking across full-block terrain without an artificial distance limit. Vitia can ascend and descend one-block steps, with overhead clearance and solid safe landings. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. Movement is discrete teleportation, not vanilla jump physics. Slabs, stairs, swimming and complex terrain remain unsupported. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
 
@@ -26,6 +26,8 @@ Food seeking: at food <=16 with less than 8 points of plain food in reserve, Vit
 
 Farming: after a shelter site is selected, Vitia checks plots three to seven blocks from the site and within one block of its elevation. He seeks up to eight berry bushes and eight carrot plants (observed plants in loaded plots), spends one inventory item per planting, tills and moistens carrot soil only near existing water, and uses normal Minecraft crop growth. Ripe crops give two items and are reset to a younger growth stage; no instant growth. Farm work is attempted above 10 food points, and ordinary eating reserves the last plain berry or carrot while food is above six. Plants persist as world blocks; the garden is rediscovered rather than stored separately. Without initial seeds, suitable soil or water, he cannot start the corresponding crop. No automatic seed creation, hoe durability, irrigation digging or full farm navigation yet. /vitia farm reports observed plants and activity.
 
+Cooking and surface mining: after the shelter is complete and food is above eight, Vitia attempts to craft a virtual workbench, sticks, a wooden pickaxe and a furnace (eight cobblestone). He searches exposed stone/cobblestone at or above his feet, approaches with local navigation, checks direct reach, and harvests one cobblestone per 50 ticks with an inventory pickaxe. A stone pickaxe can be crafted if three spare cobblestone and two sticks are available. No tool durability, equipment animation, deep mining, or real placed furnace yet. The virtual furnace cooks one raw cod or salmon after 200 uninterrupted ticks, consuming one plank and one fish in the same inventory transaction as the cooked output. Fuel is deliberately simplified (one plank per fish). Raw fish is reserved for cooking when the furnace exists and food is above eight; emergency eating resumes below that threshold. Interrupted cooking loses progress but not ingredients. /vitia cook reports activity.
+
 ### Build
 Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 
@@ -33,7 +35,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-0.9.5.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-0.9.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
@@ -46,6 +48,7 @@ Copy `target/vitia-0.9.5.jar` into the Paper server's plugins directory and rest
 - `/vitia remove` — remove Vitia and disable automatic restoration (operator).
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
+- `/vitia cook` — report mining, tool crafting and cooking activity.
 - `/vitia farm` — report garden activity and observed plant counts.
 - `/vitia food` — report food search, reserve and needs.
 - `/vitia needs` — view simulated health and food.

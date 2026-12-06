@@ -40,6 +40,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private IslandBuilder island;
     private final ForagingBrain foraging = new ForagingBrain();
     private final FarmingBrain farming = new FarmingBrain();
+    private final CookingBrain cooking = new CookingBrain();
     private World ticketWorld;
     private int ticketX, ticketZ;
     private final Woodwork woodwork = new Woodwork();
@@ -54,7 +55,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && wander != null) {
-                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming);
+                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking);
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
@@ -64,9 +65,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
-                    int nutrition = backpack.eatOne(needs.food() > 6.0);
+                    int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
                 }
                 collectGifts();
@@ -86,7 +87,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
         }, 600L, 600L);
-        getLogger().info("Vitia 0.9.5 — Farming");
+        getLogger().info("Vitia 0.9.6 — Cooking");
     }
 
     @Override
@@ -111,6 +112,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         island = null;
         foraging.reset();
         farming.reset();
+        cooking.reset();
     }
 
     private void releaseChunk() {
@@ -224,6 +226,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("cook")) {
+            sender.sendMessage(isActive() ? cooking.describe() : "Vitia is not loaded.");
+            return true;
+        }
         if (action.equals("farm")) {
             sender.sendMessage(isActive() ? farming.describe() : "Vitia is not loaded.");
             return true;
@@ -375,6 +381,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             woodwork.interrupt();
             foraging.interrupt();
             farming.interrupt();
+            cooking.interrupt();
             sender.sendMessage("Vitia: " + (action.equals("pause") ? "I will stay here." : "I will explore."));
             return true;
         }
