@@ -32,7 +32,7 @@ final class LivestockBrain {
     private long nextCensus;
     private final Map<EntityType,Long> homeAdults=new EnumMap<>(EntityType.class);
     private final Map<EntityType,Long> homeYoung=new EnumMap<>(EntityType.class);
-    private static final int HOME_RADIUS=14, HERD_TARGET=8;
+    private static final int HOME_RADIUS=18, HERD_TARGET=8;
 
     String describe() {
         return "Livestock: "+state+" | Nearby adults: "+adults+" | Young: "+young+

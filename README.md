@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.22 — First Livestock Pen
+
+Adds one persistent 5x5 enclosure (15 wooden fences and one gate, 3x3 interior) at a loaded flat site roughly 13 blocks from the completed home, outside crop rows. Requires clear air and stable natural footing on a 7x7 footprint including an exterior work aisle. The plan is saved in pen.yml before any construction. Healthy, well-fed Vitia can build one actual block at a time from the exterior, with normal navigation, visibility and collision checks; recipes use real sticks and planks at the home workbench, keeping four matching planks in reserve. Existing wood gathering supplies missing materials. The gate is installed last and recognized by the normal open/close navigation logic. Existing completed fence blocks are recognized and missing perimeter blocks may be replaced using real inventory. Unsuitable or unloaded sites defer work; no leveling, new chunks, forced placement, free animals, leads, herding or separate pens yet. The enclosure footprint is protected from Vitia's ordinary terrain edits. The home livestock census radius expands to 18 blocks to cover the new enclosure. /vitia animals reports coordinates and actual perimeter progress. Ownership of player edits on the selected footprint cannot be distinguished from identical replacements; world/inventory writes are not jointly crash-atomic. Build and live verification required.
+
 ## v1.2.21 — Home Supplies and Herds
 
 The STORAGE goal now prepares a real marked home chest even before there is a surplus; it uses the placed workshop and eight actual planks, while shelter renovation collects missing wood before decorative upgrades. Emergency food remains higher priority. The existing single chest can store surplus wheat, carrots, eggs, feathers, leather, white wool and iron in addition to the earlier supplies; tighter stock limits apply when the backpack reaches 22 slots, and edible deposits preserve 32 carried nutrition. The chest still cannot hold unlimited items, and tools and metadata-bearing stacks are not automatically transferred. The HUNT goal gives healthy, well-fed Vitia more opportunity to breed existing animals within 14 blocks of home, retaining planting/feed reserves and targeting eight animals per species; natural breeding and growth remain vanilla. Hunting near home keeps at least three local adults, wild hunting at least two; the separate wool-hunting action now also preserves three adults and avoids animals in love mode. Stored wheat seeds can replenish the carried breeding reserve even after the garden reaches capacity. Naturally appearing unowned/untagged chicken eggs near home can be collected from real item entities, with proximity and visibility checks. Player-thrown/reserved items are excluded by metadata, not a complete ownership system. Nonurgent bread recipes retain four wheat for future use. /vitia animals reports local adult/young counts, recent home census and session feeding/egg counts; /vitia storage reports real chest and transfers. No artificial animals, fences/closed pens, animal relocation, forced growth, guaranteed breeding, additional chunk tickets or jointly atomic world/inventory saves. A missing accessible animal population, obstructed house or insufficient wood/feed can prevent progress. Compile and runtime verification required.
@@ -207,7 +211,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.20.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.22.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

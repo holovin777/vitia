@@ -189,7 +189,9 @@ final class WanderController {
     private final FurnaceStation furnace=new FurnaceStation();
     private final StorageBrain storage=new StorageBrain();
     private MineBrain mine;
+    private PenBrain pen;
     void attachMine(MineBrain brain){mine=brain;}
+    void attachPen(PenBrain brain){pen=brain;}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
@@ -603,7 +605,8 @@ final class WanderController {
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
-                case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
+                case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null)
+                        || (settled&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter));
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
                 case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
@@ -1020,6 +1023,7 @@ final class WanderController {
     }
 
     private boolean managedGardenGate(Block block){
+        if(pen!=null&&pen.managedGate(block,shelterSite))return true;
         if(shelterSite==null||!shelterSite.getWorld().equals(block.getWorld())
                 ||Math.abs(block.getX()-shelterSite.getBlockX())!=4
                 ||Math.abs(block.getZ()-shelterSite.getBlockZ())!=7
@@ -1374,6 +1378,7 @@ final class WanderController {
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
 
     private boolean protectedGround(Location p){
+        if(pen!=null&&pen.protects(p,shelterSite))return true;
         if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
                 &&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return true;
         return shelterSite!=null&&p.getWorld().equals(shelterSite.getWorld())

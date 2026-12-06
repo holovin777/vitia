@@ -40,6 +40,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private TerrainMemory terrain;
     private RepairBrain repair;
     private MineBrain mine;
+    private PenBrain pen;
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
     private LifePlanner planner;
@@ -71,6 +72,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         memory = new WorldMemory(getDataFolder().toPath().resolve("memory.yml"), getLogger());
         repair = new RepairBrain(getDataFolder().toPath().resolve("repair.yml"), getLogger());
         mine = new MineBrain(getDataFolder().toPath().resolve("mine.yml"), getLogger());
+        pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
@@ -128,7 +130,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.20 — Working Tools");
+        getLogger().info("Vitia 1.2.22 — First Livestock Pen");
     }
 
     @Override
@@ -287,6 +289,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachTerrain(terrain);
         wander.attachRepair(repair);
         wander.attachMine(mine);
+        wander.attachPen(pen);
         lastDamage="unknown";
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
@@ -344,6 +347,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         if (action.equals("animals")) {
             sender.sendMessage(isActive() ? livestock.describe() : "Vitia is not loaded.");
+            if(isActive())sender.sendMessage(pen.describe(island==null?null:island.site()));
             return true;
         }
         if (action.equals("cook")) {

@@ -167,7 +167,7 @@ final class IslandBuilder {
                 (state.equals("building shelter") || state.equals("waiting for clear building space"));
     }
 
-    private boolean gather(Location here, WanderController wander, Backpack bag, Woodwork woodwork) {
+    boolean gather(Location here, WanderController wander, Backpack bag, Woodwork woodwork) {
         if(!complete)state = "gathering building materials";
         for (int i=0; i<LOGS.length; i++) {
             if (bag.count(LOGS[i])>0 && bag.craft(Map.of(LOGS[i],1),new ItemStack(PLANKS[i],4))) {
