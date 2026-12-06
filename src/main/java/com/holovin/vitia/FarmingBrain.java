@@ -211,7 +211,7 @@ final class FarmingBrain {
     private static boolean isCrop(Material m){
         return m==Material.WHEAT||m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH;
     }
-    private static boolean aisle(Location p,Location home){
+    static boolean aisle(Location p,Location home){
         if(home==null||!home.getWorld().equals(p.getWorld())||plannedCrop(p.getBlockX(),home.getBlockX())!=null)return false;
         World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
         if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return false;

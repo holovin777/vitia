@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.7 — Garden Paths
+
+When other goals do not need work, Vitia may pave frequently traversed garden aisles and the approach to his doorway using one cobblestone or cobbled deepslate from his backpack, recovering the replaced soil in the same inventory transaction. Only bare, solid grass/dirt/coarse-dirt floors in eligible aisles 3–7 blocks from the shelter are considered; no crops, home footprint, spawn vicinity or water are altered. Full-height blocks preserve existing navigation geometry. Work requires food >=14, food reserve >=8, daytime, and at least nine of the selected stone type (eight kept for other recipes). One attempt per 100 controller calls; at most 24 observed eligible cobble floor blocks in the local area, including previously existing cobble. Debug adds Paved cells (session) and Paths. Existing crops and save files remain intact. No guaranteed continuous road, fencing, leveling or new material-gathering goal for cosmetics. Direct edits cannot distinguish naturally occurring from player-placed soil. Compilation and runtime verification required.
+
 ## v1.1.6 — Organized Garden
 
 New planting follows stable rows parallel to the Z axis, relative to the existing shelter: wheat, carrots and berry rows alternate with one-block reserved aisles. Planting requires real soil and (for carrots/wheat) nearby water; favors adjacent plants of the same type at the same elevation and works from a clear adjacent aisle. The existing scattered crops are left intact and can still be harvested; no automatic removal or transplantation. New plants stay outside the immediate shelter area. During critical hunger, the FARM goal can harvest ripe crops but does not expand the garden, and three collected wheat can be crafted into bread when food is low. /vitia farm reports observed plants, plants in planned rows and session bread count. No artificial seeds, landscape flattening, irrigation construction or decorative fencing. Layout is derived from the saved house coordinates and existing blocks; irregular or narrow land can still limit rows. Build and live verification required.
@@ -107,7 +111,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

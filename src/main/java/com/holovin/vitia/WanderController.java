@@ -65,6 +65,9 @@ final class WanderController {
     private long trailWindow,trailRetry;
     private long nextSupport;
     private int stepsBuilt,gapsBridged;
+    private long nextPaving;
+    private int pavedCells;
+    private String pavingState="idle";
     private String supportState="idle";
     Material pathTool(){return trailTool;}
     private String trailState="idle";
@@ -86,7 +89,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -256,6 +259,12 @@ final class WanderController {
             }
         }
         if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+        // Cosmetic improvements are deliberately a fallback, never an emergency goal.
+        long beforePaving=backpack.revision();
+        if(settled&&needs.food()>=14&&reserve>=8&&paveUsedPath(entity,shelter,backpack)){
+            planner.observe(LifePlanner.Goal.EXPLORE,true,backpack.revision()-beforePaving);
+            return;
+        }
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
@@ -323,6 +332,66 @@ final class WanderController {
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // Improve a well-used aisle in place. Keep full-height blocks so the
+    // integer-height navigation and old terrain memory remain valid.
+    private boolean paveUsedPath(Mannequin body,Location site,Backpack bag){
+        if(clock<nextPaving||site==null||moveCooldown>0)return false;
+        nextPaving=clock+100;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(!site.getWorld().equals(w)||!centered(here,Cell.of(here))||!canStand(here))return false;
+        if(w.getTime()>=13000&&w.getTime()<23000)return false;
+        int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
+        int dx=x-site.getBlockX(),dz=z-site.getBlockZ();
+        int radius=Math.max(Math.abs(dx),Math.abs(dz));
+        if(radius<3||radius>7||Math.abs(y-site.getBlockY())>1)return false;
+        if(home.getWorld().equals(w)&&Math.abs(x-home.getBlockX())<=1&&Math.abs(z-home.getBlockZ())<=1)return false;
+        if(!FarmingBrain.aisle(here,site))return false;
+        // A path is useful only after actual repeated travel, not merely because
+        // the location happens to be empty. Prefer the actual garden and door.
+        if(visitWeight(Cell.of(here),w)<4)return false;
+        boolean relevant=dx==0&&dz<=-3;
+        for(int sx:new int[]{-1,1})for(int sz=-1;sz<=1;sz++){
+            if(!w.isChunkLoaded((x+sx)>>4,(z+sz)>>4))continue;
+            Material crop=w.getBlockAt(x+sx,y,z+sz).getType();
+            if(crop==Material.WHEAT||crop==Material.CARROTS||crop==Material.SWEET_BERRY_BUSH)relevant=true;
+        }
+        if(!relevant)return false;
+        Block floor=w.getBlockAt(x,y-1,z);
+        if(floor.getType()!=Material.GRASS_BLOCK&&floor.getType()!=Material.DIRT
+                &&floor.getType()!=Material.COARSE_DIRT)return false;
+        // Leave the soil below all plants, even grass and flowers, intact.
+        if(!w.getBlockAt(x,y,z).getType().isAir())return false;
+        Material stone=bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:
+                bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:null;
+        if(stone==null){pavingState="saving stone for tools and furnace";return false;}
+        // Count actual blocks so the limit cannot be bypassed by death/restart.
+        // Conservatively include any existing cobble in the eligible aisles.
+        int existing=0;
+        for(int a=-7;a<=7;a++)for(int c=-7;c<=7;c++){
+            if(Math.max(Math.abs(a),Math.abs(c))<3||Math.floorMod(a,2)!=0)continue;
+            int px=site.getBlockX()+a,pz=site.getBlockZ()+c;
+            if(!w.isChunkLoaded(px>>4,pz>>4))continue;
+            for(int h=-1;h<=1;h++){
+                int py=site.getBlockY()+h;
+                if(py<=w.getMinHeight()||py+1>=w.getMaxHeight())continue;
+                Material m=w.getBlockAt(px,py-1,pz).getType();
+                if((m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE)
+                        &&w.getBlockAt(px,py,pz).getType().isAir())existing++;
+            }
+        }
+        if(existing>=24){pavingState="local paving limit reached";return false;}
+        BoundingBox occupied=new BoundingBox(x,y-1,z,x+1,y+1,z+1);
+        for(var e:body.getNearbyEntities(3,3,3))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(occupied))return false;
+        // Replace a full support with a full support, with no intermediate hole.
+        Material recovered=floor.getType()==Material.COARSE_DIRT?Material.COARSE_DIRT:Material.DIRT;
+        if(!bag.craft(Map.of(stone,1),new ItemStack(recovered,1))){pavingState="material or storage unavailable";return false;}
+        floor.setType(stone,false);
+        body.swingMainHand();pavedCells++;
+        pavingState="paved used garden aisle";state="paving garden path";moveCooldown=10;
+        return true;
     }
 
     // Explore a connected vine/ladder route with a real, dry landing.
