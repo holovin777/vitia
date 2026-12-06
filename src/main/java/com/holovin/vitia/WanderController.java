@@ -84,6 +84,8 @@ final class WanderController {
     private long nextCrossing;
     private int waterSteps, crossings;
     private boolean swimming;
+    private int escapeSteps;
+    private long blockedEscapeUntil;
     private final ArrayDeque<Cell> climbRoute=new ArrayDeque<>();
     private long nextClimb;
     private int climbSteps,climbExits;
@@ -97,7 +99,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Escape steps: "+escapeSteps+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -170,7 +172,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            crossing.clear();explorationRoute.clear();cancelTrail();
+            crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
@@ -1055,18 +1057,19 @@ final class WanderController {
     }
 
     private void evade(Mannequin entity, Location threat) {
-        state = "avoiding danger";
-        if (moveCooldown > 0) return;
+        state = "running from danger";
+        // React promptly even if a normal walking step was still cooling down.
+        if(!swimming&&!climbing&&moveCooldown>2)moveCooldown=2;
+        if (moveCooldown > 0 || clock<blockedEscapeUntil) return;
         Location here = entity.getLocation();
         Cell from = Cell.of(here);
         if (!centered(here, from)) { center(entity, from); return; }
         // Bounded three-step lookahead: a lateral step can escape a wall or dead end.
         // Never take a first step substantially closer to a threat.
-        Cell best=null;
-        double startDistance=here.distanceSquared(threat),bestScore=-Double.MAX_VALUE;
+        Cell best=null,fallback=null;
+        double startDistance=here.distanceSquared(threat),bestScore=-Double.MAX_VALUE,fallbackScore=-Double.MAX_VALUE;
         for(Cell first:neighbors(here.getWorld(),from)){
             double d=first.at(here.getWorld()).distanceSquared(threat);
-            if(d+1<startDistance)continue;
             double far=d;
             for(Cell second:neighbors(here.getWorld(),first)){
                 if(second.equals(from))continue;
@@ -1077,9 +1080,13 @@ final class WanderController {
                 }
             }
             double score=far+0.5*d-0.8*Math.min(20,visits.getOrDefault(first,0));
-            if(score>bestScore){bestScore=score;best=first;}
+            if(d+1>=startDistance&&score>bestScore){bestScore=score;best=first;}
+            if(far>startDistance+1&&d+4>=startDistance&&score>fallbackScore){fallbackScore=score;fallback=first;}
         }
-        if(best==null||!move(entity,from,best,"avoiding danger"))state="danger: no safe step";
+        if(best==null)best=fallback;
+        if(best==null||!move(entity,from,best,"running from danger")){
+            state="danger: no safe step";blockedEscapeUntil=clock+5;
+        }else escapeSteps++;
     }
 
     void setWorkState(String state) { this.state = state; }
@@ -1299,7 +1306,7 @@ final class WanderController {
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
         while(visits.size()>128)visits.remove(visits.keySet().iterator().next());
-        moveCooldown=wet?8:(grip||vertical?9:5);
+        moveCooldown=wet?8:(grip||vertical?9:action.equals("running from danger")?2:5);
         state=wet?"swimming":(grip||vertical)?"climbing":action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
         return true;
     }

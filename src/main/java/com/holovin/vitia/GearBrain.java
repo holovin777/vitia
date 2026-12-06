@@ -21,14 +21,35 @@ final class GearBrain {
     private long nextDefenseTick;
     private LivingEntity lastAttacker, nearbyThreat;
     private long attackerUntil, threatScanAt;
-    private int hitsReceived, counterattacks;
+    private int hitsReceived, counterattacks, attackAttempts, playerHits, playerCounters;
+    private Player attemptedPlayer;
+    private long attemptUntil,lastPlayerHit;
+    private UUID confirmedPlayer;
+    private boolean playerRetaliated;
     private String defenseState="no attack recorded";
     private String state="idle";
 
     String describe(){return "Gear: "+state;}
-    String defenseDescription(){return "Defense: "+defenseState+" | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks;}
+    String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
+            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters;}
+    void recordAttempt(Player player){
+        attackAttempts++;attemptedPlayer=player;attemptUntil=System.currentTimeMillis()+4_000L;
+        defenseState="player attack attempt";
+    }
+    private Player recentAttempt(Mannequin body){
+        if(attemptedPlayer!=null&&(!attemptedPlayer.isOnline()||System.currentTimeMillis()>attemptUntil
+                ||!valid(body,attemptedPlayer)))attemptedPlayer=null;
+        return attemptedPlayer;
+    }
     void recordAttack(LivingEntity attacker){
-        lastAttacker=attacker;attackerUntil=System.currentTimeMillis()+12_000L;hitsReceived++;
+        long now=System.currentTimeMillis();
+        lastAttacker=attacker;attackerUntil=now+12_000L;hitsReceived++;
+        if(attacker instanceof Player p){
+            if(!p.getUniqueId().equals(confirmedPlayer)||now-lastPlayerHit>8000){
+                playerHits=0;
+            }
+            confirmedPlayer=p.getUniqueId();lastPlayerHit=now;playerHits++;playerRetaliated=false;
+        }
         defenseState="attacked by "+attacker.getType().name();
     }
     private LivingEntity recentAttacker(Mannequin body){
@@ -45,6 +66,8 @@ final class GearBrain {
     Location threat(Mannequin body){
         LivingEntity attacker=recentAttacker(body);
         if(attacker!=null&&attacker.getLocation().distanceSquared(body.getLocation())<=144)return attacker.getLocation();
+        Player attempt=recentAttempt(body);
+        if(attempt!=null&&attempt.getLocation().distanceSquared(body.getLocation())<=64)return attempt.getLocation();
         long now=System.currentTimeMillis();
         if(now>=threatScanAt){
             threatScanAt=now+400L;nearbyThreat=null;double best=36;
@@ -56,9 +79,9 @@ final class GearBrain {
         if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<36)return m.getLocation();
         return null;
     }
-    void retreat(){defenseState="retreating";}
+    void retreat(){defenseState="retreating from threat";}
     void interrupt(){target=null;attacking=null;timeout=0;}
-    void reset(){interrupt();retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;defenseState="no attack recorded";}
+    void reset(){interrupt();retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -72,7 +95,7 @@ final class GearBrain {
 
     // Only spiders are eligible for the deliberate resource-combat exception.
     boolean spiderThreat(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
-        if(bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)>=2||needs.health()<12||recentAttacker(body) instanceof Player)return false;
+        if(bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)>=2||needs.health()<12||recentAttacker(body) instanceof Player||recentAttempt(body)!=null)return false;
         Spider spider=null;double best=25;
         for(var e:body.getNearbyEntities(5,4,5)){
             if(e instanceof Monster && !(e instanceof Spider) && e.isValid() && !e.isDead()
@@ -204,7 +227,8 @@ final class GearBrain {
     /** Defensive melee only. Unarmed retaliation requires a real mob attacker. */
     boolean defend(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
         LivingEntity attacker=recentAttacker(body);
-        if(attacker instanceof Player)return false;
+        if(attacker instanceof Player player)return defendPlayer(body,nav,bag,needs,player);
+        if(recentAttempt(body)!=null)return false;
         Material weapon=sword(bag);
         if(needs.health()<(weapon==null?15:10))return false;
         if(weapon==null && !(attacker instanceof Monster))return false;
@@ -231,6 +255,34 @@ final class GearBrain {
         nextDefenseTick=now+24;
         attacking=foe.getUniqueId();
         try{body.swingMainHand();foe.damage(attackDamage(bag),body);counterattacks++;}finally{attacking=null;}
+        return true;
+    }
+
+    // Retaliate once per confirmed new hit, only against the actual repeated
+    // attacker in melee range. Never chase, retaliate against a cancelled
+    // attempt, bypass disabled PvP, or collect a player's death drops.
+    private boolean defendPlayer(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,Player player){
+        if(playerRetaliated||playerHits<2||!player.getUniqueId().equals(confirmedPlayer)
+                ||System.currentTimeMillis()-lastPlayerHit>3000||!player.isOnline()
+                ||!body.getWorld().getPVP()||!valid(body,player)||!nav.canStand(body.getLocation()))return false;
+        if(player.getGameMode()!=org.bukkit.GameMode.SURVIVAL&&player.getGameMode()!=org.bukkit.GameMode.ADVENTURE)return false;
+        Material weapon=sword(bag);
+        if(needs.health()<(weapon==null?16:12)||needs.food()<6
+                ||body.getLocation().distanceSquared(player.getLocation())>6.25||!body.hasLineOfSight(player))return false;
+        for(var e:body.getNearbyEntities(5,4,5))
+            if(e instanceof Monster m&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<25)return false;
+        long now=body.getWorld().getFullTime();
+        if(now<nextDefenseTick&&nextDefenseTick-now<=24)return false;
+        var delta=player.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>.001){
+            Location look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());
+        }
+        nextDefenseTick=now+24;playerRetaliated=true;
+        state=weapon==null?"defending unarmed":"defending with sword";
+        defenseState=state+" against repeated player attack";nav.setWorkState(state);
+        body.swingMainHand();
+        player.damage(attackDamage(bag),body);
+        counterattacks++;playerCounters++;
         return true;
     }
 

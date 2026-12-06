@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.2 — Fight or Flight
+
+Player attack attempts are observed using Paper's PrePlayerAttackEntityEvent, including cancelled attempts, for diagnostics and flight only. Actual positive uncancelled damage remains separately recorded. Defensive retreat uses a shorter land movement cooldown (two controller calls versus five for ordinary walking), with bounded lookahead and a limited detour option. Swimming and climbing retain their slower speeds. Vitia does not initiate combat with players; following at least two actual hits by the same player within eight seconds, he can make one defensive melee response per new confirmed hit, within range and line of sight, if health, food and local danger permit. Only survival/adventure attackers in a PvP-enabled world are eligible. No chasing, retaliation from a cancelled attempt alone, or collection of player death drops. Damage uses the normal entity damage API; cancellation by other plugins is not overridden. Debug adds Attack attempts, Player counters and Escape steps (session counters; counters count response attempts, not guaranteed damage). Movement remains step-based, not a native sprint animation. No changes to respawn or persistent inventory. Compile and runtime verification required.
+
 ## v1.2.1 — Garden Irrigation
 
 When ordinary planting or harvesting cannot find work, Vitia may prepare one contained water source within a planned wheat/carrot row. It requires sufficient food, relevant seed supplies, at least two nearby dry plantable cells, solid bottom and all four solid sides, a reachable aisle, and an eligible location outside the spawn/shelter exclusion. An empty bucket costs three real iron ingots; iron smithing also prioritizes a bucket before shears/armor once an iron sword and pickaxe exist and crop seeds are available. Water is collected from a real accessible source with at least two neighboring sources and suitable bottom (normal game fluid updates apply). It is transported as a WATER_BUCKET in the persistent backpack. Placement exchanges the filled bucket for the empty bucket and recovered dirt in one inventory commit, then changes the selected soil block to water. World/inventory writes are not jointly crash-atomic. Subsequent crop planting uses the existing hydration checks. No long canals, free water, forced growth, irrigation of uncontained slopes, or new chunk generation. /vitia farm reports Irrigated cells and Irrigation. Existing memory, inventory and garden remain. The new job requires actual iron and seed supplies, which may remain unavailable on the island. Compile and runtime verification required.
@@ -127,7 +131,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.1.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.2.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
