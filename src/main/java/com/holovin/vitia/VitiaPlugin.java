@@ -128,7 +128,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.19 — Tool Progression");
+        getLogger().info("Vitia 1.2.20 — Working Tools");
     }
 
     @Override
@@ -653,6 +653,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         String state=wander.state();
         Material heldType=null;
         if(state.equals("clearing path"))heldType=wander.pathTool();
+        else if(state.startsWith("landscaping:"))heldType=wander.landscapeTool();
+        else if(state.equals("tilling garden soil"))heldType=CraftingBrain.bestTool(backpack,"HOE");
         else if(state.equals("gathering wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
         else if(state.startsWith("mining "))heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
         else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;

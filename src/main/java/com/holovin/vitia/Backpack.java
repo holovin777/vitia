@@ -129,6 +129,12 @@ final class Backpack {
 
     // Damage one tool and credit the resource in one inventory commit.
     boolean useTool(Material type,ItemStack output) {
+        return useToolAll(type,output==null?List.of():List.of(output));
+    }
+
+    // One inventory transaction: wear the tool and insert every real drop,
+    // or change neither if any drop cannot fit.
+    boolean useToolAll(Material type,List<ItemStack> outputs) {
         if(!available)return false;
         List<ItemStack> next=copy();
         for(int j=0;j<next.size();j++){
@@ -137,7 +143,8 @@ final class Backpack {
             int damage=meta.getDamage()+1;
             if(damage>=type.getMaxDurability())next.remove(j);
             else {meta.setDamage(damage);tool.setItemMeta(meta);}
-            return (output==null || insert(next,output))&&commit(next);
+            for(ItemStack output:outputs)if(!insert(next,output))return false;
+            return commit(next);
         }
         return false;
     }

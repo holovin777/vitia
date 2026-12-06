@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.20 — Working Tools
+
+New wheat/carrot farmland requires an actual hoe; existing farmland can still be replanted without a hoe, and harvesting and berry planting are unchanged. Tilling consumes one durability point in its own inventory transaction, then planting consumes a seed in a later action. The garden selector skips new farmland when no hoe is available. Soft ground landscaping and path clearing choose a carried shovel, and bamboo clearing chooses a sword when available. Better tools reduce work duration, with hand clearing still available for soft obstacles. Terrain cuts use the server's real block loot; all drops and tool durability are committed together before the block edit. Empty loot is permitted (some blocks have no drop without a suitable tool). Existing safety and rate limits remain. The mannequin displays the hoe, shovel or sword during the respective work. /vitia farm adds Tilled with hoe; /vitia landscape adds Shovel cuts and Tool-assisted path cuts. Wood supply searches skip deferred navigation targets. No free tools, no forced growth, no additional chunk loads intended, and no joint atomic world/inventory transaction. Farm expansion can pause until the workshop obtains a hoe. Other older actions (including some irrigation and renovation recipes) remain unchanged. Build and live verification required.
+
 ## v1.2.19 — Tool Progression
 
 The workshop no longer treats a wooden tool as the final goal. It can craft a basic pickaxe, axe, sword, shovel and hoe, upgrade to stone when cobblestone is available and to iron when ingots are available (reserve the first iron upgrade for the pickaxe). Missing ingredients trigger the existing wood or exposed-stone gathering routines, using the same inventory and ordinary navigation. The workshop ranks above most nonessential construction when healthy, but emergency food and threat responses remain higher priority. Wood harvesting uses the best available axe with faster work and one durability point per collected log; bare-hand gathering still works. The mannequin displays its axe or pickaxe during the corresponding jobs and swings while working. /vitia workshop reports the best available tools, durability and session production counts, and /vitia wood reports harvested logs. Shovels and hoes are not yet integrated into all terrain/farming actions. No free materials, forced crafting, or guarantee that the terrain provides accessible stone/wood/iron. Build and live verification required.
@@ -199,7 +203,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.19.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.20.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

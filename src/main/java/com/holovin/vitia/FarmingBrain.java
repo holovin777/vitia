@@ -30,20 +30,20 @@ final class FarmingBrain {
     private int cooldown, work, failures, deferTicks;
     private String state="waiting for settlement";
     private int berries, carrots, wheat, organized;
-    private int breadMade, soilPrepared, ripeObserved, harvestedCrops;
+    private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled;
     private Location layoutHome;
     private Location basin,basinStand,sourceWater,sourceStand;
     private int irrigationRetry,irrigatedCells;
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
         basin=null;basinStand=null;sourceWater=null;sourceStand=null;irrigationRetry=0;irrigatedCells=0;irrigationState="idle";
-        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
+        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;tilled=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
     }
 
     void interrupt() { work=0; }
@@ -95,13 +95,18 @@ final class FarmingBrain {
         }
         if (!visible(body.getEyeLocation(),crop)) { abandon(); return false; }
         boolean preparing=!harvest&&!valid(crop,type,false);
-        state=harvest?"harvesting garden":preparing?"leveling garden soil":"planting garden";
+        boolean tilling=!harvest&&!preparing&&(type==Material.WHEAT||type==Material.CARROTS)
+                &&crop.getBlock().getRelative(0,-1,0).getType()!=Material.FARMLAND;
+        Material hoe=CraftingBrain.bestTool(bag,"HOE");
+        if(tilling&&hoe==null){abandon();state="need hoe to create farmland";return false;}
+        state=harvest?"harvesting garden":preparing?"leveling garden soil":tilling?"tilling garden soil":"planting garden";
         nav.setWorkState(state);
         Vector facing=crop.clone().add(.5,.4,.5).toVector().subtract(body.getEyeLocation().toVector());
         if(facing.lengthSquared()>.001) {
             Location look=here.clone().setDirection(facing);
             body.setRotation(look.getYaw(),look.getPitch());
         }
+        if(work%5==0)body.swingMainHand();
         if(++work<10) return true;
         Block block=crop.getBlock();
         Material item=type==Material.WHEAT?Material.WHEAT_SEEDS:type==Material.CARROTS?Material.CARROT:Material.SWEET_BERRIES;
@@ -137,15 +142,22 @@ final class FarmingBrain {
                 if(entity instanceof LivingEntity && entity.getBoundingBox().overlaps(box)) {
                     abandon(); return false;
                 }
-            if(!bag.consumePlain(item,1)) { abandon(); return false; }
-            if(type==Material.CARROTS || type==Material.WHEAT) {
+            if(tilling){
+                // Tilling and planting are separate world actions, as in
+                // vanilla. No seed is consumed until actual planting.
+                if(bag.count(item)==0||!valid(crop,type,false)||!bag.useTool(hoe,null)){
+                    abandon();state="hoe or seed unavailable";return false;
+                }
                 Block soil=block.getRelative(0,-1,0);
                 soil.setType(Material.FARMLAND,false);
                 if(soil.getBlockData() instanceof Farmland data) {
                     data.setMoisture(data.getMaximumMoisture());
                     soil.setBlockData(data,false);
                 }
+                tilled++;body.swingMainHand();work=0;
+                state="tilling garden soil";nav.setWorkState(state);return true;
             }
+            if(!bag.consumePlain(item,1)) { abandon(); return false; }
             block.setType(type,false);
             if(block.getBlockData() instanceof Ageable age) {
                 age.setAge(0);
@@ -354,6 +366,7 @@ final class FarmingBrain {
         boolean plantBerries=!urgent && space && berries<SECONDARY_CROP_TARGET && bag.count(Material.SWEET_BERRIES)>0;
         boolean plantWheat=!urgent && space && wheat<GARDEN_TARGET && bag.count(Material.WHEAT_SEEDS)>0;
         boolean gather=bag.foodReserve()<32;
+        boolean hasHoe=CraftingBrain.bestTool(bag,"HOE")!=null;
         double best=Double.POSITIVE_INFINITY;
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
             if(Math.max(Math.abs(dx),Math.abs(dz))<3) continue;
@@ -374,7 +387,8 @@ final class FarmingBrain {
                 } else if(current.isAir()&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=4) {
                     Material planned=plannedCrop(x,hx);
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
-                    if(allowed&&(valid(target,planned,false)||(!urgent&&canPrepare(target,planned,bag))))best=consider(target,planned,false,here,nav,best);
+                    boolean canPlant=planned==Material.SWEET_BERRY_BUSH||hasHoe||block.getRelative(0,-1,0).getType()==Material.FARMLAND;
+                    if(allowed&&canPlant&&(valid(target,planned,false)||(!urgent&&canPrepare(target,planned,bag))))best=consider(target,planned,false,here,nav,best);
                 }
             }
         }

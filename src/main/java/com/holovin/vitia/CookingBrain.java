@@ -146,7 +146,7 @@ final class CookingBrain {
                     if(y>=w.getMaxHeight()) continue;
                     Block b=w.getBlockAt(x,y,z);
                     boolean log=false; for(Material m:LOGS) if(b.getType()==m) { log=true; break; }
-                    if(!log || woodwork.isDeferred(b)) continue;
+                    if(!log || woodwork.isDeferred(b) || nav.targetDeferred(b.getLocation(),true)) continue;
                     double d=here.distanceSquared(b.getLocation().add(.5,.5,.5));
                     if(d<distance) { best=b; distance=d; }
                 }

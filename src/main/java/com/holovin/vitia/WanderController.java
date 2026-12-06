@@ -240,10 +240,12 @@ final class WanderController {
     private record LandscapeJob(Location block,Location stand,Material expected,Material fill,double score){}
     private LandscapeJob landscapeJob;
     private long nextLandscape;
-    private int landscapeWork,landCuts,landFills,landPlants;
+    private int landscapeWork,landCuts,landFills,landPlants,shovelCuts,toolPathCuts;
+    private Material landscapeTool;
+    Material landscapeTool(){return landscapeTool;}
     private String landscapeState="idle";
-    String landscapeDescription(){return "Landscape: "+landscapeState+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
-    private void interruptLandscape(){landscapeJob=null;landscapeWork=0;}
+    String landscapeDescription(){return "Landscape: "+landscapeState+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+" | Shovel cuts: "+shovelCuts+" | Tool-assisted path cuts: "+toolPathCuts+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
+    private void interruptLandscape(){landscapeJob=null;landscapeWork=0;landscapeTool=null;}
     private long nextSupport;
     private int stepsBuilt,gapsBridged;
     private long nextPaving;
@@ -735,6 +737,21 @@ final class WanderController {
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
     }
 
+    // Choose tools by material. Soft soil remains hand-breakable so an
+    // unarmed NPC can still escape a trap or bootstrap its workshop.
+    private static Material softTool(Backpack bag,Material m){
+        return switch(m.name()){
+            case "DIRT","GRASS_BLOCK","COARSE_DIRT","ROOTED_DIRT","PODZOL","SAND","RED_SAND","GRAVEL","CLAY","MYCELIUM","MUD" -> CraftingBrain.bestTool(bag,"SHOVEL");
+            case "BAMBOO","BAMBOO_SAPLING" -> CraftingBrain.bestTool(bag,"SWORD");
+            default -> null;
+        };
+    }
+    private static int workDuration(Material tool,int hand,int wood,int stone,int iron){
+        if(tool==null)return hand;
+        String n=tool.name();
+        return n.startsWith("WOODEN_")?wood:n.startsWith("STONE_")?stone:iron;
+    }
+
     private static boolean landscapeSoil(Material m){
         return switch(m){
             case GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,SAND,RED_SAND,GRAVEL -> true;
@@ -866,7 +883,10 @@ final class WanderController {
         }
         landscapeState=job.fill()!=null?"filling dry hollow":landscapePlant(job.expected())?"clearing vegetation":"leveling raised soil";
         setWorkState("landscaping: "+landscapeState);
-        if(++landscapeWork<15)return true;
+        Material tool=job.fill()!=null?null:softTool(bag,job.expected());
+        if(tool!=landscapeTool){landscapeTool=tool;landscapeWork=0;}
+        if(landscapeWork%6==0)body.swingMainHand();
+        if(++landscapeWork<(job.fill()!=null?15:workDuration(tool,24,16,12,8)))return true;
         if(job.fill()!=null){
             if(!bag.consumePlain(job.fill(),1)){interruptLandscape();return false;}
             block.setType(job.fill(),true);landFills++;
@@ -874,9 +894,11 @@ final class WanderController {
             // The real server loot result is stored before removing the
             // block. Physics can drop additional bamboo from above; pickup
             // of actual item entities handles those separately.
-            var drops=new ArrayList<>(block.getDrops());
-            if(!drops.isEmpty()&&!bag.addAll(drops)){interruptLandscape();landscapeState="backpack full";return false;}
+            var drops=new ArrayList<>(tool==null?block.getDrops():block.getDrops(bag.tool(tool)));
+            boolean stored=tool==null?(drops.isEmpty()||bag.addAll(drops)):bag.useToolAll(tool,drops);
+            if(!stored){interruptLandscape();landscapeState="tool or backpack unavailable";return false;}
             block.setType(Material.AIR,true);
+            if(tool!=null&&tool.name().endsWith("_SHOVEL"))shovelCuts++;
             if(landscapePlant(job.expected()))landPlants++;else landCuts++;
         }
         body.swingMainHand();trailBudget++;interruptLandscape();nextLandscape=clock+20;
@@ -1478,7 +1500,7 @@ final class WanderController {
         if(!block.getLocation().equals(trailBlock)||block.getType()!=trailKind){
             trailBlock=block.getLocation();trailKind=block.getType();trailProgress=0;
         }
-        trailTool=rock(trailKind)?pickFor(trailKind):null;
+        trailTool=rock(trailKind)?pickFor(trailKind):softTool(trailBag,trailKind);
         Location eye=body.getEyeLocation(),center=trailBlock.clone().add(.5,.5,.5);
         Vector delta=center.toVector().subtract(eye.toVector());double distance=delta.length();
         if(distance<.01||distance>2.65){cancelTrail();trailRetry=clock+50;return false;}
@@ -1488,25 +1510,21 @@ final class WanderController {
         }
         Location look=here.clone().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());
         state="clearing path";trailState="clearing "+trailKind.name();
-        if(++trailProgress<(trailTool!=null?30:15))return true;
+        if(trailProgress%6==0)body.swingMainHand();
+        if(++trailProgress<(rock(trailKind)?workDuration(trailTool,40,40,25,18):workDuration(trailTool,24,16,12,8)))return true;
         if(!safeEdit(block)){cancelTrail();trailRetry=clock+80;return false;}
         BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+2,block.getZ()+1);
         for(var e:body.getNearbyEntities(4,4,4))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){
             cancelTrail();trailState="living entity in passage";trailRetry=clock+50;return false;
         }
-        Material drop=switch(trailKind.name()){
-            case "STONE" -> Material.COBBLESTONE;
-            case "DEEPSLATE" -> Material.COBBLED_DEEPSLATE;
-            case "IRON_ORE","DEEPSLATE_IRON_ORE" -> Material.RAW_IRON;
-            case "GRASS_BLOCK","PODZOL" -> Material.DIRT;
-            case "VINE","HANGING_ROOTS","BAMBOO_SAPLING" -> null;
-            default -> org.bukkit.Tag.LEAVES.isTagged(trailKind)?null:trailKind;
-        };
-        ItemStack output=drop==null?null:new ItemStack(drop,1);
-        boolean stored=trailTool!=null?trailBag.useTool(trailTool,output):output==null||trailBag.add(output);
+        // Use the server's block loot rather than granting an assumed drop.
+        if(rock(trailKind)&&trailTool==null){cancelTrail();trailState="need pickaxe";return false;}
+        var drops=new ArrayList<>(trailTool==null?block.getDrops():block.getDrops(trailBag.tool(trailTool)));
+        boolean stored=trailTool==null?(drops.isEmpty()||trailBag.addAll(drops)):trailBag.useToolAll(trailTool,drops);
         if(!stored){cancelTrail();trailState="tool or storage unavailable";trailRetry=clock+100;return false;}
         body.swingMainHand();
         block.setType(Material.AIR,true);
+        if(trailTool!=null)toolPathCuts++;
         clearedBlocks++;trailBudget++;trailBlock=null;trailKind=null;trailProgress=0;
         trailState="block cleared";moveCooldown=5;return true;
     }
