@@ -1,164 +1,428 @@
 package com.holovin.vitia;
 
+import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.type.Leaves;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.util.RayTraceResult;
-import org.bukkit.util.Vector;
+import org.bukkit.util.BoundingBox;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Logger;
 
-/** Queued single-block harvesting for autonomous or manually assigned work. */
+/** Finish a connected natural log cluster and dismantle only our recorded temporary stairs. */
 final class Woodwork {
-    private static final int LIMIT = 16;
-    private static final int WORK_STEPS = 25; // 50 ticks
-    private final Map<Location, Material> marked = new LinkedHashMap<>();
-    private Location working;
-    private int progress,harvested;
+    private static final int LIMIT=384, MAX_RISE=16;
+    private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
+    private record Pos(UUID world,int x,int y,int z){
+        static Pos of(Location p){return new Pos(p.getWorld().getUID(),p.getBlockX(),p.getBlockY(),p.getBlockZ());}
+        Pos add(int dx,int dy,int dz){return new Pos(world,x+dx,y+dy,z+dz);}
+        World w(){return Bukkit.getWorld(world);}
+        boolean loaded(){World w=w();return w!=null&&y>=w.getMinHeight()&&y<w.getMaxHeight()&&w.isChunkLoaded(x>>4,z>>4);}
+        Block block(){return w().getBlockAt(x,y,z);}
+        Location cell(){return new Location(w(),x+.5,y,z+.5);}
+        Location center(){return cell().add(0,.5,0);}
+        String encode(){return world+","+x+","+y+","+z;}
+        static Pos parse(String s){
+            String[] a=s.split(",",-1);if(a.length!=4)throw new IllegalArgumentException("wood position");
+            int x=Integer.parseInt(a[1]),y=Integer.parseInt(a[2]),z=Integer.parseInt(a[3]);
+            if(Math.abs((long)x)>30_000_000||Math.abs((long)z)>30_000_000||Math.abs((long)y)>4096)throw new IllegalArgumentException("wood bounds");
+            return new Pos(UUID.fromString(a[0]),x,y,z);
+        }
+    }
+    private record Stair(Pos base,int dx,int dz,int rise){
+        Pos stand(int n){return base.add(dx*n,n,dz*n);}
+        Pos upper(int n){return stand(n).add(0,-1,0);}
+        Pos lower(int n){return stand(n).add(0,-2,0);}
+        String encode(){return base.encode()+","+dx+","+dz+","+rise;}
+        static Stair parse(String s){
+            String[] a=s.split(",",-1);if(a.length!=7)throw new IllegalArgumentException("stair record");
+            int dx=Integer.parseInt(a[4]),dz=Integer.parseInt(a[5]),rise=Integer.parseInt(a[6]);
+            if(Math.abs(dx)+Math.abs(dz)!=1||rise<1||rise>MAX_RISE)throw new IllegalArgumentException("stair shape");
+            return new Stair(Pos.parse(String.join(",",a[0],a[1],a[2],a[3])),dx,dz,rise);
+        }
+    }
+    private final Map<Pos,Material> logs=new LinkedHashMap<>(),supports=new LinkedHashMap<>();
+    private final Map<Pos,Long> deferred=new LinkedHashMap<>();
+    private final Path file;
+    private final Logger logger;
+    private boolean readable=true,dirty,cleaning,started;
+    private Stair stair;
+    private Pos working,stairTarget;
     private Material activeAxe;
-    private int retry;
-    private final Map<Location, Long> deferred = new LinkedHashMap<>();
+    private int progress,harvested,trees,placed,reclaimed,retry;
+    private long nextEdit,cleanupRetry;
+    private String state="idle";
 
-    private static boolean log(Material material) {
-        return material.name().endsWith("_LOG") && !material.name().startsWith("STRIPPED_");
+    Woodwork(Path file,Logger logger){this.file=file;this.logger=logger;load();}
+    private static boolean log(Material m){return m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_");}
+    private static boolean leaves(Block b){return Tag.LEAVES.isTagged(b.getType())&&b.getBlockData() instanceof Leaves l&&!l.isPersistent();}
+    private static boolean supportMaterial(Material m){
+        return m==Material.DIRT||m==Material.COARSE_DIRT||m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE||m.name().endsWith("_PLANKS");
     }
-
-    boolean isDeferred(Block block) {
-        return deferred.getOrDefault(block.getLocation(), 0L) > System.currentTimeMillis();
+    private static boolean floor(Block b){return b.getType().isOccluding()&&!b.getType().hasGravity()&&!b.isLiquid();}
+    boolean ownsSupport(Location p){return supports.containsKey(Pos.of(p));}
+    boolean isDeferred(Block b){return deferred.getOrDefault(Pos.of(b.getLocation()),0L)>System.currentTimeMillis();}
+    private void defer(Pos p){if(deferred.size()>=256)deferred.remove(deferred.keySet().iterator().next());deferred.put(p,System.currentTimeMillis()+15000);}
+    private static boolean editable(Pos p,WanderController nav){
+        return p.loaded()&&p.w().getWorldBorder().isInside(p.center())&&nav.mineEditAllowed(p.block());
     }
-
-    boolean mark(Block block, WanderController wander) {
-        Location key = block.getLocation();
-        if (!log(block.getType()) || !wander.inWorkArea(key) || isDeferred(block) || wander.targetDeferred(key,true) ||
-                (!marked.containsKey(key) && marked.size() >= LIMIT)) return false;
-        marked.put(key, block.getType());
+    boolean mark(Block block,WanderController nav){
+        Pos seed=Pos.of(block.getLocation());Material species=block.getType();
+        if(!readable||!log(species)||!editable(seed,nav)||isDeferred(block))return false;
+        if(!logs.isEmpty()||!supports.isEmpty()||stair!=null)return logs.containsKey(seed);
+        // Follow actual connected same-species logs, including diagonal branches.
+        // Require natural leaves or a soil-rooted trunk, not an arbitrary wooden wall.
+        ArrayDeque<Pos> queue=new ArrayDeque<>();Set<Pos> seen=new HashSet<>();
+        Map<Pos,Material> found=new LinkedHashMap<>();queue.add(seed);seen.add(seed);
+        boolean natural=false;
+        while(!queue.isEmpty()&&found.size()<LIMIT){
+            Pos p=queue.removeFirst();
+            if(!editable(p,nav)||p.block().getType()!=species)continue;
+            found.put(p,species);
+            Pos below=p.add(0,-1,0);
+            if(below.loaded()&&Set.of(Material.GRASS_BLOCK,Material.DIRT,Material.COARSE_DIRT,Material.PODZOL,Material.ROOTED_DIRT,Material.MOSS_BLOCK,Material.MUD).contains(below.block().getType()))natural=true;
+            for(int dx=-1;dx<=1;dx++)for(int dy=-1;dy<=1;dy++)for(int dz=-1;dz<=1;dz++){
+                if(dx==0&&dy==0&&dz==0)continue;
+                Pos q=p.add(dx,dy,dz);
+                if(!q.loaded()||Math.abs(q.x-seed.x)>12||Math.abs(q.z-seed.z)>12||Math.abs(q.y-seed.y)>40)continue;
+                if(leaves(q.block()))natural=true;
+                if(q.block().getType()==species&&seen.add(q))queue.add(q);
+            }
+        }
+        if(found.isEmpty()||!natural){defer(seed);state="not a verified natural tree";return false;}
+        logs.putAll(found);started=false;state="tree selected";dirty=true;
+        if(!save()){logs.clear();return false;}return true;
+    }
+    void forget(Block b){
+        Pos p=Pos.of(b.getLocation());
+        if(logs.remove(p)!=null){dirty=true;if(p.equals(working))interrupt();}
+        if(supports.remove(p)!=null){dirty=true;cleaning=true;}
+        if(dirty)save();
+    }
+    // Explicit cancellation only. A scaffold is still dismantled instead of forgotten.
+    void clear(){
+        logs.clear();deferred.clear();interrupt();retry=0;started=false;cleaning=stair!=null||!supports.isEmpty();dirty=true;save();
+    }
+    int count(){return logs.size()+supports.size()+(stair!=null?1:0);}
+    boolean finishing(){return started||stair!=null||!supports.isEmpty();}
+    String describe(){return "Wood: "+state+" | Remaining tree logs: "+logs.size()+" | Harvested: "+harvested+" | Trees completed: "+trees+
+            " | Temporary blocks: "+supports.size()+" | Placed/recovered: "+placed+"/"+reclaimed+" | Cleaning: "+cleaning+
+            " | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
+    void interrupt(){working=null;progress=0;activeAxe=null;}
+    boolean onStair(Location here){
+        if(stair==null||!stair.base.world.equals(here.getWorld().getUID()))return false;
+        Pos p=Pos.of(here);
+        for(int i=1;i<=stair.rise;i++)if(stair.stand(i).equals(p)&&supports.containsKey(stair.upper(i)))return true;
+        return false;
+    }
+    private boolean near(Pos p,Location eye,boolean place){
+        if(!p.loaded()||!p.world.equals(eye.getWorld().getUID()))return false;
+        var d=p.center().toVector().subtract(eye.toVector());double dist=d.length();
+        if(dist<.01||dist>3.1)return false;
+        World w=eye.getWorld();
+        for(int x=Math.min(p.x,eye.getBlockX())>>4;x<=Math.max(p.x,eye.getBlockX())>>4;x++)
+            for(int z=Math.min(p.z,eye.getBlockZ())>>4;z<=Math.max(p.z,eye.getBlockZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,d.normalize(),dist,FluidCollisionMode.NEVER,true);
+        return place?hit==null:hit!=null&&p.block().equals(hit.getHitBlock());
+    }
+    private static boolean occupied(Mannequin body,Pos p){
+        BoundingBox box=new BoundingBox(p.x,p.y,p.z,p.x+1,p.y+2,p.z+1);
+        if(body.getBoundingBox().overlaps(box))return true;
+        for(var e:p.w().getNearbyEntities(p.center(),1,2,1))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return true;
+        return false;
+    }
+    private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p){
+        if(!editable(p,nav)||p.block().getType()!=logs.get(p)||!near(p,body.getEyeLocation(),false))return false;
+        if(occupied(body,p)){defer(p);interrupt();return false;}
+        Material axe=CraftingBrain.bestTool(bag,"AXE");
+        if(!p.equals(working)||axe!=activeAxe){working=p;progress=0;activeAxe=axe;}
+        var delta=p.center().toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>.001){Location look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
+        state="cutting tree";nav.setWorkState("gathering wood");
+        if(progress%6==0)body.swingMainHand();
+        if(++progress<(axe==null?35:axe==Material.WOODEN_AXE?20:axe==Material.STONE_AXE?15:10))return true;
+        var drops=new ArrayList<>(axe==null?p.block().getDrops():p.block().getDrops(bag.tool(axe)));
+        if(drops.isEmpty()||!(axe==null?bag.addAll(drops):bag.useToolAll(axe,drops))){
+            interrupt();retry=20;state="need backpack space or axe";return false;
+        }
+        p.block().setType(Material.AIR,true);logs.remove(p);started=true;harvested++;dirty=true;save();
+        body.swingMainHand();nav.penTerrainChanged();interrupt();nav.setWorkState("collected wood");
+        if(logs.isEmpty()){trees++;cleaning=stair!=null||!supports.isEmpty();started=false;dirty=true;save();}
         return true;
     }
-
-    void forget(Block block) {
-        marked.remove(block.getLocation());
-        if (block.getLocation().equals(working)) interrupt();
+    private Material buildingMaterial(Backpack bag){
+        for(Material m:new Material[]{Material.DIRT,Material.COARSE_DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})
+            if(bag.count(m)>0&&(!m.name().contains("COBBLE")||CraftingBrain.bestTool(bag,"PICKAXE")!=null))return m;
+        for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0)return m;
+        return null;
     }
-
-    void clear() {
-        marked.clear();
-        deferred.clear();
-        interrupt();
-        retry = 0;
+    private boolean makeBlocks(Backpack bag){
+        for(Material m:Material.values())if(log(m)&&bag.count(m)>0){
+            Material p=Material.matchMaterial(m.name().replace("_LOG","_PLANKS"));
+            if(p!=null&&bag.craft(Map.of(m,1),new ItemStack(p,4)))return true;
+        }
+        return false;
     }
-
-    int count() { return marked.size(); }
-
-    String describe() {
-        return "Queued logs: " + marked.size() + "/16 | Active work: " +
-                (working == null ? "none" : working.getBlockX()+","+working.getBlockY()+","+working.getBlockZ()+" ("+progress+" steps)")+" | Harvested logs: "+harvested+" | Axe: "+(activeAxe==null?"hand":activeAxe);
+    private boolean space(Pos p,WanderController nav){
+        return editable(p,nav)&&(p.block().getType().isAir()||leaves(p.block()));
     }
-
-    void interrupt() {
-        working = null;
-        progress = 0;activeAxe=null;
-    }
-
-    boolean tick(Mannequin body, WanderController wander, Backpack backpack) {
-        deferred.values().removeIf(until -> until <= System.currentTimeMillis());
-        if (retry > 0) { retry--; return false; }
-        Location origin = body.getLocation();
-        Location target = null;
-        double best = Double.POSITIVE_INFINITY;
-        var iterator = marked.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var entry = iterator.next();
-            Location key = entry.getKey();
-            if (!key.getWorld().equals(origin.getWorld()) ||
-                    !key.getWorld().isChunkLoaded(key.getBlockX() >> 4, key.getBlockZ() >> 4)) {
-                iterator.remove(); // Do not let unavailable old targets block new local work.
-                continue;
+    private Stair chooseStair(Mannequin body,WanderController nav,Pos target){
+        Stair best=null;double score=Double.POSITIVE_INFINITY;Location here=body.getLocation();
+        for(int[] offset:SIDES)for(int distance=1;distance<=2;distance++)for(int[] d:SIDES)
+            for(int rise=1;rise<=MAX_RISE;rise++){
+                Pos top=target.add(offset[0]*distance,-1,offset[1]*distance);
+                Stair s=new Stair(top.add(-d[0]*rise,-rise,-d[1]*rise),d[0],d[1],rise);
+                if(Math.abs(s.base.y-here.getBlockY())>4||!s.base.loaded()||!nav.canStand(s.base.cell())||nav.targetDeferred(s.base.cell(),false))continue;
+                double n=here.distanceSquared(s.base.cell())+rise*12;
+                if(n>=score)continue;
+                boolean ok=true;
+                for(int i=1;i<=rise&&ok;i++){
+                    Pos lo=s.lower(i),up=s.upper(i),stand=s.stand(i);
+                    if(!lo.loaded()||!(floor(lo.block())||space(lo,nav))||!space(up,nav))ok=false;
+                    for(int h=0;h<=2&&ok;h++)if(!space(stand.add(0,h,0),nav))ok=false;
+                }
+                if(ok&&space(s.base.add(0,2,0),nav)){score=n;best=s;}
             }
-            if (key.getBlock().getType() != entry.getValue() || wander.targetDeferred(key,true)) { iterator.remove(); continue; }
-            double distance = origin.distanceSquared(key.clone().add(0.5, 0.5, 0.5));
-            if (distance < best) { best = distance; target = key; }
+        return best;
+    }
+    private boolean act(Mannequin body,WanderController nav,String s){state=s;nav.setWorkState(s);return true;}
+    private boolean clearLeaf(Mannequin body,WanderController nav,Backpack bag,Pos p){
+        if(!editable(p,nav)||!leaves(p.block())||!near(p,body.getEyeLocation(),false)||occupied(body,p))return false;
+        var drops=new ArrayList<>(p.block().getDrops());
+        // Keep real drops where possible. If the bag is full, leave them in the world.
+        if(!drops.isEmpty()&&!bag.addAll(drops))for(ItemStack drop:drops)p.w().dropItemNaturally(p.center(),drop);
+        p.block().setType(Material.AIR,true);body.swingMainHand();nav.penTerrainChanged();nextEdit=System.currentTimeMillis()+400;
+        return act(body,nav,"clearing leaves for temporary stairs");
+    }
+    private boolean place(Mannequin body,WanderController nav,Backpack bag,Pos p){
+        if(!editable(p,nav)||!p.block().getType().isAir()||!near(p,body.getEyeLocation(),true)||occupied(body,p))return false;
+        Material m=buildingMaterial(bag);
+        if(m==null){
+            if(makeBlocks(bag))return act(body,nav,"crafting temporary stair materials");
+            state="need recoverable stair blocks";return false;
         }
-        if (target == null) { interrupt(); return false; }
-        Location center = target.clone().add(0.5, 0.5, 0.5);
-        // Do not remove the support directly under Vitia.
-        if (target.getBlockY() == origin.getBlockY()-1 && target.getBlockX() == origin.getBlockX()
-                && target.getBlockZ() == origin.getBlockZ()) {
-            marked.remove(target); interrupt(); return false;
+        if(!bag.consumePlain(m,1))return false;
+        p.block().setType(m,false);supports.put(p,m);placed++;dirty=true;save();
+        body.swingMainHand();nav.penTerrainChanged();nextEdit=System.currentTimeMillis()+400;
+        return act(body,nav,"building temporary tree stairs");
+    }
+    private boolean dismantle(Mannequin body,WanderController nav,Backpack bag,Pos p){
+        Material m=supports.get(p);
+        if(m==null)return false;
+        if(!p.loaded())return false;
+        if(p.block().getType()!=m){supports.remove(p);dirty=true;save();return true;}
+        if(!near(p,body.getEyeLocation(),false)||occupied(body,p))return false;
+        // Never remove a support beneath a later foreign structure.
+        Pos above=p.add(0,1,0);
+        if(!above.loaded()||!above.block().getType().isAir())return false;
+        Material tool=m.name().contains("COBBLE")?CraftingBrain.bestTool(bag,"PICKAXE"):
+                m.name().endsWith("_PLANKS")?CraftingBrain.bestTool(bag,"AXE"):CraftingBrain.bestTool(bag,"SHOVEL");
+        if(m.name().contains("COBBLE")&&tool==null)return false;
+        var drops=new ArrayList<>(tool==null?p.block().getDrops():p.block().getDrops(bag.tool(tool)));
+        if(drops.isEmpty()||!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops)))return false;
+        p.block().setType(Material.AIR,true);supports.remove(p);reclaimed++;dirty=true;save();
+        body.swingMainHand();nav.penTerrainChanged();nextEdit=System.currentTimeMillis()+400;
+        return act(body,nav,"recovering temporary tree stairs");
+    }
+    private int highest(){
+        if(stair==null)return 0;
+        int n=0;
+        for(int i=1;i<=stair.rise;i++){
+            Pos p=stair.upper(i);if(!p.loaded()||!supports.containsKey(p)||p.block().getType()!=supports.get(p))break;n=i;
         }
-        if (!reachable(body, center, target)) {
-            interrupt();
-            if (wander.approachWood(body, center)) return true;
-            marked.remove(target);
-            if (deferred.size() >= 64) deferred.remove(deferred.keySet().iterator().next());
-            deferred.put(target, System.currentTimeMillis()+120_000);
-            retry = 10;
+        return n;
+    }
+    private int position(Mannequin body){
+        Pos p=Pos.of(body.getLocation());
+        for(int n=0;n<=stair.rise;n++)if(stair.stand(n).equals(p))return n;
+        return -1;
+    }
+    boolean leaveStair(Mannequin body,WanderController nav){
+        if(!onStair(body.getLocation()))return false;
+        int at=position(body);
+        if(at<=0)return false;
+        if(nav.treeStep(body,stair.stand(at-1).cell()))return act(body,nav,"descending temporary stairs for safety");
+        return false;
+    }
+    private boolean finishStair(Mannequin body,WanderController nav,Backpack bag){
+        if(stair==null)return false;
+        if(!stair.base.world.equals(body.getWorld().getUID()))return false;
+        if(!stair.base.loaded()){
+            if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"returning to temporary stairs");
             return false;
         }
-        if (!target.equals(working)) { working = target; progress = 0; }
-        Vector facing = center.toVector().subtract(body.getEyeLocation().toVector());
-        if (facing.lengthSquared() > 0.0001) {
-            Location look = origin.clone().setDirection(facing);
-            body.setRotation(look.getYaw(), look.getPitch());
+        if(System.currentTimeMillis()<nextEdit)return act(body,nav,"recovering temporary tree stairs");
+        int top=highest(),at=position(body);
+        if(at<0){
+            if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"returning to recover stairs");
+            return false;
         }
-        wander.setWorkState("gathering wood");
-        Material axe=CraftingBrain.bestTool(backpack,"AXE");
-        if(axe!=activeAxe){activeAxe=axe;progress=0;}
-        int duration=axe==null?35:axe==Material.WOODEN_AXE?20:axe==Material.STONE_AXE?15:10;
-        if(progress%6==0)body.swingMainHand();
-        if (++progress < duration) return true;
-        Block block = target.getBlock();
-        // Recheck identity and reach immediately before the single-block edit.
-        if (block.getType() != marked.get(target) || !reachable(body, center, target)) {
-            interrupt();
-            return true;
+        // Descend one cell below the last built support, then dismantle from there.
+        int last=0;
+        for(int i=1;i<=stair.rise;i++)if(supports.containsKey(stair.upper(i))||supports.containsKey(stair.lower(i)))last=i;
+        if(last==0){
+            stair=null;stairTarget=null;cleaning=false;dirty=true;save();
+            state=logs.isEmpty()?"tree work complete; stairs recovered":"continuing tree";return false;
         }
-        // Avoid removing a block that a living entity is standing on.
-        for (var entity : body.getNearbyEntities(5, 5, 5)) {
-            Location feet = entity.getLocation();
-            if (entity instanceof org.bukkit.entity.LivingEntity
-                    && feet.getBlockX() == block.getX()
-                    && feet.getBlockZ() == block.getZ()
-                    && feet.getY() >= block.getY() + 0.9
-                    && feet.getY() <= block.getY() + 1.2) {
-                interrupt(); retry = 30; return true;
-            }
+        int workAt=last-1;
+        if(at!=workAt){
+            int next=at+Integer.signum(workAt-at);
+            if(next>top||!nav.treeStep(body,stair.stand(next).cell())){state="temporary stair recovery route blocked";return false;}
+            return act(body,nav,"descending or approaching temporary stairs");
         }
-        ItemStack resource=new ItemStack(block.getType(),1);
-        boolean collected=axe==null?backpack.add(resource):backpack.useTool(axe,resource);
-        if (!collected) {
-            interrupt(); retry = 100;
-            wander.setWorkState("woodwork: backpack full or unavailable");
-            return true;
-        }
-        // Direct plugin edit of the selected resource; not a real player BlockBreakEvent.
-        block.setType(Material.AIR, false);body.swingMainHand();harvested++;
-        marked.remove(target);
-        interrupt();
-        wander.setWorkState("collected wood");
-        return true;
+        Pos up=stair.upper(last),lo=stair.lower(last);
+        boolean ok=supports.containsKey(up)?dismantle(body,nav,bag,up):supports.containsKey(lo)&&dismantle(body,nav,bag,lo);
+        if(ok)return true;
+        cleanupRetry=System.currentTimeMillis()+10000;
+        state="temporary stairs retained; need space, tool or clear work position";
+        return leaveStair(body,nav);
     }
-
-    private boolean reachable(Mannequin body, Location center, Location target) {
-        Location eye = body.getEyeLocation();
-        Vector delta = center.toVector().subtract(eye.toVector());
-        double distance = delta.length();
-        if (distance < 0.01 || distance > 2.8) return false;
-        World world = eye.getWorld();
-        int minX = Math.min(eye.getBlockX(), target.getBlockX()) >> 4;
-        int maxX = Math.max(eye.getBlockX(), target.getBlockX()) >> 4;
-        int minZ = Math.min(eye.getBlockZ(), target.getBlockZ()) >> 4;
-        int maxZ = Math.max(eye.getBlockZ(), target.getBlockZ()) >> 4;
-        for (int x = minX; x <= maxX; x++)
-            for (int z = minZ; z <= maxZ; z++)
-                if (!world.isChunkLoaded(x, z)) return false;
-        RayTraceResult hit = world.rayTraceBlocks(eye, delta.normalize(), distance,
-                FluidCollisionMode.NEVER, true);
-        return hit != null && hit.getHitBlock() != null
-                && hit.getHitBlock().getLocation().equals(target);
+    private boolean buildStair(Mannequin body,WanderController nav,Backpack bag){
+        if(stair==null)return false;
+        if(stairTarget!=null&&stairTarget.loaded()&&logs.containsKey(stairTarget)&&stairTarget.block().getType()!=logs.get(stairTarget)){logs.remove(stairTarget);dirty=true;save();}
+        if(stairTarget==null||!logs.containsKey(stairTarget)){cleaning=true;dirty=true;save();return finishStair(body,nav,bag);}
+        if(!stair.base.world.equals(body.getWorld().getUID()))return false;
+        if(!stair.base.loaded()){
+            if(nav.approachTree(body,stair.base.cell()))return true;
+            return false;
+        }
+        int top=highest(),at=position(body);
+        if(at<0){if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"walking to tree stairs");return false;}
+        if(System.currentTimeMillis()<nextEdit)return act(body,nav,"building temporary tree stairs");
+        // Finish reachable logs without ever removing the step supporting the body.
+        for(Pos p:new ArrayList<>(logs.keySet()))if(p.loaded()&&p.block().getType()==logs.get(p)&&near(p,body.getEyeLocation(),false)
+                &&!occupied(body,p)&&!isDeferred(p.block()))return cutLog(body,nav,bag,p);
+        if(at<top){if(nav.treeStep(body,stair.stand(at+1).cell()))return act(body,nav,"climbing temporary stairs");return false;}
+        if(top>=stair.rise){
+            Location eye=body.getEyeLocation();var delta=stairTarget.center().toVector().subtract(eye.toVector());
+            if(delta.lengthSquared()>.01&&delta.lengthSquared()<=9.61){
+                var hit=body.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+                if(hit!=null&&hit.getHitBlock()!=null&&leaves(hit.getHitBlock())&&clearLeaf(body,nav,bag,Pos.of(hit.getHitBlock().getLocation())))return true;
+            }
+            defer(stairTarget);cleaning=true;dirty=true;save();return finishStair(body,nav,bag);
+        }
+        int n=top+1;Pos stand=stair.stand(n),lo=stair.lower(n),up=stair.upper(n);
+        List<Pos> clear=List.of(stair.stand(top).add(0,2,0),lo,up,stand,stand.add(0,1,0),stand.add(0,2,0));
+        for(Pos p:clear)if(p.loaded()&&leaves(p.block())&&near(p,body.getEyeLocation(),false))return clearLeaf(body,nav,bag,p);
+        if(!lo.loaded()||!up.loaded()){cleaning=true;return false;}
+        if(!floor(lo.block())){
+            if(place(body,nav,bag,lo))return true;
+            defer(stairTarget);cleaning=true;dirty=true;save();return false;
+        }
+        if(up.block().getType().isAir()){
+            if(place(body,nav,bag,up))return true;
+            defer(stairTarget);cleaning=true;dirty=true;save();return false;
+        }
+        if(supports.containsKey(up)&&nav.treeStep(body,stand.cell()))return act(body,nav,"climbing temporary stairs");
+        defer(stairTarget);cleaning=true;dirty=true;save();return false;
+    }
+    boolean tick(Mannequin body,WanderController nav,Backpack bag){
+        if(!readable)return false;
+        deferred.values().removeIf(t->t<=System.currentTimeMillis());
+        if(retry>0){retry--;return false;}
+        if(stair!=null){
+            if(System.currentTimeMillis()<cleanupRetry)return leaveStair(body,nav);
+            boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
+            if(!ok&&stair!=null)retry=10;
+            return ok;
+        }
+        if(!supports.isEmpty()){state="temporary block journal needs original stair plan";return false;}
+        if(logs.isEmpty()){interrupt();return false;}
+        Location here=body.getLocation();
+        List<Pos> candidates=new ArrayList<>();
+        for(var it=logs.entrySet().iterator();it.hasNext();){
+            var en=it.next();Pos p=en.getKey();
+            if(!p.world.equals(here.getWorld().getUID()))continue;
+            if(p.loaded()&&p.block().getType()!=en.getValue()){it.remove();dirty=true;continue;}
+            if(!deferred.containsKey(p))candidates.add(p);
+        }
+        if(dirty)save();
+        if(logs.isEmpty()){started=false;trees++;state="tree complete";dirty=true;save();return false;}
+        candidates.sort(Comparator.comparingDouble(p->here.distanceSquared(p.center())));
+        if(working!=null&&candidates.remove(working))candidates.addFirst(working);
+        for(Pos p:candidates)if(p.loaded()&&near(p,body.getEyeLocation(),false)&&!occupied(body,p)){
+            if(cutLog(body,nav,bag,p))return true;
+            if(retry>0)return false;
+        }
+        // Look for a real standing cell next to the log, before making stairs.
+        for(Pos p:candidates.stream().limit(8).toList()){
+            if(!p.loaded()){
+                if(nav.approachTree(body,p.cell()))return act(body,nav,"returning to unfinished tree");
+                continue;
+            }
+            List<Location> stands=new ArrayList<>();
+            for(int[] d:SIDES)for(int r=1;r<=2;r++)for(int h=-2;h<=1;h++){
+                Pos q=p.add(d[0]*r,h,d[1]*r);
+                if(q.loaded()&&nav.canStand(q.cell())&&near(p,q.cell().add(0,1.62,0),false))stands.add(q.cell());
+            }
+            stands.sort(Comparator.comparingDouble(here::distanceSquared));
+            for(Location stand:stands)if(nav.approachTree(body,stand))return act(body,nav,"approaching unfinished tree");
+            Stair s=chooseStair(body,nav,p);
+            if(s!=null){
+                stair=s;stairTarget=p;cleaning=false;started=true;dirty=true;
+                if(!save()){stair=null;return false;}
+                return act(body,nav,"planned temporary tree stairs");
+            }
+            defer(p);
+        }
+        state="unfinished tree; retrying accessible logs";retry=20;return false;
+    }
+    private void readMap(List<String> rows,Map<Pos,Material> into,boolean support){
+        if(rows.size()>(support?MAX_RISE*2:LIMIT))throw new IllegalArgumentException("wood journal size");
+        for(String row:rows){
+            int cut=row.lastIndexOf(',');if(cut<0)throw new IllegalArgumentException("wood entry");
+            Pos p=Pos.parse(row.substring(0,cut));Material m=Material.valueOf(row.substring(cut+1));
+            if(support?!supportMaterial(m):!log(m))throw new IllegalArgumentException("wood material");
+            into.put(p,m);
+        }
+    }
+    private void load(){
+        if(!Files.exists(file))return;
+        try{
+            YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());if(y.getInt("format",-1)!=1)throw new IllegalArgumentException("wood format");
+            readMap(y.getStringList("logs"),logs,false);readMap(y.getStringList("supports"),supports,true);
+            String s=y.getString("stair");if(s!=null)stair=Stair.parse(s);
+            String t=y.getString("target");if(t!=null)stairTarget=Pos.parse(t);
+            if(!supports.isEmpty()&&stair==null)throw new IllegalArgumentException("missing stair plan");
+            if(stair!=null)for(Pos p:supports.keySet()){
+                boolean match=false;for(int n=1;n<=stair.rise;n++)if(p.equals(stair.upper(n))||p.equals(stair.lower(n)))match=true;
+                if(!match)throw new IllegalArgumentException("foreign support");
+            }
+            cleaning=y.getBoolean("cleaning");started=y.getBoolean("started");
+        }catch(Exception e){logs.clear();supports.clear();stair=null;readable=false;logger.warning("Cannot read wood journal; original preserved: "+e);}
+    }
+    boolean save(){
+        if(!readable)return false;if(!dirty)return true;
+        Path temp=null;
+        try{
+            YamlConfiguration y=new YamlConfiguration();y.set("format",1);y.set("cleaning",cleaning);y.set("started",started);
+            y.set("logs",logs.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
+            y.set("supports",supports.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
+            if(stair!=null)y.set("stair",stair.encode());if(stairTarget!=null)y.set("target",stairTarget.encode());
+            Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"wood-",".tmp");
+            Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;return true;
+        }catch(Exception e){logger.warning("Cannot save wood journal: "+e);return false;}
+        finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(Exception ignored){}}
     }
 }

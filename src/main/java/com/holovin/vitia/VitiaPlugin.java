@@ -62,13 +62,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private int ticketX, ticketZ;
     private int respawnWait;
     private boolean respawnDirty;
-    private final Woodwork woodwork = new Woodwork();
+    private Woodwork woodwork;
     private final CraftingBrain crafting = new CraftingBrain();
     private final Map<UUID, Long> droppedGifts = new HashMap<>();
 
     @Override
     public void onEnable() {
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
+        woodwork = new Woodwork(getDataFolder().toPath().resolve("woodwork.yml"),getLogger());
         lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
         savedLife = lifeStore.load();
         terrain = new TerrainMemory(getDataFolder().toPath().resolve("terrain.yml"), getLogger());
@@ -136,7 +137,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.26 — Staircase Mines");
+        getLogger().info("Vitia 1.2.27 — Whole Tree Harvesting");
     }
 
     @Override
@@ -149,6 +150,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (planner != null) planner.save();
         if (repair != null) repair.save();
         if (mine != null) mine.save();
+        if(woodwork!=null)woodwork.save();
         removeVitia();
     }
 
@@ -167,7 +169,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         perception = null;
         needs = null;
         droppedGifts.clear();
-        woodwork.clear();
+        if(woodwork!=null)woodwork.interrupt();
         island = null;
         foraging.reset();
         gear.reset();
@@ -446,7 +448,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
             if (action.equals("clearwood")) {
                 woodwork.clear();
-                sender.sendMessage("Woodwork queue cleared. Autonomous gathering may resume.");
+                sender.sendMessage("Tree task cancelled. Recorded temporary stairs will be dismantled.");
                 return true;
             }
             if (!(sender instanceof Player player) || !isActive()
@@ -456,10 +458,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
             Block block = player.getTargetBlockExact(5, FluidCollisionMode.NEVER);
             if (block == null || !woodwork.mark(block, wander)) {
-                sender.sendMessage("Aim at an unstripped log in Vitia's world. Queue capacity: 16.");
+                sender.sendMessage("Aim at an unstripped log in Vitia's world. A natural tree must be selected; finish the active tree first.");
                 return true;
             }
-            sender.sendMessage("Vitia: Log added to work queue. Total: " + woodwork.count());
+            sender.sendMessage("Vitia: Tree selected. Pending work: " + woodwork.count());
             return true;
         }
         if (action.equals("inventory") || action.equals("take")) {

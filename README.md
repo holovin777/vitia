@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.27 — Whole Tree Harvesting
+
+One selected natural-looking tree becomes a durable connected same-species log job, including diagonal branches, up to 384 logs within a bounded local envelope. Work no longer discards the remaining tree when building materials become available; finishing the active tree gets higher utility priority, while food, hostile threats and health can interrupt. When ordinary standing positions fail, plan a temporary reversible full-block staircase (up to 16 rises), consuming real dirt, cobble or planks, clearing nonpersistent leaves along the route, and walking up legal one-block steps. Recover the recorded supports from top to bottom after harvesting or cancellation, with actual tool wear and drops. Do not remove unrelated blocks or supports occupied by living entities. Journal woodwork.yml preserves pending logs, stair plan and exact placed block coordinates across restarts; world and inventory writes are not jointly crash-atomic. Natural-looking player-built logs cannot always be distinguished from trees; unloaded, overlapping, unusually tall or obstructed trees can require retries or another approach. Full backpack or missing tools may delay cleanup. /vitia wood reports remaining logs and temporary blocks; /vitia clearwood cancels logs but preserves cleanup. No forced tree collapse or teleporting to remote positions. Build and live verification required.
+
 ## v1.2.26 — Staircase Mines
 
 Migrate legacy horizontal mine records to format 2, ignoring the old permanent stopped flag. Preserve the actual tunnel and resume it where safe; after repeated unsafe faces or a completed gallery, retire the entrance and select another. New mines descend one block per horizontal step with three-block headroom, real stable support and a reversible walking route. Select natural surface sites incrementally, excavate soil with shovel/hand and rock/ores using the correct pickaxe tier, collect actual drops, light passages every three cells, permit two shallow steps before requiring light, and prepare sticks/charcoal via actual supplies and furnace. Return home after twelve cuts, low food/health, lighting shortage or near-full inventory; normal storage handles eligible excess resources. New mines are bounded by world depth and loaded terrain, old horizontal galleries by 64 cells. Not a complete branch-mining or cave exploration engine; mines do not traverse liquids, unsupported floors, or arbitrary obstructions. /vitia mine shows eligibility, depth and retries. Build and live verification required.
@@ -227,7 +231,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.26.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.27.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

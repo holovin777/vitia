@@ -127,7 +127,7 @@ final class IslandBuilder {
             cooldown = 20;
             return gather(here, wander, bag, woodwork);
         }
-        woodwork.clear();
+        // Keep the full tree job; building supplies no longer discard unfinished logs.
         // Keep the doorway open; from this interior position all planned blocks are in reach.
         if (here.distanceSquared(site) > 0.12) {
             state = "walking to build site";

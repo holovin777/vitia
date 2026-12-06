@@ -41,7 +41,7 @@ final class LifePlanner {
     void deferRest(){restRetry=100;}
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
-                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority){
+                         boolean queuedWood,boolean finishingTree,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority){
         if(restRetry>0)restRetry--;
         boolean night=time>=13000 && time<23000;
         phase=night?"night":"day";
@@ -69,7 +69,7 @@ final class LifePlanner {
             if(settled&&!shortage){
                 add(list,Goal.HUNT,food>14?72:40);add(list,Goal.RENEW,52);
             }
-            if(queuedWood)add(list,Goal.WOOD,90);
+            if(queuedWood)add(list,Goal.WOOD,finishingTree?132:90);
             if(!settled&&!shortage)add(list,Goal.MEMORY,36);
             if(night&&settled&&site&&restRetry==0&&food>=16&&!shortage)
                 add(list,Goal.REST,health<18?118:45);

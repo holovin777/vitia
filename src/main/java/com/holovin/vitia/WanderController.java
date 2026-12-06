@@ -410,7 +410,7 @@ final class WanderController {
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
-        trailBag=backpack;
+        trailBag=backpack;activeWoodwork=woodwork;
         resourceMemory=memory;
         shelterSite=island==null?null:island.site();workshopIsland=island;
         homeDoor=island==null?null:island.doorway();
@@ -481,6 +481,13 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        if(woodwork.onStair(current)){
+            long before=backpack.revision();
+            boolean unsafe=needs.health()<10||needs.food()<10||backpack.usedSlots()>=26;
+            if(unsafe?woodwork.leaveStair(entity,this):woodwork.tick(entity,this,backpack)){
+                planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
+            }
+        }
         // Complete a small terrain edit before probing a different objective.
         if(trailDestination!=null){
             boolean escaping=trapTrail;Cell intended=trailDestination;
@@ -601,7 +608,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0);
+                woodwork.count()>0,woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0);
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -1404,7 +1411,21 @@ final class WanderController {
     boolean annexReserved(Location p){return workshopIsland!=null&&workshopIsland.annexReserved(p);}
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
 
+    private Woodwork activeWoodwork;
+    private boolean treeApproach;
+    boolean approachTree(Mannequin body,Location target){
+        treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}
+    }
+    boolean treeStep(Mannequin body,Location target){
+        Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
+        if(moveCooldown>0)return true;
+        Cell from=Cell.of(here),to=Cell.of(target);
+        if(!centered(here,from))return center(body,from);
+        if(from.equals(to))return true;
+        clearRoute();return move(body,from,to,"walking on temporary tree stairs");
+    }
     private boolean protectedGround(Location p){
+        if(activeWoodwork!=null&&activeWoodwork.ownsSupport(p))return true;
         if(annexReserved(p))return true;
         if(pen!=null&&pen.protects(p,shelterSite))return true;
         if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
@@ -1883,7 +1904,7 @@ final class WanderController {
                 Cell next=route.removeFirst();if(move(entity,from,next,"following remembered path"))return true;
                 clearRoute();
             }
-            if(beginTrail(entity,target,wood)||buildSupport(entity,target,wood)){routeHistory.clear();return true;}
+            if(!treeApproach&&(beginTrail(entity,target,wood)||buildSupport(entity,target,wood))){routeHistory.clear();return true;}
             blockedCount++;rejectTarget(target,wood);state="route loop rejected";return false;
         }
         if (routeTarget == null || !routeTarget.equals(target) || routeWood != wood) clearRoute();
@@ -1895,7 +1916,7 @@ final class WanderController {
         }
         if(route.isEmpty())route.addAll(rememberedRoute(here,target));
         if (route.isEmpty()) {
-            if(beginTrail(entity,target,wood)||buildSupport(entity,target,wood))return true;
+            if(!treeApproach&&(beginTrail(entity,target,wood)||buildSupport(entity,target,wood)))return true;
             rejectTarget(target,wood);return false;
         }
         Cell next = route.removeFirst();
