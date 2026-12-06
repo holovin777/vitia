@@ -15,7 +15,7 @@ import java.util.logging.Logger;
 
 /** Utility AI: explicit needs, small learned preferences, and durable activity statistics. */
 final class LifePlanner {
-    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE }
+    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE, SUPPLY }
     record Candidate(Goal goal,double score) {}
     private static final long LIMIT=1_000_000_000_000L;
     private static final class Experience {
@@ -41,13 +41,15 @@ final class LifePlanner {
     void deferRest(){restRetry=100;}
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
-                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation){
+                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed){
         if(restRetry>0)restRetry--;
         boolean night=time>=13000 && time<23000;
         phase=night?"night":"day";
         boolean shortage=food<=16 && reserve<8;
         boolean urgent=food<=10;
         ArrayList<Candidate> list=new ArrayList<>(10);
+        if(needRod && food>0)add(list,Goal.SUPPLY,shortage?155:89);
+        else if(needBed && food>12 && reserve>=4 && !night)add(list,Goal.SUPPLY,68);
         if(shortage){
             add(list,Goal.FOOD,urgent?150:110);
             add(list,Goal.HUNT,food<=14?(urgent?145:105):35);
@@ -119,6 +121,7 @@ final class LifePlanner {
             for(Goal g:Goal.values()){
                 String key="goals."+g.name();
                 Experience e=experience.get(g);
+                if(g==Goal.SUPPLY&&!yaml.contains(key))continue; // migrate v1.0.x experience
                 e.probes=number(yaml,key+".probes");
                 e.activeTicks=number(yaml,key+".activeTicks");
                 e.changes=number(yaml,key+".changes");

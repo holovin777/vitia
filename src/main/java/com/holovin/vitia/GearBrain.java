@@ -1,0 +1,195 @@
+package com.holovin.vitia;
+
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.entity.*;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.inventory.ItemStack;
+import java.util.Map;
+import java.util.EnumMap;
+import java.util.UUID;
+
+/** Acquire actual resources for tools and bedding; no synthetic mob drops. */
+final class GearBrain {
+    private static final Material[] LOGS={Material.OAK_LOG,Material.SPRUCE_LOG,Material.BIRCH_LOG,Material.JUNGLE_LOG,
+            Material.ACACIA_LOG,Material.DARK_OAK_LOG,Material.MANGROVE_LOG,Material.CHERRY_LOG,Material.PALE_OAK_LOG};
+    private static final Material[] PLANKS={Material.OAK_PLANKS,Material.SPRUCE_PLANKS,Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,
+            Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,Material.MANGROVE_PLANKS,Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS};
+    private LivingEntity target;
+    private UUID attacking;
+    private int retry,hitDelay,timeout;
+    private String state="idle";
+
+    String describe(){return "Gear: "+state;}
+    void interrupt(){target=null;attacking=null;timeout=0;}
+    void reset(){interrupt();retry=0;hitDelay=0;state="idle";}
+
+    boolean hasBed(Backpack bag){
+        for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
+            if(bag.has(Material.valueOf(color.name()+"_BED")))return true;
+        return false;
+    }
+
+    boolean wants(Backpack bag,boolean settled){
+        return !bag.has(Material.FISHING_ROD)||(settled&&!hasBed(bag));
+    }
+
+    // Only spiders are eligible for the deliberate resource-combat exception.
+    boolean spiderThreat(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
+        if(bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)>=2||needs.health()<12)return false;
+        Spider spider=null;double best=25;
+        for(var e:body.getNearbyEntities(5,4,5)){
+            if(e instanceof Monster && !(e instanceof Spider) && e.isValid() && !e.isDead()
+                    && e.getLocation().distanceSquared(body.getLocation())<25)return false;
+            if(e instanceof Spider s && s.isValid()&&!s.isDead()){
+                double d=s.getLocation().distanceSquared(body.getLocation());
+                if(d<best){best=d;spider=s;}
+            }
+        }
+        if(spider==null)return false;
+        if(!spider.equals(target)){target=spider;timeout=100;}
+        return fight(body,nav,bag,spider);
+    }
+
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled){
+        if(retry>0){retry--;return false;}
+        if(!bag.has(Material.FISHING_ROD)){
+            if(bag.count(Material.STRING)>=2){
+                if(bag.count(Material.STICK)<3)
+                    return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
+                return craft(nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
+            }
+            if(target instanceof Spider s && valid(body,s))return fight(body,nav,bag,s);
+            target=null;
+            for(var e:body.getNearbyEntities(9,5,9))if(e instanceof Spider s&&valid(body,s)){
+                target=s;timeout=100;return fight(body,nav,bag,s);
+            }
+            state="searching for spiders for string";retry=25;return false;
+        }
+        if(!settled||hasBed(bag)){interrupt();state="equipment ready";return false;}
+        Material wool=null;
+        int most=0;
+        for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values()){
+            Material m=Material.valueOf(color.name()+"_WOOL");
+            int n=bag.count(m);
+            if(n>most){most=n;wool=m;}
+        }
+        if(most>=3){
+            Material bed=Material.valueOf(wool.name().replace("_WOOL","_BED"));
+            return recipe(body,nav,bag,woodwork,3,Map.of(wool,3),bed,1);
+        }
+        if(!bag.has(Material.SHEARS)&&bag.count(Material.IRON_INGOT)>=2)
+            return craft(nav,bag,Map.of(Material.IRON_INGOT,2),Material.SHEARS,1);
+        boolean shear=bag.has(Material.SHEARS);
+        if(!(target instanceof Sheep s)||!eligible(body,s,shear,wool)){
+            target=null;
+            double best=144;
+            for(var e:body.getNearbyEntities(12,5,12))if(e instanceof Sheep sheep&&eligible(body,sheep,shear,wool)){
+                double d=body.getLocation().distanceSquared(sheep.getLocation());
+                if(d<best){best=d;target=sheep;}
+            }
+            timeout=150;
+        }
+        if(!(target instanceof Sheep sheep)){state="searching for wool";retry=30;return false;}
+        if(!shear)return fight(body,nav,bag,sheep);
+        if(--timeout<=0){abandon();return false;}
+        if(!near(body,sheep))return approach(body,nav,sheep,"walking to sheep");
+        Material result=Material.valueOf(sheep.getColor().name()+"_WOOL");
+        if(!sheep.isSheared()&&bag.useTool(Material.SHEARS,new ItemStack(result,1))){
+            sheep.setSheared(true);
+            state="sheared sheep";nav.setWorkState(state);interrupt();retry=20;return true;
+        }
+        abandon();return false;
+    }
+
+    private boolean eligible(Mannequin body,Sheep sheep,boolean shear,Material wool){
+        return valid(body,sheep)&&sheep.isAdult()&&!sheep.isSheared()
+                && (wool==null||wool.name().equals(sheep.getColor().name()+"_WOOL"))
+                && (shear||adultsNear(sheep)>=3);
+    }
+
+    private long adultsNear(Sheep sheep){
+        return 1+sheep.getNearbyEntities(12,6,12).stream()
+                .filter(e->e instanceof Sheep s&&s.isAdult()&&s.isValid()&&!s.isDead()).count();
+    }
+
+    private boolean fight(Mannequin body,WanderController nav,Backpack bag,LivingEntity prey){
+        if(!valid(body,prey)||--timeout<=0||(prey instanceof Sheep sheep&&adultsNear(sheep)<3)){
+            abandon();return false;
+        }
+        if(!near(body,prey))return approach(body,nav,prey,"tracking "+prey.getType().name());
+        var delta=prey.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>.001){
+            Location look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());
+        }
+        state=prey instanceof Spider?"fighting spider for string":"hunting sheep for wool";
+        nav.setWorkState(state);
+        if(hitDelay>0){hitDelay--;return true;}
+        attacking=prey.getUniqueId();
+        try{prey.damage(3.0,body);}finally{attacking=null;}
+        hitDelay=12;
+        if(prey.isDead()||!prey.isValid()){interrupt();retry=15;}
+        return true;
+    }
+
+    void collectDeath(EntityDeathEvent event,Backpack bag){
+        if(attacking==null||!attacking.equals(event.getEntity().getUniqueId()))return;
+        var it=event.getDrops().iterator();
+        while(it.hasNext()){var drop=it.next();if(bag.add(drop))it.remove();}
+    }
+
+    private static boolean valid(Mannequin body,LivingEntity e){
+        return e.isValid()&&!e.isDead()&&e.getWorld().equals(body.getWorld())
+                &&e.getLocation().distanceSquared(body.getLocation())<=18*18;
+    }
+    private static boolean near(Mannequin body,LivingEntity e){
+        return body.getLocation().distanceSquared(e.getLocation())<=6.25&&body.hasLineOfSight(e);
+    }
+    private boolean approach(Mannequin body,WanderController nav,LivingEntity e,String action){
+        Location here=body.getLocation(),p=e.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
+            Location q=new Location(here.getWorld(),p.getBlockX()+d[0]+.5,p.getBlockY()+h,p.getBlockZ()+d[1]+.5);
+            if(!nav.canStand(q)||q.distanceSquared(p)>6.25)continue;
+            double dist=here.distanceSquared(q);if(dist<score){score=dist;best=q;}
+        }
+        state=action;
+        if(best!=null&&nav.approach(body,best)){nav.setWorkState(state);return true;}
+        abandon();return false;
+    }
+    private void abandon(){interrupt();retry=20;state="resource target inaccessible";}
+
+    private boolean recipe(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,int n,
+                           Map<Material,Integer> extras,Material output,int amount){
+        Map<Material,Integer> in=new EnumMap<>(Material.class);in.putAll(extras);
+        for(Material p:PLANKS){
+            int take=Math.min(n,bag.count(p));if(take>0)in.put(p,take);n-=take;if(n==0)break;
+        }
+        if(n==0)return craft(nav,bag,in,output,amount);
+        for(int j=0;j<LOGS.length;j++)if(bag.count(LOGS[j])>0)
+            return craft(nav,bag,Map.of(LOGS[j],1),PLANKS[j],4);
+        if(woodwork.count()==0){
+            Location here=body.getLocation();var w=here.getWorld();
+            org.bukkit.block.Block best=null;double dist=Double.POSITIVE_INFINITY;
+            for(int dx=-6;dx<=6;dx++)for(int dz=-6;dz<=6;dz++){
+                int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+                if(!w.isChunkLoaded(x>>4,z>>4))continue;
+                for(int h=0;h<=3;h++){
+                    int y=here.getBlockY()+h;if(y>=w.getMaxHeight())continue;
+                    var block=w.getBlockAt(x,y,z);
+                    boolean log=false;for(Material m:LOGS)if(block.getType()==m){log=true;break;}
+                    if(!log||woodwork.isDeferred(block))continue;
+                    double d=here.distanceSquared(block.getLocation().add(.5,.5,.5));
+                    if(d<dist){dist=d;best=block;}
+                }
+            }
+            if(best!=null)woodwork.mark(best,nav);
+        }
+        if(woodwork.tick(body,nav,bag))return true;
+        retry=20;state="searching for tool wood";return false;
+    }
+    private boolean craft(WanderController nav,Backpack bag,Map<Material,Integer> in,Material out,int n){
+        boolean ok=bag.craft(in,new ItemStack(out,n));
+        state=ok?"crafted "+out.name():"recipe unavailable";nav.setWorkState(state);retry=ok?8:30;
+        return ok;
+    }
+}

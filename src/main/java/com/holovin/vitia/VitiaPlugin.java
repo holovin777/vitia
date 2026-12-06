@@ -42,6 +42,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private LifeStore.State savedLife;
     private IslandBuilder island;
     private final ForagingBrain foraging = new ForagingBrain();
+    private final GearBrain gear = new GearBrain();
     private final FarmingBrain farming = new FarmingBrain();
     private final CookingBrain cooking = new CookingBrain();
     private final LivestockBrain livestock = new LivestockBrain();
@@ -62,7 +63,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && wander != null) {
-                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner);
+                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear);
+                if(vitia.getEquipment()!=null){
+                    ItemStack rod=wander.state().equals("fishing with rod")?backpack.tool(org.bukkit.Material.FISHING_ROD):null;
+                    ItemStack held=vitia.getEquipment().getItemInMainHand();
+                    if(rod!=null&&!rod.equals(held))vitia.getEquipment().setItemInMainHand(rod);
+                    else if(rod==null&&held.getType()==org.bukkit.Material.FISHING_ROD)vitia.getEquipment().setItemInMainHand(null);
+                }
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
@@ -75,7 +82,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
@@ -99,7 +106,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.0.4 — Doors and Home Access");
+        getLogger().info("Vitia 1.0.5 — Resource-backed Tools");
     }
 
     @Override
@@ -125,6 +132,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         woodwork.clear();
         island = null;
         foraging.reset();
+        gear.reset();
         farming.reset();
         cooking.reset();
         livestock.reset();
@@ -274,6 +282,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         if (action.equals("farm")) {
             sender.sendMessage(isActive() ? farming.describe() : "Vitia is not loaded.");
+            return true;
+        }
+        if (action.equals("gear")) {
+            sender.sendMessage(isActive()?gear.describe()+" | Rod: "+backpack.has(org.bukkit.Material.FISHING_ROD)+" | Bed: "+gear.hasBed(backpack):"Vitia is not loaded.");
             return true;
         }
         if (action.equals("food")) {
@@ -477,7 +489,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onAnimalDeath(EntityDeathEvent event) {
-        if (isActive()) livestock.collectDeath(event, backpack);
+        if (isActive()) {
+            livestock.collectDeath(event, backpack);
+            gear.collectDeath(event, backpack);
+        }
     }
 
     private boolean canGive(Player player) {

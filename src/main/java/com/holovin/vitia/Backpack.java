@@ -122,6 +122,26 @@ final class Backpack {
         return items.stream().anyMatch(stack -> stack.getType() == material);
     }
 
+    ItemStack tool(Material type) {
+        for(ItemStack item:items)if(item.getType()==type)return item.clone();
+        return null;
+    }
+
+    // Damage one tool and credit the resource in one inventory commit.
+    boolean useTool(Material type,ItemStack output) {
+        if(!available)return false;
+        List<ItemStack> next=copy();
+        for(int j=0;j<next.size();j++){
+            ItemStack tool=next.get(j);
+            if(tool.getType()!=type||!(tool.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable meta))continue;
+            int damage=meta.getDamage()+1;
+            if(damage>=type.getMaxDurability())next.remove(j);
+            else {meta.setDamage(damage);tool.setItemMeta(meta);}
+            return insert(next,output)&&commit(next);
+        }
+        return false;
+    }
+
     boolean craft(Map<Material, Integer> ingredients, ItemStack output) {
         if (!available || ingredients.isEmpty() || output.getAmount() <= 0) return false;
         List<ItemStack> next = copy();

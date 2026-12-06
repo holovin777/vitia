@@ -62,7 +62,7 @@ final class WanderController {
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
-              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner) {
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear) {
         if (paused) return;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -72,6 +72,12 @@ final class WanderController {
 
         Location threat = perception == null ? null : perception.threatPosition();
         if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
+            if(gear.spiderThreat(entity,this,backpack,needs)){
+                interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+                planner.observe(LifePlanner.Goal.SUPPLY,true,0);
+                stepsRemaining=0;return;
+            }
+            gear.interrupt();
             woodwork.interrupt();
             foraging.interrupt();
             farming.interrupt();
@@ -94,7 +100,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack));
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && !gear.hasBed(backpack));
         boolean foodNeeded=needs.food()<=16 && reserve<8;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -102,6 +108,7 @@ final class WanderController {
             LifePlanner.Goal goal=candidate.goal();
             long before=backpack.revision();
             boolean handled=switch(goal){
+                case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
                 case HUNT -> livestock.tick(entity,this,backpack,needs,settled);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
@@ -116,12 +123,12 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
-                if(previous!=goal)interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory);
+                if(previous!=goal)interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 stepsRemaining=0;
                 return;
             }
         }
-        interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory);
+        interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
@@ -157,14 +164,15 @@ final class WanderController {
 
     private void interruptOtherJobs(LifePlanner.Goal goal,Woodwork woodwork,ForagingBrain foraging,
                                     FarmingBrain farming,CookingBrain cooking,LivestockBrain livestock,
-                                    RenewalBrain renewal,WorldMemory memory){
+                                    RenewalBrain renewal,WorldMemory memory,GearBrain gear){
+        if(goal!=LifePlanner.Goal.SUPPLY)gear.interrupt();
         if(goal!=LifePlanner.Goal.FOOD)foraging.interrupt();
         if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
         if(goal!=LifePlanner.Goal.COOK)cooking.interrupt();
         if(goal!=LifePlanner.Goal.HUNT)livestock.interrupt();
         if(goal!=LifePlanner.Goal.RENEW)renewal.interrupt();
         if(goal!=LifePlanner.Goal.MEMORY)memory.interrupt();
-        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK)
+        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY)
             woodwork.interrupt();
     }
 

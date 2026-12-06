@@ -42,9 +42,9 @@ final class ForagingBrain {
         }
         if (retry>0) { retry--; return false; }
         Location here=body.getLocation();
-        if (source==null || !valid(source,kind) || !wander.canStand(stand)) {
+        if (source==null || !valid(source,kind) || (kind==Material.WATER&&!bag.has(Material.FISHING_ROD)) || !wander.canStand(stand)) {
             source=null; stand=null; progress=0;
-            if (!find(here,wander)) {
+            if (!find(here,wander,bag.has(Material.FISHING_ROD))) {
                 state="searching for food"; retry=20; return false;
             }
         }
@@ -60,7 +60,7 @@ final class ForagingBrain {
             Location look=here.clone().setDirection(facing);
             body.setRotation(look.getYaw(),look.getPitch());
         }
-        state=kind==Material.WATER?"catching fish":"harvesting food";
+        state=kind==Material.WATER?"fishing with rod":"harvesting food";
         wander.setWorkState(state);
         if (++progress < (kind==Material.WATER?FISH_TICKS:10)) return true;
         if (!valid(source,kind)) { postpone(); return false; }
@@ -74,7 +74,7 @@ final class ForagingBrain {
             result=kind==Material.CARROTS?Material.CARROT:Material.SWEET_BERRIES;
             amount=2;
         }
-        if (!bag.add(new ItemStack(result,amount))) {
+        if (!(kind==Material.WATER ? bag.useTool(Material.FISHING_ROD,new ItemStack(result,amount)) : bag.add(new ItemStack(result,amount)))) {
             state="food storage unavailable"; postpone(); return false;
         }
         if (kind!=Material.WATER && block.getBlockData() instanceof Ageable age) {
@@ -93,7 +93,7 @@ final class ForagingBrain {
         source=null; stand=null; progress=0; retry=15;
     }
 
-    private boolean find(Location here,WanderController wander) {
+    private boolean find(Location here,WanderController wander,boolean rod) {
         World w=here.getWorld();
         double best=Double.POSITIVE_INFINITY;
         // Prefer edible crops to slower fishing, while avoiding a recently failed target.
@@ -105,7 +105,7 @@ final class ForagingBrain {
                 if(y<=w.getMinHeight() || y+1>=w.getMaxHeight()) continue;
                 Block block=w.getBlockAt(x,y,z);
                 Material m=block.getType();
-                if(m!=Material.SWEET_BERRY_BUSH && m!=Material.CARROTS && m!=Material.WATER) continue;
+                if(m!=Material.SWEET_BERRY_BUSH && m!=Material.CARROTS && !(m==Material.WATER&&rod)) continue;
                 Location candidate=block.getLocation();
                 if(candidate.equals(deferred) || !valid(candidate,m)) continue;
                 double lower=here.distanceSquared(candidate.clone().add(.5,.5,.5))+(m==Material.WATER?16:0);
