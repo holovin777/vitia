@@ -21,7 +21,7 @@ final class GearBrain {
     private Location webTarget,webStand;
     private int webWork;
     private long webProbe;
-    private int websCollected;
+    private int websCollected,looseWoodCollected,bambooSticks;
     boolean rodReady(Backpack bag){return !bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)>=2&&bag.count(Material.STICK)>=3;}
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;
@@ -35,7 +35,7 @@ final class GearBrain {
     private String defenseState="no attack recorded";
     private String state="idle";
 
-    String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected;}
+    String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
             " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters;}
     void recordAttempt(Player player){
@@ -87,7 +87,7 @@ final class GearBrain {
     }
     void retreat(){defenseState="retreating from threat";}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){interrupt();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){interrupt();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -119,6 +119,9 @@ final class GearBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled,SurvivalNeeds needs){
         if(rodReady(bag))return craft(nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
         if(retry>0){retry--;return false;}
+        if(!bag.has(Material.FISHING_ROD)&&bag.count(Material.STICK)<3&&bag.count(Material.BAMBOO)<6&&needs.food()>6){
+            if(seekLooseWood(body,nav,bag))return true;
+        }
         // Make basic protection early, but never block critical food seeking for it.
         if(sword(bag)==null && needs.food()>10 && (bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)<2)){
             int planks=IslandBuilder.plankCount(bag);
@@ -188,6 +191,46 @@ final class GearBrain {
             state="sheared sheep";nav.setWorkState(state);interrupt();retry=20;return true;
         }
         abandon();return false;
+    }
+
+    // Only naturally dropped bamboo and sticks, not player-thrown or
+    // owner-reserved items. A successful backpack commit precedes removal.
+    private static boolean looseWood(org.bukkit.entity.Item item){
+        if(!item.isValid()||item.isDead()||item.getPickupDelay()>0||
+                item.getOwner()!=null||item.getThrower()!=null)return false;
+        Material m=item.getItemStack().getType();
+        return m==Material.BAMBOO||m==Material.STICK;
+    }
+    boolean collectLooseWood(Mannequin body,Backpack bag,Location site){
+        if(site==null||!site.getWorld().equals(body.getWorld())||
+                site.distanceSquared(body.getLocation())>24*24)return false;
+        if(bag.count(Material.BAMBOO)>=32&&bag.count(Material.STICK)>=16)return false;
+        for(var e:body.getNearbyEntities(2,2,2)){
+            if(!(e instanceof org.bukkit.entity.Item item)||!looseWood(item)||
+                    body.getLocation().distanceSquared(item.getLocation())>4||!body.hasLineOfSight(item))continue;
+            Material m=item.getItemStack().getType();
+            if(bag.count(m)>=(m==Material.BAMBOO?32:16))continue;
+            if(bag.add(item.getItemStack())){
+                looseWoodCollected+=item.getItemStack().getAmount();item.remove();return true;
+            }
+        }
+        return false;
+    }
+    private boolean seekLooseWood(Mannequin body,WanderController nav,Backpack bag){
+        Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
+        for(var e:body.getNearbyEntities(6,3,6)){
+            if(!(e instanceof org.bukkit.entity.Item item)||!looseWood(item)||!body.hasLineOfSight(item))continue;
+            Location p=item.getLocation();
+            if(here.distanceSquared(p)<=4)continue; // periodic nearby pickup handles it
+            for(int[] d:new int[][]{{0,0},{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
+                Location q=new Location(here.getWorld(),p.getBlockX()+d[0]+.5,p.getBlockY()+h,p.getBlockZ()+d[1]+.5);
+                double dist=here.distanceSquared(q);
+                if(dist>=score||q.distanceSquared(p)>2.25||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
+                best=q;score=dist;
+            }
+        }
+        if(best!=null&&nav.approach(body,best)){state="collecting fallen bamboo or sticks";nav.setWorkState(state);return true;}
+        return false;
     }
 
     private boolean spiderDeferred(Spider spider){
@@ -404,6 +447,12 @@ final class GearBrain {
 
     private boolean recipe(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,int n,
                            Map<Material,Integer> extras,Material output,int amount){
+        if(output==Material.STICK&&extras.isEmpty()&&bag.count(Material.BAMBOO)>=2){
+            int sticks=Math.min(amount,bag.count(Material.BAMBOO)/2);
+            boolean ok=craft(nav,bag,Map.of(Material.BAMBOO,sticks*2),Material.STICK,sticks);
+            if(ok)bambooSticks+=sticks;
+            return ok;
+        }
         Map<Material,Integer> in=new EnumMap<>(Material.class);in.putAll(extras);
         for(Material p:PLANKS){
             int take=Math.min(n,bag.count(p));if(take>0)in.put(p,take);n-=take;if(n==0)break;

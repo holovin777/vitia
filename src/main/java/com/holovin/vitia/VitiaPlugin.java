@@ -103,7 +103,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 String state = wander.state();
                 needs.syncHealth(vitia.getHealth());
                 boolean working=state.startsWith("mining ")||state.startsWith("harvesting ")
-                        ||state.startsWith("building ")||state.equals("clearing path")||state.equals("gathering wood")
+                        ||state.startsWith("building ")||state.startsWith("landscaping:")||state.equals("clearing path")||state.equals("gathering wood")
                         ||state.startsWith("hunting ")||state.startsWith("defending ")||state.startsWith("fighting ");
                 needs.tick(wander.consumeTravelEffort(),working);
                 if (needs.shouldEat()) {
@@ -115,6 +115,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
                 collectGifts();
+                if(!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
         }, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
@@ -134,7 +135,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.13 — Sustainable Supplies");
+        getLogger().info("Vitia 1.2.14 — Island Landscaping");
     }
 
     @Override
@@ -496,6 +497,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (action.equals("repair")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             sender.sendMessage(repair.describe());return true;
+        }
+        if (action.equals("landscape")) {
+            if(!sender.hasPermission("vitia.manage"))return true;
+            if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
+            sender.sendMessage(wander.landscapeDescription());
+            sender.sendMessage(gear.describe()+" | Bamboo: "+backpack.count(Material.BAMBOO)+" | Sticks: "+backpack.count(Material.STICK));return true;
         }
         if (action.equals("nav")) {
             if(!sender.hasPermission("vitia.manage"))return true;

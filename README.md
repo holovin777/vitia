@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.14 — Island Landscaping
+
+Adds a LANDSCAPE utility goal after a shelter exists, in daylight, with hunger >=14 and health >=12. Food and danger take precedence; if ordinary food work is unavailable, landscaping may be attempted before exploration. Grading works at the shelter floor height, five to ten blocks from its anchor, extending an existing level area with at least two neighboring flat cells: remove raised natural soil/sand/gravel or obstructing bamboo/grass/fern/vines, and fill shallow dry holes using backpack dirt or coarse dirt (reserve four dirt for crops). Work uses a reachable dry stand with an independent exit, line of sight, loaded chunks, supported floor, collision and conservative neighbor checks. Uses the same six-edits-per-600-controller-call budget as passage cutting. Preserves farmland, crops, the shelter core, existing artificial structures and water; does not yet flatten arbitrary cliffs, drain water, or redesign the whole island. The server loot of directly cleared blocks is stored before removal. Nearby natural bamboo/stick item entities (no owner/thrower) can be collected once per second near home, with bounded inventory stock targets; the supply goal can approach visible drops within six blocks. The actual bamboo recipe uses two bamboo per stick. Player-thrown/reserved items are excluded using entity metadata, which is not a full ownership system. No free resources; dropped items can despawn or be inaccessible. /vitia landscape shows edits, pickup and bamboo stick counts (session statistics). Existing world edits persist normally. No joint world/inventory crash transaction. Compile and runtime verification required.
+
 ## v1.2.13 — Sustainable Supplies
 
 Raises the garden target from eight wheat plants (eight per species) to 24 total plants, with wheat allowed to occupy all available slots and carrots/berries still capped at eight each. New planting remains resource-backed and disabled during urgent hunger. The existing row layout extends to nine blocks around the shelter. Existing crops are preserved; a read-only census of loaded garden columns runs at most once per ten seconds independently of the active goal (ordinary job selection also refreshes it). /vitia farm reports total/target, last census age, loaded columns and ripe crops. Seed gathering now targets six seeds while the garden is below capacity. A ready fishing rod recipe takes priority over speculative food search and unrelated sword crafting, except an urgent available harvest. With a sword and adequate health, the equipment controller can seek actual nearby cobwebs, check reach and occupancy, and use the server's real string drop with a durability cost; otherwise it selects a nearby spider and temporarily defers failed spider targets and failed work positions. No synthetic strings, free seeds, forced crop growth, new chunk generation, or guaranteed rod. Crop census is reconstructed from real world blocks, not a second persistent map. No specific guarantee that new plants or cobwebs exist in accessible territory. Build and live verification required.
@@ -175,7 +179,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.13.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.14.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

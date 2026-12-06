@@ -190,6 +190,13 @@ final class WanderController {
     private Material trailKind,trailTool;
     private int trailProgress,clearedBlocks,trailPassages,trailBudget;
     private long trailWindow,trailRetry;
+    private record LandscapeJob(Location block,Location stand,Material expected,Material fill,double score){}
+    private LandscapeJob landscapeJob;
+    private long nextLandscape;
+    private int landscapeWork,landCuts,landFills,landPlants;
+    private String landscapeState="idle";
+    String landscapeDescription(){return "Landscape: "+landscapeState+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
+    private void interruptLandscape(){landscapeJob=null;landscapeWork=0;}
     private long nextSupport;
     private int stepsBuilt,gapsBridged;
     private long nextPaving;
@@ -326,7 +333,7 @@ final class WanderController {
 
     void setPaused(boolean paused) {
         this.paused = paused;
-        dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
+        interruptLandscape();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
     }
 
@@ -376,7 +383,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            dropFocus();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
+            dropFocus();interruptLandscape();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -553,6 +560,7 @@ final class WanderController {
                 case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
                 case REST -> restAtHome(entity,shelter,planner);
                 case REPAIR -> repair!=null&&repair.tick(entity,this,backpack,shelter==null?home:shelter);
+                case LANDSCAPE -> landscape(entity,shelter,backpack);
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);
@@ -671,6 +679,155 @@ final class WanderController {
         exploreWaits++;nextExploreProbe=clock+30;
         decision=foodNeeded?"no reachable fresh survey region; retrying":"no new reachable ground; retrying after pause";
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
+    }
+
+    private static boolean landscapeSoil(Material m){
+        return switch(m){
+            case GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,SAND,RED_SAND,GRAVEL -> true;
+            default -> false;
+        };
+    }
+    private static boolean landscapePlant(Material m){
+        return m==Material.BAMBOO||m==Material.BAMBOO_SAPLING||m==Material.SHORT_GRASS
+                ||m==Material.FERN||m==Material.VINE;
+    }
+    private static boolean landscapeGround(Material m){
+        return landscapeSoil(m)||m==Material.STONE||m==Material.SANDSTONE
+                ||m==Material.COBBLESTONE||m==Material.ANDESITE||m==Material.DIORITE
+                ||m==Material.GRANITE;
+    }
+    private Material landscapingFill(Backpack bag){
+        // Keep four dirt blocks available to the crop controller.
+        if(bag.count(Material.DIRT)>4)return Material.DIRT;
+        if(bag.count(Material.COARSE_DIRT)>0)return Material.COARSE_DIRT;
+        return null;
+    }
+    private boolean landscapeValid(Block block,Location site,Material expected,Material fill){
+        World w=block.getWorld();int x=block.getX(),y=block.getY(),z=block.getZ();
+        int radius=Math.max(Math.abs(x-site.getBlockX()),Math.abs(z-site.getBlockZ()));
+        int level=site.getBlockY();
+        if(!site.getWorld().equals(w)||radius<5||radius>10||protectedGround(block.getLocation())
+                ||!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5))
+                ||y-2<w.getMinHeight()||y+2>=w.getMaxHeight()
+                ||!w.isChunkLoaded(x>>4,z>>4)||block.getType()!=expected)return false;
+        boolean planting=landscapePlant(expected);
+        if(fill!=null){
+            if(y!=level-1||!expected.isAir()||!landscapeGround(w.getBlockAt(x,y-1,z).getType())
+                    ||!solidFooting(w.getBlockAt(x,y-1,z)))return false;
+        }else if(!planting){
+            if(y!=level||!landscapeSoil(expected)||!landscapeGround(w.getBlockAt(x,y-1,z).getType())
+                    ||!solidFooting(w.getBlockAt(x,y-1,z))||!safeEdit(block))return false;
+        }else if(y!=level||!landscapeGround(w.getBlockAt(x,y-1,z).getType())
+                ||!solidFooting(w.getBlockAt(x,y-1,z)))return false;
+        // Never remove the foundation of an existing block, crop or structure.
+        Material above=w.getBlockAt(x,y+1,z).getType();
+        if(!above.isAir()&&!(expected==Material.BAMBOO&&above==Material.BAMBOO))return false;
+        if(!planting&&!w.getBlockAt(x,y+2,z).getType().isAir())return false;
+        int flat=0;
+        for(int[] d:DIRECTIONS){
+            int a=x+d[0],c=z+d[1];
+            if(!w.isChunkLoaded(a>>4,c>>4))return false;
+            for(int h=level-1;h<=level+1;h++){
+                Block near=w.getBlockAt(a,h,c);
+                Material m=near.getType();
+                // No flooding, damage to cultivated soil, or cutting beside
+                // constructed walls, fences, or other unsupported blocks.
+                if(hazardous(near)||m==Material.FARMLAND||m==Material.WHEAT||m==Material.CARROTS
+                        ||(near.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()))return false;
+                if(!m.isAir()&&!landscapeGround(m)&&!landscapePlant(m))return false;
+            }
+            if(landscapeGround(w.getBlockAt(a,level-1,c).getType())&&
+                    canStand(new Location(w,a+.5,level,c+.5)))flat++;
+        }
+        // Each edit grows an existing level area rather than excavating a
+        // new hole in isolation. Keep lower/upper terrain outside the plan.
+        return flat>=2;
+    }
+    private boolean landscapeVisible(Location eye,Block block,boolean fill){
+        World w=eye.getWorld();
+        if(!w.equals(block.getWorld()))return false;
+        Vector delta=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        for(int x=Math.min(eye.getBlockX(),block.getX())>>4;x<=Math.max(eye.getBlockX(),block.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),block.getZ())>>4;z<=Math.max(eye.getBlockZ(),block.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||!fill&&hit.getHitBlock()!=null&&hit.getHitBlock().equals(block);
+    }
+    private boolean landscape(Mannequin body,Location site,Backpack bag){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(site==null||!site.getWorld().equals(w)||here.distanceSquared(site)>24*24)return false;
+        if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}
+        if(trailBudget>=6){landscapeState="shared terrain budget reached";interruptLandscape();return false;}
+        if(landscapeJob==null){
+            if(clock<nextLandscape)return false;
+            nextLandscape=clock+60;
+            int y=site.getBlockY();
+            LandscapeJob best=null;
+            Material fill=landscapingFill(bag);
+            for(int dx=-10;dx<=10;dx++)for(int dz=-10;dz<=10;dz++){
+                if(Math.max(Math.abs(dx),Math.abs(dz))<5)continue;
+                int x=site.getBlockX()+dx,z=site.getBlockZ()+dz;
+                if(!w.isChunkLoaded(x>>4,z>>4)||y-3<w.getMinHeight()||y+3>=w.getMaxHeight())continue;
+                for(int h:new int[]{0,-1}){
+                    Block block=w.getBlockAt(x,y+h,z);Material expected=block.getType();
+                    Material replacement=h==-1?fill:null;
+                    if(h==-1&&replacement==null||h==0&&!landscapeSoil(expected)&&!landscapePlant(expected))continue;
+                    if(!landscapeValid(block,site,expected,replacement))continue;
+                    for(int[] d:DIRECTIONS){
+                        Location stand=new Location(w,x+d[0]+.5,y,z+d[1]+.5);
+                        if(!repairStandSafe(stand,block)||targetDeferred(stand,false)
+                                ||!landscapeVisible(stand.clone().add(0,1.62,0),block,replacement!=null))continue;
+                        // Prefer the existing garden aisles and nearby work.
+                        double score=here.distanceSquared(stand)+(FarmingBrain.aisle(new Location(w,x+.5,y,z+.5),site)?0:12)
+                                +(replacement!=null?2:0)-(expected==Material.BAMBOO?8:0);
+                        if(best==null||score<best.score())best=new LandscapeJob(block.getLocation(),stand,expected,replacement,score);
+                    }
+                }
+            }
+            landscapeJob=best;landscapeWork=0;
+            if(best==null){landscapeState="no suitable local grading job";return false;}
+        }
+        LandscapeJob job=landscapeJob;
+        if(!w.isChunkLoaded(job.block().getBlockX()>>4,job.block().getBlockZ()>>4)){
+            interruptLandscape();return false;
+        }
+        Block block=job.block().getBlock();
+        if(!landscapeValid(block,site,job.expected(),job.fill())||!repairStandSafe(job.stand(),block)
+                ||job.fill()!=null&&bag.count(job.fill())<=(job.fill()==Material.DIRT?4:0)){
+            interruptLandscape();landscapeState="site or materials changed";return false;
+        }
+        if(here.distanceSquared(job.stand())>.12){
+            landscapeWork=0;landscapeState="walking to grade terrain";
+            if(approach(body,job.stand())){setWorkState(landscapeState);return true;}
+            interruptLandscape();landscapeState="grading position inaccessible";return false;
+        }
+        if(!landscapeVisible(body.getEyeLocation(),block,job.fill()!=null)){
+            interruptLandscape();return false;
+        }
+        BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+2,block.getZ()+1);
+        if(body.getBoundingBox().overlaps(box)){interruptLandscape();return false;}
+        for(var e:body.getNearbyEntities(5,5,5))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){
+            interruptLandscape();landscapeState="grading area occupied";return false;
+        }
+        landscapeState=job.fill()!=null?"filling dry hollow":landscapePlant(job.expected())?"clearing vegetation":"leveling raised soil";
+        setWorkState("landscaping: "+landscapeState);
+        if(++landscapeWork<15)return true;
+        if(job.fill()!=null){
+            if(!bag.consumePlain(job.fill(),1)){interruptLandscape();return false;}
+            block.setType(job.fill(),true);landFills++;
+        }else{
+            // The real server loot result is stored before removing the
+            // block. Physics can drop additional bamboo from above; pickup
+            // of actual item entities handles those separately.
+            var drops=new ArrayList<>(block.getDrops());
+            if(!drops.isEmpty()&&!bag.addAll(drops)){interruptLandscape();landscapeState="backpack full";return false;}
+            block.setType(Material.AIR,true);
+            if(landscapePlant(job.expected()))landPlants++;else landCuts++;
+        }
+        body.swingMainHand();trailBudget++;interruptLandscape();nextLandscape=clock+20;
+        clearRoute();explorationRoute.clear();
+        landscapeState="terrain improved";setWorkState("landscaping: completed edit");return true;
     }
 
     // Short, open-ended three-cell border sections: fence, gate, fence.
@@ -1533,6 +1690,7 @@ final class WanderController {
                                     RenewalBrain renewal,WorldMemory memory,GearBrain gear){
         if(goal!=LifePlanner.Goal.SUPPLY)gear.interrupt();
         if(goal!=LifePlanner.Goal.REPAIR&&repair!=null)repair.interrupt();
+        if(goal!=LifePlanner.Goal.LANDSCAPE)interruptLandscape();
         if(goal!=LifePlanner.Goal.FOOD)foraging.interrupt();
         if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
         if(goal!=LifePlanner.Goal.COOK)cooking.interrupt();
