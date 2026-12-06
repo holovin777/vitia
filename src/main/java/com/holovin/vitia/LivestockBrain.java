@@ -47,7 +47,7 @@ final class LivestockBrain {
             adults=(int)nearby.stream().filter(Animals::isAdult).count();
             young=nearby.size()-adults;
             boolean found=false;
-            if(needs.food()<=14 && bag.foodReserve()<8) {
+            if(SurvivalNeeds.wantsFood(bag.foodReserve())) {
                 for(Animals animal:nearby) {
                     if(!animal.isAdult() || adultCount(nearby,animal.getType())<3) continue;
                     if(animal.getLoveModeTicks()>0) continue;
@@ -75,7 +75,7 @@ final class LivestockBrain {
         }
         if(--timeout<=0 || !valid(body,first) || (breeding && !valid(body,second))
                 || (breeding && needs.food()<=14)
-                || (!breeding && (needs.food()>16 || bag.foodReserve()>=8))) {
+                || (!breeding && !SurvivalNeeds.wantsFood(bag.foodReserve()))) {
             abandon(); return false;
         }
         Location here=body.getLocation();

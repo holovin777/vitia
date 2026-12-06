@@ -28,7 +28,8 @@ final class RenewalBrain {
     void reset(){target=null;stand=null;deferred=null;expected=null;planting=null;
         cooldown=0;work=0;deferTicks=0;state="idle";}
 
-    boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home){
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,boolean foodOnly){
+        if(foodOnly&&target!=null&&(planting!=null||(expected!=Material.SHORT_GRASS&&expected!=Material.FERN))){target=null;stand=null;planting=null;work=0;}
         if(deferTicks>0 && --deferTicks==0) deferred=null;
         if(cooldown>0){cooldown--;return false;}
         Location here=body.getLocation();
@@ -38,7 +39,7 @@ final class RenewalBrain {
                     && bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
                 state="crafted bread";nav.setWorkState(state);cooldown=40;return true;
             }
-            if(!choose(here,home,nav,bag)){cooldown=60;return false;}
+            if(!choose(here,home,nav,bag,foodOnly)){cooldown=60;return false;}
         }
         if(!valid(target,expected,planting)||!nav.canStand(stand)){abandon();return false;}
         if(here.distanceSquared(stand)>.12){
@@ -73,7 +74,7 @@ final class RenewalBrain {
     private void abandon(){deferred=target;deferTicks=180;target=null;stand=null;planting=null;
         work=0;cooldown=30;state="looking for accessible resources";}
 
-    private boolean choose(Location here,Location home,WanderController nav,Backpack bag){
+    private boolean choose(Location here,Location home,WanderController nav,Backpack bag,boolean foodOnly){
         World w=here.getWorld();
         Material seedling=null;
         for(Material m:SAPLINGS)if(bag.count(m)>0){seedling=m;break;}
@@ -100,9 +101,9 @@ final class RenewalBrain {
                 Block block=w.getBlockAt(x,y,z);Location p=block.getLocation();
                 if(p.equals(deferred))continue;
                 Material m=block.getType();
-                if((needSeeds&&(m==Material.SHORT_GRASS||m==Material.FERN))||(needSaplings&&usefulLeaves(m)))
+                if((needSeeds&&(m==Material.SHORT_GRASS||m==Material.FERN))||(!foodOnly&&needSaplings&&usefulLeaves(m)))
                     best=consider(p,m,null,here,nav,best);
-                if(seedling!=null&&localSaplings<4&&m.isAir()
+                if(!foodOnly&&seedling!=null&&localSaplings<4&&m.isAir()
                         &&Math.hypot(x-home.getX(),z-home.getZ())>=9&&valid(p,m,seedling))
                     best=consider(p,m,seedling,here,nav,best);
             }

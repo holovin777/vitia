@@ -158,6 +158,11 @@ final class WanderController {
     private int stepsRemaining;
     private int restTicks = 10;
     private int moveCooldown;
+    private Motion motion;
+    private double travelEffort;
+    private record Motion(Cell from,Cell to,Location start,Location end,String action,int ticks,int elapsed){}
+    double consumeTravelEffort(){double value=travelEffort;travelEffort=0;return value;}
+    Location stableLocation(Mannequin body){return motion!=null&&canStand(motion.start())?motion.start().clone():body.getLocation();}
     private boolean paused;
     private String state = "resting";
 
@@ -184,7 +189,7 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear) {
-        if (paused) return;
+        if (paused || motion!=null) return;
         clock++;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -255,6 +260,12 @@ final class WanderController {
                 return;
             }
         }
+        if(swimming&&needs.food()<=12&&!backpack.has(Material.FISHING_ROD)){
+            long before=backpack.revision();
+            if(foraging.surfaceFish(entity,this,backpack)){
+                planner.observe(LifePlanner.Goal.FOOD,true,backpack.revision()-before);return;
+            }
+        }
         // Finish a committed shore crossing before restarting ordinary jobs.
         if(!crossing.isEmpty()){
             if(followCrossing(entity)){
@@ -292,11 +303,11 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null));
-        boolean foodNeeded=needs.food()<=16 && reserve<8;
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),backpack.count(Material.WHEAT_SEEDS)<3);
+        boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
-        boolean urgent=needs.food()<=10;
+        boolean urgent=needs.food()<=12;
         // Keep working on a valid task for a short window; a new food emergency,
         // failure or unavailable objective releases the focus immediately.
         if(committedGoal!=null&&(urgent!=committedUrgent||foodNeeded!=committedShortage
@@ -317,7 +328,7 @@ final class WanderController {
                 case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
                         : (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding()));
                 case WOOD -> woodwork.tick(entity,this,backpack);
-                case RENEW -> renewal.tick(entity,this,backpack,shelter);
+                case RENEW -> renewal.tick(entity,this,backpack,shelter,foodNeeded);
                 case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
                 case REST -> restAtHome(entity,shelter,planner);
                 default -> false;
@@ -344,7 +355,7 @@ final class WanderController {
         if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
         // Cosmetic improvements are deliberately a fallback, never an emergency goal.
         long beforePaving=backpack.revision();
-        if(settled&&needs.food()>=14&&reserve>=8&&
+        if(settled&&needs.food()>=16&&!foodNeeded&&
                 (lightGarden(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
             planner.observe(LifePlanner.Goal.EXPLORE,true,backpack.revision()-beforePaving);
             return;
@@ -421,7 +432,7 @@ final class WanderController {
         if(best!=null&&unexplored(best,current.getWorld())&&move(entity,from,best,"walking")){
             decision="exploring new cell";
             direction=bestDir;
-            if(--stepsRemaining==0)rest();
+            if(--stepsRemaining==0)stepsRemaining=0;
             return;
         }
         // No blind back-and-forth when all known exits are exhausted.
@@ -1382,8 +1393,61 @@ final class WanderController {
         boolean wet=canSwim(next),wasWet=canSwim(from.at(w));
         boolean grip=canClimb(next)&&!canStand(next),wasGrip=canClimb(from.at(w))&&!canStand(from.at(w));
         boolean vertical=from.x()==to.x()&&from.z()==to.z();
+        Location here=entity.getLocation();
+        boolean smooth=!wet&&!wasWet&&!grip&&!wasGrip&&!vertical&&from.y()==to.y()
+                &&centered(here,from)&&canStand(here)&&canStand(next)
+                &&!isHomeDoorCell(here)&&!isHomeDoorCell(next)
+                &&!managedGardenGate(here.getBlock())&&!managedGardenGate(next.getBlock())
+                &&!action.equals("building path")&&!action.equals("crossing water")&&!action.equals("climbing route");
+        if(smooth){
+            int ticks=action.equals("running from danger")?4:6;
+            motion=new Motion(from,to,here.clone(),next.clone(),action,ticks,0);
+            state=action;moveCooldown=0;return true;
+        }
         if(wet||grip)entity.setGravity(false);
         if (!entity.teleport(next)){entity.setGravity(!wasWet&&!wasGrip);return false;}
+        finishMove(entity,from,to,action,false);return true;
+    }
+
+    // Only the animation advances each server tick. The AI stays on the
+    // integer navigation grid and cannot start another step mid-animation.
+    void advanceMotion(Mannequin body){
+        Motion m=motion;if(m==null)return;
+        double previous=(double)m.elapsed()/m.ticks(),fraction=(double)(m.elapsed()+1)/m.ticks();
+        Location here=body.getLocation();
+        Location expected=interpolated(m,previous),next=interpolated(m,fraction);
+        if(!here.getWorld().equals(expected.getWorld())||here.distanceSquared(expected)>.04){
+            abortMotion(body,m,false);return;
+        }
+        if(!canStand(next)||!legal(here.getWorld(),m.from(),m.to())||!body.teleport(next)){
+            abortMotion(body,m,true);return;
+        }
+        if(m.elapsed()+1>=m.ticks()){
+            motion=null;
+            finishMove(body,m.from(),m.to(),m.action(),true);
+        }else motion=new Motion(m.from(),m.to(),m.start(),m.end(),m.action(),m.ticks(),m.elapsed()+1);
+    }
+
+    private Location interpolated(Motion m,double fraction){
+        Location p=m.start().clone();
+        p.setX(p.getX()+(m.end().getX()-p.getX())*fraction);
+        p.setZ(p.getZ()+(m.end().getZ()-p.getZ())*fraction);
+        p.setYaw(m.end().getYaw());p.setPitch(m.end().getPitch());
+        return p;
+    }
+
+    private void abortMotion(Mannequin body,Motion m,boolean correct){
+        motion=null;clearRoute();explorationRoute.clear();climbRoute.clear();crossing.clear();dropFocus();
+        if(correct&&body.getWorld().equals(m.start().getWorld())&&canStand(m.start()))body.teleport(m.start());
+        state="movement interrupted";moveCooldown=1;
+    }
+
+    private void finishMove(Mannequin entity,Cell from,Cell to,String action,boolean smooth){
+        World w=entity.getWorld();Location next=to.at(w);
+        boolean wet=canSwim(next),wasWet=canSwim(from.at(w));
+        boolean grip=canClimb(next)&&!canStand(next),wasGrip=canClimb(from.at(w))&&!canStand(from.at(w));
+        boolean vertical=from.x()==to.x()&&from.z()==to.z();
+        travelEffort+=action.equals("running from danger")?.007:wet||grip||vertical?.006:.0035;
         swimming=wet;climbing=grip;entity.setGravity(!wet&&!grip);
         if(grip||vertical)climbSteps++;
         if(wasGrip&&!grip&&canStand(next))climbExits++;
@@ -1396,9 +1460,8 @@ final class WanderController {
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
         while(visits.size()>128)visits.remove(visits.keySet().iterator().next());
-        moveCooldown=wet?8:(grip||vertical?9:action.equals("running from danger")?2:5);
+        moveCooldown=smooth?0:wet?6:(grip||vertical?7:action.equals("running from danger")?2:3);
         state=wet?"swimming":(grip||vertical)?"climbing":action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
-        return true;
     }
 
     private void clearRoute() { route.clear(); routeTarget=null; }

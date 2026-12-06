@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.4 — Survival First
+
+Food acquisition targets 24 inventory nutrition even with a full hunger bar. Food, harvesting, sustainable hunting, recalled food sites and food-related seed gathering outrank ordinary development while supplies are low. Cooking existing raw food in an existing furnace takes precedence over tool upgrades, including during hunger emergencies. Raw edible food is no longer indefinitely reserved for cooking; seed retention relaxes at low hunger. No free food or immortality: actual starvation remains possible. Hunger is charged once per second from baseline metabolism (0.004) and actual completed travel (0.0035 per ordinary land block, 0.006 for swimming/climbing, 0.007 for escape) plus a small physical work surcharge. Existing damage/regeneration rules remain. The mannequin may strike actual nearby edible fish at the surface when urgently hungry and without a rod; no synthetic hand-fishing. Flat dry movement uses six one-tick interpolated positions per block (four in escape), with current collision/support checks at each step and grid-based decisions suspended while moving. Doors, uneven ground, climbing and swimming retain discrete steps; ordinary discrete steps are faster. No native walking animation or pathfinding entity replacement. Saving during interpolation uses the safe last grid position if available. Debug reports hunger drain and reserve target. Still constrained by real food availability, reachable terrain and server TPS. Compile and live verification required.
+
 ## v1.2.3 — Goal-directed Exploration
 
 A handled, still-eligible task receives a bounded focus window of 100 controller calls, renewed by inventory transactions; danger, changed hunger urgency/shortage or a failed task releases focus. The controller tries each ranked goal at most once per decision. Navigation rejects a route after repeated loops, lack of progress over 24 route steps, or exhaustion of local planning and terrain adaptation. Failed targets (separate wood and standing goals) are persisted in terrain.yml for two minutes, capped at 128, and older terrain files remain compatible. Wood queues respect these failures. Exploration follows known paths only toward an unvisited cell, searches up to 160 local cells when needed, and pauses instead of blindly pacing when no new reachable territory or construction opportunity exists. Discretionary shore/climb routes prefer unvisited landings or nearby unvisited ground; emergency exits are unrestricted. Return trips for real jobs remain allowed. /vitia debug adds Decision, Focus, Goal switches, New cells, Failed routes, Exploration waits and Deferred targets. This is bounded task commitment and failure memory, not guaranteed objective completion or full-map planning; productive long jobs can still be interrupted, terrain changes can make deferred targets useful again, and an isolated resource-poor island may still be unsustainable. Build and live verification required.
@@ -135,7 +139,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.3.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.4.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

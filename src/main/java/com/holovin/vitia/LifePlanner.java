@@ -41,35 +41,37 @@ final class LifePlanner {
     void deferRest(){restRetry=100;}
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
-                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed){
+                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds){
         if(restRetry>0)restRetry--;
         boolean night=time>=13000 && time<23000;
         phase=night?"night":"day";
-        boolean shortage=food<=16 && reserve<8;
-        boolean urgent=food<=10;
+        boolean shortage=SurvivalNeeds.wantsFood(reserve);
+        boolean urgent=food<=12;
         ArrayList<Candidate> list=new ArrayList<>(10);
-        if(needRod)add(list,Goal.SUPPLY,urgent?135:shortage?115:89);
-        else if(needBed && food>12 && reserve>=4 && !night)add(list,Goal.SUPPLY,68);
         if(shortage){
-            if(site && urgent)add(list,Goal.FARM,147);
-            add(list,Goal.FOOD,urgent?150:110);
-            add(list,Goal.HUNT,food<=14?(urgent?145:105):35);
-            add(list,Goal.MEMORY,urgent?140:92);
-        }
-        // Cooking real inventory food is useful even with moderate hunger.
-        if(settled && food>8 && (food>12 || (furnace && rawFood)))
-            add(list,Goal.COOK,rawFood&&furnace?(food<=16?125:72):48);
+            // Food is the primary objective even when the hunger bar is full.
+            if(site)add(list,Goal.FARM,urgent?165:145);
+            add(list,Goal.FOOD,urgent?175:140);
+            add(list,Goal.HUNT,urgent?155:130);
+            add(list,Goal.MEMORY,urgent?150:120);
+            if(site&&needSeeds&&food>6)add(list,Goal.RENEW,urgent?145:125);
+            if(needRod)add(list,Goal.SUPPLY,urgent?135:115);
+        }else if(needRod)add(list,Goal.SUPPLY,100);
+        else if(needBed&&food>12&&!night)add(list,Goal.SUPPLY,68);
+        // Cooking already-collected food outranks searching for more. Do not
+        // gate a usable furnace behind smithing or a nearly full hunger bar.
+        if(settled && rawFood && furnace)add(list,Goal.COOK,urgent?190:165);
+        else if(settled && food>12 && !urgent)add(list,Goal.COOK,shortage?95:58);
         if(!urgent){
-            if(!settled && food>6)add(list,Goal.BUILD,site?78:85);
-            if(renovation && food>12 && reserve>=4 && !night)add(list,Goal.BUILD,66);
-            if(site && food>10)add(list,Goal.FARM,reserve<16?70:49);
-            if(settled && food>14){
-                add(list,Goal.HUNT,40);
-                add(list,Goal.RENEW,52);
+            if(!settled)add(list,Goal.BUILD,site?78:85);
+            if(renovation&&!shortage&&!night)add(list,Goal.BUILD,66);
+            if(site&&!shortage)add(list,Goal.FARM,55);
+            if(settled&&!shortage){
+                add(list,Goal.HUNT,40);add(list,Goal.RENEW,52);
             }
-            if(queuedWood && food>6)add(list,Goal.WOOD,65);
-            if(!settled && food>6 && !shortage)add(list,Goal.MEMORY,36);
-            if(night && settled && site && restRetry==0 && food>=14 && reserve>=8)
+            if(queuedWood)add(list,Goal.WOOD,65);
+            if(!settled&&!shortage)add(list,Goal.MEMORY,36);
+            if(night&&settled&&site&&restRetry==0&&food>=16&&!shortage)
                 add(list,Goal.REST,health<18?118:100);
         }
         // Exploration is always a fallback, even when starving.

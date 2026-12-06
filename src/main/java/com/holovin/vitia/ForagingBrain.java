@@ -21,7 +21,8 @@ final class ForagingBrain {
     private static final int FISH_TICKS=150; // controller runs every two ticks
     private Location source;
     private Fish fish;
-    private UUID attacking;
+    private UUID attacking,failedFish;
+    private long failedFishUntil;
     private int hitDelay,fishTimeout;
     private Location stand;
     private Material kind;
@@ -35,14 +36,14 @@ final class ForagingBrain {
 
     void reset() {
         source=null; stand=null; kind=null; progress=0; retry=0;
-        deferred=null; deferTicks=0; state="idle"; fish=null;attacking=null;hitDelay=0;fishTimeout=0;
+        deferred=null; deferTicks=0; state="idle"; fish=null;attacking=null;failedFish=null;failedFishUntil=0;hitDelay=0;fishTimeout=0;
     }
 
     void interrupt() { progress=0;fish=null;fishTimeout=0; }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag, SurvivalNeeds needs) {
         if (deferTicks>0 && --deferTicks==0) deferred=null;
-        if (needs.food()>16.0 || bag.foodReserve()>=8) {
+        if (!SurvivalNeeds.wantsFood(bag.foodReserve())) {
             source=null; stand=null; progress=0; fish=null; state="enough food";
             return false;
         }
@@ -115,6 +116,7 @@ final class ForagingBrain {
             for(var e:body.getNearbyEntities(8,4,8)){
                 if(!(e instanceof Fish candidate)||!candidate.isValid()||candidate.isDead())continue;
                 if(candidate.getType()!=org.bukkit.entity.EntityType.COD&&candidate.getType()!=org.bukkit.entity.EntityType.SALMON)continue;
+                if(candidate.getUniqueId().equals(failedFish)&&System.currentTimeMillis()<failedFishUntil)continue;
                 double d=candidate.getLocation().distanceSquared(body.getLocation());
                 if(d<best){fish=candidate;best=d;}
             }
@@ -130,6 +132,7 @@ final class ForagingBrain {
                 double d=here.distanceSquared(q);if(d<score){score=d;best=q;}
             }
             if(best!=null&&nav.approach(body,best)){state="walking to real fish";nav.setWorkState(state);return true;}
+            failedFish=fish.getUniqueId();failedFishUntil=System.currentTimeMillis()+15_000L;
             fish=null;return false;
         }
         state="hunting real fish";nav.setWorkState(state);
@@ -140,6 +143,23 @@ final class ForagingBrain {
         hitDelay=12;
         if(prey.isDead()||!prey.isValid()){fish=null;retry=5;}
         return true;
+    }
+
+    boolean surfaceFish(Mannequin body,WanderController nav,Backpack bag){
+        if(bag.has(Material.FISHING_ROD)||!SurvivalNeeds.wantsFood(bag.foodReserve()))return false;
+        Fish prey=null;double best=6.25;
+        for(var e:body.getNearbyEntities(3,3,3)){
+            if(!(e instanceof Fish candidate)||!candidate.isValid()||candidate.isDead())continue;
+            if(candidate.getType()!=org.bukkit.entity.EntityType.COD&&candidate.getType()!=org.bukkit.entity.EntityType.SALMON)continue;
+            double d=body.getLocation().distanceSquared(candidate.getLocation());
+            if(d<best&&body.hasLineOfSight(candidate)){best=d;prey=candidate;}
+        }
+        if(prey==null)return false;
+        state="hunting real fish at surface";nav.setWorkState(state);
+        if(hitDelay>0){hitDelay--;return true;}
+        attacking=prey.getUniqueId();
+        try{body.swingMainHand();prey.damage(2,body);}finally{attacking=null;}
+        hitDelay=12;return true;
     }
 
     void collectDeath(EntityDeathEvent event,Backpack bag){

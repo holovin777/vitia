@@ -45,14 +45,15 @@ final class CookingBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,
                  SurvivalNeeds needs,boolean shelter) {
         if(deferTicks>0 && --deferTicks==0) deferred=null;
-        if(!shelter || needs.food()<=6) { interrupt(); return false; }
+        if(!shelter || (needs.food()<=6&&!bag.has(Material.FURNACE))) { interrupt(); return false; }
         if(cooldown>0) { cooldown--; return false; }
-        if(!bag.has(Material.CRAFTING_TABLE)) {
+        boolean readyToCook=bag.has(Material.FURNACE)&&hasRawFood(bag);
+        if(!readyToCook&&!bag.has(Material.CRAFTING_TABLE)) {
             return recipe(body,nav,bag,woodwork,4,Map.of(),Material.CRAFTING_TABLE,1);
         }
         boolean pick=false;
         for(Material m:PICKS) if(bag.has(m)) { pick=true; break; }
-        if(!pick) {
+        if(!readyToCook&&!pick) {
             if(bag.count(Material.STICK)<2)
                 return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             return recipe(body,nav,bag,woodwork,3,Map.of(Material.STICK,2),Material.WOODEN_PICKAXE,1);
@@ -62,7 +63,7 @@ final class CookingBrain {
             return craft(nav,bag,Map.of(Material.COBBLESTONE,8),Material.FURNACE,1);
         }
         // A stone-tier pickaxe is required before iron mining; never mine ore with wood.
-        if(ironPick(bag)==null && needs.food()>12){
+        if(!readyToCook&&ironPick(bag)==null && needs.food()>12){
             if(bag.count(Material.STICK)<2)
                 return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             if(bag.count(Material.COBBLESTONE)<3)return mine(body,nav,bag,false);
@@ -141,6 +142,12 @@ final class CookingBrain {
         }
         if(woodwork.tick(body,nav,bag)) return true;
         cooldown=20; return false;
+    }
+
+    private static boolean hasRawFood(Backpack bag){
+        for(Material m:new Material[]{Material.COD,Material.SALMON,Material.BEEF,Material.PORKCHOP,Material.CHICKEN,Material.MUTTON})
+            if(bag.count(m)>0)return true;
+        return false;
     }
 
     private static Material ironPick(Backpack bag){

@@ -48,11 +48,11 @@ final class FarmingBrain {
         Location here=body.getLocation();
         if (!home.getWorld().equals(here.getWorld())) return false;
         layoutHome=home;
-        boolean urgent=needs.food()<=10;
+        boolean urgent=needs.food()<=12;
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
-        if(bag.count(Material.WHEAT)>=3&&bag.foodReserve()<16&&needs.food()<=16){
+        if(bag.count(Material.WHEAT)>=3&&SurvivalNeeds.wantsFood(bag.foodReserve())){
             if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
                 breadMade++;state="crafted bread";nav.setWorkState(state);cooldown=10;return true;
             }
