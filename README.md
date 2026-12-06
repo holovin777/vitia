@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.17 — Home Storage
+
+Adds a STORAGE goal using the real single chest in the existing interior furnishing slot. New chests are marked in tile data; a previously installed empty chest at that exact slot may be adopted, but an unmarked nonempty or double chest is never used. A chest can be crafted at the workshop with eight planks if surplus supplies need storage. Ready-to-eat food is deposited only above 32 carried nutrition, and retrieved below 24; raw foods, seeds used as food, tools and equipment remain carried. Selected plain construction materials use separate low/high thresholds (e.g. cobblestone/dirt 8/48), avoiding immediate deposit/retrieval cycles. Stored food recovery outranks speculative searches; material replenishment is opportunistic rather than a full recipe dependency planner. Each transfer uses a real chest slot and a backpack commit, at most one transfer per second, only from the accessible home work position. No automatic sorting layout, remote inventory, extra chunk tickets, player inventory access or free resources. /vitia storage and /vitia workshop report chest and transfer state. Existing chest contents and ownership can be changed by players, and backpack/world writes are not jointly crash-atomic. Storage cannot supply items never gathered. Compile and runtime verification required.
+
 ## v1.2.16 — Working Furnace
 
 Installs one real furnace in a safe exterior side-wall slot next to the completed shelter, using the existing inventory furnace (crafted from eight cobblestone). A tile-state marker identifies Vitia's own station; an unmarked player furnace is not adopted. Work requires a reachable dry position with an independent exit and line of sight. Fish, meat, raw iron, charcoal and glass now use native furnace inventory slots and vanilla cooking, rather than a synthetic recipe timer. A one-item job transfers actual input and fuel from the backpack together, stores its expected result in the furnace tile data, and permits other jobs while the furnace cooks. When ready, Vitia returns to collect the expected single output and any unused fuel; unexpected contents are left alone. Loaded chunks only; normal vanilla chunk ticking applies and no additional chunks are forced. Jobs survive ordinary saves/restarts in the furnace itself. /vitia cook and /vitia workshop report coordinates, input/fuel/output, cooking ticks and session job counters. Players may interfere, destroy or empty the furnace; matching items cannot be distinguished from identical player replacements, and a blocked or modified station may require manual intervention. World and backpack writes are not jointly crash-atomic. This is one native furnace, not a full storage or automation system. Compile and runtime verification required.
@@ -187,7 +191,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.16.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.17.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

@@ -63,6 +63,9 @@ final class IslandBuilder {
         }
         return placeFurnishing(body,nav,bag,Material.CRAFTING_TABLE,1,0);
     }
+    boolean installStorage(Mannequin body,WanderController nav,Backpack bag){
+        return complete&&site!=null&&bag.has(Material.CHEST)&&placeFurnishing(body,nav,bag,Material.CHEST,1,1);
+    }
     Location site() { return site == null ? null : site.clone(); }
 
     String describe() {
@@ -521,7 +524,7 @@ final class IslandBuilder {
         block.setType(material,false);
         if(material==Material.TORCH)lit=true;
         if(material==Material.CRAFTING_TABLE)workbench=true;
-        if(material==Material.CHEST)chest=true;
+        if(material==Material.CHEST){chest=true;StorageBrain.markNew(block);}
         renovation="installed "+material.name();nav.setWorkState(renovation);upgradeRetry=10;
         return true;
     }

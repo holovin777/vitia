@@ -187,6 +187,8 @@ final class WanderController {
     private Location shelterSite;
     private IslandBuilder workshopIsland;
     private final FurnaceStation furnace=new FurnaceStation();
+    private final StorageBrain storage=new StorageBrain();
+    String storageDescription(){return storage.describe(shelterSite);}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
     boolean furnacePending(){return furnace.pending(shelterSite);}
@@ -567,7 +569,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)));
+                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0);
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -582,6 +584,8 @@ final class WanderController {
         // food-search commitment. A failed farm probe leaves other goals eligible.
         if(foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
         if(urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
+        if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=210))
+            ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.STORAGE?0:1));
         var tried=java.util.EnumSet.noneOf(LifePlanner.Goal.class);
         for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
@@ -602,6 +606,7 @@ final class WanderController {
                 case REPAIR -> repair!=null&&repair.tick(entity,this,backpack,shelter==null?home:shelter);
                 case LANDSCAPE -> landscape(entity,shelter,backpack);
                 case WORKSHOP -> crafting.tick(entity,this,backpack);
+                case STORAGE -> storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);

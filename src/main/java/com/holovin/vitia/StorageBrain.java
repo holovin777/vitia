@@ -1,0 +1,203 @@
+package com.holovin.vitia;
+
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.block.Block;
+import org.bukkit.block.Chest;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+/** One real, marked home chest. No virtual storage or free supplies. */
+final class StorageBrain {
+    private static final NamespacedKey OWNER=new NamespacedKey("vitia","home_storage");
+    private static final int CARRY_FOOD=32, REFILL_FOOD=24;
+    private static final Material[] FOODS={Material.COOKED_BEEF,Material.COOKED_PORKCHOP,
+        Material.COOKED_CHICKEN,Material.COOKED_MUTTON,Material.COOKED_SALMON,
+        Material.COOKED_COD,Material.BREAD,Material.BAKED_POTATO,Material.APPLE};
+    private static final Material[] PLANKS={Material.OAK_PLANKS,Material.SPRUCE_PLANKS,
+        Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,
+        Material.MANGROVE_PLANKS,Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS};
+    private static final Material[] STOCK={Material.COBBLESTONE,Material.DIRT,Material.SAND,
+        Material.STICK,Material.BAMBOO,Material.WHEAT_SEEDS,Material.COAL,Material.CHARCOAL,
+        Material.OAK_LOG,Material.SPRUCE_LOG,Material.BIRCH_LOG,Material.JUNGLE_LOG,
+        Material.ACACIA_LOG,Material.DARK_OAK_LOG,Material.MANGROVE_LOG,Material.CHERRY_LOG,Material.PALE_OAK_LOG,
+        Material.OAK_PLANKS,Material.SPRUCE_PLANKS,Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,
+        Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,Material.MANGROVE_PLANKS,Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS};
+    private record Transfer(Material material,int count,boolean withdraw,int priority){}
+    private long nextProbe,nextRetry,nextTransfer;
+    private Transfer planned;
+    private int priority,stored,taken;
+    private String state="waiting for home";
+    private static Location position(Location home){return home.clone().add(1,0,1);}
+    private static Chest chest(Location home){
+        if(home==null)return null;
+        Location p=position(home);
+        if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return null;
+        Block block=p.getBlock();
+        if(block.getType()!=Material.CHEST||
+                !(block.getBlockData() instanceof org.bukkit.block.data.type.Chest data)||
+                data.getType()!=org.bukkit.block.data.type.Chest.Type.SINGLE)return null;
+        return block.getState() instanceof Chest c?c:null;
+    }
+    private static boolean owned(Chest c){
+        return c!=null&&c.getPersistentDataContainer().has(OWNER,PersistentDataType.BYTE);
+    }
+    static void markNew(Block block){
+        if(block.getState() instanceof Chest c){
+            c.getPersistentDataContainer().set(OWNER,PersistentDataType.BYTE,(byte)1);
+            c.update(false,false);
+        }
+    }
+    private static boolean plain(ItemStack s,Material m){return s!=null&&s.getType()==m&&!s.hasItemMeta()&&s.getAmount()>0;}
+    private static boolean empty(ItemStack s){return s==null||s.getType().isAir();}
+    private static int amount(Inventory inv,Material m){
+        int n=0;for(ItemStack s:inv.getStorageContents())if(plain(s,m))n+=s.getAmount();return n;
+    }
+    private static int room(Inventory inv,Material m){
+        int n=0;int max=new ItemStack(m).getMaxStackSize();
+        for(ItemStack s:inv.getStorageContents()){
+            if(empty(s))n+=max;else if(plain(s,m))n+=Math.max(0,max-s.getAmount());
+        }return n;
+    }
+    private static int low(Material m){
+        return switch(m){case WHEAT_SEEDS->6;case STICK->4;case DIRT->8;
+            case COBBLESTONE->8;case COAL,CHARCOAL->2;default->4;};
+    }
+    private static int high(Material m){
+        return switch(m){case WHEAT_SEEDS->24;case STICK,COAL,CHARCOAL->16;
+            case DIRT,COBBLESTONE->48;default->32;};
+    }
+    private Transfer choose(Backpack bag,Inventory inv,double food,boolean needSeeds){
+        int reserve=bag.foodReserve();
+        // A stored meal beats a speculative search. Only durable ready-to-eat
+        // foods are stored; raw food and planting carrots/berries stay in bag.
+        if(inv!=null&&reserve<REFILL_FOOD){
+            for(Material m:FOODS){
+                int n=Math.min(amount(inv,m),Math.max(1,(REFILL_FOOD-reserve+SurvivalNeeds.nutrition(m)-1)/SurvivalNeeds.nutrition(m)));
+                if(n>0)return new Transfer(m,n,true,food<=12?250:210);
+            }
+        }
+        if(food>12&&inv!=null)for(Material m:STOCK){
+            if(m==Material.WHEAT_SEEDS&&!needSeeds)continue;
+            int n=Math.min(amount(inv,m),low(m)-bag.count(m));
+            if(n>0)return new Transfer(m,n,true,82);
+        }
+        if(food<14)return null;
+        for(Material m:FOODS){
+            int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD)/SurvivalNeeds.nutrition(m));
+            if(inv!=null)excess=Math.min(excess,room(inv,m));
+            if(excess>0)return new Transfer(m,Math.min(16,excess),false,86);
+        }
+        for(Material m:STOCK){
+            int excess=bag.count(m)-high(m);
+            if(inv!=null)excess=Math.min(excess,room(inv,m));
+            if(excess>0)return new Transfer(m,Math.min(32,excess),false,80);
+        }
+        return null;
+    }
+    int priority(Location home,Backpack bag,double food,boolean needSeeds){
+        long now=System.currentTimeMillis();
+        if(home==null||now<nextRetry)return 0;
+        if(now<nextProbe)return priority;
+        nextProbe=now+1000;
+        Chest c=chest(home);
+        if(c!=null&&!owned(c)&&!c.getBlockInventory().isEmpty()){
+            state="unmarked nonempty chest; leaving untouched";planned=null;return priority=0;
+        }
+        // Never install a second chest beside an existing invalid/double chest.
+        Location p=position(home);
+        if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)){planned=null;return priority=0;}
+        if(c==null&&!p.getBlock().getType().isAir()){state="storage slot obstructed";planned=null;return priority=0;}
+        planned=choose(bag,owned(c)?c.getBlockInventory():null,food,needSeeds);
+        if(planned==null){state="no useful storage transfer";return priority=0;}
+        if(c==null&&!bag.has(Material.CHEST)&&IslandBuilder.plankCount(bag)<8){
+            state="need eight planks for chest";planned=null;return priority=0;
+        }
+        return priority=planned.priority();
+    }
+    private boolean fail(String reason){
+        state=reason;planned=null;priority=0;nextRetry=System.currentTimeMillis()+5000;return false;
+    }
+    private boolean visible(Mannequin body,Block block){
+        var eye=body.getEyeLocation();var d=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(d.lengthSquared()<.001||d.lengthSquared()>9)return false;
+        var hit=body.getWorld().rayTraceBlocks(eye,d.clone().normalize(),d.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||hit.getHitBlock()!=null&&hit.getHitBlock().equals(block);
+    }
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,SurvivalNeeds needs,boolean needSeeds){
+        Location home=island==null?null:island.site();
+        if(home==null||!body.getWorld().equals(home.getWorld())||priority(home,bag,needs.food(),needSeeds)==0)return false;
+        Chest c=chest(home);
+        if(c==null&&!bag.has(Material.CHEST)){
+            int access=nav.workshopAccess(body,bag);
+            if(access!=2)return access==1;
+            Map<Material,Integer> recipe=new EnumMap<>(Material.class);int left=8;
+            for(Material p:PLANKS){int n=Math.min(left,bag.count(p));if(n>0)recipe.put(p,n);left-=n;if(left==0)break;}
+            if(left!=0||!bag.craft(recipe,new ItemStack(Material.CHEST)))return fail("chest recipe unavailable");
+            state="crafted storage chest";nav.setWorkState(state);nextProbe=0;return true;
+        }
+        if(!nav.canStand(home))return fail("home storage work position unavailable");
+        if(body.getLocation().distanceSquared(home)>.12){
+            state="returning to storage";
+            return nav.approach(body,home)?work(nav):fail("storage route unavailable");
+        }
+        if(c==null){
+            boolean ok=island.installStorage(body,nav,bag);
+            if(ok){nextProbe=0;state="installed storage chest";return true;}
+            return fail("storage placement unavailable");
+        }
+        if(!visible(body,c.getBlock()))return fail("chest not visible from work position");
+        if(!owned(c)){
+            // Migration only for the empty chest at the old exact furniture slot.
+            if(!c.getBlockInventory().isEmpty())return fail("unmarked nonempty chest");
+            markNew(c.getBlock());nextProbe=0;state="registered empty home chest";return true;
+        }
+        Inventory inv=c.getBlockInventory();
+        Transfer t=choose(bag,inv,needs.food(),needSeeds);
+        if(t==null){nextProbe=0;return false;}
+        long now=System.currentTimeMillis();
+        if(now<nextTransfer)return false;
+        // Transfer one stack portion at a time; update bag first and then
+        // the exact live chest slot on the server thread. Never overwrite.
+        Material m=t.material();
+        for(int j=0;j<inv.getSize();j++){
+            ItemStack s=inv.getItem(j);
+            if(t.withdraw()){
+                if(!plain(s,m))continue;
+                int n=Math.min(s.getAmount(),t.count());ItemStack item=s.clone();item.setAmount(n);
+                if(!bag.add(item))return fail("backpack full");
+                if(n==s.getAmount())inv.setItem(j,null);
+                else{ItemStack remaining=s.clone();remaining.setAmount(s.getAmount()-n);inv.setItem(j,remaining);}
+                taken+=n;state="withdrew "+m.name()+" x"+n;
+            }else{
+                if(!empty(s)&&!plain(s,m))continue;
+                int existing=empty(s)?0:s.getAmount();
+                int n=Math.min(t.count(),new ItemStack(m).getMaxStackSize()-existing);
+                if(n<=0)continue;
+                if(!bag.consumePlain(m,n))return fail("deposit materials changed");
+                inv.setItem(j,new ItemStack(m,existing+n));stored+=n;state="stored "+m.name()+" x"+n;
+            }
+            nextTransfer=now+1000;nextProbe=0;body.swingMainHand();return work(nav);
+        }
+        return fail("no suitable chest slot");
+    }
+    private boolean work(WanderController nav){nav.setWorkState(state);return true;}
+    String describe(Location home){
+        Chest c=chest(home);
+        if(!owned(c))return "Storage: "+state+" | Registered chest: false";
+        Inventory inv=c.getBlockInventory();int used=0,food=0;
+        for(ItemStack s:inv.getStorageContents())if(!empty(s)){
+            used++;if(!s.hasItemMeta())food+=SurvivalNeeds.nutrition(s.getType())*s.getAmount();
+        }
+        return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
+                " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+
+                " | Deposited/withdrawn: "+stored+"/"+taken;
+    }
+}
