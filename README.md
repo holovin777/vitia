@@ -2,7 +2,7 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
-## v0.9.9 — World Memory
+## v1.0.0 — Artificial Life
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and autonomous wandering. Block-center movement simulates walking across full-block terrain without an artificial distance limit. Vitia can ascend and descend one-block steps, with overhead clearance and solid safe landings. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. Movement is discrete teleportation, not vanilla jump physics. Slabs, stairs, swimming and complex terrain remain unsupported. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
 
@@ -34,6 +34,8 @@ Renewal: after the shelter is complete and food is above fourteen, Vitia gathers
 
 World memory: the plugin stores up to 256 recent observations in plugins/Vitia/memory.yml. Entries include world UUID, resource coordinates, observed approach position and last-seen timestamp. Perception records wood, water, ripe crops, nearby animals, detected monsters and the selected shelter. Observations expire according to type (danger three minutes, animals ten minutes, wood/crops seven days, water thirty days; home remains until replaced or evicted). When local jobs fail to find food or building materials, Vitia may revisit a remembered observation position using local A*; stale loaded resource blocks are checked and discarded, recently dangerous destinations are avoided, and failed or completed trips are briefly deferred. Observations are proximity-based and not guaranteed reachable or still present. No global terrain map, chunk generation, or learned neural policy. Memory is saved every 600 ticks and on clean shutdown, independently of position/inventory. A corrupt file is preserved and memory becomes session-only. /vitia memory displays counts and nearest known coordinates.
 
+Life planner: utility-ranked goals replace fixed-order task selection. Immediate threat avoidance still preempts all jobs. Food scarcity raises foraging/hunting/memory priority, while shelter progress, reserves, available tools and day/night affect construction, cooking, farming and renewable work. At night, when settled, food is at least 14 and reserves at least 8, Vitia may return to shelter and rest; this is not vanilla bed sleep and does not skip the night. If a candidate cannot act, the next is tried, then exploration. A small continuity bonus and a capped learned preference based on successful inventory transactions per active tick influence ranking. These are measurable activity statistics, not full outcome learning, neural training or GOAP. Experience is persisted in plugins/Vitia/experience.yml every 600 ticks and at shutdown; a corrupt file is preserved. /vitia plan shows selected goal, ranked scores and activity totals. This first integrated version still requires build and runtime testing. Existing limitations (loaded chunks, flat house sites, discrete navigation, simulated invulnerable body, no guaranteed survival, no pens/swimming) remain.
+
 ### Build
 Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 
@@ -41,7 +43,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-0.9.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
@@ -54,6 +56,7 @@ Copy `target/vitia-0.9.9.jar` into the Paper server's plugins directory and rest
 - `/vitia remove` — remove Vitia and disable automatic restoration (operator).
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
+- `/vitia plan` — inspect current goal, utility ranking and experience (operator).
 - `/vitia memory` — report remembered locations (operator).
 - `/vitia renewal` — report seed gathering, tree planting and bread crafting.
 - `/vitia animals` — report livestock activity and local observations.

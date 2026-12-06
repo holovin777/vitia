@@ -1,0 +1,160 @@
+package com.holovin.vitia;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.logging.Logger;
+
+/** Utility AI: explicit needs, small learned preferences, and durable activity statistics. */
+final class LifePlanner {
+    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE }
+    record Candidate(Goal goal,double score) {}
+    private static final long LIMIT=1_000_000_000_000L;
+    private static final class Experience {
+        long probes,activeTicks,changes;
+    }
+    private final EnumMap<Goal,Experience> experience=new EnumMap<>(Goal.class);
+    private final Path file;
+    private final Logger logger;
+    private boolean readable=true,dirty;
+    private Goal active=Goal.EXPLORE;
+    private List<Candidate> ranked=List.of();
+    private int restRetry;
+    private String phase="day";
+
+    LifePlanner(Path file,Logger logger){
+        this.file=file;this.logger=logger;
+        for(Goal g:Goal.values())experience.put(g,new Experience());
+        load();
+    }
+
+    Goal active(){return active;}
+    void resetSession(){active=Goal.EXPLORE;ranked=List.of();restRetry=0;}
+    void deferRest(){restRetry=100;}
+
+    List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
+                         boolean queuedWood,boolean furnace,boolean rawFood,long time){
+        if(restRetry>0)restRetry--;
+        boolean night=time>=13000 && time<23000;
+        phase=night?"night":"day";
+        boolean shortage=food<=16 && reserve<8;
+        boolean urgent=food<=10;
+        ArrayList<Candidate> list=new ArrayList<>(10);
+        if(shortage){
+            add(list,Goal.FOOD,urgent?150:110);
+            add(list,Goal.HUNT,food<=14?(urgent?145:105):35);
+            add(list,Goal.MEMORY,urgent?140:92);
+        }
+        // Cooking real inventory food is useful even with moderate hunger.
+        if(settled && food>8 && (food>12 || (furnace && rawFood)))
+            add(list,Goal.COOK,rawFood&&furnace?(food<=16?125:72):48);
+        if(!urgent){
+            if(!settled && food>6)add(list,Goal.BUILD,site?78:85);
+            if(site && food>10)add(list,Goal.FARM,reserve<16?70:49);
+            if(settled && food>14){
+                add(list,Goal.HUNT,40);
+                add(list,Goal.RENEW,52);
+            }
+            if(queuedWood && food>6)add(list,Goal.WOOD,65);
+            if(!settled && food>6 && !shortage)add(list,Goal.MEMORY,36);
+            if(night && settled && site && restRetry==0 && food>=14 && reserve>=8)
+                add(list,Goal.REST,health<18?118:100);
+        }
+        // Exploration is always a fallback, even when starving.
+        list.sort(Comparator.comparingDouble(Candidate::score).reversed());
+        ranked=List.copyOf(list);
+        return ranked;
+    }
+
+    private void add(List<Candidate> list,Goal goal,double base){
+        Experience e=experience.get(goal);
+        // Observed successful inventory transactions per active tick, capped at
+        // eight points so experience cannot override emergency priorities.
+        double learned=Math.min(8,80.0*e.changes/Math.max(1,e.activeTicks));
+        double continuity=goal==active?6:0;
+        list.add(new Candidate(goal,base+learned+continuity));
+    }
+
+    void observe(Goal goal,boolean handled,long inventoryChanges){
+        Experience e=experience.get(goal);
+        e.probes=Math.min(LIMIT,e.probes+1);
+        if(handled){
+            e.activeTicks=Math.min(LIMIT,e.activeTicks+1);
+            active=goal;
+        }
+        if(inventoryChanges>0)e.changes=Math.min(LIMIT,e.changes+inventoryChanges);
+        dirty=true;
+    }
+
+    String describe(){
+        StringBuilder s=new StringBuilder("Plan: ").append(active).append(" | ").append(phase);
+        for(Candidate c:ranked)s.append("\n").append(c.goal()).append(": ")
+                .append(String.format(Locale.ROOT,"%.1f",c.score()));
+        s.append("\nExperience (active seconds / inventory transactions):");
+        for(Goal g:Goal.values()){
+            Experience e=experience.get(g);
+            if(e.probes>0)s.append("\n").append(g).append(": ")
+                    .append(String.format(Locale.ROOT,"%.1f",e.activeTicks/10.0))
+                    .append(" s / ").append(e.changes);
+        }
+        if(!readable)s.append("\nExperience file unavailable; session only.");
+        return s.toString();
+    }
+
+    private void load(){
+        if(!Files.exists(file))return;
+        try{
+            YamlConfiguration yaml=new YamlConfiguration();
+            yaml.load(file.toFile());
+            if(yaml.getInt("format",-1)!=1)throw new IllegalArgumentException("unknown experience format");
+            for(Goal g:Goal.values()){
+                String key="goals."+g.name();
+                Experience e=experience.get(g);
+                e.probes=number(yaml,key+".probes");
+                e.activeTicks=number(yaml,key+".activeTicks");
+                e.changes=number(yaml,key+".changes");
+                if(e.activeTicks>e.probes)throw new IllegalArgumentException("invalid activity counts");
+            }
+        }catch(Exception e){
+            for(Goal g:Goal.values())experience.put(g,new Experience());
+            readable=false;logger.warning("Cannot load Vitia experience; original file preserved: "+e);
+        }
+    }
+
+    private static long number(YamlConfiguration yaml,String key){
+        Object raw=yaml.get(key);
+        if(!(raw instanceof Number n))throw new IllegalArgumentException("missing "+key);
+        double d=n.doubleValue();
+        if(!Double.isFinite(d)||d<0||d>LIMIT||d!=Math.floor(d))throw new IllegalArgumentException("invalid "+key);
+        return n.longValue();
+    }
+
+    void save(){
+        if(!readable||!dirty)return;
+        Path temp=null;
+        try{
+            YamlConfiguration yaml=new YamlConfiguration();
+            yaml.set("format",1);
+            for(Goal g:Goal.values()){
+                String key="goals."+g.name();Experience e=experience.get(g);
+                yaml.set(key+".probes",e.probes);
+                yaml.set(key+".activeTicks",e.activeTicks);
+                yaml.set(key+".changes",e.changes);
+            }
+            Files.createDirectories(file.getParent());
+            temp=Files.createTempFile(file.getParent(),"experience-",".tmp");
+            Files.writeString(temp,yaml.saveToString(),StandardCharsets.UTF_8);
+            Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            dirty=false;
+        }catch(Exception e){logger.warning("Cannot save Vitia experience: "+e);}
+        finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(Exception ignored){}}
+    }
+}

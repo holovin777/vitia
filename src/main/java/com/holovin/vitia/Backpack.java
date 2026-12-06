@@ -21,6 +21,9 @@ final class Backpack {
     private final Logger logger;
     private List<ItemStack> items = new ArrayList<>();
     private boolean available = true;
+    private long revision;
+
+    long revision() { return revision; }
 
     Backpack(Path file, Logger logger) {
         this.file = file;
@@ -62,6 +65,7 @@ final class Backpack {
             Files.writeString(temp, yaml.saveToString(), StandardCharsets.UTF_8);
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             items = next;
+            revision++;
             return true;
         } catch (Exception ex) {
             logger.warning("Cannot save Vitia inventory: " + ex);

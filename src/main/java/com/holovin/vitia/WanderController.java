@@ -56,7 +56,7 @@ final class WanderController {
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
-              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory) {
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner) {
         if (paused) return;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -73,55 +73,46 @@ final class WanderController {
             memory.interrupt();
             clearRoute();
             evade(entity, threat);
+            planner.observe(LifePlanner.Goal.EVADE,true,0);
             stepsRemaining = 0;
             return;
         }
-        // At critical hunger prefer available food over long construction/cooking errands.
-        if (needs.food()<=10 && livestock.tick(entity,this,backpack,needs,false)) {
-            foraging.interrupt(); farming.interrupt(); cooking.interrupt(); woodwork.interrupt();
-            stepsRemaining=0; return;
+        boolean settled=island!=null && island.complete();
+        Location shelter=island==null?null:island.site();
+        int reserve=backpack.foodReserve();
+        boolean rawFood=false;
+        for(org.bukkit.Material m:new org.bukkit.Material[]{org.bukkit.Material.COD,org.bukkit.Material.SALMON,
+                org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
+            if(backpack.count(m)>0){rawFood=true;break;}
+        var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime());
+        boolean foodNeeded=needs.food()<=16 && reserve<8;
+        boolean woodNeeded=needs.food()>6 && !settled;
+        LifePlanner.Goal previous=planner.active();
+        for(var candidate:ranked){
+            LifePlanner.Goal goal=candidate.goal();
+            long before=backpack.revision();
+            boolean handled=switch(goal){
+                case FOOD -> foraging.tick(entity,this,backpack,needs);
+                case HUNT -> livestock.tick(entity,this,backpack,needs,settled);
+                case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
+                case FARM -> farming.tick(entity,this,backpack,needs,shelter);
+                case BUILD -> island!=null && (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding());
+                case WOOD -> woodwork.tick(entity,this,backpack);
+                case RENEW -> renewal.tick(entity,this,backpack,shelter);
+                case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded);
+                case REST -> restAtHome(entity,shelter,planner);
+                default -> false;
+            };
+            planner.observe(goal,handled,backpack.revision()-before);
+            if(handled){
+                if(previous!=goal)interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory);
+                stepsRemaining=0;
+                return;
+            }
         }
-        if (needs.food() > 8 && island != null && cooking.tick(entity, this, backpack, woodwork, needs, island.complete())) {
-            foraging.interrupt();
-            farming.interrupt();
-            stepsRemaining = 0;
-            return;
-        }
-        cooking.interrupt();
-        if (needs.food() > 10 && island != null && farming.tick(entity, this, backpack, needs, island.site())) {
-            foraging.interrupt();
-            woodwork.interrupt();
-            stepsRemaining = 0;
-            return;
-        }
-        if (needs.food()>10 && livestock.tick(entity,this,backpack,needs,island!=null && island.complete())) {
-            foraging.interrupt(); farming.interrupt(); woodwork.interrupt();
-            stepsRemaining=0; return;
-        }
-        if (foraging.tick(entity, this, backpack, needs)) {
-            farming.interrupt();
-            woodwork.interrupt();
-            stepsRemaining = 0;
-            return;
-        }
-        boolean hungry = needs.needsRest();
-        // Hunger suspends construction and woodwork, not the search for food.
-        if (hungry) woodwork.interrupt();
-        if (needs.food()>14 && island!=null && island.complete() && renewal.tick(entity,this,backpack,island.site())) {
-            woodwork.interrupt(); stepsRemaining=0; return;
-        }
-        renewal.interrupt();
-        if (!hungry && island != null && (island.tick(entity, this, backpack, woodwork, saveSite) || island.holding())) {
-            stepsRemaining = 0;
-            return;
-        }
-        if (!hungry && woodwork.tick(entity, this, backpack)) {
-            stepsRemaining = 0;
-            return;
-        }
-        boolean foodNeeded=needs.food()<=16 && backpack.foodReserve()<8;
-        boolean woodNeeded=!hungry && island!=null && !island.complete();
-        if (memory.revisit(entity,this,foodNeeded,woodNeeded)) { stepsRemaining=0; return; }
+        interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory);
+        planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
         if (restTicks > 0) {
@@ -152,6 +143,28 @@ final class WanderController {
             }
         }
         rest();
+    }
+
+    private void interruptOtherJobs(LifePlanner.Goal goal,Woodwork woodwork,ForagingBrain foraging,
+                                    FarmingBrain farming,CookingBrain cooking,LivestockBrain livestock,
+                                    RenewalBrain renewal,WorldMemory memory){
+        if(goal!=LifePlanner.Goal.FOOD)foraging.interrupt();
+        if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
+        if(goal!=LifePlanner.Goal.COOK)cooking.interrupt();
+        if(goal!=LifePlanner.Goal.HUNT)livestock.interrupt();
+        if(goal!=LifePlanner.Goal.RENEW)renewal.interrupt();
+        if(goal!=LifePlanner.Goal.MEMORY)memory.interrupt();
+        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK)
+            woodwork.interrupt();
+    }
+
+    private boolean restAtHome(Mannequin entity,Location shelter,LifePlanner planner){
+        if(shelter==null||!entity.getWorld().equals(shelter.getWorld()))return false;
+        if(entity.getLocation().distanceSquared(shelter)<.12 && canStand(shelter)){
+            clearRoute();state="resting at home";return true;
+        }
+        if(approach(entity,shelter)){state="returning home for the night";return true;}
+        planner.deferRest();return false;
     }
 
     private void evade(Mannequin entity, Location threat) {
