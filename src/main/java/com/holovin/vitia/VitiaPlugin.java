@@ -34,6 +34,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Mannequin vitia;
     private WanderController wander;
     private Perception perception;
+    private WorldMemory memory;
     private SurvivalNeeds needs;
     private Backpack backpack;
     private LifeStore lifeStore;
@@ -55,20 +56,24 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
         lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
         savedLife = lifeStore.load();
+        memory = new WorldMemory(getDataFolder().toPath().resolve("memory.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && wander != null) {
-                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal);
+                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory);
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if (isActive()) perception = Perception.scan(vitia);
+            if (isActive()) {
+                perception = Perception.scan(vitia);
+                memory.observe(vitia, perception, island == null ? null : island.site());
+            }
         }, 20L, 40L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
@@ -89,13 +94,15 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
+            memory.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 0.9.8 — Renewal");
+        getLogger().info("Vitia 0.9.9 — World Memory");
     }
 
     @Override
     public void onDisable() {
         if (isActive()) saveLife();
+        if (memory != null) memory.save();
         removeVitia();
     }
 
@@ -118,6 +125,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         cooking.reset();
         livestock.reset();
         renewal.reset();
+        if (memory != null) memory.resetTrip();
     }
 
     private void releaseChunk() {
@@ -231,6 +239,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("memory")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to inspect Vitia's memory.");
+                return true;
+            }
+            sender.sendMessage(memory.describe(isActive() ? vitia.getLocation() : null));
+            return true;
+        }
         if (action.equals("renewal")) {
             sender.sendMessage(isActive() ? renewal.describe() : "Vitia is not loaded.");
             return true;
@@ -397,6 +413,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             cooking.interrupt();
             livestock.interrupt();
             renewal.interrupt();
+            memory.interrupt();
             sender.sendMessage("Vitia: " + (action.equals("pause") ? "I will stay here." : "I will explore."));
             return true;
         }

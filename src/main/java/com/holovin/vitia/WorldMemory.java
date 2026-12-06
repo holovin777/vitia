@@ -1,0 +1,253 @@
+package com.holovin.vitia;
+
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Animals;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.block.data.Ageable;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Logger;
+
+/** Bounded spatial memory, independent of the current entity and loaded chunks. */
+final class WorldMemory {
+    private static final int CAPACITY=256;
+    private static final long DAY=86_400_000L;
+    enum Kind { WOOD,WATER,FOOD,ANIMAL,DANGER,HOME }
+    private record Key(Kind kind, UUID world,int x,int y,int z) {}
+    private record Seen(Key key,int sx,int sy,int sz,long time) {
+        Location stand(World w){return new Location(w,sx+.5,sy,sz+.5);}
+    }
+    private final Path file;
+    private final Logger logger;
+    private final Map<Key,Seen> entries=new LinkedHashMap<>();
+    private final Map<Key,Long> retryAfter=new HashMap<>();
+    private boolean readable=true,dirty;
+    private Seen destination;
+    private int retry,journey;
+    private String state="observing";
+
+    WorldMemory(Path file,Logger logger){
+        this.file=file;this.logger=logger;load();
+    }
+
+    private static long lifetime(Kind kind){
+        return switch(kind){
+            case DANGER -> 180_000L;
+            case ANIMAL -> 600_000L;
+            case WOOD,FOOD -> 7*DAY;
+            case WATER -> 30*DAY;
+            case HOME -> Long.MAX_VALUE;
+        };
+    }
+
+    private static boolean fresh(Seen s,long now){
+        return s.time()>0 && s.time()<=now && now-s.time()<=lifetime(s.key().kind());
+    }
+
+    private void load(){
+        if(!Files.exists(file))return;
+        try{
+            YamlConfiguration yaml=new YamlConfiguration();
+            yaml.load(file.toFile());
+            if(!yaml.isList("observations"))throw new IllegalArgumentException("missing observations");
+            var list=yaml.getStringList("observations");
+            if(list.size()>CAPACITY)throw new IllegalArgumentException("memory capacity exceeded");
+            for(String line:list){
+                String[] p=line.split(",",-1);
+                if(p.length!=9)throw new IllegalArgumentException("invalid observation");
+                Key key=new Key(Kind.valueOf(p[0]),UUID.fromString(p[1]),Integer.parseInt(p[2]),
+                        Integer.parseInt(p[3]),Integer.parseInt(p[4]));
+                Seen s=new Seen(key,Integer.parseInt(p[5]),Integer.parseInt(p[6]),Integer.parseInt(p[7]),Long.parseLong(p[8]));
+                if(!bounded(key.x(),key.y(),key.z())||!bounded(s.sx(),s.sy(),s.sz()))
+                    throw new IllegalArgumentException("invalid coordinates");
+                if(fresh(s,System.currentTimeMillis()))entries.put(key,s);
+                else dirty=true;
+            }
+        }catch(Exception e){
+            entries.clear();readable=false;
+            logger.warning("Cannot load Vitia memory; original file preserved: "+e);
+        }
+    }
+
+    private static boolean bounded(int x,int y,int z){
+        return Math.abs((long)x)<=30_000_000L && Math.abs((long)z)<=30_000_000L && Math.abs((long)y)<=4096;
+    }
+
+    void save(){
+        if(!readable||!dirty)return;
+        Path temp=null;
+        try{
+            prune();
+            var lines=new ArrayList<String>();
+            for(Seen s:entries.values()){
+                Key k=s.key();
+                lines.add(k.kind()+","+k.world()+","+k.x()+","+k.y()+","+k.z()+","
+                        +s.sx()+","+s.sy()+","+s.sz()+","+s.time());
+            }
+            Files.createDirectories(file.getParent());
+            temp=Files.createTempFile(file.getParent(),"memory-",".tmp");
+            YamlConfiguration yaml=new YamlConfiguration();
+            yaml.set("observations",lines);
+            Files.writeString(temp,yaml.saveToString(),StandardCharsets.UTF_8);
+            Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            dirty=false;
+        }catch(Exception e){logger.warning("Cannot save Vitia memory: "+e);}
+        finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(Exception ignored){}}
+    }
+
+    private void prune(){
+        long now=System.currentTimeMillis();
+        if(entries.values().removeIf(s->!fresh(s,now)))dirty=true;
+        retryAfter.entrySet().removeIf(e->e.getValue()<=now || !entries.containsKey(e.getKey()));
+    }
+
+    private void remember(Kind kind,Location target,Location stand){
+        if(target==null||stand==null||!target.getWorld().equals(stand.getWorld()))return;
+        Key key=new Key(kind,target.getWorld().getUID(),target.getBlockX(),target.getBlockY(),target.getBlockZ());
+        if(!bounded(key.x(),key.y(),key.z()))return;
+        long now=System.currentTimeMillis();
+        Seen old=entries.get(key);
+        if(old!=null && now-old.time()<30_000L)return;
+        // Keep only the newest home in each world.
+        if(kind==Kind.HOME)entries.keySet().removeIf(k->k.kind()==Kind.HOME&&k.world().equals(key.world())&&!k.equals(key));
+        entries.remove(key);
+        entries.put(key,new Seen(key,stand.getBlockX(),stand.getBlockY(),stand.getBlockZ(),now));
+        if(entries.size()>CAPACITY){
+            Key victim=entries.keySet().stream().filter(k->k.kind()!=Kind.HOME).findFirst().orElse(entries.keySet().iterator().next());
+            entries.remove(victim);retryAfter.remove(victim);
+        }
+        dirty=true;
+    }
+
+    void observe(Mannequin body,Perception perception,Location home){
+        Location here=body.getLocation();World w=here.getWorld();
+        prune();
+        if(perception!=null){
+            remember(Kind.WOOD,perception.wood(),here);
+            remember(Kind.WATER,perception.water(),here);
+            remember(Kind.DANGER,perception.threatPosition(),here);
+        }
+        if(home!=null)remember(Kind.HOME,home,home);
+        Location food=null,animal=null;
+        double fd=Double.POSITIVE_INFINITY,ad=Double.POSITIVE_INFINITY;
+        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
+            int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+            if(!w.isChunkLoaded(x>>4,z>>4))continue;
+            for(int dy=-1;dy<=2;dy++){
+                int y=here.getBlockY()+dy;
+                if(y<w.getMinHeight()||y>=w.getMaxHeight())continue;
+                var block=w.getBlockAt(x,y,z);
+                Material m=block.getType();
+                if((m==Material.SWEET_BERRY_BUSH||m==Material.CARROTS||m==Material.WHEAT)
+                        && block.getBlockData() instanceof Ageable age && age.getAge()==age.getMaximumAge()){
+                    Location p=block.getLocation();
+                    double d=here.distanceSquared(p);
+                    if(d<fd){food=p;fd=d;}
+                }
+            }
+        }
+        for(var e:body.getNearbyEntities(8,6,8)){
+            if(!(e instanceof Animals)||!e.isValid()||e.isDead())continue;
+            Location p=e.getLocation();
+            double d=here.distanceSquared(p);
+            if(d<ad){animal=p;ad=d;}
+        }
+        remember(Kind.FOOD,food,here);
+        remember(Kind.ANIMAL,animal,here);
+    }
+
+    String describe(Location here){
+        prune();
+        var counts=new EnumMap<Kind,Integer>(Kind.class);
+        for(Seen s:entries.values())counts.merge(s.key().kind(),1,Integer::sum);
+        StringBuilder out=new StringBuilder("Memory: ").append(entries.size()).append("/").append(CAPACITY)
+                .append(" | ").append(state);
+        for(Kind kind:Kind.values()){
+            out.append("\n").append(kind.name()).append(": ").append(counts.getOrDefault(kind,0));
+            if(here!=null)entries.values().stream().filter(s->s.key().kind()==kind
+                    && s.key().world().equals(here.getWorld().getUID()))
+                    .min(Comparator.comparingDouble(s->distance(here,s.key())))
+                    .ifPresent(s->out.append(" | nearest ").append(s.key().x()).append(",")
+                            .append(s.key().y()).append(",").append(s.key().z()));
+        }
+        if(!readable)out.append("\nMemory file unavailable; observations are temporary.");
+        return out.toString();
+    }
+
+    private static double distance(Location here,Key k){
+        double dx=here.getX()-k.x()-.5,dy=here.getY()-k.y(),dz=here.getZ()-k.z()-.5;
+        return dx*dx+dy*dy+dz*dz;
+    }
+
+    private boolean knownPresent(Seen s,World w){
+        Key k=s.key();
+        if(k.y()<w.getMinHeight()||k.y()>=w.getMaxHeight())return false;
+        if(!w.isChunkLoaded(k.x()>>4,k.z()>>4))return true; // unknown, not absent
+        Material m=w.getBlockAt(k.x(),k.y(),k.z()).getType();
+        return switch(k.kind()){
+            case WOOD -> m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_");
+            case WATER -> m==Material.WATER;
+            case FOOD -> m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH||m==Material.WHEAT;
+            default -> true;
+        };
+    }
+
+    private boolean dangerous(Location p){
+        for(Seen s:entries.values())if(s.key().kind()==Kind.DANGER
+                && s.key().world().equals(p.getWorld().getUID())&&distance(p,s.key())<36)return true;
+        return false;
+    }
+
+    void interrupt(){destination=null;journey=0;}
+    void resetTrip(){interrupt();retry=0;state="observing";}
+
+    boolean revisit(Mannequin body,WanderController nav,boolean foodNeeded,boolean woodNeeded){
+        if(!foodNeeded&&!woodNeeded){interrupt();state="observing";return false;}
+        if(retry>0){retry--;return false;}
+        Location here=body.getLocation();World w=here.getWorld();
+        if(destination!=null && !(foodNeeded?destination.key().kind()==Kind.FOOD||destination.key().kind()==Kind.WATER
+                ||destination.key().kind()==Kind.ANIMAL:destination.key().kind()==Kind.WOOD))interrupt();
+        if(destination==null){
+            prune();
+            double best=Double.POSITIVE_INFINITY;
+            var iterator=entries.values().iterator();
+            while(iterator.hasNext()){
+                Seen s=iterator.next();Key k=s.key();
+                if(!k.world().equals(w.getUID()))continue;
+                boolean match=foodNeeded?(k.kind()==Kind.WATER||k.kind()==Kind.FOOD||k.kind()==Kind.ANIMAL):k.kind()==Kind.WOOD;
+                if(!match||retryAfter.containsKey(k))continue;
+                if(!knownPresent(s,w)){iterator.remove();dirty=true;continue;}
+                Location p=s.stand(w);
+                double d=here.distanceSquared(p);
+                if(d<36||dangerous(p))continue;
+                double score=d+(k.kind()==Kind.ANIMAL?36:0);
+                if(score<best){best=score;destination=s;}
+            }
+            if(destination==null){state="no useful remembered destination";retry=30;return false;}
+            journey=600; // re-evaluate after at most one minute of active travel
+        }
+        Location target=destination.stand(w);
+        state="revisiting "+destination.key().kind().name().toLowerCase(Locale.ROOT);
+        if(--journey<=0||here.distanceSquared(target)<.12||!knownPresent(destination,w)
+                || !nav.approach(body,target)){
+            retryAfter.put(destination.key(),System.currentTimeMillis()+60_000L);
+            interrupt();retry=15;return false;
+        }
+        nav.setWorkState(state);return true;
+    }
+}

@@ -2,7 +2,7 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
-## v0.9.8 — Renewal
+## v0.9.9 — World Memory
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and autonomous wandering. Block-center movement simulates walking across full-block terrain without an artificial distance limit. Vitia can ascend and descend one-block steps, with overhead clearance and solid safe landings. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. Movement is discrete teleportation, not vanilla jump physics. Slabs, stairs, swimming and complex terrain remain unsupported. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
 
@@ -32,6 +32,8 @@ Livestock: Vitia observes real pigs, chickens, cows and sheep within a local 12-
 
 Renewal: after the shelter is complete and food is above fourteen, Vitia gathers server-provided drops of short grass, ferns and reachable supported tree leaves. Empty drops are possible. He plants supported single saplings from his inventory on clear soil at least nine horizontal blocks from the shelter, targeting fewer than four locally observed saplings, with vanilla growth. Wheat joins the garden (up to eight observed plants), with one seed per planting and a fixed simulated net harvest of one wheat and one seed after replanting. Three surplus wheat become bread when at least seven wheat are present and food reserves are low. Chicken breeding preserves a spare seed. Crops and saplings persist as world blocks. There is no global forest inventory, forced growth, automatic pens or herding yet. World and backpack transactions are not crash-atomic. /vitia renewal reports activity.
 
+World memory: the plugin stores up to 256 recent observations in plugins/Vitia/memory.yml. Entries include world UUID, resource coordinates, observed approach position and last-seen timestamp. Perception records wood, water, ripe crops, nearby animals, detected monsters and the selected shelter. Observations expire according to type (danger three minutes, animals ten minutes, wood/crops seven days, water thirty days; home remains until replaced or evicted). When local jobs fail to find food or building materials, Vitia may revisit a remembered observation position using local A*; stale loaded resource blocks are checked and discarded, recently dangerous destinations are avoided, and failed or completed trips are briefly deferred. Observations are proximity-based and not guaranteed reachable or still present. No global terrain map, chunk generation, or learned neural policy. Memory is saved every 600 ticks and on clean shutdown, independently of position/inventory. A corrupt file is preserved and memory becomes session-only. /vitia memory displays counts and nearest known coordinates.
+
 ### Build
 Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 
@@ -39,7 +41,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-0.9.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-0.9.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
@@ -52,6 +54,7 @@ Copy `target/vitia-0.9.8.jar` into the Paper server's plugins directory and rest
 - `/vitia remove` — remove Vitia and disable automatic restoration (operator).
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
+- `/vitia memory` — report remembered locations (operator).
 - `/vitia renewal` — report seed gathering, tree planting and bread crafting.
 - `/vitia animals` — report livestock activity and local observations.
 - `/vitia cook` — report mining, tool crafting and cooking activity.
