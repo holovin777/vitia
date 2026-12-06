@@ -60,6 +60,8 @@ final class FarmingBrain {
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
         if(bag.count(Material.WHEAT)>=3&&SurvivalNeeds.wantsFood(bag.foodReserve())){
+            int access=nav.workshopAccess(body,bag);
+            if(access!=2)return access==1;
             if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
                 breadMade++;state="crafted bread";nav.setWorkState(state);cooldown=0;return true;
             }
@@ -210,6 +212,8 @@ final class FarmingBrain {
         if(basin==null){irrigationState="no suitable dry row";irrigationRetry=100;return false;}
         if(!bag.has(Material.BUCKET)&&!bag.has(Material.WATER_BUCKET)){
             if(bag.count(Material.IRON_INGOT)<3){irrigationState="waiting for three iron ingots";irrigationRetry=40;return false;}
+            int access=nav.workshopAccess(body,bag);
+            if(access!=2)return access==1;
             boolean ok=bag.craft(java.util.Map.of(Material.IRON_INGOT,3),new ItemStack(Material.BUCKET,1));
             irrigationState=ok?"crafted bucket":"bucket recipe unavailable";nav.setWorkState(irrigationState);
             if(!ok)irrigationRetry=40;

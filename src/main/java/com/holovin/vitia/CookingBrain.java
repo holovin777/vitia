@@ -48,7 +48,7 @@ final class CookingBrain {
         if(!shelter || (needs.food()<=6&&!bag.has(Material.FURNACE))) { interrupt(); return false; }
         if(cooldown>0) { cooldown--; return false; }
         boolean readyToCook=bag.has(Material.FURNACE)&&hasRawFood(bag);
-        if(!readyToCook&&!bag.has(Material.CRAFTING_TABLE)) {
+        if(!readyToCook&&!nav.installedWorkbench()&&!bag.has(Material.CRAFTING_TABLE)) {
             return recipe(body,nav,bag,woodwork,4,Map.of(),Material.CRAFTING_TABLE,1);
         }
         boolean pick=false;
@@ -60,14 +60,14 @@ final class CookingBrain {
         }
         if(!bag.has(Material.FURNACE)) {
             if(bag.count(Material.COBBLESTONE)<8) return mine(body,nav,bag,false);
-            return craft(nav,bag,Map.of(Material.COBBLESTONE,8),Material.FURNACE,1);
+            return craft(body,nav,bag,Map.of(Material.COBBLESTONE,8),Material.FURNACE,1);
         }
         // A stone-tier pickaxe is required before iron mining; never mine ore with wood.
         if(!readyToCook&&ironPick(bag)==null && needs.food()>12){
             if(bag.count(Material.STICK)<2)
                 return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             if(bag.count(Material.COBBLESTONE)<3)return mine(body,nav,bag,false);
-            return craft(nav,bag,Map.of(Material.COBBLESTONE,3,Material.STICK,2),Material.STONE_PICKAXE,1);
+            return craft(body,nav,bag,Map.of(Material.COBBLESTONE,3,Material.STICK,2),Material.STONE_PICKAXE,1);
         }
         Material raw=null;
         for(Material m:new Material[]{Material.COD,Material.SALMON,Material.BEEF,Material.PORKCHOP,
@@ -106,11 +106,14 @@ final class CookingBrain {
             if(amount==0) break;
         }
         if(amount>0) return supplies(body,nav,bag,woodwork);
-        return craft(nav,bag,ingredients,output,count);
+        return craft(body,nav,bag,ingredients,output,count);
     }
 
-    private boolean craft(WanderController nav,Backpack bag,Map<Material,Integer> ingredients,
+    private boolean craft(Mannequin body,WanderController nav,Backpack bag,Map<Material,Integer> ingredients,
                           Material output,int count) {
+        if(CraftingBrain.needsTable(output)){
+            int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
+        }
         boolean ok=bag.craft(ingredients,new ItemStack(output,count));
         state=ok?"crafted "+output.name():"crafting storage unavailable";
         nav.setWorkState(state); cooldown=20;
@@ -119,7 +122,7 @@ final class CookingBrain {
 
     private boolean supplies(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork) {
         for(int i=0;i<LOGS.length;i++) if(bag.count(LOGS[i])>0)
-            return craft(nav,bag,Map.of(LOGS[i],1),PLANKS[i],4);
+            return craft(body,nav,bag,Map.of(LOGS[i],1),PLANKS[i],4);
         state="collecting wood for tools or fuel";
         if(woodwork.count()==0) {
             Location here=body.getLocation(); World w=here.getWorld();
@@ -167,7 +170,7 @@ final class CookingBrain {
         if(!bag.has(Material.IRON_SWORD)&&!bag.has(Material.STONE_SWORD)){
             if(bag.count(Material.STICK)<1)return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             if(bag.count(Material.COBBLESTONE)<2)return mine(body,nav,bag,false);
-            return craft(nav,bag,Map.of(Material.COBBLESTONE,2,Material.STICK,1),Material.STONE_SWORD,1);
+            return craft(body,nav,bag,Map.of(Material.COBBLESTONE,2,Material.STICK,1),Material.STONE_SWORD,1);
         }
         Material wanted=null;int cost=0,sticks=0;
         if(!bag.has(Material.IRON_PICKAXE)&&!bag.has(Material.DIAMOND_PICKAXE)&&!bag.has(Material.NETHERITE_PICKAXE)){
@@ -185,7 +188,7 @@ final class CookingBrain {
         if(wanted==null){interrupt();state="iron equipment ready";cooldown=40;return false;}
         if(bag.count(Material.IRON_INGOT)>=cost){
             if(bag.count(Material.STICK)<sticks)return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
-            return craft(nav,bag,sticks==0?Map.of(Material.IRON_INGOT,cost):Map.of(Material.IRON_INGOT,cost,Material.STICK,sticks),wanted,1);
+            return craft(body,nav,bag,sticks==0?Map.of(Material.IRON_INGOT,cost):Map.of(Material.IRON_INGOT,cost,Material.STICK,sticks),wanted,1);
         }
         if(bag.count(Material.RAW_IRON)==0){
             if(cooking!=null)interrupt();

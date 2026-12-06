@@ -83,7 +83,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
-                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear);
+                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
                 syncEquipment();
                 keepChunk(vitia.getLocation());
             }
@@ -118,15 +118,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if(!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
         }, 20L, 20L);
-        getServer().getScheduler().runTaskTimer(this, () -> {
-            if (!isActive() || needs == null || wander == null || needs.needsRest()) return;
-            String state = wander.state();
-            if (!state.equals("resting") && !state.equals("resting at home")) return;
-            if (perception != null && perception.threatPosition() != null
-                    && vitia.getWorld().equals(perception.threatPosition().getWorld())
-                    && vitia.getLocation().distanceSquared(perception.threatPosition()) < 25.0) return;
-            if (island == null || island.complete()) crafting.tick(backpack);
-        }, 60L, 60L);
         getServer().getScheduler().runTaskLater(this, this::restoreLife, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) saveLife();
@@ -135,7 +126,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.14 — Island Landscaping");
+        getLogger().info("Vitia 1.2.15 — Home Workshop");
     }
 
     @Override
@@ -497,6 +488,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (action.equals("repair")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             sender.sendMessage(repair.describe());return true;
+        }
+        if (action.equals("workshop")) {
+            if(!sender.hasPermission("vitia.manage"))return true;
+            if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
+            sender.sendMessage(wander.workshopDescription());sender.sendMessage(crafting.describe());return true;
         }
         if (action.equals("landscape")) {
             if(!sender.hasPermission("vitia.manage"))return true;

@@ -117,7 +117,7 @@ final class GearBrain {
     }
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled,SurvivalNeeds needs){
-        if(rodReady(bag))return craft(nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
+        if(rodReady(bag))return craft(body,nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
         if(retry>0){retry--;return false;}
         if(!bag.has(Material.FISHING_ROD)&&bag.count(Material.STICK)<3&&bag.count(Material.BAMBOO)<6&&needs.food()>6){
             if(seekLooseWood(body,nav,bag))return true;
@@ -141,7 +141,7 @@ final class GearBrain {
             if(bag.count(Material.STRING)>=2){
                 if(bag.count(Material.STICK)<3)
                     return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
-                return craft(nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
+                return craft(body,nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
             }
             if(needs.health()<12){state="too injured to seek string";retry=25;return false;}
             if(target instanceof Spider s && valid(body,s)&&!spiderDeferred(s))return fight(body,nav,bag,s);
@@ -170,7 +170,7 @@ final class GearBrain {
             return recipe(body,nav,bag,woodwork,3,Map.of(wool,3),bed,1);
         }
         if(!bag.has(Material.SHEARS)&&bag.count(Material.IRON_INGOT)>=2)
-            return craft(nav,bag,Map.of(Material.IRON_INGOT,2),Material.SHEARS,1);
+            return craft(body,nav,bag,Map.of(Material.IRON_INGOT,2),Material.SHEARS,1);
         boolean shear=bag.has(Material.SHEARS);
         if(!(target instanceof Sheep s)||!eligible(body,s,shear,wool)){
             target=null;
@@ -449,7 +449,7 @@ final class GearBrain {
                            Map<Material,Integer> extras,Material output,int amount){
         if(output==Material.STICK&&extras.isEmpty()&&bag.count(Material.BAMBOO)>=2){
             int sticks=Math.min(amount,bag.count(Material.BAMBOO)/2);
-            boolean ok=craft(nav,bag,Map.of(Material.BAMBOO,sticks*2),Material.STICK,sticks);
+            boolean ok=craft(body,nav,bag,Map.of(Material.BAMBOO,sticks*2),Material.STICK,sticks);
             if(ok)bambooSticks+=sticks;
             return ok;
         }
@@ -457,9 +457,9 @@ final class GearBrain {
         for(Material p:PLANKS){
             int take=Math.min(n,bag.count(p));if(take>0)in.put(p,take);n-=take;if(n==0)break;
         }
-        if(n==0)return craft(nav,bag,in,output,amount);
+        if(n==0)return craft(body,nav,bag,in,output,amount);
         for(int j=0;j<LOGS.length;j++)if(bag.count(LOGS[j])>0)
-            return craft(nav,bag,Map.of(LOGS[j],1),PLANKS[j],4);
+            return craft(body,nav,bag,Map.of(LOGS[j],1),PLANKS[j],4);
         if(woodwork.count()==0){
             Location here=body.getLocation();var w=here.getWorld();
             org.bukkit.block.Block best=null;double dist=Double.POSITIVE_INFINITY;
@@ -481,7 +481,10 @@ final class GearBrain {
         if(woodwork.tick(body,nav,bag))return true;
         retry=20;state="searching for tool wood";return false;
     }
-    private boolean craft(WanderController nav,Backpack bag,Map<Material,Integer> in,Material out,int n){
+    private boolean craft(Mannequin body,WanderController nav,Backpack bag,Map<Material,Integer> in,Material out,int n){
+        if(CraftingBrain.needsTable(out)){
+            int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
+        }
         boolean ok=bag.craft(in,new ItemStack(out,n));
         state=ok?"crafted "+out.name():"recipe unavailable";nav.setWorkState(state);retry=ok?8:30;
         return ok;

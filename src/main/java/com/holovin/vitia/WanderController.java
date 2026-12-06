@@ -185,6 +185,38 @@ final class WanderController {
     }
     private Backpack trailBag;
     private Location shelterSite;
+    private IslandBuilder workshopIsland;
+    private String workshopState="waiting for shelter";
+    boolean installedWorkbench(){return workshopIsland!=null&&workshopIsland.installedWorkbench();}
+    String workshopDescription(){return "Workshop: "+workshopState+" | Table installed: "+installedWorkbench();}
+    // 0 unavailable, 1 useful preparation/travel action, 2 ready to craft.
+    int workshopAccess(Mannequin body,Backpack bag){
+        if(workshopIsland==null||!workshopIsland.complete()||shelterSite==null){
+            // Preserve bootstrap recipes before a home exists.
+            workshopState="portable bootstrap";return 2;
+        }
+        if(!body.getWorld().equals(shelterSite.getWorld()))return 0;
+        World world=shelterSite.getWorld();int x=shelterSite.getBlockX()+1,z=shelterSite.getBlockZ();
+        if(!world.isChunkLoaded(x>>4,z>>4)){
+            workshopState="returning to unloaded workshop";
+            return approach(body,shelterSite)?1:0;
+        }
+        if(!installedWorkbench()){
+            if(!bag.has(Material.CRAFTING_TABLE)){
+                workshopState="preparing workbench materials";
+                return CraftingBrain.prepareTable(bag)?1:0;
+            }
+            workshopState="installing workbench";
+            return workshopIsland.installWorkbench(body,this,bag)?1:0;
+        }
+        if(!canStand(shelterSite)){workshopState="work position obstructed";return 0;}
+        if(body.getLocation().distanceSquared(shelterSite)>.12){
+            workshopState="returning to workbench";
+            if(approach(body,shelterSite)){setWorkState(workshopState);return 1;}
+            return 0;
+        }
+        workshopState="working at placed table";return 2;
+    }
     private Cell trailOrigin,trailDestination;
     private Location trailBlock,trailExcluded;
     private Material trailKind,trailTool;
@@ -338,7 +370,7 @@ final class WanderController {
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
-              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear) {
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
         if (paused || motion!=null) return;
         clock++;
         if (moveCooldown > 0) moveCooldown--;
@@ -346,7 +378,7 @@ final class WanderController {
         if (!contains(current)) { state = "outside arrival world"; return; }
         trailBag=backpack;
         resourceMemory=memory;
-        shelterSite=island==null?null:island.site();
+        shelterSite=island==null?null:island.site();workshopIsland=island;
         homeDoor=island==null?null:island.doorway();
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
@@ -527,7 +559,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack));
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)));
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -561,6 +593,7 @@ final class WanderController {
                 case REST -> restAtHome(entity,shelter,planner);
                 case REPAIR -> repair!=null&&repair.tick(entity,this,backpack,shelter==null?home:shelter);
                 case LANDSCAPE -> landscape(entity,shelter,backpack);
+                case WORKSHOP -> crafting.tick(entity,this,backpack);
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);

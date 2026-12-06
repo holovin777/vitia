@@ -49,6 +49,20 @@ final class IslandBuilder {
 
     IslandBuilder(Location site) { this.site = site == null ? null : site.clone(); }
     boolean complete() { return complete; }
+    boolean installedWorkbench(){
+        if(site==null)return false;
+        World w=site.getWorld();int x=site.getBlockX()+1,y=site.getBlockY(),z=site.getBlockZ();
+        return w.isChunkLoaded(x>>4,z>>4)&&w.getBlockAt(x,y,z).getType()==Material.CRAFTING_TABLE;
+    }
+    boolean installWorkbench(Mannequin body,WanderController nav,Backpack bag){
+        if(!complete||site==null||installedWorkbench()||!bag.has(Material.CRAFTING_TABLE))return false;
+        if(!nav.canStand(site))return false;
+        if(body.getLocation().distanceSquared(site)>.12){
+            if(nav.approach(body,site)){nav.setWorkState("returning to install workbench");return true;}
+            return false;
+        }
+        return placeFurnishing(body,nav,bag,Material.CRAFTING_TABLE,1,0);
+    }
     Location site() { return site == null ? null : site.clone(); }
 
     String describe() {
@@ -342,8 +356,8 @@ final class IslandBuilder {
             return crafted;
         }
         if(floors==4&&!workbench){
-            // Keep one portable workbench for the existing crafting brain.
-            if(bag.count(Material.CRAFTING_TABLE)<2)return woodenRecipe(here,nav,bag,woodwork,4,Material.CRAFTING_TABLE,1);
+            // A single real workbench is sufficient.
+            if(bag.count(Material.CRAFTING_TABLE)<1)return woodenRecipe(here,nav,bag,woodwork,4,Material.CRAFTING_TABLE,1);
             return placeFurnishing(body,nav,bag,Material.CRAFTING_TABLE,1,0);
         }
         if(floors==4&&!chest){
