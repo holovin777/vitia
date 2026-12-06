@@ -23,15 +23,17 @@ final class FarmingBrain {
     private boolean harvest;
     private int cooldown, work, failures, deferTicks;
     private String state="waiting for settlement";
-    private int berries, carrots, wheat;
+    private int berries, carrots, wheat, organized;
+    private int breadMade;
+    private Location layoutHome;
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat;
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Bread made: "+breadMade;
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
-        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; state="waiting for settlement";
+        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;layoutHome=null; state="waiting for settlement";
     }
 
     void interrupt() { work=0; }
@@ -41,19 +43,28 @@ final class FarmingBrain {
         if (home==null) { state="waiting for home site"; return false; }
         Location here=body.getLocation();
         if (!home.getWorld().equals(here.getWorld())) return false;
-        if (needs.food()<=6) { interrupt(); return false; }
+        layoutHome=home;
+        boolean urgent=needs.food()<=10;
+        // Bread is a real recipe using accumulated harvested wheat, not free food.
+        if(bag.count(Material.WHEAT)>=3&&bag.foodReserve()<16&&needs.food()<=16){
+            if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
+                breadMade++;state="crafted bread";nav.setWorkState(state);cooldown=10;return true;
+            }
+        }
+        if(urgent&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
         if (cooldown>0) { cooldown--; return false; }
         if (crop==null) {
             if (here.distanceSquared(home)>18*18) {
-                if (bag.count(Material.CARROT)>0 || bag.count(Material.SWEET_BERRIES)>0 || bag.count(Material.WHEAT_SEEDS)>0) {
+                if ((!urgent&&(bag.count(Material.CARROT)>0 || bag.count(Material.SWEET_BERRIES)>0 || bag.count(Material.WHEAT_SEEDS)>0))
+                        || (urgent&&berries+carrots+wheat>0)) {
                     state="returning to garden";
                     if (nav.approach(body,home)) { nav.setWorkState(state); return true; }
                 }
                 cooldown=30; return false;
             }
-            if (!choose(home,here,nav,bag)) { cooldown=40; return false; }
+            if (!choose(home,here,nav,bag,urgent)) { cooldown=40; return false; }
         }
-        if (!valid(crop,type,harvest) || !nav.canStand(stand)) {
+        if (!valid(crop,type,harvest) || !nav.canStand(stand) || (!harvest&&!aisle(stand,home))) {
             abandon(); return false;
         }
         if (here.distanceSquared(stand)>.12) {
@@ -105,6 +116,7 @@ final class FarmingBrain {
             }
             state="planted "+item.name();
             if(type==Material.WHEAT) wheat++; else if(type==Material.CARROTS) carrots++; else berries++;
+            organized++;
         }
         nav.setWorkState(state);
         crop=null; stand=null; work=0; failures=0; cooldown=30;
@@ -117,10 +129,10 @@ final class FarmingBrain {
         state="looking for accessible garden plot";
     }
 
-    private boolean choose(Location home,Location here,WanderController nav,Backpack bag) {
+    private boolean choose(Location home,Location here,WanderController nav,Backpack bag,boolean urgent) {
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
-        berries=0; carrots=0; wheat=0;
+        berries=0; carrots=0; wheat=0; organized=0;
         // Count plants from the real world, including after a restart.
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
             if(Math.max(Math.abs(dx),Math.abs(dz))<3) continue;
@@ -133,11 +145,12 @@ final class FarmingBrain {
                 if(m==Material.CARROTS) carrots++;
                 else if(m==Material.SWEET_BERRY_BUSH) berries++;
                 else if(m==Material.WHEAT) wheat++;
+                if(isCrop(m)&&plannedRow(x,hx,m)&&Math.max(Math.abs(dx),Math.abs(dz))>=4)organized++;
             }
         }
-        boolean plantCarrots=carrots<TARGET_PER_CROP && bag.count(Material.CARROT)>0;
-        boolean plantBerries=berries<TARGET_PER_CROP && bag.count(Material.SWEET_BERRIES)>0;
-        boolean plantWheat=wheat<TARGET_PER_CROP && bag.count(Material.WHEAT_SEEDS)>0;
+        boolean plantCarrots=!urgent && carrots<TARGET_PER_CROP && bag.count(Material.CARROT)>0;
+        boolean plantBerries=!urgent && berries<TARGET_PER_CROP && bag.count(Material.SWEET_BERRIES)>0;
+        boolean plantWheat=!urgent && wheat<TARGET_PER_CROP && bag.count(Material.WHEAT_SEEDS)>0;
         boolean gather=bag.foodReserve()<32;
         double best=Double.POSITIVE_INFINITY;
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
@@ -157,30 +170,69 @@ final class FarmingBrain {
                         || (current==Material.WHEAT && bag.count(Material.WHEAT)<12))
                         && valid(target,current,true)) {
                     best=consider(target,current,true,here,nav,best);
-                } else if(current.isAir()) {
-                    if(plantWheat && valid(target,Material.WHEAT,false))
-                        best=consider(target,Material.WHEAT,false,here,nav,best);
-                    if(plantCarrots && valid(target,Material.CARROTS,false))
-                        best=consider(target,Material.CARROTS,false,here,nav,best);
-                    if(plantBerries && valid(target,Material.SWEET_BERRY_BUSH,false))
-                        best=consider(target,Material.SWEET_BERRY_BUSH,false,here,nav,best);
+                } else if(current.isAir()&&Math.max(Math.abs(dx),Math.abs(dz))>=4) {
+                    Material planned=plannedCrop(x,hx);
+                    boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
+                    if(allowed&&valid(target,planned,false))best=consider(target,planned,false,here,nav,best);
                 }
             }
         }
-        if(crop==null) state=(berries+carrots+wheat==0)?"waiting for seeds or suitable soil":"waiting for crop growth or supplies";
+        if(crop==null) state=(berries+carrots+wheat==0)?"waiting for seeds or suitable row soil":"waiting for crop growth or row space";
         return crop!=null;
     }
 
     private double consider(Location target,Material material,boolean harvesting,Location here,
                             WanderController nav,double best) {
         World w=target.getWorld();
+        double rowBonus=harvesting?0:rowBonus(target,material);
         for(int[] d:SIDES) for(int h=-1;h<=1;h++) {
             Location next=target.clone().add(d[0]+.5,h,d[1]+.5);
-            double score=here.distanceSquared(next)+(harvesting?0:12);
+            // Plant from a neighboring reserved aisle, not from another crop row.
+            if(!harvesting&&(d[0]==0||h!=0||!aisle(next,layoutHome)))continue;
+            double score=(harvesting?-1000:20-rowBonus)+here.distanceSquared(next);
             if(score>=best || !nav.canStand(next) || !visible(next.clone().add(0,1.62,0),target)) continue;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;
         }
         return best;
+    }
+
+    // Stable layout relative to the existing shelter: every second column is
+    // reserved as an aisle. Crop rows repeat wheat, carrots and berries.
+    // No saved layout file is necessary, and pre-existing crops stay intact.
+    private static Material plannedCrop(int x,int hx){
+        return switch(Math.floorMod(x-hx,6)){
+            case 1 -> Material.WHEAT;
+            case 3 -> Material.CARROTS;
+            case 5 -> Material.SWEET_BERRY_BUSH;
+            default -> null;
+        };
+    }
+    private static boolean plannedRow(int x,int hx,Material m){return plannedCrop(x,hx)==m;}
+    private static boolean isCrop(Material m){
+        return m==Material.WHEAT||m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH;
+    }
+    private static boolean aisle(Location p,Location home){
+        if(home==null||!home.getWorld().equals(p.getWorld())||plannedCrop(p.getBlockX(),home.getBlockX())!=null)return false;
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return false;
+        // Don't use a legacy crop as an aisle and don't place new crops on it.
+        return !isCrop(w.getBlockAt(x,y,z).getType())&&w.getBlockAt(x,y-1,z).getType()!=Material.FARMLAND;
+    }
+    private double rowBonus(Location p,Material type){
+        double bonus=0;
+        World w=p.getWorld();
+        for(int dz:new int[]{-1,1}){
+            Location q=p.clone().add(0,0,dz);
+            int x=q.getBlockX(),z=q.getBlockZ();
+            if(Math.abs(x-layoutHome.getBlockX())>RADIUS||Math.abs(z-layoutHome.getBlockZ())>RADIUS
+                    ||Math.max(Math.abs(x-layoutHome.getBlockX()),Math.abs(z-layoutHome.getBlockZ()))<4
+                    ||!w.isChunkLoaded(x>>4,z>>4))continue;
+            if(q.getBlock().getType()==type)bonus+=36;
+            else if(valid(q,type,false))bonus+=10;
+        }
+        // Prefer a compact group and same-height neighboring plots.
+        bonus-=.5*(Math.abs(p.getBlockX()-layoutHome.getBlockX())+Math.abs(p.getBlockZ()-layoutHome.getBlockZ()));
+        return bonus;
     }
 
     private static boolean valid(Location target,Material material,boolean harvesting) {

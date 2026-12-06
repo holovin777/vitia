@@ -51,6 +51,7 @@ final class LifePlanner {
         if(needRod)add(list,Goal.SUPPLY,urgent?135:shortage?115:89);
         else if(needBed && food>12 && reserve>=4 && !night)add(list,Goal.SUPPLY,68);
         if(shortage){
+            if(site && urgent)add(list,Goal.FARM,147);
             add(list,Goal.FOOD,urgent?150:110);
             add(list,Goal.HUNT,food<=14?(urgent?145:105):35);
             add(list,Goal.MEMORY,urgent?140:92);

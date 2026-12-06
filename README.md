@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.6 — Organized Garden
+
+New planting follows stable rows parallel to the Z axis, relative to the existing shelter: wheat, carrots and berry rows alternate with one-block reserved aisles. Planting requires real soil and (for carrots/wheat) nearby water; favors adjacent plants of the same type at the same elevation and works from a clear adjacent aisle. The existing scattered crops are left intact and can still be harvested; no automatic removal or transplantation. New plants stay outside the immediate shelter area. During critical hunger, the FARM goal can harvest ripe crops but does not expand the garden, and three collected wheat can be crafted into bread when food is low. /vitia farm reports observed plants, plants in planned rows and session bread count. No artificial seeds, landscape flattening, irrigation construction or decorative fencing. Layout is derived from the saved house coordinates and existing blocks; irregular or narrow land can still limit rows. Build and live verification required.
+
 ## v1.1.5 — Vertical Exploration
 
 Adds bounded vertical navigation on attached vines and ladders, with verified head clearance and neighboring landing cells. A* can ascend and descend one cell at a time; ordinary work and respawn still require dry solid ground. Exploration can seek higher reachable land through a connected climbing route (160 searched nodes, up to 24 blocks vertically), and when suspended without a task it searches for an exit. Gravity is disabled while gripping a valid climbable cell. Successfully traversed vertical connections are saved in the existing terrain.yml graph; no format reset is required. Debug adds Climbing, Climb steps, Climb exits and Climb route. No new chunks are generated, no vines/ladders are placed, and no free climbing over bare walls is permitted. Movement remains block-step teleportation, not a native climbing animation. Attachment checks are conservative and hanging vines with no confirmed support within 12 blocks may be rejected. Compile and in-game verification required.
@@ -103,7 +107,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.5.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
