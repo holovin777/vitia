@@ -39,6 +39,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private WorldMemory memory;
     private TerrainMemory terrain;
     private RepairBrain repair;
+    private MineBrain mine;
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
     private LifePlanner planner;
@@ -69,6 +70,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         terrain = new TerrainMemory(getDataFolder().toPath().resolve("terrain.yml"), getLogger());
         memory = new WorldMemory(getDataFolder().toPath().resolve("memory.yml"), getLogger());
         repair = new RepairBrain(getDataFolder().toPath().resolve("repair.yml"), getLogger());
+        mine = new MineBrain(getDataFolder().toPath().resolve("mine.yml"), getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
@@ -124,9 +126,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             else if (savedLife != null) restoreLife();
             terrain.save();
             memory.save();
-            planner.save();repair.save();
+            planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.17 — Home Storage");
+        getLogger().info("Vitia 1.2.18 — First Mine");
     }
 
     @Override
@@ -138,6 +140,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (memory != null) memory.save();
         if (planner != null) planner.save();
         if (repair != null) repair.save();
+        if (mine != null) mine.save();
         removeVitia();
     }
 
@@ -283,6 +286,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander = new WanderController(home);
         wander.attachTerrain(terrain);
         wander.attachRepair(repair);
+        wander.attachMine(mine);
         lastDamage="unknown";
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
@@ -488,6 +492,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (action.equals("repair")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             sender.sendMessage(repair.describe());return true;
+        }
+        if (action.equals("mine")) {
+            if(!sender.hasPermission("vitia.manage"))return true;
+            sender.sendMessage(mine.describe());return true;
         }
         if (action.equals("storage")) {
             if(!sender.hasPermission("vitia.manage"))return true;

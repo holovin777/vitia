@@ -1,12 +1,12 @@
 name: Vitia
-version: '1.2.17'
+version: '1.2.18'
 main: com.holovin.vitia.VitiaPlugin
 api-version: '26.1.2'
 description: Autonomous Minecraft companion by VitiaCraft
 commands:
   vitia:
     description: Manage Vitia
-    usage: /vitia <spawn|status|remove|pause|resume|look|needs|inventory|take|markwood|clearwood|wood|craft|crafton|craftoff|home|sethome|island|house|where|food|farm|cook|animals|renewal|memory|plan|gear|spawnpoint|debug|nav|repair|landscape|workshop|storage>
+    usage: /vitia <spawn|status|remove|pause|resume|look|needs|inventory|take|markwood|clearwood|wood|craft|crafton|craftoff|home|sethome|island|house|where|food|farm|cook|animals|renewal|memory|plan|gear|spawnpoint|debug|nav|repair|landscape|workshop|storage|mine>
 permissions:
   vitia.manage:
     description: Manage Vitia

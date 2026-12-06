@@ -242,7 +242,9 @@ final class CookingBrain {
                 postpone(); return false;
             }
         }
-        if(!validStone(stone,iron) || !bag.useTool(pick,new ItemStack(iron?Material.RAW_IRON:Material.COBBLESTONE,1))) {
+        if(!validStone(stone,iron)){postpone();return false;}
+        var drops=stone.getBlock().getDrops(bag.tool(pick));
+        if(drops.size()!=1 || !bag.useTool(pick,drops.iterator().next())) {
             postpone(); return false;
         }
         stone.getBlock().setType(Material.AIR,false);

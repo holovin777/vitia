@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.18 — First Mine
+
+Adds a MINE goal and a persistent mine.yml entrance/direction. Searches loaded hillside cells 10–18 blocks from the shelter for a dry entrance and supported rock face pointing away from home. Extends one straight two-block-high horizontal tunnel, up to 12 blocks, using an actual pickaxe and server loot drops. Coal and iron ore are eligible (iron requires stone tier or better); other unsupported blocks stop the face. Torch at the entrance and every third opened cell, made from coal/charcoal plus sticks or consumed from stock. Checks actual dry floor/roof, nearby liquid, loaded chunks, world border, reach and entity collision; shares the six terrain cuts per 600 controller calls budget. Requires food >=15, health >=16, at least 8 carried nutrition and tool/light supplies; retreats along previous opened cells when reserves are low, the face is unsafe, or a six-cut trip ends. A blocked exit may still require ordinary navigation. Mine progress is reconstructed from world blocks; stopped shafts are not automatically replaced. No vertical shafts, branch mining, ore x-ray, free materials, chunk generation or full mining safety guarantee. Existing surface mining now uses server loot instead of fixed drops. /vitia mine reports state, entrance, length and session counts. Build and live verification required.
+
 ## v1.2.17 — Home Storage
 
 Adds a STORAGE goal using the real single chest in the existing interior furnishing slot. New chests are marked in tile data; a previously installed empty chest at that exact slot may be adopted, but an unmarked nonempty or double chest is never used. A chest can be crafted at the workshop with eight planks if surplus supplies need storage. Ready-to-eat food is deposited only above 32 carried nutrition, and retrieved below 24; raw foods, seeds used as food, tools and equipment remain carried. Selected plain construction materials use separate low/high thresholds (e.g. cobblestone/dirt 8/48), avoiding immediate deposit/retrieval cycles. Stored food recovery outranks speculative searches; material replenishment is opportunistic rather than a full recipe dependency planner. Each transfer uses a real chest slot and a backpack commit, at most one transfer per second, only from the accessible home work position. No automatic sorting layout, remote inventory, extra chunk tickets, player inventory access or free resources. /vitia storage and /vitia workshop report chest and transfer state. Existing chest contents and ownership can be changed by players, and backpack/world writes are not jointly crash-atomic. Storage cannot supply items never gathered. Compile and runtime verification required.
@@ -191,7 +195,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.17.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.18.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

@@ -188,6 +188,11 @@ final class WanderController {
     private IslandBuilder workshopIsland;
     private final FurnaceStation furnace=new FurnaceStation();
     private final StorageBrain storage=new StorageBrain();
+    private MineBrain mine;
+    void attachMine(MineBrain brain){mine=brain;}
+    boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
+    boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
+    void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
     String storageDescription(){return storage.describe(shelterSite);}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
@@ -375,7 +380,7 @@ final class WanderController {
 
     void setPaused(boolean paused) {
         this.paused = paused;
-        interruptLandscape();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
+        interruptLandscape();if(mine!=null)mine.interrupt();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
     }
 
@@ -425,7 +430,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            dropFocus();interruptLandscape();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
+            dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -569,7 +574,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0);
+                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0);
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -586,6 +591,8 @@ final class WanderController {
         if(urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
         if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=210))
             ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.STORAGE?0:1));
+        if(ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.MINE&&c.score()>=240))
+            ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.MINE?0:1));
         var tried=java.util.EnumSet.noneOf(LifePlanner.Goal.class);
         for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
@@ -607,6 +614,7 @@ final class WanderController {
                 case LANDSCAPE -> landscape(entity,shelter,backpack);
                 case WORKSHOP -> crafting.tick(entity,this,backpack);
                 case STORAGE -> storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
+                case MINE -> mine!=null&&mine.tick(entity,this,backpack,shelter,needs);
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);
@@ -1737,6 +1745,7 @@ final class WanderController {
         if(goal!=LifePlanner.Goal.SUPPLY)gear.interrupt();
         if(goal!=LifePlanner.Goal.REPAIR&&repair!=null)repair.interrupt();
         if(goal!=LifePlanner.Goal.LANDSCAPE)interruptLandscape();
+        if(goal!=LifePlanner.Goal.MINE&&mine!=null)mine.interrupt();
         if(goal!=LifePlanner.Goal.FOOD)foraging.interrupt();
         if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
         if(goal!=LifePlanner.Goal.COOK)cooking.interrupt();
