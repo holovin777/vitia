@@ -2,7 +2,7 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
-## v0.9.6 — Cooking
+## v0.9.7 — Livestock
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and autonomous wandering. Block-center movement simulates walking across full-block terrain without an artificial distance limit. Vitia can ascend and descend one-block steps, with overhead clearance and solid safe landings. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. Movement is discrete teleportation, not vanilla jump physics. Slabs, stairs, swimming and complex terrain remain unsupported. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
 
@@ -28,6 +28,8 @@ Farming: after a shelter site is selected, Vitia checks plots three to seven blo
 
 Cooking and surface mining: after the shelter is complete and food is above eight, Vitia attempts to craft a virtual workbench, sticks, a wooden pickaxe and a furnace (eight cobblestone). He searches exposed stone/cobblestone at or above his feet, approaches with local navigation, checks direct reach, and harvests one cobblestone per 50 ticks with an inventory pickaxe. A stone pickaxe can be crafted if three spare cobblestone and two sticks are available. No tool durability, equipment animation, deep mining, or real placed furnace yet. The virtual furnace cooks one raw cod or salmon after 200 uninterrupted ticks, consuming one plank and one fish in the same inventory transaction as the cooked output. Fuel is deliberately simplified (one plank per fish). Raw fish is reserved for cooking when the furnace exists and food is above eight; emergency eating resumes below that threshold. Interrupted cooking loses progress but not ingredients. /vitia cook reports activity.
 
+Livestock: Vitia observes real pigs, chickens, cows and sheep within a local 12-block horizontal / 6-block vertical search. When hungry with low reserves he may hunt an adult only if at least three same-species adults are observed locally (rechecked before each hit). Juveniles are never selected. Attacks use vanilla entity damage; only drops from the synchronous death event during Vitia's own attack are transferred into his backpack, with unaccepted drops left to the world. Once settled and adequately fed, he can consume two carrots (pigs, keeping one spare), wheat seeds (chickens), or wheat (cows/sheep) to put two nearby breed-ready adults into vanilla love mode. The local breeding target is fewer than six observed same-species animals. Births and growth are vanilla, not guaranteed. Wheat/seeds must be supplied or acquired elsewhere; there is no wheat farm yet. The virtual furnace now cooks raw beef, pork, chicken and mutton in addition to fish. Raw food can be eaten in emergencies; no food poisoning is simulated. No pens, herding, animal spawning, or global population accounting yet. Death drops and world/backpack saves are not crash-atomic. /vitia animals reports local observations and activity.
+
 ### Build
 Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 
@@ -35,7 +37,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-0.9.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-0.9.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
@@ -48,6 +50,7 @@ Copy `target/vitia-0.9.6.jar` into the Paper server's plugins directory and rest
 - `/vitia remove` — remove Vitia and disable automatic restoration (operator).
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
+- `/vitia animals` — report livestock activity and local observations.
 - `/vitia cook` — report mining, tool crafting and cooking activity.
 - `/vitia farm` — report garden activity and observed plant counts.
 - `/vitia food` — report food search, reserve and needs.

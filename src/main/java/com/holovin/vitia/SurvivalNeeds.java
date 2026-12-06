@@ -46,14 +46,26 @@ final class SurvivalNeeds {
         return switch (material.name()) {
             case "BREAD" -> 5;
             case "APPLE" -> 4;
-            case "CARROT" -> 3;
+            case "CARROT", "BEEF", "PORKCHOP" -> 3;
             case "BAKED_POTATO" -> 5;
             case "COOKED_BEEF", "COOKED_PORKCHOP" -> 8;
             case "COOKED_CHICKEN", "COOKED_MUTTON", "COOKED_SALMON" -> 6;
             case "COOKED_COD", "COOKED_RABBIT" -> 5;
-            case "MELON_SLICE", "SWEET_BERRIES", "GLOW_BERRIES", "COOKIE", "COD", "SALMON" -> 2;
+            case "MELON_SLICE", "SWEET_BERRIES", "GLOW_BERRIES", "COOKIE", "COD", "SALMON", "CHICKEN", "MUTTON" -> 2;
             case "BEETROOT" -> 1;
             default -> 0;
+        };
+    }
+
+    static Material cookedVersion(Material raw) {
+        return switch(raw) {
+            case COD -> Material.COOKED_COD;
+            case SALMON -> Material.COOKED_SALMON;
+            case BEEF -> Material.COOKED_BEEF;
+            case PORKCHOP -> Material.COOKED_PORKCHOP;
+            case CHICKEN -> Material.COOKED_CHICKEN;
+            case MUTTON -> Material.COOKED_MUTTON;
+            default -> null;
         };
     }
 

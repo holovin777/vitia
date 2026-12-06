@@ -64,9 +64,10 @@ final class CookingBrain {
             if(bag.count(Material.COBBLESTONE)>=3 && bag.count(Material.STICK)>=2)
                 return craft(nav,bag,Map.of(Material.COBBLESTONE,3,Material.STICK,2),Material.STONE_PICKAXE,1);
         }
-        Material raw=bag.count(Material.COD)>0?Material.COD:
-                bag.count(Material.SALMON)>0?Material.SALMON:null;
-        if(raw==null) { interrupt(); state="furnace ready; waiting for raw fish"; cooldown=15; return false; }
+        Material raw=null;
+        for(Material m:new Material[]{Material.COD,Material.SALMON,Material.BEEF,Material.PORKCHOP,
+                Material.CHICKEN,Material.MUTTON}) if(bag.count(m)>0) { raw=m; break; }
+        if(raw==null) { interrupt(); state="furnace ready; waiting for raw food"; cooldown=15; return false; }
         Material availableFuel=null;
         for(Material p:PLANKS) if(bag.count(p)>0) { availableFuel=p; break; }
         if(availableFuel==null) {
@@ -77,7 +78,7 @@ final class CookingBrain {
         state="cooking "+raw.name();
         nav.setWorkState(state);
         if(++progress<100) return true;
-        Material cooked=raw==Material.COD?Material.COOKED_COD:Material.COOKED_SALMON;
+        Material cooked=SurvivalNeeds.cookedVersion(raw);
         boolean ok=bag.craft(Map.of(raw,1,fuel,1),new ItemStack(cooked,1));
         interrupt();
         state=ok?"cooked "+cooked.name():"cooking storage unavailable";
