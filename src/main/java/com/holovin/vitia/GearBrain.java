@@ -312,7 +312,7 @@ final class GearBrain {
     private boolean eligible(Mannequin body,Sheep sheep,boolean shear,Material wool){
         return valid(body,sheep)&&sheep.isAdult()&&!sheep.isSheared()
                 && (wool==null||wool.name().equals(sheep.getColor().name()+"_WOOL"))
-                && (shear||adultsNear(sheep)>=3);
+                && (shear||(sheep.getLoveModeTicks()==0&&adultsNear(sheep)>=4));
     }
 
     private long adultsNear(Sheep sheep){
@@ -321,7 +321,7 @@ final class GearBrain {
     }
 
     private boolean fight(Mannequin body,WanderController nav,Backpack bag,LivingEntity prey){
-        if(!valid(body,prey)||--timeout<=0||(prey instanceof Sheep sheep&&adultsNear(sheep)<3)){
+        if(!valid(body,prey)||--timeout<=0||(prey instanceof Sheep sheep&&(adultsNear(sheep)<4||sheep.getLoveModeTicks()>0))){
             abandon();return false;
         }
         if(!near(body,prey))return approach(body,nav,prey,"tracking "+prey.getType().name());

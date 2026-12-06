@@ -25,7 +25,9 @@ final class StorageBrain {
         Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,
         Material.MANGROVE_PLANKS,Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS};
     private static final Material[] STOCK={Material.COBBLESTONE,Material.DIRT,Material.SAND,
-        Material.STICK,Material.BAMBOO,Material.WHEAT_SEEDS,Material.COAL,Material.CHARCOAL,
+        Material.STICK,Material.BAMBOO,Material.WHEAT_SEEDS,Material.WHEAT,Material.CARROT,
+        Material.EGG,Material.LEATHER,Material.FEATHER,Material.WHITE_WOOL,Material.RAW_IRON,Material.IRON_INGOT,
+        Material.COAL,Material.CHARCOAL,
         Material.OAK_LOG,Material.SPRUCE_LOG,Material.BIRCH_LOG,Material.JUNGLE_LOG,
         Material.ACACIA_LOG,Material.DARK_OAK_LOG,Material.MANGROVE_LOG,Material.CHERRY_LOG,Material.PALE_OAK_LOG,
         Material.OAK_PLANKS,Material.SPRUCE_PLANKS,Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,
@@ -67,12 +69,14 @@ final class StorageBrain {
         }return n;
     }
     private static int low(Material m){
-        return switch(m){case WHEAT_SEEDS->6;case STICK->4;case DIRT->8;
-            case COBBLESTONE->8;case COAL,CHARCOAL->2;default->4;};
+        return switch(m){case WHEAT_SEEDS->10;case STICK->4;case DIRT->8;
+            case COBBLESTONE->24;case COAL,CHARCOAL->4;case WHEAT,CARROT,RAW_IRON,IRON_INGOT->6;
+            case WHITE_WOOL->3;case EGG,FEATHER,LEATHER->0;default->4;};
     }
     private static int high(Material m){
         return switch(m){case WHEAT_SEEDS->24;case STICK,COAL,CHARCOAL->16;
-            case DIRT,COBBLESTONE->48;default->32;};
+            case DIRT,COBBLESTONE->48;case WHEAT,CARROT->12;case EGG,FEATHER,LEATHER->0;
+            case WHITE_WOOL->6;case RAW_IRON,IRON_INGOT->16;default->32;};
     }
     private Transfer choose(Backpack bag,Inventory inv,double food,boolean needSeeds){
         int reserve=bag.foodReserve();
@@ -85,7 +89,7 @@ final class StorageBrain {
             }
         }
         if(food>12&&inv!=null)for(Material m:STOCK){
-            if(m==Material.WHEAT_SEEDS&&!needSeeds)continue;
+            // Even a full garden needs seed stock for chicken breeding.
             int n=Math.min(amount(inv,m),low(m)-bag.count(m));
             if(n>0)return new Transfer(m,n,true,82);
         }
@@ -96,7 +100,10 @@ final class StorageBrain {
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,86);
         }
         for(Material m:STOCK){
-            int excess=bag.count(m)-high(m);
+            int limit=bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
+            int excess=bag.count(m)-limit;
+            int nutrition=SurvivalNeeds.nutrition(m);
+            if(nutrition>0)excess=Math.min(excess,Math.max(0,(reserve-CARRY_FOOD)/nutrition));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(32,excess),false,80);
         }
@@ -116,10 +123,16 @@ final class StorageBrain {
         if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)){planned=null;return priority=0;}
         if(c==null&&!p.getBlock().getType().isAir()){state="storage slot obstructed";planned=null;return priority=0;}
         planned=choose(bag,owned(c)?c.getBlockInventory():null,food,needSeeds);
-        if(planned==null){state="no useful storage transfer";return priority=0;}
-        if(c==null&&!bag.has(Material.CHEST)&&IslandBuilder.plankCount(bag)<8){
-            state="need eight planks for chest";planned=null;return priority=0;
+        if(c==null){
+            if(!bag.has(Material.CHEST)&&IslandBuilder.plankCount(bag)<8){
+                state="need eight planks for chest";planned=null;return priority=0;
+            }
+            // Install a chest before there is anything to deposit. Food emergencies still win.
+            state="preparing home storage";
+            return priority=food>14?110:0;
         }
+        if(!owned(c)){state="registering empty home chest";return priority=food>14?100:0;}
+        if(planned==null){state="no useful storage transfer";return priority=0;}
         return priority=planned.priority();
     }
     private boolean fail(String reason){

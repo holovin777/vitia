@@ -5,6 +5,7 @@ import org.bukkit.Material;
 import org.bukkit.entity.Animals;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.Item;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.util.Vector;
 
@@ -12,6 +13,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.EnumMap;
+import java.util.Map;
 
 /** Local, sustainable livestock work; uses actual vanilla animals, not generated meat. */
 final class LivestockBrain {
@@ -24,51 +27,80 @@ final class LivestockBrain {
     private int retry, hitCooldown, timeout;
     private boolean breeding;
     private String state="exploring";
-    private int adults, young;
+    private int adults, young, pairsFed, eggsCollected;
+    private Item egg;
+    private long nextCensus;
+    private final Map<EntityType,Long> homeAdults=new EnumMap<>(EntityType.class);
+    private final Map<EntityType,Long> homeYoung=new EnumMap<>(EntityType.class);
+    private static final int HOME_RADIUS=14, HERD_TARGET=8;
 
     String describe() {
-        return "Livestock: "+state+" | Nearby adults: "+adults+" | Young: "+young;
+        return "Livestock: "+state+" | Nearby adults: "+adults+" | Young: "+young+
+                " | Home adults: "+homeAdults+" | Home young: "+homeYoung+
+                " | Pairs fed: "+pairsFed+" | Eggs collected: "+eggsCollected;
     }
 
     void reset() {
         interrupt(); retry=0; hitCooldown=0; adults=0; young=0;
-        state="exploring";
+        state="exploring";homeAdults.clear();homeYoung.clear();nextCensus=0;pairsFed=0;eggsCollected=0;
     }
 
     void interrupt() {
-        first=null; second=null; attacking=null; timeout=0;
+        first=null; second=null; egg=null; attacking=null; timeout=0;
     }
 
-    boolean tick(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean settled) {
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,Location home) {
+        Location here=body.getLocation();
+        boolean settled=home!=null&&home.getWorld().equals(here.getWorld());
+        if(settled&&System.currentTimeMillis()>=nextCensus){
+            nextCensus=System.currentTimeMillis()+5000;
+            if(here.distanceSquared(home)<=24*24&&home.getWorld().isChunkLoaded(home.getBlockX()>>4,home.getBlockZ()>>4)){
+                List<Animals> herd=animals(home,HOME_RADIUS);
+                for(EntityType t:TYPES){
+                    long a=adultCount(herd,t);homeAdults.put(t,a);homeYoung.put(t,count(herd,t)-a);
+                }
+            }else{homeAdults.clear();homeYoung.clear();}
+        }
         if(hitCooldown>0) hitCooldown--;
         if(retry>0) { retry--; return false; }
+        if(egg!=null){
+            if(--timeout<=0||!eligibleEgg(egg,home,here)||needs.food()<=14){abandon();return false;}
+            Location target=egg.getLocation();
+            if(here.distanceSquared(target)<=4&&body.hasLineOfSight(egg)){
+                if(!bag.add(egg.getItemStack())){abandon();return false;}
+                eggsCollected+=egg.getItemStack().getAmount();egg.remove();interrupt();
+                state="collected real chicken egg";nav.setWorkState(state);retry=10;return true;
+            }
+            Location stand=standNear(here,target,null,nav);
+            state="walking to chicken egg";
+            if(stand!=null&&nav.approach(body,stand)){nav.setWorkState(state);return true;}
+            abandon();return false;
+        }
         if(first==null) {
-            var nearby=animals(body.getLocation());
+            var nearby=animals(here);
             adults=(int)nearby.stream().filter(Animals::isAdult).count();
             young=nearby.size()-adults;
             boolean found=false;
-            if(SurvivalNeeds.wantsFood(bag.foodReserve())) {
-                for(Animals animal:nearby) {
-                    if(!animal.isAdult() || adultCount(nearby,animal.getType())<3) continue;
-                    if(animal.getLoveModeTicks()>0) continue;
-                    first=animal; breeding=false; found=true; break;
-                }
-            }
-            if(!found && settled && needs.food()>14) {
-                for(Animals a:nearby) {
-                    Material feed=feed(a.getType());
-                    if(!ready(a) || bag.count(feed)<((feed==Material.CARROT || feed==Material.WHEAT_SEEDS)?3:2)
-                            || count(nearby,a.getType())>=6) continue;
-                    for(Animals b:nearby) {
-                        if(a.equals(b) || a.getType()!=b.getType() || !ready(b)
-                                || a.getLocation().distanceSquared(b.getLocation())>16) continue;
-                        first=a; second=b; breeding=true; found=true; break;
+            boolean shortage=SurvivalNeeds.wantsFood(bag.foodReserve());
+            if(settled&&needs.food()>14&&!shortage){
+                found=choosePair(nearby,home,bag);
+                if(!found&&here.distanceSquared(home)<=20*20&&bag.count(Material.EGG)<8){
+                    for(var e:here.getWorld().getNearbyEntities(here,8,4,8)){
+                        if(e instanceof Item item&&eligibleEgg(item,home,here)){
+                            egg=item;timeout=100;state="found chicken egg";nav.setWorkState(state);return true;
+                        }
                     }
-                    if(found) break;
                 }
             }
+            if(!found&&shortage){
+                for(Animals animal:nearby) {
+                    if(!animal.isAdult()||animal.getLoveModeTicks()>0||!mayHunt(animal,home))continue;
+                    first=animal;breeding=false;found=true;break;
+                }
+            }
+            if(!found&&settled&&needs.food()>14)found=choosePair(nearby,home,bag);
             if(!found) {
-                state="looking for food, breeding pairs or feed";
+                state="looking for food, home breeding pairs or feed";
                 retry=30; return false;
             }
             timeout=240;
@@ -78,10 +110,10 @@ final class LivestockBrain {
                 || (!breeding && !SurvivalNeeds.wantsFood(bag.foodReserve()))) {
             abandon(); return false;
         }
-        Location here=body.getLocation();
         Location target=first.getLocation();
-        if(breeding && (!ready(first) || !ready(second)
-                || target.distanceSquared(second.getLocation())>25)) {
+        if(breeding && (!ready(first) || !ready(second)||!nearHome(target,home)||!nearHome(second.getLocation(),home)
+                || target.distanceSquared(second.getLocation())>25
+                ||count(animals(target),first.getType())>=HERD_TARGET)) {
             abandon(); return false;
         }
         boolean near=here.distanceSquared(target)<=6.25 && body.hasLineOfSight(first)
@@ -100,17 +132,19 @@ final class LivestockBrain {
         }
         if(breeding) {
             Material feed=feed(first.getType());
-            if(((feed==Material.CARROT || feed==Material.WHEAT_SEEDS) && bag.count(feed)<3) || !bag.consumePlain(feed,2)) { abandon(); return false; }
+            if(bag.count(feed)<feedReserve(feed)+2
+                    ||(feed==Material.CARROT&&bag.foodReserve()-6<SurvivalNeeds.FOOD_RESERVE)
+                    ||!bag.consumePlain(feed,2)) { abandon(); return false; }
             first.setLoveModeTicks(600);
             second.setLoveModeTicks(600);
-            state="fed a breeding pair of "+first.getType().name();
+            pairsFed++;body.swingMainHand();nextCensus=0;
+            state="fed a home breeding pair of "+first.getType().name();
             nav.setWorkState(state);
             interrupt(); retry=100;
             return true;
         }
         // Recount at the prey, not just at the old search position. Leave two adults nearby.
-        if(!first.isAdult() || first.getLoveModeTicks()>0
-                || adultCount(animals(target),first.getType())<3) {
+        if(!first.isAdult() || first.getLoveModeTicks()>0 || !mayHunt(first,home)) {
             abandon(); return false;
         }
         state="hunting "+first.getType().name();
@@ -160,11 +194,52 @@ final class LivestockBrain {
         };
     }
 
-    private static List<Animals> animals(Location here) {
+    private static boolean nearHome(Location p,Location home){
+        return home!=null&&home.getWorld().equals(p.getWorld())&&p.distanceSquared(home)<=HOME_RADIUS*HOME_RADIUS;
+    }
+
+    private static int feedReserve(Material feed){
+        return switch(feed){case WHEAT_SEEDS->6;case CARROT->3;default->2;};
+    }
+
+    private boolean choosePair(List<Animals> nearby,Location home,Backpack bag){
+        for(Animals a:nearby){
+            Material feed=feed(a.getType());
+            if(!nearHome(a.getLocation(),home)||!ready(a)||bag.count(feed)<feedReserve(feed)+2
+                    ||(feed==Material.CARROT&&bag.foodReserve()-6<SurvivalNeeds.FOOD_RESERVE)
+                    ||homeAdults.getOrDefault(a.getType(),0L)+homeYoung.getOrDefault(a.getType(),0L)>=HERD_TARGET)continue;
+            for(Animals b:nearby){
+                if(a.equals(b)||a.getType()!=b.getType()||!ready(b)||!nearHome(b.getLocation(),home)
+                        ||a.getLocation().distanceSquared(b.getLocation())>16)continue;
+                first=a;second=b;breeding=true;return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean mayHunt(Animals a,Location home){
+        Location p=a.getLocation();
+        boolean managed=nearHome(p,home);
+        // Keep three adults around the settlement, two in the wild. Count the actual local group.
+        long adults=animals(p).stream().filter(b->b.getType()==a.getType()&&b.isAdult()
+                &&(!managed||nearHome(b.getLocation(),home))).count();
+        return adults>=(managed?4:3);
+    }
+
+    private static boolean eligibleEgg(Item item,Location home,Location here){
+        if(!item.isValid()||item.isDead()||item.getPickupDelay()>0||item.getOwner()!=null||item.getThrower()!=null
+                ||item.getItemStack().getType()!=Material.EGG||item.getItemStack().hasItemMeta()
+                ||!item.getWorld().equals(here.getWorld())||!nearHome(item.getLocation(),home)
+                ||item.getLocation().distanceSquared(here)>8*8)return false;
+        return item.getNearbyEntities(5,3,5).stream().anyMatch(e->e.getType()==EntityType.CHICKEN);
+    }
+
+    private static List<Animals> animals(Location here){return animals(here,12);}
+    private static List<Animals> animals(Location here,int radius) {
         List<Animals> result=new ArrayList<>();
-        for(var e:here.getWorld().getNearbyEntities(here,12,6,12)) {
+        for(var e:here.getWorld().getNearbyEntities(here,radius,6,radius)) {
             if(!(e instanceof Animals a) || !a.isValid() || a.isDead()) continue;
-            for(EntityType t:TYPES) if(a.getType()==t) { result.add(a); break; }
+            for(EntityType t:TYPES) if(a.getType()==t&&a.getLocation().distanceSquared(here)<=radius*radius) { result.add(a); break; }
         }
         result.sort(Comparator.comparingDouble(a->a.getLocation().distanceSquared(here)));
         return result;

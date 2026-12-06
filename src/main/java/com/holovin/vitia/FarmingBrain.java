@@ -59,7 +59,8 @@ final class FarmingBrain {
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
-        if(bag.count(Material.WHEAT)>=3&&SurvivalNeeds.wantsFood(bag.foodReserve())){
+        // Keep wheat for breeding unless the food shortage is urgent.
+        if(bag.count(Material.WHEAT)>=(urgent?3:7)&&SurvivalNeeds.wantsFood(bag.foodReserve())){
             int access=nav.workshopAccess(body,bag);
             if(access!=2)return access==1;
             if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){

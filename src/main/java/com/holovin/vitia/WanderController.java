@@ -603,7 +603,7 @@ final class WanderController {
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
-                case HUNT -> livestock.tick(entity,this,backpack,needs,settled);
+                case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
                 case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)

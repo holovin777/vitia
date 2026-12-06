@@ -24,6 +24,7 @@ final class Backpack {
     private long revision;
 
     long revision() { return revision; }
+    int usedSlots() { return items.size(); }
 
     Backpack(Path file, Logger logger) {
         this.file = file;

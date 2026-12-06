@@ -67,7 +67,7 @@ final class LifePlanner {
             if(renovation&&!shortage&&!night)add(list,Goal.BUILD,66);
             if(site&&!shortage)add(list,Goal.FARM,55);
             if(settled&&!shortage){
-                add(list,Goal.HUNT,40);add(list,Goal.RENEW,52);
+                add(list,Goal.HUNT,food>14?88:40);add(list,Goal.RENEW,52);
             }
             if(queuedWood)add(list,Goal.WOOD,65);
             if(!settled&&!shortage)add(list,Goal.MEMORY,36);

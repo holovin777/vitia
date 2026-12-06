@@ -324,7 +324,13 @@ final class IslandBuilder {
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
         // A door is useful before cosmetic improvements; the navigation controller handles it.
         if(!door)return installDoor(body,nav,bag,woodwork);
-        // Lighting first when its inputs are available; then floor and storage.
+        // Gather chest wood before decorative upgrades. The STORAGE goal crafts it at the real table.
+        if(!chest&&loaded(w,x+1,z+1,x+1,z+1)&&w.getBlockAt(x+1,y,z+1).getType().isAir()
+                &&!bag.has(Material.CHEST)&&plankCount(bag)<8){
+            renovation="collecting wood for home chest";
+            return furnishSupplies(here,nav,bag,woodwork);
+        }
+        // Lighting first when its inputs are available; then floor.
         if(!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0
                 || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))){
             if(bag.count(Material.TORCH)>0)return placeFurnishing(body,nav,bag,Material.TORCH,0,1);
@@ -361,10 +367,7 @@ final class IslandBuilder {
             if(bag.count(Material.CRAFTING_TABLE)<1)return woodenRecipe(here,nav,bag,woodwork,4,Material.CRAFTING_TABLE,1);
             return placeFurnishing(body,nav,bag,Material.CRAFTING_TABLE,1,0);
         }
-        if(floors==4&&!chest){
-            if(bag.count(Material.CHEST)==0)return woodenRecipe(here,nav,bag,woodwork,8,Material.CHEST,1);
-            return placeFurnishing(body,nav,bag,Material.CHEST,1,1);
-        }
+        // Chest crafting/placement is exclusively handled by StorageBrain at the workshop.
         // Produce glass only after the floor, and only with a real inventory furnace.
         if(floors==4 && windows<2 && bag.count(Material.GLASS)==0){
             if(!(bag.has(Material.FURNACE)||FurnaceStation.installed(site)))return false;
