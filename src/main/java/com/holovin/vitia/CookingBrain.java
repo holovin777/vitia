@@ -137,6 +137,7 @@ final class CookingBrain {
                 }
             }
             if(best!=null) woodwork.mark(best,nav);
+            else nav.queueRememberedWood(here,woodwork);
         }
         if(woodwork.tick(body,nav,bag)) return true;
         cooldown=20; return false;

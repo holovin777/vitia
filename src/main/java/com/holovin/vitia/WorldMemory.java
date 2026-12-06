@@ -230,6 +230,28 @@ final class WorldMemory {
         return false;
     }
 
+    // Recall a real, still-loaded log when the local resource search fails.
+    boolean queueWood(Location here,WanderController nav,Woodwork woodwork){
+        World w=here.getWorld();
+        Seen best=null;double score=Double.POSITIVE_INFINITY;
+        for(Seen s:entries.values()){
+            Key k=s.key();
+            if(k.kind()!=Kind.WOOD||!k.world().equals(w.getUID())||!fresh(s,System.currentTimeMillis())
+                    ||k.y()<w.getMinHeight()||k.y()>=w.getMaxHeight()||!w.isChunkLoaded(k.x()>>4,k.z()>>4))continue;
+            double d=distance(here,k);
+            if(d>48*48||d>=score||retryAfter.containsKey(k)||!knownPresent(s,w))continue;
+            var block=w.getBlockAt(k.x(),k.y(),k.z());
+            if(woodwork.isDeferred(block))continue;
+            if(k.x()==here.getBlockX()&&k.z()==here.getBlockZ()&&k.y()==here.getBlockY()-1)continue;
+            best=s;score=d;
+        }
+        if(best==null)return false;
+        Key k=best.key();
+        boolean ok=woodwork.mark(w.getBlockAt(k.x(),k.y(),k.z()),nav);
+        if(ok)state="remembered wood queued at "+k.x()+","+k.y()+","+k.z();
+        return ok;
+    }
+
     boolean revisit(Mannequin body,WanderController nav,boolean foodNeeded,boolean woodNeeded,boolean rod){
         if(!foodNeeded&&!woodNeeded){interrupt();state="observing";return false;}
         if(retry>0){retry--;return false;}

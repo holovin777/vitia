@@ -102,6 +102,9 @@ final class GearBrain {
                         :recipe(body,nav,bag,woodwork,2,Map.of(Material.STICK,1),Material.WOODEN_SWORD,1);
         }
         if(!bag.has(Material.FISHING_ROD)){
+            // Prepare the wooden ingredients even before a spider is found, if not starving.
+            if(needs.food()>10&&bag.count(Material.STICK)<3)
+                if(recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4))return true;
             if(bag.count(Material.STRING)>=2){
                 if(bag.count(Material.STICK)<3)
                     return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
@@ -282,6 +285,7 @@ final class GearBrain {
                 }
             }
             if(best!=null)woodwork.mark(best,nav);
+            else nav.queueRememberedWood(here,woodwork);
         }
         if(woodwork.tick(body,nav,bag))return true;
         retry=20;state="searching for tool wood";return false;

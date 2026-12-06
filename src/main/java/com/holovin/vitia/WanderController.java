@@ -33,6 +33,26 @@ final class WanderController {
     private final Location home;
     private final ArrayDeque<Cell> route = new ArrayDeque<>();
     private Location routeTarget;
+    private TerrainMemory terrain;
+    private WorldMemory resourceMemory;
+    private final ArrayDeque<Cell> explorationRoute=new ArrayDeque<>();
+    private long nextFrontier, nextRememberedRoute;
+    void attachTerrain(TerrainMemory memory){terrain=memory;}
+    boolean queueRememberedWood(Location here,Woodwork woodwork){
+        return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork);
+    }
+    private boolean knownStep(Location a,Location b){
+        World w=a.getWorld();
+        return w.equals(b.getWorld())&&canStand(a)&&canStand(b)&&legal(w,Cell.of(a),Cell.of(b));
+    }
+    private int visitWeight(Cell cell,World w){
+        return visits.getOrDefault(cell,0)+(terrain==null?0:Math.min(12,terrain.visits(cell.at(w))));
+    }
+    private List<Cell> rememberedRoute(Location here,Location target){
+        if(terrain==null||clock<nextRememberedRoute)return List.of();
+        nextRememberedRoute=clock+20;
+        return terrain.route(here,target,this::knownStep,this::canStand).stream().map(Cell::of).toList();
+    }
     private Backpack trailBag;
     private Location shelterSite;
     private Cell trailOrigin,trailDestination;
@@ -83,7 +103,7 @@ final class WanderController {
     void setPaused(boolean paused) {
         this.paused = paused;
         clearRoute();
-        crossing.clear();cancelTrail();
+        crossing.clear();explorationRoute.clear();cancelTrail();
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -94,6 +114,7 @@ final class WanderController {
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
         trailBag=backpack;
+        resourceMemory=memory;
         shelterSite=island==null?null:island.site();
         homeDoor=island==null?null:island.doorway();
         swimming=canSwim(current);
@@ -102,7 +123,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            crossing.clear();cancelTrail();
+            crossing.clear();explorationRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
@@ -183,6 +204,7 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
+                explorationRoute.clear();
                 if(previous!=goal)interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 stepsRemaining=0;
                 return;
@@ -192,6 +214,13 @@ final class WanderController {
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
+        if(!explorationRoute.isEmpty()){
+            Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
+            if(centered(current,from)&&canStand(next.at(current.getWorld()))&&move(entity,from,next,"exploring remembered path")){
+                explorationRoute.removeFirst();return;
+            }
+            explorationRoute.clear();
+        }
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -210,16 +239,24 @@ final class WanderController {
         for(int d=0;d<4;d++)for(int dy:HEIGHTS){
             Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
             if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld())))continue;
-            double score=visits.getOrDefault(to,0)*5.0+(d==direction?0:1.0)+ThreadLocalRandom.current().nextDouble();
+            double score=visitWeight(to,current.getWorld())*5.0+(d==direction?0:1.0)+ThreadLocalRandom.current().nextDouble();
             if(score<bestScore){bestScore=score;best=to;bestDir=d;}
             break;
         }
         // Prefer discovering local land to another sea crossing. Clear terrain
         // only if all ordinary exits are exhausted or repeatedly visited.
-        if((best==null||visits.getOrDefault(best,0)>=4)&&beginTrail(entity,null,false)){
+        if((best==null||visitWeight(best,current.getWorld())>=3)&&terrain!=null&&clock>=nextFrontier){
+            nextFrontier=clock+40;
+            explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::canStand).stream().map(Cell::of).toList());
+            if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
+                explorationRoute.removeFirst();return;
+            }
+            explorationRoute.clear();
+        }
+        if((best==null||visitWeight(best,current.getWorld())>=4)&&beginTrail(entity,null,false)){
             return;
         }
-        if(clock>=nextCrossing&&(best==null||visits.getOrDefault(best,0)>=3)){
+        if(clock>=nextCrossing&&(best==null||visitWeight(best,current.getWorld())>=3)){
             nextCrossing=clock+100;
             if(findCrossing(current,false)&&followCrossing(entity))return;
         }
@@ -533,6 +570,12 @@ final class WanderController {
         if(!key.equals(trackedGoal)||trackedWood!=wood){trackedGoal=key;trackedWood=wood;routeHistory.clear();}
         long repeats=routeHistory.stream().filter(from::equals).count();
         if(repeats>=3){
+            List<Cell> known=rememberedRoute(here,target);
+            if(!known.isEmpty()){
+                clearRoute();route.addAll(known);routeTarget=target.clone();routeWood=wood;routeHistory.clear();
+                Cell next=route.removeFirst();if(move(entity,from,next,"following remembered path"))return true;
+                clearRoute();
+            }
             if(beginTrail(entity,target,wood)){routeHistory.clear();return true;}
             if(blockedGoals.size()>=32)blockedGoals.remove(blockedGoals.keySet().iterator().next());
             blockedGoals.put(key,clock+600);blockedCount++;routeHistory.clear();clearRoute();state="route loop rejected";return false;
@@ -544,6 +587,7 @@ final class WanderController {
             routeTarget = target.clone();
             routeWood = wood;
         }
+        if(route.isEmpty())route.addAll(rememberedRoute(here,target));
         if (route.isEmpty()) return beginTrail(entity,target,wood);
         Cell next = route.removeFirst();
         if (move(entity, from, next, state)) {
@@ -599,6 +643,7 @@ final class WanderController {
         Vector delta = target.toVector().subtract(eye.toVector());
         double distance = delta.length();
         if (distance<.01 || distance>2.65 || target.getBlockY()<c.y()-1) return false;
+        if(target.getBlockX()==c.x()&&target.getBlockZ()==c.z()&&target.getBlockY()==c.y()-1)return false;
         int minX=Math.min(c.x(),target.getBlockX())>>4, maxX=Math.max(c.x(),target.getBlockX())>>4;
         int minZ=Math.min(c.z(),target.getBlockZ())>>4, maxZ=Math.max(c.z(),target.getBlockZ())>>4;
         for (int x=minX;x<=maxX;x++) for (int z=minZ;z<=maxZ;z++)
@@ -671,6 +716,7 @@ final class WanderController {
         swimming=wet;entity.setGravity(!wet);
         if(wet)waterSteps++;
         closeHomeDoor(entity);
+        if(terrain!=null&&!wet&&!wasWet)terrain.record(from.at(w),to.at(w));
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
         while(visits.size()>128)visits.remove(visits.keySet().iterator().next());

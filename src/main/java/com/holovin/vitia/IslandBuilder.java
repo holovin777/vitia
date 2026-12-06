@@ -161,7 +161,7 @@ final class IslandBuilder {
         }
         if (woodwork.count()==0) {
             Block tree=findTree(here,wander,woodwork);
-            if (tree!=null && woodwork.mark(tree,wander)) { if(!complete)state = "wood source queued"; }
+            if ((tree!=null && woodwork.mark(tree,wander)) || wander.queueRememberedWood(here,woodwork)) { if(!complete)state = "wood source queued"; }
             else if(!complete)state = "no nearby accessible logs; exploring";
         } else if(!complete)state = "waiting for queued woodwork";
         return false;
