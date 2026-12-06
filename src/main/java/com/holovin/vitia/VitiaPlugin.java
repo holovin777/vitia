@@ -62,7 +62,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("walking") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne();
                     if (nutrition > 0) needs.eat(nutrition);
@@ -84,7 +84,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
         }, 600L, 600L);
-        getLogger().info("Vitia 0.9.2 — Independent Island Life");
+        getLogger().info("Vitia 0.9.3 — Terrain Navigation");
     }
 
     @Override
@@ -290,7 +290,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
             Block block = player.getTargetBlockExact(5, FluidCollisionMode.NEVER);
             if (block == null || !woodwork.mark(block, wander)) {
-                sender.sendMessage("Aim at a reachable-height unstripped log in Vitia's world. Queue capacity: 16.");
+                sender.sendMessage("Aim at an unstripped log in Vitia's world. Queue capacity: 16.");
                 return true;
             }
             sender.sendMessage("Vitia: Log added to work queue. Total: " + woodwork.count());

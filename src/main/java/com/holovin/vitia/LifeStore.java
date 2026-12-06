@@ -54,7 +54,7 @@ final class LifeStore {
             // Migrate legacy normal-mode saves to independent settlement mode.
             boolean island = true;
             Point site = yaml.contains("site") ? readPoint(yaml, "site") : null;
-            if (site != null && (!home.world().equals(site.world()) || Math.abs(site.y()-home.y()) > 0.01))
+            if (site != null && !home.world().equals(site.world()))
                 throw new IOException("Invalid island site");
             return new State(home, last, food, health, yaml.getBoolean("paused"), island, site);
         } catch (Exception ex) {

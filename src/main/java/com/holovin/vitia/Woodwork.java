@@ -21,14 +21,19 @@ final class Woodwork {
     private Location working;
     private int progress;
     private int retry;
+    private final Map<Location, Long> deferred = new LinkedHashMap<>();
 
     private static boolean log(Material material) {
         return material.name().endsWith("_LOG") && !material.name().startsWith("STRIPPED_");
     }
 
+    boolean isDeferred(Block block) {
+        return deferred.getOrDefault(block.getLocation(), 0L) > System.currentTimeMillis();
+    }
+
     boolean mark(Block block, WanderController wander) {
         Location key = block.getLocation();
-        if (!log(block.getType()) || !wander.inWorkArea(key) ||
+        if (!log(block.getType()) || !wander.inWorkArea(key) || isDeferred(block) ||
                 (!marked.containsKey(key) && marked.size() >= LIMIT)) return false;
         marked.put(key, block.getType());
         return true;
@@ -41,6 +46,7 @@ final class Woodwork {
 
     void clear() {
         marked.clear();
+        deferred.clear();
         interrupt();
         retry = 0;
     }
@@ -53,6 +59,7 @@ final class Woodwork {
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack backpack) {
+        deferred.values().removeIf(until -> until <= System.currentTimeMillis());
         if (retry > 0) { retry--; return false; }
         Location origin = body.getLocation();
         Location target = null;
@@ -69,14 +76,17 @@ final class Woodwork {
         }
         if (target == null) { interrupt(); return false; }
         Location center = target.clone().add(0.5, 0.5, 0.5);
-        // Never harvest the floor under an entity.
-        if (target.getBlockY() < origin.getBlockY()) {
-            interrupt(); retry = 30; return false;
+        // Do not remove the support directly under Vitia.
+        if (target.getBlockY() == origin.getBlockY()-1 && target.getBlockX() == origin.getBlockX()
+                && target.getBlockZ() == origin.getBlockZ()) {
+            marked.remove(target); interrupt(); return false;
         }
         if (!reachable(body, center, target)) {
             interrupt();
-            if (wander.approach(body, center)) return true;
-            retry = 30;
+            if (wander.approachWood(body, center)) return true;
+            marked.remove(target);
+            if (deferred.size() < 64) deferred.put(target, System.currentTimeMillis()+15_000);
+            retry = 10;
             return false;
         }
         if (!target.equals(working)) { working = target; progress = 0; }

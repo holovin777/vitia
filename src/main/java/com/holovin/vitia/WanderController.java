@@ -1,64 +1,77 @@
 package com.holovin.vitia;
 
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Mannequin;
+import org.bukkit.util.Vector;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * Lightweight wandering without an arrival-radius limit. Called synchronously every two server ticks.
- * No terrain generation, pathfinding search or block modifications.
- */
+/** Local A* on walkable block centers. The search budget is not a travel boundary. */
 final class WanderController {
-    private static final double STEP = 0.18;
     private static final double HALF_WIDTH = 0.30;
+    private static final int SEARCH_BUDGET = 160;
+    private static final int LOOKAHEAD = 16;
+    private static final int[][] DIRECTIONS = {{1,0},{0,1},{-1,0},{0,-1}};
+    private static final int[] HEIGHTS = {0,1,-1};
     private final Location home;
-    private float yaw;
+    private final ArrayDeque<Cell> route = new ArrayDeque<>();
+    private Location routeTarget;
+    private boolean routeWood;
+    private int direction;
     private int stepsRemaining;
-    private int restTicks;
+    private int restTicks = 10;
+    private int moveCooldown;
     private boolean paused;
     private String state = "resting";
 
+    private record Cell(int x, int y, int z) {
+        static Cell of(Location l) { return new Cell(l.getBlockX(), l.getBlockY(), l.getBlockZ()); }
+        Location at(World w) { return new Location(w, x+.5, y, z+.5); }
+    }
+
+    private record Node(Cell cell, Node parent, int cost, double estimate) {}
+
     WanderController(Location home) {
         this.home = home.clone();
-        this.yaw = home.getYaw();
-        this.restTicks = 10;
     }
 
-    String state() {
-        return paused ? "paused" : state;
-    }
-
+    String state() { return paused ? "paused" : state; }
     boolean isPaused() { return paused; }
-
-    boolean contains(Location location) {
-        return home.getWorld().equals(location.getWorld())
-                && Math.abs(location.getY() - home.getY()) < 0.01;
-    }
+    boolean contains(Location location) { return home.getWorld().equals(location.getWorld()); }
 
     void setPaused(boolean paused) {
         this.paused = paused;
+        clearRoute();
     }
 
     void tick(Mannequin entity, Perception perception, boolean hungry, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite) {
         if (paused) return;
+        if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
-        if (!home.getWorld().equals(current.getWorld())) {
-            state = "outside home world";
-            return;
-        }
+        if (!contains(current)) { state = "outside arrival world"; return; }
+
         Location threat = perception == null ? null : perception.threatPosition();
-        if (threat != null && current.getWorld().equals(threat.getWorld())
-                && current.distanceSquared(threat) < 25.0) {
+        if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
             woodwork.interrupt();
-            evade(entity, current, threat);
+            clearRoute();
+            evade(entity, threat);
             stepsRemaining = 0;
             return;
         }
         if (hungry) {
+            clearRoute();
             stepsRemaining = 0;
             woodwork.interrupt();
             state = "hungry: resting";
@@ -72,122 +85,218 @@ final class WanderController {
             stepsRemaining = 0;
             return;
         }
+        clearRoute();
+        if (moveCooldown > 0) return;
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
             return;
         }
         if (stepsRemaining <= 0) {
-            yaw = ThreadLocalRandom.current().nextFloat() * 360.0f - 180.0f;
-            stepsRemaining = ThreadLocalRandom.current().nextInt(12, 41);
+            direction = ThreadLocalRandom.current().nextInt(4);
+            stepsRemaining = ThreadLocalRandom.current().nextInt(4, 15);
         }
-        double angle = Math.toRadians(yaw);
-        Location next = current.clone().add(-Math.sin(angle) * STEP, 0,
-                Math.cos(angle) * STEP);
-        next.setYaw(yaw);
-        next.setPitch(0);
-        if (!canStand(next)) {
-            rest();
+        Cell from = Cell.of(current);
+        if (!centered(current, from)) {
+            if (!center(entity, from)) rest();
             return;
         }
-        if (!entity.teleport(next)) {
-            rest();
-            return;
-        }
-        state = "walking";
-        if (--stepsRemaining == 0) rest();
-    }
-
-    private void evade(Mannequin entity, Location current, Location threat) {
-        double dx = current.getX() - threat.getX();
-        double dz = current.getZ() - threat.getZ();
-        double away = Math.atan2(-dx, dz);
-        double initialDistance = dx * dx + dz * dz;
-        for (double offset : new double[] {0, 45, -45, 80, -80}) {
-            double angle = away + Math.toRadians(offset);
-            Location next = current.clone().add(-Math.sin(angle) * STEP, 0,
-                    Math.cos(angle) * STEP);
-            double nx = next.getX() - threat.getX();
-            double nz = next.getZ() - threat.getZ();
-            if (nx * nx + nz * nz <= initialDistance || !canStand(next)) continue;
-            next.setYaw((float) Math.toDegrees(angle));
-            next.setPitch(0);
-            if (entity.teleport(next)) {
-                state = "avoiding danger";
-                return;
+        int side = ThreadLocalRandom.current().nextBoolean() ? 1 : -1;
+        for (int offset : new int[]{0,side,-side,2}) {
+            int d = Math.floorMod(direction+offset,4);
+            for (int dy : HEIGHTS) {
+                Cell to = new Cell(from.x()+DIRECTIONS[d][0], from.y()+dy, from.z()+DIRECTIONS[d][1]);
+                if (!legal(current.getWorld(), from, to)) continue;
+                if (move(entity, from, to, "walking")) {
+                    direction = d;
+                    if (--stepsRemaining == 0) rest();
+                    return;
+                }
             }
         }
-        state = "danger: no safe step";
+        rest();
+    }
+
+    private void evade(Mannequin entity, Location threat) {
+        state = "avoiding danger";
+        if (moveCooldown > 0) return;
+        Location here = entity.getLocation();
+        Cell from = Cell.of(here);
+        if (!centered(here, from)) { center(entity, from); return; }
+        Cell best = null;
+        double distance = here.distanceSquared(threat);
+        for (Cell next : neighbors(here.getWorld(), from)) {
+            double d = next.at(here.getWorld()).distanceSquared(threat);
+            if (d > distance) { best = next; distance = d; }
+        }
+        if (best == null || !move(entity, from, best, "avoiding danger"))
+            state = "danger: no safe step";
     }
 
     void setWorkState(String state) { this.state = state; }
 
     boolean inWorkArea(Location location) {
-        return home.getWorld().equals(location.getWorld())
-                && location.getBlockY() >= home.getBlockY()
-                && location.getBlockY() <= home.getBlockY() + 2;
+        return contains(location) && location.getBlockY() >= location.getWorld().getMinHeight()
+                && location.getBlockY() < location.getWorld().getMaxHeight();
     }
 
-    boolean approach(Mannequin entity, Location target) {
-        Location current = entity.getLocation();
-        double dx = target.getX() - current.getX();
-        double dz = target.getZ() - current.getZ();
-        double distance = dx * dx + dz * dz;
-        double direction = Math.atan2(-dx, dz);
-        for (double offset : new double[] {0, 30, -30, 60, -60}) {
-            double angle = direction + Math.toRadians(offset);
-            Location next = current.clone().add(-Math.sin(angle) * STEP, 0, Math.cos(angle) * STEP);
-            double nx = target.getX() - next.getX();
-            double nz = target.getZ() - next.getZ();
-            if (nx * nx + nz * nz >= distance || !canStand(next)) continue;
-            next.setYaw((float) Math.toDegrees(angle));
-            next.setPitch(0);
-            if (entity.teleport(next)) {
-                state = "approaching wood";
-                return true;
-            }
+    boolean approach(Mannequin entity, Location target) { return approach(entity, target, false); }
+    boolean approachWood(Mannequin entity, Location target) { return approach(entity, target, true); }
+
+    private boolean approach(Mannequin entity, Location target, boolean wood) {
+        Location here = entity.getLocation();
+        if (!here.getWorld().equals(target.getWorld())) return false;
+        state = wood ? "approaching wood" : "walking to build site";
+        if (moveCooldown > 0) return true;
+        Cell from = Cell.of(here);
+        if (!centered(here, from)) return center(entity, from);
+        if (goal(here.getWorld(), from, target, wood)) { clearRoute(); return false; }
+        if (routeTarget == null || !routeTarget.equals(target) || routeWood != wood) clearRoute();
+        if (route.isEmpty() || !legal(here.getWorld(), from, route.peekFirst())) {
+            clearRoute();
+            route.addAll(plan(here.getWorld(), from, target, wood));
+            routeTarget = target.clone();
+            routeWood = wood;
         }
+        if (route.isEmpty()) return false;
+        Cell next = route.removeFirst();
+        if (move(entity, from, next, state)) return true;
+        clearRoute();
         return false;
     }
 
+    private List<Cell> plan(World world, Cell start, Location target, boolean wood) {
+        PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingDouble(n -> n.cost()+n.estimate()));
+        Map<Cell,Integer> costs = new HashMap<>();
+        Node root = new Node(start, null, 0, heuristic(start,target));
+        Node best = root;
+        costs.put(start,0);
+        open.add(root);
+        for (int visited=0; visited<SEARCH_BUDGET && !open.isEmpty();) {
+            Node n = open.poll();
+            if (n.cost() != costs.getOrDefault(n.cell(),Integer.MAX_VALUE)) continue;
+            visited++;
+            if (goal(world,n.cell(),target,wood)) return unwind(n);
+            if (n.estimate() < best.estimate()) best=n;
+            for (Cell next : neighbors(world,n.cell())) {
+                if (Math.abs(next.x()-start.x())>LOOKAHEAD || Math.abs(next.z()-start.z())>LOOKAHEAD) continue;
+                int cost=n.cost()+1;
+                if (cost>=costs.getOrDefault(next,Integer.MAX_VALUE)) continue;
+                costs.put(next,cost);
+                open.add(new Node(next,n,cost,heuristic(next,target)));
+            }
+        }
+        // A distant destination is approached in local segments, with replanning.
+        return unwind(best);
+    }
+
+    private static List<Cell> unwind(Node n) {
+        List<Cell> result = new ArrayList<>();
+        while (n.parent()!=null) { result.add(n.cell()); n=n.parent(); }
+        Collections.reverse(result);
+        return result;
+    }
+
+    private static double heuristic(Cell c, Location target) {
+        return Math.abs(c.x()+.5-target.getX()) + Math.abs(c.z()+.5-target.getZ())
+                + Math.abs(c.y()-target.getBlockY())*.5;
+    }
+
+    private boolean goal(World world, Cell c, Location target, boolean wood) {
+        if (!wood) return c.equals(Cell.of(target));
+        // A wood goal is a walkable position with direct reach to the log, not the log itself.
+        Location eye = c.at(world).add(0,1.62,0);
+        Vector delta = target.toVector().subtract(eye.toVector());
+        double distance = delta.length();
+        if (distance<.01 || distance>2.65 || target.getBlockY()<c.y()-1) return false;
+        int minX=Math.min(c.x(),target.getBlockX())>>4, maxX=Math.max(c.x(),target.getBlockX())>>4;
+        int minZ=Math.min(c.z(),target.getBlockZ())>>4, maxZ=Math.max(c.z(),target.getBlockZ())>>4;
+        for (int x=minX;x<=maxX;x++) for (int z=minZ;z<=maxZ;z++)
+            if (!world.isChunkLoaded(x,z)) return false;
+        var hit=world.rayTraceBlocks(eye,delta.normalize(),distance,FluidCollisionMode.NEVER,true);
+        return hit!=null && hit.getHitBlock()!=null && hit.getHitBlock().getLocation().equals(target.getBlock().getLocation());
+    }
+
+    private List<Cell> neighbors(World w, Cell from) {
+        List<Cell> result=new ArrayList<>(4);
+        for (int[] d:DIRECTIONS) {
+            for (int dy:HEIGHTS) {
+                Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+                if (legal(w,from,to)) { result.add(to); break; }
+            }
+        }
+        return result;
+    }
+
+    private boolean legal(World w, Cell from, Cell to) {
+        if (Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1
+                || Math.abs(from.y()-to.y())>1 || !canStand(to.at(w))) return false;
+        // A one-block rise needs overhead clearance at takeoff. A drop needs
+        // clearance above the landing; the destination must have a solid floor.
+        if (to.y()>from.y()) return clearColumn(w,from.x(),from.y()+1,from.z());
+        if (to.y()<from.y()) return clearColumn(w,to.x(),from.y(),to.z());
+        return true;
+    }
+
+    private boolean clearColumn(World w,int x,int y,int z) {
+        if (y<w.getMinHeight() || y+1>=w.getMaxHeight() || !w.isChunkLoaded(x>>4,z>>4)) return false;
+        return passable(w.getBlockAt(x,y,z)) && passable(w.getBlockAt(x,y+1,z));
+    }
+
+    private boolean centered(Location p,Cell c) {
+        return Math.abs(p.getX()-c.x()-.5)<.01 && Math.abs(p.getZ()-c.z()-.5)<.01
+                && Math.abs(p.getY()-c.y())<.01;
+    }
+
+    private boolean center(Mannequin entity,Cell cell) {
+        Location here=entity.getLocation();
+        Location next=cell.at(here.getWorld());
+        next.setYaw(here.getYaw());
+        if (!canStand(here) || !canStand(next) || !entity.teleport(next)) return false;
+        moveCooldown=4;
+        return true;
+    }
+
+    private boolean move(Mannequin entity,Cell from,Cell to,String action) {
+        World w=entity.getWorld();
+        if (!legal(w,from,to)) return false;
+        Location next=to.at(w);
+        next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
+        if (!entity.teleport(next)) return false;
+        moveCooldown=5; // approximately 2 blocks/sec at 20 TPS
+        state=action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
+        return true;
+    }
+
+    private void clearRoute() { route.clear(); routeTarget=null; }
     private void rest() {
-        stepsRemaining = 0;
-        restTicks = ThreadLocalRandom.current().nextInt(8, 26);
-        state = "resting";
+        stepsRemaining=0;
+        restTicks=ThreadLocalRandom.current().nextInt(8,26);
+        state="resting";
     }
 
     boolean canStand(Location location) {
-        World world = location.getWorld();
-        int y = location.getBlockY();
-        if (Math.abs(location.getY() - y) > 0.01
-                || y <= world.getMinHeight() || y + 1 >= world.getMaxHeight()
-                || !world.getWorldBorder().isInside(location)) return false;
-
-        // Sample the edges of a player-sized footprint; refuse unloaded chunks.
-        int minX = (int) Math.floor(location.getX() - HALF_WIDTH);
-        int maxX = (int) Math.floor(location.getX() + HALF_WIDTH);
-        int minZ = (int) Math.floor(location.getZ() - HALF_WIDTH);
-        int maxZ = (int) Math.floor(location.getZ() + HALF_WIDTH);
-        for (int x = minX; x <= maxX; x++) {
-            for (int z = minZ; z <= maxZ; z++) {
-                if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
-                Block floor = world.getBlockAt(x, y - 1, z);
-                Block feet = world.getBlockAt(x, y, z);
-                Block head = world.getBlockAt(x, y + 1, z);
-                if (!floor.getType().isOccluding() || hazardous(floor)
-                        || !feet.isPassable() || hazardous(feet)
-                        || !head.isPassable() || hazardous(head)) return false;
-            }
+        World world=location.getWorld();
+        int y=location.getBlockY();
+        if (Math.abs(location.getY()-y)>.01 || y<=world.getMinHeight()
+                || y+1>=world.getMaxHeight() || !world.getWorldBorder().isInside(location)) return false;
+        int minX=(int)Math.floor(location.getX()-HALF_WIDTH),maxX=(int)Math.floor(location.getX()+HALF_WIDTH);
+        int minZ=(int)Math.floor(location.getZ()-HALF_WIDTH),maxZ=(int)Math.floor(location.getZ()+HALF_WIDTH);
+        for(int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) {
+            if(!world.isChunkLoaded(x>>4,z>>4)) return false;
+            Block floor=world.getBlockAt(x,y-1,z);
+            if(!floor.getType().isOccluding() || hazardous(floor) || !clearColumn(world,x,y,z)) return false;
         }
         return true;
     }
 
+    private boolean passable(Block block) { return block.isPassable() && !hazardous(block); }
+
     private boolean hazardous(Block block) {
         return block.isLiquid() || switch (block.getType().name()) {
-            case "FIRE", "SOUL_FIRE", "CACTUS", "MAGMA_BLOCK", "CAMPFIRE",
-                 "SOUL_CAMPFIRE", "SWEET_BERRY_BUSH", "POWDER_SNOW",
-                 "WITHER_ROSE", "POINTED_DRIPSTONE", "BUBBLE_COLUMN",
-                 "COBWEB", "NETHER_PORTAL", "END_PORTAL", "END_GATEWAY" -> true;
+            case "FIRE","SOUL_FIRE","CACTUS","MAGMA_BLOCK","CAMPFIRE","SOUL_CAMPFIRE",
+                 "SWEET_BERRY_BUSH","POWDER_SNOW","WITHER_ROSE","POINTED_DRIPSTONE",
+                 "BUBBLE_COLUMN","COBWEB","NETHER_PORTAL","END_PORTAL","END_GATEWAY" -> true;
             default -> false;
         };
     }

@@ -47,6 +47,7 @@ final class IslandBuilder {
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
                  Woodwork woodwork, Predicate<Location> saveSite) {
+        if (complete) return false;
         if (cooldown > 0) { cooldown--; return false; }
         Location here = body.getLocation();
         if (site == null) {
@@ -59,9 +60,14 @@ final class IslandBuilder {
             site = candidate;
             state = "home site chosen";
         }
-        // Never read unloaded blocks, even when the chosen site is far away.
+        // Gather first if the site is distant and unloaded. Return when carrying enough for a full shelter.
         if (!loaded(site.getWorld(), site.getBlockX() - 2, site.getBlockZ() - 2,
                 site.getBlockX() + 3, site.getBlockZ() + 3)) {
+            if (plankCount(bag) < TOTAL) {
+                gather(here, wander, bag, woodwork);
+                cooldown = 20;
+                return false;
+            }
             state = "returning to home area";
             if (wander.approach(body, site)) { wander.setWorkState(state); return true; }
             cooldown = 20;
@@ -85,16 +91,7 @@ final class IslandBuilder {
         // Gather enough materials for the entire remainder before enclosing ourselves.
         if (plankCount(bag) < missing.size()) {
             state = "gathering building materials";
-            for (int i = 0; i < LOGS.length; i++) {
-                if (bag.count(LOGS[i]) > 0 && bag.craft(Map.of(LOGS[i], 1), new ItemStack(PLANKS[i], 4))) {
-                    cooldown = 20;
-                    return false;
-                }
-            }
-            if (woodwork.count() == 0) {
-                Block tree = findTree(here, wander);
-                if (tree != null) woodwork.mark(tree, wander);
-            }
+            gather(here, wander, bag, woodwork);
             cooldown = 20;
             return false; // Autonomous woodwork and exploration continue.
         }
@@ -140,6 +137,17 @@ final class IslandBuilder {
     boolean holding() {
         return !complete && site != null &&
                 (state.equals("building shelter") || state.equals("waiting for clear building space"));
+    }
+
+    private void gather(Location here, WanderController wander, Backpack bag, Woodwork woodwork) {
+        state = "gathering building materials";
+        for (int i=0; i<LOGS.length; i++) {
+            if (bag.count(LOGS[i])>0 && bag.craft(Map.of(LOGS[i],1),new ItemStack(PLANKS[i],4))) return;
+        }
+        if (woodwork.count()==0) {
+            Block tree=findTree(here,wander,woodwork);
+            if (tree!=null) woodwork.mark(tree,wander);
+        }
     }
 
     private static int plankCount(Backpack bag) {
@@ -225,7 +233,7 @@ final class IslandBuilder {
         return true;
     }
 
-    private static Block findTree(Location here, WanderController wander) {
+    private static Block findTree(Location here, WanderController wander, Woodwork woodwork) {
         World w = here.getWorld();
         int y = here.getBlockY();
         Block best = null;
@@ -234,12 +242,13 @@ final class IslandBuilder {
             for (int dz = -6; dz <= 6; dz++) {
                 int x = here.getBlockX() + dx, z = here.getBlockZ() + dz;
                 if (!loaded(w, x-2,z-2,x+2,z+2)) continue;
-                for (int h = 0; h <= 2; h++) {
-                    if (y+h >= w.getMaxHeight()) continue;
+                for (int h = -1; h <= 3; h++) {
+                    if (y+h < w.getMinHeight() || y+h >= w.getMaxHeight()) continue;
                     Block block = w.getBlockAt(x,y+h,z);
                     boolean log = false;
                     for (Material m : LOGS) if (block.getType() == m) { log = true; break; }
-                    if (!log || !wander.inWorkArea(block.getLocation())) continue;
+                    if (!log || !wander.inWorkArea(block.getLocation()) || woodwork.isDeferred(block)) continue;
+                    if (h == -1 && x == here.getBlockX() && z == here.getBlockZ()) continue;
                     double d = here.distanceSquared(block.getLocation().add(.5,.5,.5));
                     if (d >= distance) continue;
                     best = block; distance = d;
