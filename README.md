@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.3 — Path Construction
+
+If normal navigation, remembered routes and obstacle clearing fail or local exploration is repeatedly visiting the same cells, Vitia can consume an available solid building block to fill a one-cell air gap or create a raised step toward a two-block-high ledge. An accessible onward landing is required; the actual edited block and movement are verified separately. Dirt and suitable stone are preferred; planks are used only with more than six of that type remaining. Placement is bounded to one attempt per 60 controller calls, checks loaded chunks, world border, adjacent hazards, falling blocks, entity collision, arrival and shelter exclusion. Actual successful steps are recorded by terrain memory. Debug adds Steps built, Gaps bridged and Support. This is not a multi-block bridge builder, water bridge, staircase planner, vine climbing system or arbitrary construction system. Direct edits do not distinguish ownership of surrounding terrain. Build and live verification required.
+
 ## v1.1.2 — Terrain Memory
 
 A persistent terrain.yml records up to 2048 successfully traversed land cells and their actual adjacent connections. Every recalled connection is rechecked against current blocks; no unloaded chunks are generated. When local routes fail or loop, a bounded search of up to 256 known cells may recover a route toward a target. Exploration can follow remembered paths to unvisited accessible land instead of repeatedly walking around familiar cells. Existing resource memory can queue a previously seen, still-present and loaded log within 48 blocks when local wood searches fail. Rod preparation can gather wood and craft sticks before obtaining string when food permits. Terrain survives death and server restarts. Debug shows mapped cells and connections plus session death count and last recorded damage cause; starvation is explicitly recorded. This is a traversed-path graph, not a full terrain scan; steep cliffs, inaccessible trees and food shortages may remain. No free food, tools or changes to the respawn point. Build and live verification required.
@@ -91,7 +95,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.2.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.3.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

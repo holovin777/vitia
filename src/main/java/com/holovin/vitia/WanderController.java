@@ -60,6 +60,9 @@ final class WanderController {
     private Material trailKind,trailTool;
     private int trailProgress,clearedBlocks,trailPassages,trailBudget;
     private long trailWindow,trailRetry;
+    private long nextSupport;
+    private int stepsBuilt,gapsBridged;
+    private String supportState="idle";
     Material pathTool(){return trailTool;}
     private String trailState="idle";
     private final ArrayDeque<Cell> crossing=new ArrayDeque<>();
@@ -74,7 +77,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Swimming: "+swimming+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Swimming: "+swimming+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -256,6 +259,7 @@ final class WanderController {
         if((best==null||visitWeight(best,current.getWorld())>=4)&&beginTrail(entity,null,false)){
             return;
         }
+        if((best==null||visitWeight(best,current.getWorld())>=4)&&buildSupport(entity,null,false))return;
         if(clock>=nextCrossing&&(best==null||visitWeight(best,current.getWorld())>=3)){
             nextCrossing=clock+100;
             if(findCrossing(current,false)&&followCrossing(entity))return;
@@ -266,6 +270,104 @@ final class WanderController {
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // One-block stepping stones and raised steps: use actual backpack supplies.
+    // Require a useful onward landing, support/attachment, headroom and loaded chunks.
+    private Material supportMaterial(){
+        if(trailBag==null)return null;
+        for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,
+                Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE,Material.TUFF,
+                Material.COARSE_DIRT,Material.ROOTED_DIRT})
+            if(trailBag.count(m)>0)return m;
+        // Keep a small wood reserve for survival recipes.
+        for(Material m:new Material[]{Material.OAK_PLANKS,Material.SPRUCE_PLANKS,Material.BIRCH_PLANKS,
+                Material.JUNGLE_PLANKS,Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,Material.MANGROVE_PLANKS,
+                Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS})if(trailBag.count(m)>6)return m;
+        return null;
+    }
+
+    private record SupportPlan(Cell landing,Cell onward,Block block,boolean raised,double score){}
+
+    private boolean buildSupport(Mannequin body,Location target,boolean resourceTarget){
+        if(clock<nextSupport||trailBag==null||moveCooldown>0)return false;
+        nextSupport=clock+60;
+        Location here=body.getLocation();World w=here.getWorld();
+        Cell from=Cell.of(here);
+        if(!centered(here,from)||!canStand(here))return false;
+        if(target!=null&&(!w.equals(target.getWorld())||here.distanceSquared(target)>144))return false;
+        Material material=supportMaterial();
+        if(material==null){supportState="no spare building blocks";return false;}
+        SupportPlan best=null;
+        for(int[] d:DIRECTIONS)for(int rise:new int[]{0,1}){
+            int x=from.x()+d[0],z=from.z()+d[1],y=from.y()+rise;
+            Cell to=new Cell(x,y,z);
+            if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)
+                    ||protectedGround(to.at(w))||!w.getWorldBorder().isInside(to.at(w))
+                    ||legal(w,from,to)||!clearColumn(w,x,y,z))continue;
+            Block block=w.getBlockAt(x,y-1,z);
+            if(!block.getType().isAir())continue;
+            if(resourceTarget&&target!=null&&block.getX()==target.getBlockX()&&block.getY()==target.getBlockY()
+                    &&block.getZ()==target.getBlockZ())continue;
+            if(rise==1){
+                if(!canStand(new Cell(x,y-1,z).at(w))||!clearColumn(w,from.x(),from.y()+1,from.z()))continue;
+                // The new block forms a stair to an otherwise two-block-high ledge.
+            }else{
+                // A short bridge attaches to the solid support beneath our own feet.
+                Block anchor=w.getBlockAt(from.x(),from.y()-1,from.z());
+                if(!anchor.getType().isOccluding()||hazardous(anchor))continue;
+            }
+            if(!safeSupport(block))continue;
+            for(int dy:new int[]{0,1,-1}){
+                if(rise==1&&dy!=1)continue; // do not pile blocks onto already flat ground
+                Cell onward=new Cell(x+d[0],y+dy,z+d[1]);
+                if(!canStand(onward.at(w)))continue;
+                if(dy>0&&!clearColumn(w,x,y+1,z))continue;
+                if(dy<0&&!clearColumn(w,onward.x(),y,onward.z()))continue;
+                if(target!=null&&heuristic(onward,target)>=heuristic(from,target))continue;
+                int visited=visitWeight(onward,w);
+                if(target==null&&visited>=3)continue;
+                double score=(rise==1?2:0)+visited*3+(target==null?0:heuristic(onward,target));
+                if(best==null||score<best.score())best=new SupportPlan(to,onward,block,rise==1,score);
+            }
+        }
+        if(best==null){supportState="no useful one-block construction";return false;}
+        Block place=best.block();
+        if(!safeSupport(place))return false;
+        BoundingBox box=new BoundingBox(place.getX(),place.getY(),place.getZ(),place.getX()+1,place.getY()+1,place.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getNearbyEntities(4,4,4))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){supportState="placement occupied";return false;}
+        if(!trailBag.consumePlain(material,1)){supportState="building material unavailable";return false;}
+        Location look=here.clone().setDirection(place.getLocation().add(.5,.5,.5).toVector().subtract(body.getEyeLocation().toVector()));
+        body.setRotation(look.getYaw(),look.getPitch());
+        body.swingMainHand();
+        place.setType(material,false);
+        if(best.raised())stepsBuilt++;else gapsBridged++;
+        supportState=best.raised()?"built step":"bridged gap";
+        // Never move before verifying the actual result. A failed movement
+        // leaves the consumed block in the world for later use.
+        clearRoute();explorationRoute.clear();
+        if(move(body,from,best.landing(),"building path")){
+            routeHistory.clear();
+            state="building path";
+            return true;
+        }
+        moveCooldown=5;state="building path";return true;
+    }
+
+    private boolean safeSupport(Block block){
+        World w=block.getWorld();int x=block.getX(),y=block.getY(),z=block.getZ();
+        if(!block.getType().isAir()||protectedGround(block.getLocation())
+                ||!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5)))return false;
+        for(int[] d:new int[][]{{0,-1,0},{0,1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
+            int a=x+d[0],h=y+d[1],c=z+d[2];
+            if(h<w.getMinHeight()||h>=w.getMaxHeight()||!w.isChunkLoaded(a>>4,c>>4))return false;
+            Block near=w.getBlockAt(a,h,c);
+            if(hazardous(near)||near.getType().hasGravity()
+                    ||(near.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()))return false;
+        }
+        return true;
     }
 
     // Local, resource-backed passage clearing. Ordinary A* is always tried first.
@@ -576,7 +678,7 @@ final class WanderController {
                 Cell next=route.removeFirst();if(move(entity,from,next,"following remembered path"))return true;
                 clearRoute();
             }
-            if(beginTrail(entity,target,wood)){routeHistory.clear();return true;}
+            if(beginTrail(entity,target,wood)||buildSupport(entity,target,wood)){routeHistory.clear();return true;}
             if(blockedGoals.size()>=32)blockedGoals.remove(blockedGoals.keySet().iterator().next());
             blockedGoals.put(key,clock+600);blockedCount++;routeHistory.clear();clearRoute();state="route loop rejected";return false;
         }
@@ -588,7 +690,7 @@ final class WanderController {
             routeWood = wood;
         }
         if(route.isEmpty())route.addAll(rememberedRoute(here,target));
-        if (route.isEmpty()) return beginTrail(entity,target,wood);
+        if (route.isEmpty()) return beginTrail(entity,target,wood)||buildSupport(entity,target,wood);
         Cell next = route.removeFirst();
         if (move(entity, from, next, state)) {
             if(routeHistory.size()>=24)routeHistory.removeFirst();

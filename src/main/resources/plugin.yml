@@ -1,5 +1,5 @@
 name: Vitia
-version: '1.1.2'
+version: '1.1.3'
 main: com.holovin.vitia.VitiaPlugin
 api-version: '26.1.2'
 description: Autonomous Minecraft companion by VitiaCraft
