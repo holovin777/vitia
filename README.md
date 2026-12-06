@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.7 — Route Commitment
+
+Addresses repeated rescue at a cliff (reported 1140 successful rescues, no failures). A valid cached goal/frontier route through water or a vine now continues before rescue is considered. Partial A* and remembered paths are trimmed to verified dry landings; frontier exploration seeks a new dry cell rather than ending suspended. If an ordinary transit cannot continue, the failed directed land-to-suspended entry is temporarily excluded from ordinary planning (1200 controller calls, up to 64 entries per session) and the associated target is deferred using existing target memory. Rescue and danger avoidance can still use the excluded edge. Successful transit keeps its existing goal focus. /vitia nav reports Transit steps, Avoided loops, Blocked entries, Target route and Explore route. No free movement, teleport home or deletion of existing memory. Exact runtime cause is inferred from the reported counters and code; build and live verification required.
+
 ## v1.2.6 — Cliff Navigation
 
 Treats non-hazardous leaf blocks as solid footing and potential vine attachment, even though leaves are non-occluding. Adjacent controlled descents of two or three blocks are allowed from land or a verified climbing grip to verified dry footing, only if the entire destination column through the original head height is passable and free of hazards. Ordinary one-block transitions are unchanged. Neighbor generation checks all legal landing heights instead of hiding alternative exits behind the first candidate. The existing mixed rescue search occasionally increases its bounded budget from 256 to 512 nodes after failures, without generating chunks. /vitia nav reports feet, floor and head materials, grid classification, legal adjacent dry/grip/water exits, and completed short descents. Short descents remain block-step movement and are not added as multi-height edges in the existing terrain memory format. No long falls, excavation while suspended, free blocks or automatic teleport home. The precise cause of the reported cave-entrance stall is not yet confirmed from runtime diagnostics; compile and live verification required.
@@ -147,7 +151,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
