@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.4 — Doors and Home Access
+
+Vitia may craft three matching wooden doors from six matching planks and install one at his existing shelter entrance, keeping the remaining doors in his backpack. The two door halves are recognized by shelter inspection. Local navigation treats only the settlement's wooden door as operable, opens it before crossing, and closes a door it opened after the passage is clear of living entities; powered doors are not closed by the controller. A missing or mismatched wooden half can be repaired with a new door. No arbitrary player-door operation, bed, expansion or true walk animation yet. A door left open at shutdown may remain open until another interaction. Runtime tests are required.
+
 ## v1.0.3 — Furnished Home
 
 Vitia can craft torches from coal/charcoal and sticks, make charcoal in his existing virtual furnace (one log plus one plank; 200 active server ticks), and install a floor torch, spare crafting table and chest in designated interior cells. The doorway and central navigation cell stay clear. Placed objects are accepted by shelter inspection and rediscovered from world blocks after restart. A missing furnishing can be replaced when resources permit. The portable workbench and furnace remain in the backpack; the installed chest is not yet used for inventory storage. No physical furnace, bed, door or enlargement in this version. Renovation still competes with food, danger and other priorities. No runtime test performed.
@@ -55,7 +59,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.3.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.4.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

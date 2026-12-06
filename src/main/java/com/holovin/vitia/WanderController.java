@@ -4,6 +4,10 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.type.Door;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.util.Vector;
 
@@ -27,6 +31,8 @@ final class WanderController {
     private final Location home;
     private final ArrayDeque<Cell> route = new ArrayDeque<>();
     private Location routeTarget;
+    private Location homeDoor;
+    private boolean openedHomeDoor;
     private boolean routeWood;
     private int direction;
     private int stepsRemaining;
@@ -61,6 +67,8 @@ final class WanderController {
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
+        homeDoor=island==null?null:island.doorway();
+        closeHomeDoor(entity);
 
         Location threat = perception == null ? null : perception.threatPosition();
         if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
@@ -304,7 +312,9 @@ final class WanderController {
         Location here=entity.getLocation();
         Location next=cell.at(here.getWorld());
         next.setYaw(here.getYaw());
-        if (!canStand(here) || !canStand(next) || !entity.teleport(next)) return false;
+        if (!canStand(here) || !canStand(next)) return false;
+        if(isHomeDoorCell(next)&&!openHomeDoor())return false;
+        if(!entity.teleport(next))return false;
         moveCooldown=4;
         return true;
     }
@@ -314,7 +324,10 @@ final class WanderController {
         if (!legal(w,from,to)) return false;
         Location next=to.at(w);
         next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
+        if (isHomeDoorCell(to.at(w)) && !openHomeDoor()) return false;
+        if (isHomeDoorCell(from.at(w)) && !openHomeDoor()) return false;
         if (!entity.teleport(next)) return false;
+        closeHomeDoor(entity);
         moveCooldown=5; // approximately 2 blocks/sec at 20 TPS
         state=action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
         return true;
@@ -342,7 +355,60 @@ final class WanderController {
         return true;
     }
 
-    private boolean passable(Block block) { return block.isPassable() && !hazardous(block); }
+    private boolean passable(Block block) {
+        return (block.isPassable() || managedDoorPart(block)) && !hazardous(block);
+    }
+
+    private boolean isHomeDoorCell(Location l){
+        return homeDoor!=null && homeDoor.getWorld().equals(l.getWorld())
+                && l.getBlockX()==homeDoor.getBlockX() && l.getBlockY()==homeDoor.getBlockY()
+                && l.getBlockZ()==homeDoor.getBlockZ() && doorPair();
+    }
+
+    private boolean doorPair(){
+        if(homeDoor==null)return false;
+        World w=homeDoor.getWorld();int x=homeDoor.getBlockX(),y=homeDoor.getBlockY(),z=homeDoor.getBlockZ();
+        if(y<w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return false;
+        Block bottom=w.getBlockAt(x,y,z),top=w.getBlockAt(x,y+1,z);
+        return IslandBuilder.woodenDoor(bottom.getType()) && top.getType()==bottom.getType()
+                && bottom.getBlockData() instanceof Door a && top.getBlockData() instanceof Door b
+                && a.getHalf()==Bisected.Half.BOTTOM && b.getHalf()==Bisected.Half.TOP
+                && a.getFacing()==b.getFacing() && a.getHinge()==b.getHinge();
+    }
+
+    private boolean managedDoorPart(Block block){
+        if(homeDoor==null || !homeDoor.getWorld().equals(block.getWorld())
+                || block.getX()!=homeDoor.getBlockX() || block.getZ()!=homeDoor.getBlockZ()
+                || (block.getY()!=homeDoor.getBlockY() && block.getY()!=homeDoor.getBlockY()+1))return false;
+        return doorPair();
+    }
+
+    private boolean openHomeDoor(){
+        if(!doorPair())return false;
+        Block lower=homeDoor.getBlock(),upper=lower.getRelative(0,1,0);
+        Door a=(Door)lower.getBlockData(),b=(Door)upper.getBlockData();
+        if(a.isOpen()&&b.isOpen())return true;
+        a.setOpen(true);b.setOpen(true);
+        lower.setBlockData(a,false);upper.setBlockData(b,false);
+        openedHomeDoor=true;return true;
+    }
+
+    private void closeHomeDoor(Mannequin body){
+        if(!openedHomeDoor)return;
+        if(!doorPair()){openedHomeDoor=false;return;}
+        int x=homeDoor.getBlockX(),y=homeDoor.getBlockY(),z=homeDoor.getBlockZ();
+        BoundingBox box=new BoundingBox(x,y,z,x+1,y+2,z+1);
+        if(body.getBoundingBox().overlaps(box))return;
+        World w=homeDoor.getWorld();
+        for(var e:w.getNearbyEntities(homeDoor.clone().add(0,.5,0),2,2,2))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return;
+        Block lower=homeDoor.getBlock(),upper=lower.getRelative(0,1,0);
+        Door a=(Door)lower.getBlockData(),b=(Door)upper.getBlockData();
+        if(a.isPowered()||b.isPowered()){openedHomeDoor=false;return;}
+        a.setOpen(false);b.setOpen(false);
+        lower.setBlockData(a,false);upper.setBlockData(b,false);
+        openedHomeDoor=false;
+    }
 
     private boolean hazardous(Block block) {
         return block.isLiquid() || switch (block.getType().name()) {

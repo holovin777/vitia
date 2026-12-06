@@ -5,6 +5,9 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.type.Door;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.inventory.ItemStack;
@@ -38,7 +41,7 @@ final class IslandBuilder {
     private boolean complete;
     private int inspectionClock, upgradeRetry, glassWork;
     private int floors, windows;
-    private boolean lit, workbench, chest;
+    private boolean lit, workbench, chest, door;
     private int charcoalWork;
     private Location sandTarget;
     private String renovation = "waiting for shelter";
@@ -53,7 +56,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | " + renovation;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -240,7 +243,8 @@ final class IslandBuilder {
                     boolean doorway = a == 0 && b == -1;
                     boolean planned = h == 2 || (wall && !doorway);
                     if (!planned) {
-                        if (!block.getType().isAir() && !furnishing(a,b,h,block.getType())) return false;
+                        if (!block.getType().isAir() && !furnishing(a,b,h,block.getType())
+                                && !(doorway && h<2 && validDoor(block,h))) return false;
                     } else if (block.getType().isAir()) {
                         missing.add(block);
                     } else if (!plank(block.getType()) && !(window(a,b,h) && block.getType()==Material.GLASS)) return false;
@@ -281,16 +285,18 @@ final class IslandBuilder {
         for(int a=0;a<2;a++)for(int c=0;c<2;c++)
             if(plank(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
         for(int a:new int[]{-1,2})if(w.getBlockAt(x+a,y+1,z+(a==-1?0:1)).getType()==Material.GLASS)windows++;
+        door=validDoor(w.getBlockAt(x,y,z-1),0) && validDoor(w.getBlockAt(x,y+1,z-1),1)
+                && w.getBlockAt(x,y,z-1).getType()==w.getBlockAt(x,y+1,z-1).getType();
         lit=w.getBlockAt(x,y,z+1).getType()==Material.TORCH;
         workbench=w.getBlockAt(x+1,y,z).getType()==Material.CRAFTING_TABLE;
         chest=w.getBlockAt(x+1,y,z+1).getType()==Material.CHEST;
-        if(complete&&floors==4&&windows==2&&lit&&workbench&&chest)renovation="upgrades complete";
+        if(complete&&floors==4&&windows==2&&lit&&workbench&&chest&&door)renovation="upgrades complete";
     }
 
     boolean wantsRenovation(Backpack bag) {
         return complete && site!=null && upgradeRetry==0 &&
                 (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || bag.has(Material.FURNACE))
-                || floors<4 || !workbench || !chest
+                || !door || floors<4 || !workbench || !chest
                 || (windows<2 && (bag.count(Material.GLASS)>0 || bag.has(Material.FURNACE))));
     }
 
@@ -299,6 +305,8 @@ final class IslandBuilder {
         Location here=body.getLocation();
         if(!here.getWorld().equals(site.getWorld()))return false;
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        // A door is useful before cosmetic improvements; the navigation controller handles it.
+        if(!door)return installDoor(body,nav,bag,woodwork);
         // Lighting first when its inputs are available; then floor and storage.
         if(!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0
                 || bag.count(Material.CHARCOAL)>0 || bag.has(Material.FURNACE))){
@@ -392,6 +400,67 @@ final class IslandBuilder {
             }
         }
         upgradeRetry=30;return false;
+    }
+
+    private static final Material[] DOORS = {
+        Material.OAK_DOOR, Material.SPRUCE_DOOR, Material.BIRCH_DOOR, Material.JUNGLE_DOOR,
+        Material.ACACIA_DOOR, Material.DARK_OAK_DOOR, Material.MANGROVE_DOOR,
+        Material.CHERRY_DOOR, Material.PALE_OAK_DOOR
+    };
+
+    static boolean woodenDoor(Material m){
+        for(Material d:DOORS)if(d==m)return true;
+        return false;
+    }
+
+    private static boolean validDoor(Block block,int half){
+        return woodenDoor(block.getType()) && block.getBlockData() instanceof Door d
+                && d.getHalf()==(half==0?Bisected.Half.BOTTOM:Bisected.Half.TOP);
+    }
+
+    Location doorway(){
+        return site==null?null:site.clone().add(0,0,-1);
+    }
+
+    private boolean installDoor(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
+        Location here=body.getLocation();
+        Material material=null;
+        for(Material m:DOORS)if(bag.count(m)>0){material=m;break;}
+        if(material==null){
+            for(int j=0;j<PLANKS.length;j++){
+                if(bag.count(PLANKS[j])>=6)
+                    return furnishRecipe(nav,bag,Map.of(PLANKS[j],6),DOORS[j],3);
+            }
+            return furnishSupplies(here,nav,bag,woodwork);
+        }
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(!loaded(w,x-2,z-2,x+3,z+3)||here.distanceSquared(site)>.12){
+            renovation="returning to install door";
+            if(nav.approach(body,site)){nav.setWorkState(renovation);return true;}
+            upgradeRetry=30;return false;
+        }
+        Block bottom=w.getBlockAt(x,y,z-1),top=w.getBlockAt(x,y+1,z-1);
+        // Repair only a mismatched surviving wooden half, never overwrite another block.
+        if((!bottom.getType().isAir()&&!validDoor(bottom,0))||
+                (!top.getType().isAir()&&!validDoor(top,1))||
+                !floor(w.getBlockAt(x,y-1,z-1).getType())){
+            renovation="doorway obstructed";upgradeRetry=50;return false;
+        }
+        if(validDoor(bottom,0)&&validDoor(top,1)&&bottom.getType()==top.getType()){
+            door=true;return false;
+        }
+        BoundingBox box=new BoundingBox(x,y,z-1,x+1,y+2,z);
+        if(body.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
+        for(var e:body.getNearbyEntities(4,4,4))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
+        if(!bag.consumePlain(material,1)){upgradeRetry=30;return false;}
+        Door lower=(Door)material.createBlockData();
+        lower.setHalf(Bisected.Half.BOTTOM);lower.setFacing(BlockFace.NORTH);
+        lower.setHinge(Door.Hinge.LEFT);lower.setOpen(false);lower.setPowered(false);
+        Door upper=(Door)lower.clone();upper.setHalf(Bisected.Half.TOP);
+        bottom.setBlockData(lower,false);top.setBlockData(upper,false);
+        door=true;renovation="installed wooden door";nav.setWorkState(renovation);upgradeRetry=10;
+        return true;
     }
 
     private boolean furnishSupplies(Location here,WanderController nav,Backpack bag,Woodwork woodwork){
