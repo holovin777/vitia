@@ -41,6 +41,72 @@ final class WanderController {
     private WorldMemory resourceMemory;
     private final ArrayDeque<Cell> explorationRoute=new ArrayDeque<>();
     private long nextFrontier, nextRememberedRoute;
+    private record SurveyArea(int x,int z){
+        static SurveyArea of(Cell c){return new SurveyArea(Math.floorDiv(c.x(),6),Math.floorDiv(c.z(),6));}
+    }
+    private final java.util.LinkedHashMap<SurveyArea,Long> surveyedAreas=new java.util.LinkedHashMap<>();
+    private Cell surveyDestination;
+    private long nextSurvey;
+    private int surveysStarted,surveysCompleted;
+    private String surveyState="idle";
+    private void markSurveyed(Cell c){
+        surveyedAreas.entrySet().removeIf(e->e.getValue()<=clock);
+        SurveyArea key=SurveyArea.of(c);
+        surveyedAreas.remove(key);
+        if(surveyedAreas.size()>=64)surveyedAreas.remove(surveyedAreas.keySet().iterator().next());
+        surveyedAreas.put(key,clock+900);
+    }
+    private boolean recentlySurveyed(Cell c){
+        return surveyedAreas.getOrDefault(SurveyArea.of(c),0L)>clock;
+    }
+    String surveyDescription(){
+        return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
+                +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z());
+    }
+    private void cancelSurvey(String reason){
+        if(surveyDestination!=null){surveyDestination=null;surveyState=reason;}
+    }
+    // A survey is a bounded trip to another six-block region. Known ground
+    // remains useful because crops mature and animals change position.
+    private boolean startFoodSurvey(Mannequin body){
+        if(clock<nextSurvey)return false;
+        nextSurvey=clock+30;
+        Location here=body.getLocation();World w=here.getWorld();Cell start=Cell.of(here);
+        if(!centered(here,start)||!canStand(here))return false;
+        markSurveyed(start);
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(start,null,0,0));seen.add(start);
+        Node best=null;double score=Double.NEGATIVE_INFINITY;
+        int scanned=0;
+        while(!pending.isEmpty()&&scanned++<384){
+            Node n=pending.removeFirst();Cell c=n.cell();
+            int dx=c.x()-start.x(),dz=c.z()-start.z();
+            int distance=dx*dx+dz*dz;
+            if(n.cost()>=4&&distance>=25&&!recentlySurveyed(c)&&canStand(c.at(w))){
+                double value=Math.min(14,Math.sqrt(distance))*2.0-n.cost()*.35
+                        -Math.min(12,visitWeight(c,w))*.25;
+                if(unexplored(c,w))value+=3;
+                if(value>score){best=n;score=value;}
+            }
+            if(n.cost()>=24)continue;
+            for(Cell to:neighbors(w,c)){
+                if(Math.abs(to.x()-start.x())>16||Math.abs(to.z()-start.z())>16
+                        ||Math.abs(to.y()-start.y())>12||!progressEdge(w,c,to)
+                        ||!landOrClimb(to.at(w))||!seen.add(to))continue;
+                pending.addLast(new Node(to,n,n.cost()+1,0));
+            }
+        }
+        if(best==null){surveyState="no eligible region in local search";return false;}
+        explorationRoute.clear();explorationRoute.addAll(unwind(best));
+        Cell first=explorationRoute.peekFirst();
+        if(first==null||!move(body,start,first,"surveying for food")){
+            explorationRoute.clear();markSurveyed(best.cell());surveyState="survey route blocked";return false;
+        }
+        explorationRoute.removeFirst();surveyDestination=best.cell();surveysStarted++;
+        surveyState="walking to another search region";decision="resurveying terrain for food";
+        return true;
+    }
     private LifePlanner.Goal committedGoal;
     private long commitUntil,nextExploreProbe;
     private boolean committedUrgent,committedShortage;
@@ -223,7 +289,7 @@ final class WanderController {
 
     void setPaused(boolean paused) {
         this.paused = paused;
-        dropFocus();clearRoute();currentEntry=null;
+        dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
     }
 
@@ -273,7 +339,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            dropFocus();decision="danger interrupts current goal";
+            dropFocus();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -407,7 +473,7 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
-                explorationRoute.clear();
+                cancelSurvey("resource task found");explorationRoute.clear();
                 if(committedGoal!=goal){
                     committedGoal=goal;commitUntil=clock+100;
                     committedUrgent=urgent;committedShortage=foodNeeded;
@@ -442,11 +508,19 @@ final class WanderController {
             }
             state="clinging to vines; searching for landing";return;
         }
+        if(surveyDestination!=null&&explorationRoute.isEmpty()){
+            if(Cell.of(current).equals(surveyDestination)&&canStand(current)){
+                markSurveyed(surveyDestination);surveysCompleted++;surveyState="arrived; scanning for resources";
+            }else surveyState="survey interrupted";
+            surveyDestination=null;
+        }
+        if(!foodNeeded&&surveyDestination!=null){cancelSurvey("food reserve sufficient");explorationRoute.clear();}
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
-            if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,"exploring remembered path")){
+            if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,surveyDestination!=null?"surveying for food":"exploring remembered path")){
                 explorationRoute.removeFirst();return;
             }
+            if(surveyDestination!=null){markSurveyed(surveyDestination);cancelSurvey("survey path changed");}
             explorationRoute.clear();
         }
         if(clock<nextExploreProbe){state="waiting for new exploration opportunity";return;}
@@ -507,10 +581,12 @@ final class WanderController {
             if(--stepsRemaining==0)stepsRemaining=0;
             return;
         }
-        // No blind back-and-forth when all known exits are exhausted.
+        // Exhausted exploration is not an excuse to stop searching for food.
+        // Revisit a distinct region, not the same adjacent block repeatedly.
+        if(foodNeeded&&startFoodSurvey(entity))return;
         exploreWaits++;nextExploreProbe=clock+30;
-        decision="no new reachable ground; retrying after pause";
-        state="waiting for new exploration opportunity";
+        decision=foodNeeded?"no reachable fresh survey region; retrying":"no new reachable ground; retrying after pause";
+        state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
     }
 
     // Short, open-ended three-cell border sections: fence, gate, fence.
@@ -1641,7 +1717,7 @@ final class WanderController {
     }
 
     private void abortMotion(Mannequin body,Motion m,boolean correct){
-        motion=null;clearRoute();explorationRoute.clear();climbRoute.clear();crossing.clear();rescueRoute.clear();dropFocus();
+        motion=null;clearRoute();cancelSurvey("movement interrupted");explorationRoute.clear();climbRoute.clear();crossing.clear();rescueRoute.clear();dropFocus();
         if(correct&&body.getWorld().equals(m.start().getWorld())&&canStand(m.start()))body.teleport(m.start());
         state="movement interrupted";moveCooldown=1;
     }

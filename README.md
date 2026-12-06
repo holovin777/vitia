@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.8 — Food Survey
+
+When ordinary jobs, frontier exploration and terrain adaptation cannot find a useful action, insufficient food reserves trigger a bounded resurvey of another reachable region, including previously visited terrain. Searches inspect at most 384 legal cells, up to 24 steps and 16 blocks horizontally from the current position; destinations are dry, at least five blocks away horizontally, and outside recently surveyed six-by-six regions. Up to 64 recently surveyed regions are retained for 900 controller calls, with bounded retries. Existing food jobs are probed during the trip and can interrupt it when resources become available. Navigation still prioritizes genuine emergencies. The farm controller scans actual loaded garden plots even when farther than 18 blocks from home, instead of relying on session crop counts, and selects real accessible work positions rather than the shelter anchor. Deferred work positions are excluded. /vitia nav reports Food survey, Started, Arrived and Target. No new chunk generation, guaranteed food, free resources or persistence of the temporary survey history. If all eligible regions are unreachable or recently surveyed the controller still waits and retries. Build and live verification required.
+
 ## v1.2.7 — Route Commitment
 
 Addresses repeated rescue at a cliff (reported 1140 successful rescues, no failures). A valid cached goal/frontier route through water or a vine now continues before rescue is considered. Partial A* and remembered paths are trimmed to verified dry landings; frontier exploration seeks a new dry cell rather than ending suspended. If an ordinary transit cannot continue, the failed directed land-to-suspended entry is temporarily excluded from ordinary planning (1200 controller calls, up to 64 entries per session) and the associated target is deferred using existing target memory. Rescue and danger avoidance can still use the excluded edge. Successful transit keeps its existing goal focus. /vitia nav reports Transit steps, Avoided loops, Blocked entries, Target route and Explore route. No free movement, teleport home or deletion of existing memory. Exact runtime cause is inferred from the reported counters and code; build and live verification required.
@@ -151,7 +155,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

@@ -61,16 +61,15 @@ final class FarmingBrain {
         if (cooldown>0) { cooldown--; return false; }
         if (crop==null) {
             if (here.distanceSquared(home)>18*18) {
-                if ((!urgent&&(bag.count(Material.CARROT)>0 || bag.count(Material.SWEET_BERRIES)>0 || bag.count(Material.WHEAT_SEEDS)>0))
-                        || (urgent&&berries+carrots+wheat>0)) {
-                    state="returning to garden";
-                    if (nav.approach(body,home)) { nav.setWorkState(state); return true; }
+                // Check actual loaded plots even after a restart. Travel to a
+                // real crop's accessible work position, not the house anchor.
+                if(!choose(home,here,nav,bag,urgent)){
+                    state="no eligible loaded garden task";cooldown=40;return false;
                 }
-                cooldown=30; return false;
             }
-            if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
+            if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
                     &&irrigationRetry==0&&irrigate(body,nav,bag,home))return true;
-            if (!choose(home,here,nav,bag,urgent)) {
+            if (crop==null&&!choose(home,here,nav,bag,urgent)) {
                 if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&irrigationRetry==0
                         &&irrigate(body,nav,bag,home))return true;
                 cooldown=40;return false;
@@ -361,7 +360,7 @@ final class FarmingBrain {
             // Plant from a neighboring reserved aisle, not from another crop row.
             if(!harvesting&&(d[0]==0||h!=0||!aisle(next,layoutHome)))continue;
             double score=(harvesting?-1000:20-rowBonus)+here.distanceSquared(next);
-            if(score>=best || !nav.canStand(next) || !visible(next.clone().add(0,1.62,0),target)) continue;
+            if(score>=best || !nav.canStand(next) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;
         }
         return best;
