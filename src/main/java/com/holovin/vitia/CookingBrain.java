@@ -119,6 +119,18 @@ final class CookingBrain {
         return ok;
     }
 
+    // Share existing resource gathering with the workshop rather than
+    // introducing a separate inventory or a second mining controller.
+    boolean gatherWorkshopWood(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
+        if(cooldown>0){cooldown--;return false;}
+        return supplies(body,nav,bag,woodwork);
+    }
+    boolean gatherWorkshopStone(Mannequin body,WanderController nav,Backpack bag){
+        if(deferTicks>0&&--deferTicks==0)deferred=null;
+        if(cooldown>0){cooldown--;return false;}
+        return mine(body,nav,bag,false);
+    }
+
     private boolean supplies(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork) {
         for(int i=0;i<LOGS.length;i++) if(bag.count(LOGS[i])>0)
             return craft(body,nav,bag,Map.of(LOGS[i],1),PLANKS[i],4);
@@ -234,7 +246,9 @@ final class CookingBrain {
             Location look=here.clone().setDirection(facing); body.setRotation(look.getYaw(),look.getPitch());
         }
         state=iron?"mining iron ore":"mining stone"; nav.setWorkState(state);
-        if(++progress<(iron?35:25)) return true;
+        if(progress%8==0)body.swingMainHand();
+        int duration=pick==Material.WOODEN_PICKAXE?40:pick==Material.STONE_PICKAXE?25:18;
+        if(++progress<(iron?duration+10:duration)) return true;
         for(var entity:body.getNearbyEntities(4,4,4)) {
             Location feet=entity.getLocation();
             if(entity instanceof LivingEntity && feet.getBlockX()==stone.getBlockX()
@@ -247,7 +261,7 @@ final class CookingBrain {
         if(drops.size()!=1 || !bag.useTool(pick,drops.iterator().next())) {
             postpone(); return false;
         }
-        stone.getBlock().setType(Material.AIR,false);
+        stone.getBlock().setType(Material.AIR,false);body.swingMainHand();
         stone=null; progress=0; cooldown=10;
         state=iron?"collected raw iron":"collected cobblestone"; nav.setWorkState(state); return true;
     }

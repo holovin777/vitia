@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.19 — Tool Progression
+
+The workshop no longer treats a wooden tool as the final goal. It can craft a basic pickaxe, axe, sword, shovel and hoe, upgrade to stone when cobblestone is available and to iron when ingots are available (reserve the first iron upgrade for the pickaxe). Missing ingredients trigger the existing wood or exposed-stone gathering routines, using the same inventory and ordinary navigation. The workshop ranks above most nonessential construction when healthy, but emergency food and threat responses remain higher priority. Wood harvesting uses the best available axe with faster work and one durability point per collected log; bare-hand gathering still works. The mannequin displays its axe or pickaxe during the corresponding jobs and swings while working. /vitia workshop reports the best available tools, durability and session production counts, and /vitia wood reports harvested logs. Shovels and hoes are not yet integrated into all terrain/farming actions. No free materials, forced crafting, or guarantee that the terrain provides accessible stone/wood/iron. Build and live verification required.
+
 ## v1.2.18 — First Mine
 
 Adds a MINE goal and a persistent mine.yml entrance/direction. Searches loaded hillside cells 10–18 blocks from the shelter for a dry entrance and supported rock face pointing away from home. Extends one straight two-block-high horizontal tunnel, up to 12 blocks, using an actual pickaxe and server loot drops. Coal and iron ore are eligible (iron requires stone tier or better); other unsupported blocks stop the face. Torch at the entrance and every third opened cell, made from coal/charcoal plus sticks or consumed from stock. Checks actual dry floor/roof, nearby liquid, loaded chunks, world border, reach and entity collision; shares the six terrain cuts per 600 controller calls budget. Requires food >=15, health >=16, at least 8 carried nutrition and tool/light supplies; retreats along previous opened cells when reserves are low, the face is unsafe, or a six-cut trip ends. A blocked exit may still require ordinary navigation. Mine progress is reconstructed from world blocks; stopped shafts are not automatically replaced. No vertical shafts, branch mining, ore x-ray, free materials, chunk generation or full mining safety guarantee. Existing surface mining now uses server loot instead of fixed drops. /vitia mine reports state, entrance, length and session counts. Build and live verification required.
@@ -195,7 +199,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.18.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.19.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

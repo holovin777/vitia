@@ -612,7 +612,7 @@ final class WanderController {
                 case REST -> restAtHome(entity,shelter,planner);
                 case REPAIR -> repair!=null&&repair.tick(entity,this,backpack,shelter==null?home:shelter);
                 case LANDSCAPE -> landscape(entity,shelter,backpack);
-                case WORKSHOP -> crafting.tick(entity,this,backpack);
+                case WORKSHOP -> crafting.tick(entity,this,backpack,woodwork,cooking);
                 case STORAGE -> storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
                 case MINE -> mine!=null&&mine.tick(entity,this,backpack,shelter,needs);
                 default -> false;
@@ -1748,11 +1748,11 @@ final class WanderController {
         if(goal!=LifePlanner.Goal.MINE&&mine!=null)mine.interrupt();
         if(goal!=LifePlanner.Goal.FOOD)foraging.interrupt();
         if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
-        if(goal!=LifePlanner.Goal.COOK)cooking.interrupt();
+        if(goal!=LifePlanner.Goal.COOK&&goal!=LifePlanner.Goal.WORKSHOP)cooking.interrupt();
         if(goal!=LifePlanner.Goal.HUNT)livestock.interrupt();
         if(goal!=LifePlanner.Goal.RENEW)renewal.interrupt();
         if(goal!=LifePlanner.Goal.MEMORY)memory.interrupt();
-        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY)
+        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY && goal!=LifePlanner.Goal.WORKSHOP)
             woodwork.interrupt();
     }
 

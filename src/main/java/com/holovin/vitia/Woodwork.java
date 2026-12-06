@@ -19,7 +19,8 @@ final class Woodwork {
     private static final int WORK_STEPS = 25; // 50 ticks
     private final Map<Location, Material> marked = new LinkedHashMap<>();
     private Location working;
-    private int progress;
+    private int progress,harvested;
+    private Material activeAxe;
     private int retry;
     private final Map<Location, Long> deferred = new LinkedHashMap<>();
 
@@ -55,12 +56,12 @@ final class Woodwork {
 
     String describe() {
         return "Queued logs: " + marked.size() + "/16 | Active work: " +
-                (working == null ? "none" : working.getBlockX()+","+working.getBlockY()+","+working.getBlockZ()+" ("+progress+"/"+WORK_STEPS+")");
+                (working == null ? "none" : working.getBlockX()+","+working.getBlockY()+","+working.getBlockZ()+" ("+progress+" steps)")+" | Harvested logs: "+harvested+" | Axe: "+(activeAxe==null?"hand":activeAxe);
     }
 
     void interrupt() {
         working = null;
-        progress = 0;
+        progress = 0;activeAxe=null;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack backpack) {
@@ -105,7 +106,11 @@ final class Woodwork {
             body.setRotation(look.getYaw(), look.getPitch());
         }
         wander.setWorkState("gathering wood");
-        if (++progress < WORK_STEPS) return true;
+        Material axe=CraftingBrain.bestTool(backpack,"AXE");
+        if(axe!=activeAxe){activeAxe=axe;progress=0;}
+        int duration=axe==null?35:axe==Material.WOODEN_AXE?20:axe==Material.STONE_AXE?15:10;
+        if(progress%6==0)body.swingMainHand();
+        if (++progress < duration) return true;
         Block block = target.getBlock();
         // Recheck identity and reach immediately before the single-block edit.
         if (block.getType() != marked.get(target) || !reachable(body, center, target)) {
@@ -123,13 +128,15 @@ final class Woodwork {
                 interrupt(); retry = 30; return true;
             }
         }
-        if (!backpack.add(new ItemStack(block.getType(), 1))) {
+        ItemStack resource=new ItemStack(block.getType(),1);
+        boolean collected=axe==null?backpack.add(resource):backpack.useTool(axe,resource);
+        if (!collected) {
             interrupt(); retry = 100;
             wander.setWorkState("woodwork: backpack full or unavailable");
             return true;
         }
         // Direct plugin edit of the selected resource; not a real player BlockBreakEvent.
-        block.setType(Material.AIR, false);
+        block.setType(Material.AIR, false);body.swingMainHand();harvested++;
         marked.remove(target);
         interrupt();
         wander.setWorkState("collected wood");

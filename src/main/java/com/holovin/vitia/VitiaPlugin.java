@@ -128,7 +128,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.18 — First Mine");
+        getLogger().info("Vitia 1.2.19 — Tool Progression");
     }
 
     @Override
@@ -506,6 +506,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
             sender.sendMessage(wander.workshopDescription());sender.sendMessage(crafting.describe());
+            sender.sendMessage(crafting.equipmentDescription(backpack));
             sender.sendMessage(wander.furnaceDescription());sender.sendMessage(wander.storageDescription());return true;
         }
         if (action.equals("landscape")) {
@@ -652,6 +653,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         String state=wander.state();
         Material heldType=null;
         if(state.equals("clearing path"))heldType=wander.pathTool();
+        else if(state.equals("gathering wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
+        else if(state.startsWith("mining "))heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
         else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
         else if(state.equals("defending with sword")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
             heldType=GearBrain.sword(backpack);

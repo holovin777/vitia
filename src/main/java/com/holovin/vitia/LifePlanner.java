@@ -75,7 +75,7 @@ final class LifePlanner {
                 add(list,Goal.REST,health<18?118:100);
         }
         if(repairPending&&food>=14&&health>=12)add(list,Goal.REPAIR,60);
-        if(settled&&site&&food>8&&health>=10&&workshopPending)add(list,Goal.WORKSHOP,shortage?85:92);
+        if(settled&&site&&food>8&&health>=10&&workshopPending)add(list,Goal.WORKSHOP,urgent?75:shortage?105:126);
         if(settled&&site&&!night&&food>=14&&health>=12)add(list,Goal.LANDSCAPE,shortage?25:76);
         if(settled&&site&&storagePriority>0)add(list,Goal.STORAGE,storagePriority);
         if(settled&&site&&minePriority>0)add(list,Goal.MINE,minePriority);
