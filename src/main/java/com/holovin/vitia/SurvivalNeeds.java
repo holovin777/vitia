@@ -51,7 +51,7 @@ final class SurvivalNeeds {
             case "COOKED_BEEF", "COOKED_PORKCHOP" -> 8;
             case "COOKED_CHICKEN", "COOKED_MUTTON", "COOKED_SALMON" -> 6;
             case "COOKED_COD", "COOKED_RABBIT" -> 5;
-            case "MELON_SLICE", "SWEET_BERRIES", "GLOW_BERRIES", "COOKIE" -> 2;
+            case "MELON_SLICE", "SWEET_BERRIES", "GLOW_BERRIES", "COOKIE", "COD", "SALMON" -> 2;
             case "BEETROOT" -> 1;
             default -> 0;
         };
@@ -63,6 +63,6 @@ final class SurvivalNeeds {
 
     String describe() {
         return String.format(Locale.ROOT, "Health: %.1f/20 | Food: %.1f/20%s",
-                health, hunger, needsRest() ? " | Hungry: resting" : "");
+                health, hunger, needsRest() ? " | Hungry: prioritizing food" : "");
     }
 }

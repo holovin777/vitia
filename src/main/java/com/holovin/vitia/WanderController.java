@@ -55,8 +55,8 @@ final class WanderController {
         clearRoute();
     }
 
-    void tick(Mannequin entity, Perception perception, boolean hungry, Woodwork woodwork, Backpack backpack,
-              IslandBuilder island, java.util.function.Predicate<Location> saveSite) {
+    void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging) {
         if (paused) return;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -65,23 +65,25 @@ final class WanderController {
         Location threat = perception == null ? null : perception.threatPosition();
         if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
             woodwork.interrupt();
+            foraging.interrupt();
             clearRoute();
             evade(entity, threat);
             stepsRemaining = 0;
             return;
         }
-        if (hungry) {
-            clearRoute();
-            stepsRemaining = 0;
+        if (foraging.tick(entity, this, backpack, needs)) {
             woodwork.interrupt();
-            state = "hungry: resting";
-            return;
-        }
-        if (island != null && (island.tick(entity, this, backpack, woodwork, saveSite) || island.holding())) {
             stepsRemaining = 0;
             return;
         }
-        if (woodwork.tick(entity, this, backpack)) {
+        boolean hungry = needs.needsRest();
+        // Hunger suspends construction and woodwork, not the search for food.
+        if (hungry) woodwork.interrupt();
+        if (!hungry && island != null && (island.tick(entity, this, backpack, woodwork, saveSite) || island.holding())) {
+            stepsRemaining = 0;
+            return;
+        }
+        if (!hungry && woodwork.tick(entity, this, backpack)) {
             stepsRemaining = 0;
             return;
         }

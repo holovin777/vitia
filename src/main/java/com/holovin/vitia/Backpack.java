@@ -145,6 +145,13 @@ final class Backpack {
         return amount == 0 && commit(next);
     }
 
+    int foodReserve() {
+        int total = 0;
+        for (ItemStack stack : items)
+            if (!stack.hasItemMeta()) total += SurvivalNeeds.nutrition(stack.getType()) * stack.getAmount();
+        return total;
+    }
+
     int eatOne() {
         if (!available) return 0;
         List<ItemStack> next = copy();

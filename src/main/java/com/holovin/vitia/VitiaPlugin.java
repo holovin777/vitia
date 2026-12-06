@@ -38,6 +38,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private LifeStore lifeStore;
     private LifeStore.State savedLife;
     private IslandBuilder island;
+    private final ForagingBrain foraging = new ForagingBrain();
     private World ticketWorld;
     private int ticketX, ticketZ;
     private final Woodwork woodwork = new Woodwork();
@@ -52,7 +53,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && wander != null) {
-                wander.tick(vitia, perception, needs != null && needs.needsRest(), woodwork, backpack, island, this::saveSite);
+                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging);
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
@@ -62,7 +63,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne();
                     if (nutrition > 0) needs.eat(nutrition);
@@ -84,7 +85,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
         }, 600L, 600L);
-        getLogger().info("Vitia 0.9.3 — Terrain Navigation");
+        getLogger().info("Vitia 0.9.4 — Foraging");
     }
 
     @Override
@@ -107,6 +108,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         droppedGifts.clear();
         woodwork.clear();
         island = null;
+        foraging.reset();
     }
 
     private void releaseChunk() {
@@ -220,6 +222,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("food")) {
+            sender.sendMessage(isActive() ? foraging.describe() + " | Reserve nutrition: " + backpack.foodReserve()
+                    + " | " + needs.describe() : "Vitia is not loaded.");
+            return true;
+        }
         if (action.equals("where")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to locate Vitia.");
@@ -360,6 +367,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             woodwork.interrupt();
+            foraging.interrupt();
             sender.sendMessage("Vitia: " + (action.equals("pause") ? "I will stay here." : "I will explore."));
             return true;
         }
