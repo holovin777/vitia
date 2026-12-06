@@ -25,7 +25,7 @@ import java.util.logging.Logger;
 
 /** Bounded spatial memory, independent of the current entity and loaded chunks. */
 final class WorldMemory {
-    private static final int CAPACITY=256;
+    private static final int CAPACITY=256, WATER_LIMIT=32;
     private static final long DAY=86_400_000L;
     enum Kind { WOOD,WATER,FOOD,ANIMAL,DANGER,HOME }
     private record Key(Kind kind, UUID world,int x,int y,int z) {}
@@ -44,7 +44,7 @@ final class WorldMemory {
     private String state="observing";
 
     WorldMemory(Path file,Logger logger){
-        this.file=file;this.logger=logger;load();
+        this.file=file;this.logger=logger;load();compactWater();
     }
 
     private static long lifetime(Kind kind){
@@ -119,17 +119,42 @@ final class WorldMemory {
         retryAfter.entrySet().removeIf(e->e.getValue()<=now || !entries.containsKey(e.getKey()));
     }
 
+    // Retain distinct shore areas rather than dozens of nearly identical water cells.
+    private static boolean sameShore(Key a,Key b){
+        return a.world().equals(b.world())&&Math.abs(a.y()-b.y())<=2
+                &&Math.abs(a.x()-b.x())<=4&&Math.abs(a.z()-b.z())<=4;
+    }
+
+    private void compactWater(){
+        var water=entries.values().stream().filter(s->s.key().kind()==Kind.WATER)
+                .sorted(Comparator.comparingLong(Seen::time).reversed()).toList();
+        var kept=new ArrayList<Key>();
+        for(Seen s:water){
+            Key k=s.key();
+            if(kept.size()>=WATER_LIMIT||kept.stream().anyMatch(a->sameShore(a,k))){
+                entries.remove(k);retryAfter.remove(k);dirty=true;
+                if(destination!=null&&destination.key().equals(k))interrupt();
+            }else kept.add(k);
+        }
+    }
+
     private void remember(Kind kind,Location target,Location stand){
         if(target==null||stand==null||!target.getWorld().equals(stand.getWorld()))return;
         Key key=new Key(kind,target.getWorld().getUID(),target.getBlockX(),target.getBlockY(),target.getBlockZ());
         if(!bounded(key.x(),key.y(),key.z()))return;
         long now=System.currentTimeMillis();
+        if(kind==Kind.WATER){
+            for(Seen s:entries.values()){
+                if(s.key().kind()==Kind.WATER&&sameShore(s.key(),key)&&now-s.time()<30_000L)return;
+            }
+        }
         Seen old=entries.get(key);
         if(old!=null && now-old.time()<30_000L)return;
         // Keep only the newest home in each world.
         if(kind==Kind.HOME)entries.keySet().removeIf(k->k.kind()==Kind.HOME&&k.world().equals(key.world())&&!k.equals(key));
         entries.remove(key);
         entries.put(key,new Seen(key,stand.getBlockX(),stand.getBlockY(),stand.getBlockZ(),now));
+        if(kind==Kind.WATER)compactWater();
         if(entries.size()>CAPACITY){
             Key victim=entries.keySet().stream().filter(k->k.kind()!=Kind.HOME).findFirst().orElse(entries.keySet().iterator().next());
             entries.remove(victim);retryAfter.remove(victim);

@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.9 — Garden Preparation
+
+The observed memory was dominated by water locations (103 of 110 records). Existing water memories are compacted at load and new observations are grouped by nearby shore coordinates, retaining at most 32 distinct water records without clearing other resource categories or changing the save format. Garden expansion may now fill a dry one-block depression in a planned crop row using one dirt block already in the backpack. This is only offered when the matching seed is available, a suitable foundation and two adjacent supports exist, the work aisle is accessible, and wheat/carrot soil is near water. Existing suitable soil is preferred. The new soil is placed first; the seed is consumed only in a subsequent planting action. No filling ponds, cutting mountains, removing existing crops or free dirt. Emergency harvest does not perform new soil preparation. /vitia farm adds Soil prepared (session count). Build and live verification required.
+
 ## v1.1.8 — Garden Lighting
 
 When other goals are idle, food is at least 14, food reserve at least 8, and it is daytime, Vitia may light frequently used garden aisles and the doorway approach. It checks actual block light (below 8), a dry full-block support, clear headroom, nearby crops or the doorway direction, and entity collisions. At most eight observed normal torches in the surrounding outdoor area are permitted, counting existing torches. One torch is retained in the backpack; additional torches cost one coal/charcoal and one stick per four, and sticks can be crafted from two available matching planks. No free fuel, automatic outdoor charcoal production or dedicated resource search for lighting in this version. Placement is attempted no more frequently than 80 controller calls and only in already loaded chunks. Debug adds Outdoor lights (session placements) and Lighting (current reason/state). Torches are ordinary world blocks and persist across death/restart. Lighting does not guarantee a mob-free area; full-area lighting and fences are not implemented. Direct edits do not distinguish ownership of suitable empty land. Build and live verification required.
@@ -115,7 +119,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
