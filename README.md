@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.6 — Cliff Navigation
+
+Treats non-hazardous leaf blocks as solid footing and potential vine attachment, even though leaves are non-occluding. Adjacent controlled descents of two or three blocks are allowed from land or a verified climbing grip to verified dry footing, only if the entire destination column through the original head height is passable and free of hazards. Ordinary one-block transitions are unchanged. Neighbor generation checks all legal landing heights instead of hiding alternative exits behind the first candidate. The existing mixed rescue search occasionally increases its bounded budget from 256 to 512 nodes after failures, without generating chunks. /vitia nav reports feet, floor and head materials, grid classification, legal adjacent dry/grip/water exits, and completed short descents. Short descents remain block-step movement and are not added as multi-height edges in the existing terrain memory format. No long falls, excavation while suspended, free blocks or automatic teleport home. The precise cause of the reported cave-entrance stall is not yet confirmed from runtime diagnostics; compile and live verification required.
+
 ## v1.2.5 — Mixed Terrain Recovery
 
 Fixes an explicit navigation restriction that prevented transitions between water and attached vines/ladders. Adjacent water-to-grip and grip-to-water steps now use the same validated headroom checks as shore steps, including vertical transitions onto attached grips directly above the surface. A bounded mixed rescue search considers all legal neighboring heights, water, climbing cells and dry land (256 nodes, 32 steps, 16 horizontal/24 vertical local extent); it commits to an actual dry landing before resuming ordinary jobs. Rescue attempts retry every 30 controller calls; the existing longer shore search remains a fallback. Surface fish hunting cannot interrupt a verified crossing/rescue and is only attempted during retry waits. A grip immediately above water is no longer treated as submerged when the position is close to the verified grid cell. Fractional water positions are recentered through the existing surface recovery checks. /vitia nav provides a compact position, state, rescue attempts, exits, failures, water/vine transitions and food summary; the same navigation summary is printed at the end of /vitia debug. No teleport to a distant shore or home, no new chunk generation, no guaranteed escape from enclosed or obstructed terrain. Existing inventory and memory are unchanged. Compile and runtime verification required.
@@ -143,7 +147,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.5.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

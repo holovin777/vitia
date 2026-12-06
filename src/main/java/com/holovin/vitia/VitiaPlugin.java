@@ -131,7 +131,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.5 — Mixed Terrain Recovery");
+        getLogger().info("Vitia 1.2.6 — Cliff Navigation");
     }
 
     @Override

@@ -33,7 +33,7 @@ final class WanderController {
     private static final int SEARCH_BUDGET = 160;
     private static final int LOOKAHEAD = 16;
     private static final int[][] DIRECTIONS = {{1,0},{0,1},{-1,0},{0,-1}};
-    private static final int[] HEIGHTS = {0,1,-1};
+    private static final int[] HEIGHTS = {0,1,-1,-2,-3};
     private final Location home;
     private final ArrayDeque<Cell> route = new ArrayDeque<>();
     private Location routeTarget;
@@ -145,14 +145,15 @@ final class WanderController {
     private String waterState="dry";
     private final ArrayDeque<Cell> rescueRoute=new ArrayDeque<>();
     private long nextRescue;
-    private int rescueAttempts,rescueSuccesses,rescueFailures,mixedTransitions;
+    private int rescueAttempts,rescueSuccesses,rescueFailures,mixedTransitions,safeDrops;
     private String rescueState="not needed";
     String rescueDescription(Location p){
         return "Position: "+p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ()
                 +" | State: "+state()+" | Rescue: "+rescueState
                 +" | Route left: "+rescueRoute.size()+" | Attempts: "+rescueAttempts
                 +" | Exits: "+rescueSuccesses+" | Failures: "+rescueFailures
-                +" | Water/vine transitions: "+mixedTransitions;
+                +" | Water/vine transitions: "+mixedTransitions+" | Safe drops: "+safeDrops
+                +" | "+localGeometry(p);
     }
     private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<Cell,Long> blockedGoals=new java.util.LinkedHashMap<>();
@@ -1104,7 +1105,8 @@ final class WanderController {
         java.util.HashSet<Cell> seen=new java.util.HashSet<>();
         pending.add(new Node(start,null,0,0));seen.add(start);
         int scanned=0;
-        while(!pending.isEmpty()&&scanned++<256){
+        int budget=rescueFailures>0&&rescueAttempts%4==0?512:256;
+        while(!pending.isEmpty()&&scanned++<budget){
             Node n=pending.removeFirst();
             if(n.cost()>0&&canStand(n.cell().at(w))){
                 rescueRoute.addAll(unwind(n));
@@ -1383,7 +1385,7 @@ final class WanderController {
     }
 
     private List<Cell> neighbors(World w, Cell from) {
-        List<Cell> result=new ArrayList<>(8);
+        List<Cell> result=new ArrayList<>(22);
         if(canClimb(from.at(w))||canSwim(from.at(w)))for(int dy:new int[]{1,-1}){
             Cell to=new Cell(from.x(),from.y()+dy,from.z());
             if(legal(w,from,to))result.add(to);
@@ -1391,7 +1393,7 @@ final class WanderController {
         for (int[] d:DIRECTIONS) {
             for (int dy:HEIGHTS) {
                 Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
-                if (legal(w,from,to)) { result.add(to); if(!canClimb(from.at(w))&&!canClimb(to.at(w))&&!canSwim(from.at(w))&&!canSwim(to.at(w)))break; }
+                if (legal(w,from,to)) result.add(to);
             }
         }
         return result;
@@ -1400,7 +1402,7 @@ final class WanderController {
     // Do not discard another legal shore height merely because the first
     // candidate in that horizontal direction happens to be water.
     private List<Cell> shoreNeighbors(World w,Cell from){
-        List<Cell> out=new ArrayList<>(12);
+        List<Cell> out=new ArrayList<>(20);
         for(int[] d:DIRECTIONS)for(int dy:HEIGHTS){
             Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
             if(legal(w,from,to))out.add(to);
@@ -1435,7 +1437,8 @@ final class WanderController {
                     ||(dy==1&&canSwim(a)&&canClimb(b))
                     ||(dy==-1&&canClimb(a)&&canSwim(b));
         }
-        if(horizontal!=1||Math.abs(dy)>1||!canTravel(to.at(w)))return false;
+        if(horizontal!=1||dy>1||dy< -3||!canTravel(to.at(w)))return false;
+        if(dy< -1)return safeDrop(w,from,to);
         // Wet-to-grip and grip-to-wet are legal when the existing headroom
         // checks below pass. Both endpoints still require validated cells.
         boolean wetFrom=canSwim(from.at(w)),wetTo=canSwim(to.at(w));
@@ -1451,6 +1454,38 @@ final class WanderController {
         if (to.y()>from.y()) return clearColumn(w,from.x(),from.y()+1,from.z());
         if (to.y()<from.y()) return clearColumn(w,to.x(),from.y(),to.z());
         return true;
+    }
+
+    // A short controlled descent, never a jump off an unchecked cliff.
+    // Move sideways through clear space, then down a clear landing column.
+    private boolean safeDrop(World w,Cell from,Cell to){
+        int drop=from.y()-to.y();
+        if(drop<2||drop>3||!landOrClimb(from.at(w))||!canStand(to.at(w)))return false;
+        if(!w.isChunkLoaded(to.x()>>4,to.z()>>4))return false;
+        for(int y=to.y();y<=from.y()+1;y++){
+            if(y>=w.getMaxHeight()||y<w.getMinHeight())return false;
+            Block block=w.getBlockAt(to.x(),y,to.z());
+            // Do not descend through a closed door/gate or a liquid column.
+            if(!block.isPassable()||hazardous(block))return false;
+        }
+        return true;
+    }
+
+    private String localGeometry(Location p){
+        World w=p.getWorld();Cell c=Cell.of(p);Location grid=c.at(w);
+        if(c.y()<=w.getMinHeight()||c.y()+1>=w.getMaxHeight()||!w.isChunkLoaded(c.x()>>4,c.z()>>4))return "geometry unavailable";
+        int dry=0,grip=0,wet=0;
+        for(Cell next:neighbors(w,c)){
+            Location q=next.at(w);
+            if(canStand(q))dry++;
+            else if(canClimb(q))grip++;
+            else if(canSwim(q))wet++;
+        }
+        return "Feet: "+w.getBlockAt(c.x(),c.y(),c.z()).getType()
+                +" | Below: "+w.getBlockAt(c.x(),c.y()-1,c.z()).getType()
+                +" | Head: "+w.getBlockAt(c.x(),c.y()+1,c.z()).getType()
+                +" | Grid: "+(canStand(grid)?"land":canClimb(grid)?"grip":canSwim(grid)?"water":"invalid")
+                +" | Exits dry/grip/water: "+dry+"/"+grip+"/"+wet;
     }
 
     private boolean clearColumn(World w,int x,int y,int z) {
@@ -1544,6 +1579,7 @@ final class WanderController {
         travelEffort+=action.equals("running from danger")?.007:wet||grip||vertical?.006:.0035;
         swimming=wet;climbing=grip;entity.setGravity(!wet&&!grip);
         if((wasWet&&grip)||(wasGrip&&wet))mixedTransitions++;
+        if(from.y()-to.y()>=2&&safeDrop(w,from,to))safeDrops++;
         if(grip||vertical)climbSteps++;
         if(wasGrip&&!grip&&canStand(next))climbExits++;
         if(wet){waterSteps++;waterState="swimming";}
@@ -1594,7 +1630,7 @@ final class WanderController {
         int x=b.getX()+face.getModX(),y=b.getY()+face.getModY(),z=b.getZ()+face.getModZ();
         if(y<w.getMinHeight()||y>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return false;
         Block support=w.getBlockAt(x,y,z);
-        return support.getType().isOccluding()&&!hazardous(support);
+        return solidFooting(support);
     }
 
     // Water plants and flowing water are valid liquid cells if the block has
@@ -1666,9 +1702,15 @@ final class WanderController {
         for(int x=minX;x<=maxX;x++) for(int z=minZ;z<=maxZ;z++) {
             if(!world.isChunkLoaded(x>>4,z>>4)) return false;
             Block floor=world.getBlockAt(x,y-1,z);
-            if(!floor.getType().isOccluding() || hazardous(floor) || !clearColumn(world,x,y,z)) return false;
+            if(!solidFooting(floor) || !clearColumn(world,x,y,z)) return false;
         }
         return true;
+    }
+
+    // Leaves are full-sized collision blocks even though their material
+    // is not occluding. Keep the exception narrow: no fences, slabs or snow.
+    private boolean solidFooting(Block b){
+        return !hazardous(b)&&(b.getType().isOccluding()||org.bukkit.Tag.LEAVES.isTagged(b.getType()));
     }
 
     private boolean passable(Block block) {
