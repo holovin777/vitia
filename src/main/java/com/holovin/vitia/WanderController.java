@@ -186,6 +186,14 @@ final class WanderController {
     private Backpack trailBag;
     private Location shelterSite;
     private IslandBuilder workshopIsland;
+    private final FurnaceStation furnace=new FurnaceStation();
+    boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
+    boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
+    boolean furnacePending(){return furnace.pending(shelterSite);}
+    int furnaceAccess(Mannequin body,Backpack bag){return furnace.access(body,this,bag,shelterSite);}
+    boolean collectFurnace(Mannequin body,Backpack bag){return furnace.collect(body,this,bag,shelterSite);}
+    boolean smelt(Mannequin body,Backpack bag,Material raw,Material fuel,Material output){return furnace.submit(body,this,bag,shelterSite,raw,fuel,output);}
+    String furnaceDescription(){return furnace.describe(shelterSite);}
     private String workshopState="waiting for shelter";
     boolean installedWorkbench(){return workshopIsland!=null&&workshopIsland.installedWorkbench();}
     String workshopDescription(){return "Workshop: "+workshopState+" | Table installed: "+installedWorkbench();}
@@ -559,7 +567,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)));
+                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)));
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();

@@ -309,9 +309,9 @@ final class IslandBuilder {
 
     boolean wantsRenovation(Backpack bag) {
         return complete && site!=null && upgradeRetry==0 &&
-                (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || bag.has(Material.FURNACE))
+                (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))
                 || !door || floors<4 || !workbench || !chest
-                || (windows<2 && (bag.count(Material.GLASS)>0 || bag.has(Material.FURNACE))));
+                || (windows<2 && (bag.count(Material.GLASS)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))));
     }
 
     boolean renovate(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork) {
@@ -323,7 +323,7 @@ final class IslandBuilder {
         if(!door)return installDoor(body,nav,bag,woodwork);
         // Lighting first when its inputs are available; then floor and storage.
         if(!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0
-                || bag.count(Material.CHARCOAL)>0 || bag.has(Material.FURNACE))){
+                || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))){
             if(bag.count(Material.TORCH)>0)return placeFurnishing(body,nav,bag,Material.TORCH,0,1);
             Material fuel=bag.count(Material.COAL)>0?Material.COAL:
                     bag.count(Material.CHARCOAL)>0?Material.CHARCOAL:null;
@@ -344,10 +344,8 @@ final class IslandBuilder {
                 upgradeRetry=20;return false;
             }
             if(plank==null)return false;
-            renovation="making charcoal";nav.setWorkState(renovation);
-            if(++charcoalWork<100)return true;
-            charcoalWork=0;
-            return furnishRecipe(nav,bag,Map.of(log,1,plank,1),Material.CHARCOAL,1);
+            renovation="bringing logs to physical furnace";
+            return nav.smelt(body,bag,log,plank,Material.CHARCOAL);
         }
         if(floors<4 && plankCount(bag)==0){
             renovation="collecting floor materials";
@@ -366,7 +364,7 @@ final class IslandBuilder {
         }
         // Produce glass only after the floor, and only with a real inventory furnace.
         if(floors==4 && windows<2 && bag.count(Material.GLASS)==0){
-            if(!bag.has(Material.FURNACE))return false;
+            if(!(bag.has(Material.FURNACE)||FurnaceStation.installed(site)))return false;
             if(plankCount(bag)==0){
                 renovation="collecting glass fuel";
                 boolean crafted=gather(here,nav,bag,woodwork);
@@ -377,12 +375,8 @@ final class IslandBuilder {
             Material fuel=null;
             for(Material p:PLANKS)if(bag.count(p)>0){fuel=p;break;}
             if(fuel==null)return false;
-            renovation="smelting glass";nav.setWorkState(renovation);
-            if(++glassWork<100)return true;
-            glassWork=0;
-            boolean ok=bag.craft(Map.of(Material.SAND,1,fuel,1),new ItemStack(Material.GLASS,1));
-            renovation=ok?"made glass":"glass storage unavailable";upgradeRetry=ok?0:30;
-            return ok;
+            renovation="bringing sand to physical furnace";
+            return nav.smelt(body,bag,Material.SAND,fuel,Material.GLASS);
         }
         if(!loaded(w,x-2,z-2,x+3,z+3)||here.distanceSquared(site)>.12){
             renovation="returning to renovate";

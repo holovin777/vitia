@@ -147,7 +147,16 @@ final class Backpack {
     }
 
     boolean craftAll(Map<Material, Integer> ingredients, List<ItemStack> outputs) {
-        if (!available || ingredients.isEmpty() || outputs.isEmpty()) return false;
+        if(outputs.isEmpty())return false;
+        return exchange(ingredients,outputs);
+    }
+
+    boolean consumeMaterials(Map<Material,Integer> ingredients){
+        return exchange(ingredients,List.of());
+    }
+
+    private boolean exchange(Map<Material,Integer> ingredients,List<ItemStack> outputs){
+        if(!available||ingredients.isEmpty())return false;
         for(ItemStack item:outputs)if(item.getAmount()<=0)return false;
         List<ItemStack> next = copy();
         for (var ingredient : ingredients.entrySet()) {

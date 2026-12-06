@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.16 — Working Furnace
+
+Installs one real furnace in a safe exterior side-wall slot next to the completed shelter, using the existing inventory furnace (crafted from eight cobblestone). A tile-state marker identifies Vitia's own station; an unmarked player furnace is not adopted. Work requires a reachable dry position with an independent exit and line of sight. Fish, meat, raw iron, charcoal and glass now use native furnace inventory slots and vanilla cooking, rather than a synthetic recipe timer. A one-item job transfers actual input and fuel from the backpack together, stores its expected result in the furnace tile data, and permits other jobs while the furnace cooks. When ready, Vitia returns to collect the expected single output and any unused fuel; unexpected contents are left alone. Loaded chunks only; normal vanilla chunk ticking applies and no additional chunks are forced. Jobs survive ordinary saves/restarts in the furnace itself. /vitia cook and /vitia workshop report coordinates, input/fuel/output, cooking ticks and session job counters. Players may interfere, destroy or empty the furnace; matching items cannot be distinguished from identical player replacements, and a blocked or modified station may require manual intervention. World and backpack writes are not jointly crash-atomic. This is one native furnace, not a full storage or automation system. Compile and runtime verification required.
+
 ## v1.2.15 — Home Workshop
 
 The completed shelter's existing interior workbench slot (site +1 x) now uses one actual crafting table, rather than requiring a second portable table. A WORKSHOP goal installs the existing table or prepares it from four planks, then crafts missing pickaxe, axe, shovel and hoe from real supplies, preferring stone when enough cobblestone is available. The old rest-only automatic axe crafting scheduler is replaced by this goal; /vitia crafton and craftoff control it. Gear and cooking equipment recipes, bread and irrigation bucket recipes route back to the real placed table after shelter completion; inventory-size plank/stick/table recipes remain portable, and pre-shelter bootstrap remains compatible. Placement checks existing house layout, collision, available material and a legal work cell. The station is rediscovered from actual world blocks after restart. /vitia workshop reports table presence, current workshop action and last workshop craft. The furnace remains virtual, other older recipe paths (e.g. house furnishings and garden fences) have not all been migrated, and tools are not yet used by every relevant harvesting action. No new resource creation, no forced movement. Unreachable or obstructed workshop positions may defer crafting. Compile and runtime verification required.
@@ -183,7 +187,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.15.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.16.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

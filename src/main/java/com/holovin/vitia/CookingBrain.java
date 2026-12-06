@@ -13,7 +13,7 @@ import org.bukkit.util.Vector;
 import java.util.EnumMap;
 import java.util.Map;
 
-/** Resource-backed virtual furnace and shallow surface mining. */
+/** Physical furnace jobs and shallow surface mining. */
 final class CookingBrain {
     private static final Material[] LOGS = {
         Material.OAK_LOG, Material.SPRUCE_LOG, Material.BIRCH_LOG, Material.JUNGLE_LOG,
@@ -45,9 +45,16 @@ final class CookingBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,
                  SurvivalNeeds needs,boolean shelter) {
         if(deferTicks>0 && --deferTicks==0) deferred=null;
-        if(!shelter || (needs.food()<=6&&!bag.has(Material.FURNACE))) { interrupt(); return false; }
+        if(!shelter || (needs.food()<=6&&!nav.furnaceAvailable(bag))) { interrupt(); return false; }
+        if(nav.furnacePending()){
+            state="checking physical furnace";
+            return nav.collectFurnace(body,bag);
+        }
         if(cooldown>0) { cooldown--; return false; }
-        boolean readyToCook=bag.has(Material.FURNACE)&&hasRawFood(bag);
+        if(!nav.installedFurnace()&&bag.has(Material.FURNACE)){
+            state="installing physical furnace";return nav.furnaceAccess(body,bag)==1;
+        }
+        boolean readyToCook=nav.installedFurnace()&&hasRawFood(bag);
         if(!readyToCook&&!nav.installedWorkbench()&&!bag.has(Material.CRAFTING_TABLE)) {
             return recipe(body,nav,bag,woodwork,4,Map.of(),Material.CRAFTING_TABLE,1);
         }
@@ -58,7 +65,7 @@ final class CookingBrain {
                 return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             return recipe(body,nav,bag,woodwork,3,Map.of(Material.STICK,2),Material.WOODEN_PICKAXE,1);
         }
-        if(!bag.has(Material.FURNACE)) {
+        if(!nav.installedFurnace()) {
             if(bag.count(Material.COBBLESTONE)<8) return mine(body,nav,bag,false);
             return craft(body,nav,bag,Map.of(Material.COBBLESTONE,8),Material.FURNACE,1);
         }
@@ -83,16 +90,8 @@ final class CookingBrain {
             interrupt();
             return supplies(body,nav,bag,woodwork);
         }
-        if(cooking!=raw || fuel!=availableFuel) { cooking=raw; fuel=availableFuel; progress=0; }
-        state="cooking "+raw.name();
-        nav.setWorkState(state);
-        if(++progress<100) return true;
-        Material cooked=SurvivalNeeds.cookedVersion(raw);
-        boolean ok=bag.craft(Map.of(raw,1,fuel,1),new ItemStack(cooked,1));
-        interrupt();
-        state=ok?"cooked "+cooked.name():"cooking storage unavailable";
-        nav.setWorkState(state); cooldown=15;
-        return true;
+        state="bringing food to physical furnace";
+        return nav.smelt(body,bag,raw,availableFuel,SurvivalNeeds.cookedVersion(raw));
     }
 
     private boolean recipe(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,
@@ -197,11 +196,8 @@ final class CookingBrain {
         Material plank=null;
         for(Material p:PLANKS)if(bag.count(p)>0){plank=p;break;}
         if(plank==null){interrupt();return supplies(body,nav,bag,woodwork);}
-        if(cooking!=Material.RAW_IRON||fuel!=plank){cooking=Material.RAW_IRON;fuel=plank;progress=0;}
-        state="smelting iron";nav.setWorkState(state);
-        if(++progress<100)return true;
-        boolean ok=bag.craft(Map.of(Material.RAW_IRON,1,plank,1),new ItemStack(Material.IRON_INGOT,1));
-        interrupt();state=ok?"smelted iron ingot":"iron storage unavailable";nav.setWorkState(state);cooldown=10;return ok;
+        state="bringing iron ore to physical furnace";
+        return nav.smelt(body,bag,Material.RAW_IRON,plank,Material.IRON_INGOT);
     }
 
     private boolean mine(Mannequin body,WanderController nav,Backpack bag,boolean iron) {

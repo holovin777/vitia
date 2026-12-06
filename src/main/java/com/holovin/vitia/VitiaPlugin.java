@@ -107,7 +107,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                         ||state.startsWith("hunting ")||state.startsWith("defending ")||state.startsWith("fighting ");
                 needs.tick(wander.consumeTravelEffort(),working);
                 if (needs.shouldEat()) {
-                    int nutrition = backpack.eatOne(needs.food() > 8.0, needs.food() > 14.0 && backpack.has(org.bukkit.Material.FURNACE));
+                    int nutrition = backpack.eatOne(needs.food() > 8.0, needs.food() > 14.0 && wander.furnaceAvailable(backpack));
                     if(nutrition==0&&needs.food()<=12)nutrition=backpack.eatOne(needs.food()>8,false);
                     if (nutrition > 0) needs.eat(nutrition);
                 }
@@ -126,7 +126,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.15 — Home Workshop");
+        getLogger().info("Vitia 1.2.16 — Working Furnace");
     }
 
     @Override
@@ -343,7 +343,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (action.equals("cook")) {
-            sender.sendMessage(isActive() ? cooking.describe() : "Vitia is not loaded.");
+            sender.sendMessage(isActive() ? cooking.describe()+" | "+wander.furnaceDescription() : "Vitia is not loaded.");
             return true;
         }
         if (action.equals("farm")) {
@@ -492,7 +492,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (action.equals("workshop")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
-            sender.sendMessage(wander.workshopDescription());sender.sendMessage(crafting.describe());return true;
+            sender.sendMessage(wander.workshopDescription());sender.sendMessage(crafting.describe());
+            sender.sendMessage(wander.furnaceDescription());return true;
         }
         if (action.equals("landscape")) {
             if(!sender.hasPermission("vitia.manage"))return true;
