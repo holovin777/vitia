@@ -2,7 +2,6 @@ package com.holovin.vitia;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.LivingEntity;
@@ -16,7 +15,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * Opt-in settlement on an expendable island. Never replaces existing blocks.
+ * Independent settlement. Construction fills empty blocks only.
  * A 4x4 wooden shelter has a 2x2 interior, two-high doorway and flat roof.
  */
 final class IslandBuilder {
@@ -97,7 +96,7 @@ final class IslandBuilder {
                 if (tree != null) woodwork.mark(tree, wander);
             }
             cooldown = 20;
-            return false; // Normal woodwork and exploration continue.
+            return false; // Autonomous woodwork and exploration continue.
         }
         woodwork.clear();
         // Keep the doorway open; from this interior position all planned blocks are in reach.
@@ -242,20 +241,11 @@ final class IslandBuilder {
                     for (Material m : LOGS) if (block.getType() == m) { log = true; break; }
                     if (!log || !wander.inWorkArea(block.getLocation())) continue;
                     double d = here.distanceSquared(block.getLocation().add(.5,.5,.5));
-                    if (d >= distance || !nearLeaves(block)) continue;
+                    if (d >= distance) continue;
                     best = block; distance = d;
                 }
             }
         return best;
     }
 
-    private static boolean nearLeaves(Block block) {
-        World w = block.getWorld();
-        int x = block.getX(), y = block.getY(), z = block.getZ();
-        for (int h = 1; h <= 4 && y+h < w.getMaxHeight(); h++)
-            for (int a = -2; a <= 2; a++)
-                for (int b = -2; b <= 2; b++)
-                    if (Tag.LEAVES.isTagged(w.getBlockAt(x+a,y+h,z+b).getType())) return true;
-        return false;
-    }
 }

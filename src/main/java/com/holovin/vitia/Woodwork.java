@@ -13,7 +13,7 @@ import org.bukkit.util.Vector;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Explicitly authorized single-block harvesting; no automatic tree felling. */
+/** Queued single-block harvesting for autonomous or manually assigned work. */
 final class Woodwork {
     private static final int LIMIT = 16;
     private static final int WORK_STEPS = 25; // 50 ticks
@@ -109,7 +109,7 @@ final class Woodwork {
             wander.setWorkState("woodwork: backpack full or unavailable");
             return true;
         }
-        // Explicit admin-approved block only. Not a real player BlockBreakEvent.
+        // Direct plugin edit of the selected resource; not a real player BlockBreakEvent.
         block.setType(Material.AIR, false);
         marked.remove(target);
         interrupt();

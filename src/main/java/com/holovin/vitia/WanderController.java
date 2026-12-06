@@ -8,12 +8,11 @@ import org.bukkit.entity.Mannequin;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Lightweight, bounded wandering. Called synchronously every two server ticks.
+ * Lightweight wandering without an arrival-radius limit. Called synchronously every two server ticks.
  * No terrain generation, pathfinding search or block modifications.
  */
 final class WanderController {
     private static final double STEP = 0.18;
-    private final double radiusSquared;
     private static final double HALF_WIDTH = 0.30;
     private final Location home;
     private float yaw;
@@ -22,10 +21,7 @@ final class WanderController {
     private boolean paused;
     private String state = "resting";
 
-    WanderController(Location home) { this(home, false); }
-
-    WanderController(Location home, boolean island) {
-        this.radiusSquared = island ? Double.POSITIVE_INFINITY : 144.0;
+    WanderController(Location home) {
         this.home = home.clone();
         this.yaw = home.getYaw();
         this.restTicks = 10;
@@ -38,7 +34,7 @@ final class WanderController {
     boolean isPaused() { return paused; }
 
     boolean contains(Location location) {
-        return home.getWorld().equals(location.getWorld()) && withinHome(location)
+        return home.getWorld().equals(location.getWorld())
                 && Math.abs(location.getY() - home.getY()) < 0.01;
     }
 
@@ -90,7 +86,7 @@ final class WanderController {
                 Math.cos(angle) * STEP);
         next.setYaw(yaw);
         next.setPitch(0);
-        if (!withinHome(next) || !canStand(next)) {
+        if (!canStand(next)) {
             rest();
             return;
         }
@@ -113,7 +109,7 @@ final class WanderController {
                     Math.cos(angle) * STEP);
             double nx = next.getX() - threat.getX();
             double nz = next.getZ() - threat.getZ();
-            if (nx * nx + nz * nz <= initialDistance || !withinHome(next) || !canStand(next)) continue;
+            if (nx * nx + nz * nz <= initialDistance || !canStand(next)) continue;
             next.setYaw((float) Math.toDegrees(angle));
             next.setPitch(0);
             if (entity.teleport(next)) {
@@ -128,7 +124,6 @@ final class WanderController {
 
     boolean inWorkArea(Location location) {
         return home.getWorld().equals(location.getWorld())
-                && withinHome(location.clone().add(0.5, 0, 0.5))
                 && location.getBlockY() >= home.getBlockY()
                 && location.getBlockY() <= home.getBlockY() + 2;
     }
@@ -144,7 +139,7 @@ final class WanderController {
             Location next = current.clone().add(-Math.sin(angle) * STEP, 0, Math.cos(angle) * STEP);
             double nx = target.getX() - next.getX();
             double nz = target.getZ() - next.getZ();
-            if (nx * nx + nz * nz >= distance || !withinHome(next) || !canStand(next)) continue;
+            if (nx * nx + nz * nz >= distance || !canStand(next)) continue;
             next.setYaw((float) Math.toDegrees(angle));
             next.setPitch(0);
             if (entity.teleport(next)) {
@@ -153,12 +148,6 @@ final class WanderController {
             }
         }
         return false;
-    }
-
-    private boolean withinHome(Location location) {
-        double dx = location.getX() - home.getX();
-        double dz = location.getZ() - home.getZ();
-        return dx * dx + dz * dz <= radiusSquared;
     }
 
     private void rest() {

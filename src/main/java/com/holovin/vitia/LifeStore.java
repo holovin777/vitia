@@ -51,8 +51,9 @@ final class LifeStore {
             double health = number(yaml, "health");
             if (!home.world().equals(last.world()) || food < 0 || food > 20
                     || health < 1 || health > 20) throw new IOException("Invalid life state");
-            boolean island = yaml.getBoolean("island", false);
-            Point site = island && yaml.contains("site") ? readPoint(yaml, "site") : null;
+            // Migrate legacy normal-mode saves to independent settlement mode.
+            boolean island = true;
+            Point site = yaml.contains("site") ? readPoint(yaml, "site") : null;
             if (site != null && (!home.world().equals(site.world()) || Math.abs(site.y()-home.y()) > 0.01))
                 throw new IOException("Invalid island site");
             return new State(home, last, food, health, yaml.getBoolean("paused"), island, site);
