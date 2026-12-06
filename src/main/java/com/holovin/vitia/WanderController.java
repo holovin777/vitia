@@ -159,6 +159,15 @@ final class WanderController {
         return List.of();
     }
     void attachTerrain(TerrainMemory memory){terrain=memory;}
+    private RepairBrain repair;
+    void attachRepair(RepairBrain brain){repair=brain;}
+    boolean repairStandSafe(Location stand,Block target){
+        if(!canStand(stand))return false;
+        World w=stand.getWorld();Cell from=Cell.of(stand);
+        // At least one independent dry exit, not the column about to be filled.
+        for(Cell to:neighbors(w,from))if(canStand(to.at(w))&&(to.x()!=target.getX()||to.z()!=target.getZ()))return true;
+        return false;
+    }
     boolean queueRememberedWood(Location here,Woodwork woodwork){
         return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork);
     }
@@ -367,7 +376,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            dropFocus();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
+            dropFocus();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -511,7 +520,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),backpack.count(Material.WHEAT_SEEDS)<3);
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),backpack.count(Material.WHEAT_SEEDS)<3,repair!=null&&repair.hasWork());
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -539,6 +548,7 @@ final class WanderController {
                 case RENEW -> renewal.tick(entity,this,backpack,shelter,foodNeeded);
                 case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
                 case REST -> restAtHome(entity,shelter,planner);
+                case REPAIR -> repair!=null&&repair.tick(entity,this,backpack,shelter==null?home:shelter);
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);
@@ -1518,6 +1528,7 @@ final class WanderController {
                                     FarmingBrain farming,CookingBrain cooking,LivestockBrain livestock,
                                     RenewalBrain renewal,WorldMemory memory,GearBrain gear){
         if(goal!=LifePlanner.Goal.SUPPLY)gear.interrupt();
+        if(goal!=LifePlanner.Goal.REPAIR&&repair!=null)repair.interrupt();
         if(goal!=LifePlanner.Goal.FOOD)foraging.interrupt();
         if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
         if(goal!=LifePlanner.Goal.COOK)cooking.interrupt();

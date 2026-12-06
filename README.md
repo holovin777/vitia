@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.11 — Terrain Restoration
+
+Records supported plain terrain and plank blocks in uncancelled creeper explosions within 24 blocks horizontally and 12 vertically of the saved shelter (or arrival before a shelter exists), up to 256 entries in repair.yml. Existing old craters are not retrospectively reconstructed. REPAIR is a lower-priority utility goal available at food >=14 and health >=12; food acquisition and danger take precedence. Vitia looks for accessible recorded damage in loaded chunks, works from a dry position with an independent exit, checks visibility, a solid non-falling foundation and entity collision, consumes one actual matching backpack block and places it in the recorded missing location. Dirt can replace grass blocks; normal grass spread may restore the surface later. Only air and water in recorded damaged locations are replaced. Player edits invalidate corresponding records. No free materials, special block inventories, crops, doors, floating roofs, dedicated material harvesting or whole-world rollback. Existing shelter construction can still handle its own structural repairs separately. Queue persists across deaths and periodic/shutdown saves; inventory and world writes are not jointly crash-atomic. /vitia repair reports the queue and work state. Unsupported or inaccessible damage can remain unrepaired. Direct edits near home cannot establish terrain ownership. Build and live verification required.
+
 ## v1.2.10 — Crater Escape
 
 Recognizes small dry/grip components of up to twelve connected reachable cells with an exit into surface water. A bounded mixed-terrain search (384 nodes, 32 steps, 16 horizontal/12 vertical blocks) seeks a dry landing outside that component with at least four reachable dry cells, regardless of prior visits or the usual exploratory crossing minimum distance. The existing rescue route executor follows the verified route. After a successful exit, up to 128 former pocket cells are excluded from ordinary re-entry for 1200 controller calls; rescue and flight can still cross them. /vitia nav reports Pocket, Attempts/exits, Avoided cells and Prevented returns. Also keeps the food-survey wait label consistent while awaiting a retry. No detection of the actual explosion event, no artificial blocks or forced relocation. Pocket avoidance is temporary and session-only; inaccessible water or obstructed banks may still prevent escape. Build and live verification required.
@@ -163,7 +167,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.10.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.11.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

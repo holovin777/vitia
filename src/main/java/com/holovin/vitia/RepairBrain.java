@@ -1,0 +1,214 @@
+package com.holovin.vitia;
+
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.UUID;
+import java.util.logging.Logger;
+
+/** Repair recorded blast damage, not guessed terrain or arbitrary structures. */
+final class RepairBrain {
+    private static final int LIMIT=256;
+    private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
+    private record Point(UUID world,int x,int y,int z) {
+        static Point of(Block b){return new Point(b.getWorld().getUID(),b.getX(),b.getY(),b.getZ());}
+        String encode(){return world+","+x+","+y+","+z;}
+        Location at(World w){return new Location(w,x+.5,y+.5,z+.5);}
+    }
+    private record Job(Point point,Material original,Location stand,double distance){}
+    private final Path file;
+    private final Logger logger;
+    private final LinkedHashMap<Point,Material> pending=new LinkedHashMap<>();
+    private final LinkedHashMap<Point,Long> retry=new LinkedHashMap<>();
+    private boolean readable=true,dirty;
+    private long nextProbe,nextPlacement;
+    private int recorded,repaired,discarded;
+    private String state="waiting for recorded damage";
+    private Job job;
+
+    RepairBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
+    boolean hasWork(){return !pending.isEmpty();}
+    String describe(){
+        return "Repair: "+state+" | Pending: "+pending.size()+"/"+LIMIT+
+                " | Recorded/repaired/skipped: "+recorded+"/"+repaired+"/"+discarded+
+                (job==null?"":" | Target: "+job.point().x()+","+job.point().y()+","+job.point().z())+
+                (readable?"":" | Save unavailable; session only");
+    }
+    private static boolean supported(Material m){
+        return switch(m.name()){
+            case "DIRT","GRASS_BLOCK","COARSE_DIRT","SAND","RED_SAND","GRAVEL",
+                "STONE","COBBLESTONE","DEEPSLATE","COBBLED_DEEPSLATE","ANDESITE","DIORITE","GRANITE","TUFF",
+                "SANDSTONE","RED_SANDSTONE","OAK_PLANKS","SPRUCE_PLANKS","BIRCH_PLANKS","JUNGLE_PLANKS",
+                "ACACIA_PLANKS","DARK_OAK_PLANKS","MANGROVE_PLANKS","CHERRY_PLANKS","PALE_OAK_PLANKS" -> true;
+            default -> false;
+        };
+    }
+    private static boolean inArea(Point p,Location home){
+        return home!=null&&home.getWorld().getUID().equals(p.world())&&
+                Math.abs(p.x()-home.getBlockX())<=24&&Math.abs(p.z()-home.getBlockZ())<=24&&
+                Math.abs(p.y()-home.getBlockY())<=12;
+    }
+    // Snapshot the final uncancelled explosion block list before destruction.
+    // Later checks require the recorded block to actually be absent.
+    void capture(List<Block> blocks,Location home){
+        if(home==null)return;
+        for(Block block:blocks){
+            if(pending.size()>=LIMIT)break;
+            Point p=Point.of(block);
+            if(!inArea(p,home)||!supported(block.getType())||pending.containsKey(p))continue;
+            pending.put(p,block.getType());recorded++;dirty=true;
+        }
+    }
+    void forget(Block block){
+        Point p=Point.of(block);
+        if(pending.remove(p)!=null){dirty=true;discarded++;}
+        retry.remove(p);
+        if(job!=null&&job.point().equals(p))job=null;
+    }
+    void interrupt(){job=null;nextProbe=0;}
+    private static boolean loaded(World w,Point p){
+        return w.getUID().equals(p.world())&&p.y()>w.getMinHeight()&&p.y()+1<w.getMaxHeight()&&
+                w.isChunkLoaded(p.x()>>4,p.z()>>4);
+    }
+    private static boolean missing(Block b){return b.getType().isAir()||b.getType()==Material.WATER;}
+    private static Material supply(Material original,Backpack bag){
+        if(bag.count(original)>0)return original;
+        // Grass can spread naturally from nearby grass; no free grass blocks.
+        if(original==Material.GRASS_BLOCK&&bag.count(Material.DIRT)>0)return Material.DIRT;
+        return null;
+    }
+    private static boolean supportedPlacement(Block b,Material m){
+        World w=b.getWorld();int x=b.getX(),y=b.getY(),z=b.getZ();
+        if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||
+                !w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
+        // Repair from solid foundations, never create floating or falling blocks.
+        Block bottom=w.getBlockAt(x,y-1,z);
+        return bottom.getType().isOccluding()&&!bottom.getType().hasGravity()
+                &&bottom.getType()!=Material.MAGMA_BLOCK;
+    }
+    private static boolean visible(Location eye,Block b){
+        World w=b.getWorld();
+        for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        Vector delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        return w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true)==null;
+    }
+    private void defer(Point p,long now){
+        retry.entrySet().removeIf(e->e.getValue()<=now);
+        if(retry.size()>=LIMIT)retry.remove(retry.keySet().iterator().next());
+        retry.put(p,now+30_000L);job=null;
+    }
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home){
+        Location here=body.getLocation();World w=here.getWorld();
+        long now=System.currentTimeMillis();
+        if(job!=null&&(!pending.containsKey(job.point())||!inArea(job.point(),home)
+                ||!loaded(w,job.point())||!nav.canStand(job.stand()))){job=null;}
+        if(job==null){
+            if(now<nextProbe)return false;
+            nextProbe=now+2000;
+            // Do not load chunks or overwrite blocks placed since the blast.
+            var iter=pending.entrySet().iterator();
+            List<Job> options=new ArrayList<>();
+            boolean needMaterial=false;
+            while(iter.hasNext()){
+                var entry=iter.next();Point p=entry.getKey();
+                if(!inArea(p,home)||!loaded(w,p))continue;
+                Block block=w.getBlockAt(p.x(),p.y(),p.z());
+                if(!missing(block)){iter.remove();dirty=true;discarded++;continue;}
+                if(p.at(w).distanceSquared(here)>32*32||retry.getOrDefault(p,0L)>now)continue;
+                Material mat=supply(entry.getValue(),bag);
+                if(mat==null){needMaterial=true;continue;}
+                if(!supportedPlacement(block,mat))continue;
+                options.add(new Job(p,entry.getValue(),null,p.at(w).distanceSquared(here)));
+            }
+            // Bottom-up first, then nearest within that layer. Limit geometry work.
+            options.sort(Comparator.comparingInt((Job j)->j.point().y()).thenComparingDouble(Job::distance));
+            for(Job option:options.stream().limit(16).toList()){
+                Point p=option.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
+                Location best=null;double score=Double.POSITIVE_INFINITY;
+                for(int[] d:SIDES)for(int dy=-1;dy<=2;dy++){
+                    Location stand=new Location(w,p.x()+d[0]+.5,p.y()+dy,p.z()+d[1]+.5);
+                    double distance=here.distanceSquared(stand);
+                    if(distance>=score||!nav.repairStandSafe(stand,block)||nav.targetDeferred(stand,false)
+                            ||!visible(stand.clone().add(0,1.62,0),block))continue;
+                    best=stand;score=distance;
+                }
+                if(best!=null){job=new Job(p,option.original(),best,option.distance());break;}
+                defer(p,now);
+            }
+            if(job==null){state=pending.isEmpty()?"no recorded damage":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
+        }
+        Point p=job.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
+        Material mat=supply(job.original(),bag);
+        if(!missing(block)){forget(block);return false;}
+        if(mat==null||!supportedPlacement(block,mat)||!nav.repairStandSafe(job.stand(),block)){
+            defer(p,now);state="repair site or supplies changed";return false;
+        }
+        if(here.distanceSquared(job.stand())>.12){
+            if(nav.approach(body,job.stand())){state="walking to damage";nav.setWorkState("walking to repair site");return true;}
+            defer(p,now);state="repair route unreachable";return false;
+        }
+        if(now<nextPlacement){nav.setWorkState("building terrain repair");return true;}
+        if(!visible(body.getEyeLocation(),block)){defer(p,now);state="repair blocked from view";return false;}
+        BoundingBox box=new BoundingBox(p.x(),p.y(),p.z(),p.x()+1,p.y()+1,p.z()+1);
+        if(body.getBoundingBox().overlaps(box)){defer(p,now);return false;}
+        for(var e:body.getNearbyEntities(5,5,5))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){defer(p,now);state="repair occupied";return false;}
+        if(!bag.consumePlain(mat,1)){defer(p,now);state="material unavailable";return false;}
+        body.setRotation(here.clone().setDirection(p.at(w).toVector().subtract(body.getEyeLocation().toVector())).getYaw(),
+                here.clone().setDirection(p.at(w).toVector().subtract(body.getEyeLocation().toVector())).getPitch());
+        block.setType(mat,true);body.swingMainHand();
+        pending.remove(p);retry.remove(p);job=null;dirty=true;repaired++;
+        nextPlacement=now+1500;nextProbe=nextPlacement;
+        state="replaced "+mat.name();nav.setWorkState("building terrain repair");return true;
+    }
+
+    private void load(){
+        if(!Files.exists(file))return;
+        try{
+            YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());
+            if(y.getInt("format",-1)!=1)throw new IllegalArgumentException("unknown repair format");
+            List<String> rows=y.getStringList("damage");
+            if(rows.size()>LIMIT)throw new IllegalArgumentException("repair capacity");
+            for(String row:rows){
+                String[] a=row.split(",",-1);
+                if(a.length!=5)throw new IllegalArgumentException("invalid repair record");
+                Point p=new Point(UUID.fromString(a[0]),Integer.parseInt(a[1]),Integer.parseInt(a[2]),Integer.parseInt(a[3]));
+                Material m=Material.valueOf(a[4]);
+                if(!supported(m)||Math.abs((long)p.x())>30_000_000||Math.abs((long)p.z())>30_000_000||
+                        Math.abs((long)p.y())>4096)throw new IllegalArgumentException("invalid repair location");
+                pending.put(p,m);
+            }
+        }catch(Exception e){pending.clear();readable=false;logger.warning("Cannot load repair memory; original preserved: "+e);}
+    }
+    void save(){
+        if(!readable||!dirty)return;
+        Path temp=null;
+        try{
+            YamlConfiguration y=new YamlConfiguration();y.set("format",1);
+            List<String> rows=new ArrayList<>();
+            pending.forEach((p,m)->rows.add(p.encode()+","+m.name()));y.set("damage",rows);
+            Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"repair-",".tmp");
+            Files.writeString(temp,y.saveToString());
+            Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;
+        }catch(Exception e){logger.warning("Cannot save repair memory: "+e);}
+        finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(Exception ignored){}}
+    }
+}

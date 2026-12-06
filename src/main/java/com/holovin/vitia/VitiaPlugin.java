@@ -38,6 +38,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Perception perception;
     private WorldMemory memory;
     private TerrainMemory terrain;
+    private RepairBrain repair;
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
     private LifePlanner planner;
@@ -67,6 +68,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         savedLife = lifeStore.load();
         terrain = new TerrainMemory(getDataFolder().toPath().resolve("terrain.yml"), getLogger());
         memory = new WorldMemory(getDataFolder().toPath().resolve("memory.yml"), getLogger());
+        repair = new RepairBrain(getDataFolder().toPath().resolve("repair.yml"), getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
@@ -129,9 +131,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             else if (savedLife != null) restoreLife();
             terrain.save();
             memory.save();
-            planner.save();
+            planner.save();repair.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.10 — Crater Escape");
+        getLogger().info("Vitia 1.2.11 — Terrain Restoration");
     }
 
     @Override
@@ -142,6 +144,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (terrain != null) terrain.save();
         if (memory != null) memory.save();
         if (planner != null) planner.save();
+        if (repair != null) repair.save();
         removeVitia();
     }
 
@@ -169,6 +172,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         renewal.reset();
         if (memory != null) memory.resetTrip();
         if (planner != null) planner.resetSession();
+        if (repair != null) repair.interrupt();
     }
 
     private void releaseChunk() {
@@ -285,6 +289,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         });
         wander = new WanderController(home);
         wander.attachTerrain(terrain);
+        wander.attachRepair(repair);
         lastDamage="unknown";
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
@@ -487,12 +492,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     ? "Vitia is still observing." : perception.describe());
             return true;
         }
+        if (action.equals("repair")) {
+            if(!sender.hasPermission("vitia.manage"))return true;
+            sender.sendMessage(repair.describe());return true;
+        }
         if (action.equals("nav")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
             sender.sendMessage(wander.rescueDescription(vitia.getLocation()));
             sender.sendMessage(wander.surveyDescription());
             sender.sendMessage(wander.pocketDescription());
+            sender.sendMessage(repair.describe());
             sender.sendMessage(needs.describe()+" | Food reserve: "+backpack.foodReserve()+"/"+SurvivalNeeds.FOOD_RESERVE);
             return true;
         }
@@ -583,11 +593,20 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onLogBreak(BlockBreakEvent event) {
         woodwork.forget(event.getBlock());
+        repair.forget(event.getBlock());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onLogPlace(BlockPlaceEvent event) {
         woodwork.forget(event.getBlockPlaced());
+        repair.forget(event.getBlockPlaced());
+    }
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onCreeperExplosion(org.bukkit.event.entity.EntityExplodeEvent event){
+        if(repair==null||savedLife==null||!(event.getEntity() instanceof org.bukkit.entity.Creeper))return;
+        Location home=savedLife.site()!=null?savedLife.site().resolve(getServer()):savedLife.home().resolve(getServer());
+        repair.capture(event.blockList(),home);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

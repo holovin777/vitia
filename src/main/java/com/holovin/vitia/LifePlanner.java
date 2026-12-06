@@ -15,7 +15,7 @@ import java.util.logging.Logger;
 
 /** Utility AI: explicit needs, small learned preferences, and durable activity statistics. */
 final class LifePlanner {
-    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE, SUPPLY }
+    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE, SUPPLY, REPAIR }
     record Candidate(Goal goal,double score) {}
     private static final long LIMIT=1_000_000_000_000L;
     private static final class Experience {
@@ -41,7 +41,7 @@ final class LifePlanner {
     void deferRest(){restRetry=100;}
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
-                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds){
+                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending){
         if(restRetry>0)restRetry--;
         boolean night=time>=13000 && time<23000;
         phase=night?"night":"day";
@@ -74,6 +74,7 @@ final class LifePlanner {
             if(night&&settled&&site&&restRetry==0&&food>=16&&!shortage)
                 add(list,Goal.REST,health<18?118:100);
         }
+        if(repairPending&&food>=14&&health>=12)add(list,Goal.REPAIR,60);
         // Exploration is always a fallback, even when starving.
         list.sort(Comparator.comparingDouble(Candidate::score).reversed());
         ranked=List.copyOf(list);
@@ -124,7 +125,7 @@ final class LifePlanner {
             for(Goal g:Goal.values()){
                 String key="goals."+g.name();
                 Experience e=experience.get(g);
-                if(g==Goal.SUPPLY&&!yaml.contains(key))continue; // migrate v1.0.x experience
+                if((g==Goal.SUPPLY||g==Goal.REPAIR)&&!yaml.contains(key))continue; // migrate v1.0.x experience
                 e.probes=number(yaml,key+".probes");
                 e.activeTicks=number(yaml,key+".activeTicks");
                 e.changes=number(yaml,key+".changes");
