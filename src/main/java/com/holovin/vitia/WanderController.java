@@ -36,11 +36,18 @@ final class WanderController {
         this.paused = paused;
     }
 
-    void tick(Mannequin entity) {
+    void tick(Mannequin entity, Perception perception) {
         if (paused) return;
         Location current = entity.getLocation();
         if (!home.getWorld().equals(current.getWorld())) {
             state = "outside home world";
+            return;
+        }
+        Location threat = perception == null ? null : perception.threatPosition();
+        if (threat != null && current.getWorld().equals(threat.getWorld())
+                && current.distanceSquared(threat) < 25.0) {
+            evade(entity, current, threat);
+            stepsRemaining = 0;
             return;
         }
         if (restTicks > 0) {
@@ -67,6 +74,28 @@ final class WanderController {
         }
         state = "walking";
         if (--stepsRemaining == 0) rest();
+    }
+
+    private void evade(Mannequin entity, Location current, Location threat) {
+        double dx = current.getX() - threat.getX();
+        double dz = current.getZ() - threat.getZ();
+        double away = Math.atan2(-dx, dz);
+        double initialDistance = dx * dx + dz * dz;
+        for (double offset : new double[] {0, 45, -45, 80, -80}) {
+            double angle = away + Math.toRadians(offset);
+            Location next = current.clone().add(-Math.sin(angle) * STEP, 0,
+                    Math.cos(angle) * STEP);
+            double nx = next.getX() - threat.getX();
+            double nz = next.getZ() - threat.getZ();
+            if (nx * nx + nz * nz <= initialDistance || !withinHome(next) || !canStand(next)) continue;
+            next.setYaw((float) Math.toDegrees(angle));
+            next.setPitch(0);
+            if (entity.teleport(next)) {
+                state = "avoiding danger";
+                return;
+            }
+        }
+        state = "danger: no safe step";
     }
 
     private boolean withinHome(Location location) {

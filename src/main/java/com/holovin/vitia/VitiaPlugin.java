@@ -16,14 +16,18 @@ import java.util.Locale;
 public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Mannequin vitia;
     private WanderController wander;
+    private Perception perception;
 
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if (isActive() && wander != null) wander.tick(vitia);
+            if (isActive() && wander != null) wander.tick(vitia, perception);
         }, 2L, 2L);
-        getLogger().info("Vitia 0.2.0 — First Steps");
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (isActive()) perception = Perception.scan(vitia);
+        }, 20L, 40L);
+        getLogger().info("Vitia 0.3.0 — Vision");
     }
 
     @Override
@@ -41,6 +45,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         vitia = null;
         wander = null;
+        perception = null;
     }
 
     @Override
@@ -49,6 +54,15 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("look")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to inspect Vitia.");
+                return true;
+            }
+            sender.sendMessage(!isActive() ? "Vitia is not loaded." : perception == null
+                    ? "Vitia is still observing." : perception.describe());
+            return true;
+        }
         if (action.equals("status")) {
             sender.sendMessage(isActive() ? "Vitia is present. State: " + wander.state() : "Vitia is not loaded.");
             return true;
@@ -97,6 +111,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             entity.setPersistent(false);
         });
         wander = new WanderController(vitia.getLocation());
+        perception = Perception.scan(vitia);
         sender.sendMessage("Vitia: Hello! I have arrived.");
         return true;
     }
