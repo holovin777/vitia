@@ -67,6 +67,9 @@ final class WanderController {
     private int stepsBuilt,gapsBridged;
     private long nextPaving;
     private int pavedCells;
+    private long nextLighting;
+    private int placedLights;
+    private String lightingState="idle";
     private String pavingState="idle";
     private String supportState="idle";
     Material pathTool(){return trailTool;}
@@ -89,7 +92,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -261,7 +264,8 @@ final class WanderController {
         if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
         // Cosmetic improvements are deliberately a fallback, never an emergency goal.
         long beforePaving=backpack.revision();
-        if(settled&&needs.food()>=14&&reserve>=8&&paveUsedPath(entity,shelter,backpack)){
+        if(settled&&needs.food()>=14&&reserve>=8&&
+                (lightGarden(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack))){
             planner.observe(LifePlanner.Goal.EXPLORE,true,backpack.revision()-beforePaving);
             return;
         }
@@ -332,6 +336,98 @@ final class WanderController {
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // Place real torches on known garden aisles, never on farmland or crops.
+    // Only fallback work with a safe food reserve reaches this routine.
+    private boolean lightGarden(Mannequin body,Location site,Backpack bag){
+        if(clock<nextLighting||site==null||moveCooldown>0)return false;
+        nextLighting=clock+80;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(!site.getWorld().equals(w)||!canStand(here)||!centered(here,Cell.of(here))
+                ||here.distanceSquared(site)>100)return false;
+        if(w.getTime()>=13000&&w.getTime()<23000)return false;
+        int hx=site.getBlockX(),hy=site.getBlockY(),hz=site.getBlockZ();
+        Block best=null;double score=Double.POSITIVE_INFINITY;
+        for(int[] d:DIRECTIONS){
+            int x=here.getBlockX()+d[0],y=here.getBlockY(),z=here.getBlockZ()+d[1];
+            int dx=x-hx,dz=z-hz,radius=Math.max(Math.abs(dx),Math.abs(dz));
+            if(radius<3||radius>7||Math.abs(y-hy)>1||Math.floorMod(dx,2)!=0
+                    ||y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))continue;
+            Location p=new Location(w,x+.5,y,z+.5);
+            if(!w.getWorldBorder().isInside(p)||!canStand(p)||!FarmingBrain.aisle(p,site))continue;
+            if(home.getWorld().equals(w)&&Math.abs(x-home.getBlockX())<=1&&Math.abs(z-home.getBlockZ())<=1)continue;
+            Block block=w.getBlockAt(x,y,z),floor=w.getBlockAt(x,y-1,z);
+            if(!block.getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir()
+                    ||!floor.getType().isOccluding()||hazardous(floor)||floor.getType().hasGravity())continue;
+            if(block.getLightFromBlocks()>=8||visitWeight(Cell.of(p),w)<3)continue;
+            boolean useful=dx==0&&dz<=-3;
+            for(int sx:new int[]{-1,1})for(int sz=-1;sz<=1;sz++){
+                if(!w.isChunkLoaded((x+sx)>>4,(z+sz)>>4))continue;
+                Material crop=w.getBlockAt(x+sx,y,z+sz).getType();
+                if(crop==Material.WHEAT||crop==Material.CARROTS||crop==Material.SWEET_BERRY_BUSH)useful=true;
+            }
+            if(!useful)continue;
+            BoundingBox box=new BoundingBox(x,y,z,x+1,y+1,z+1);
+            if(body.getBoundingBox().overlaps(box))continue;
+            boolean occupied=false;
+            for(var e:body.getNearbyEntities(3,3,3))
+                if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){occupied=true;break;}
+            if(occupied)continue;
+            // Do not place beside a liquid or another torch; inspect only loaded blocks.
+            boolean safe=true;
+            for(int[] side:DIRECTIONS){
+                int a=x+side[0],c=z+side[1];
+                if(!w.isChunkLoaded(a>>4,c>>4)){safe=false;break;}
+                Block near=w.getBlockAt(a,y,c);
+                if(near.isLiquid()||waterCell(near)||near.getType()==Material.TORCH||
+                        near.getType()==Material.WALL_TORCH){safe=false;break;}
+            }
+            if(!safe)continue;
+            double s=block.getLightFromBlocks()-Math.min(10,visitWeight(Cell.of(p),w))*.2;
+            if(s<score){score=s;best=block;}
+        }
+        if(best==null){lightingState="waiting for a useful dark aisle";return false;}
+        int existing=0;
+        for(int a=-7;a<=7;a++)for(int c=-7;c<=7;c++){
+            if(Math.max(Math.abs(a),Math.abs(c))<3)continue;
+            int x=hx+a,z=hz+c;if(!w.isChunkLoaded(x>>4,z>>4))continue;
+            for(int dy=-1;dy<=1;dy++){
+                int y=hy+dy;if(y<w.getMinHeight()||y>=w.getMaxHeight())continue;
+                Material m=w.getBlockAt(x,y,z).getType();
+                if(m==Material.TORCH||m==Material.WALL_TORCH)existing++;
+            }
+        }
+        if(existing>=8){lightingState="local light limit reached";return false;}
+        if(bag.count(Material.TORCH)<=1){
+            Material fuel=bag.count(Material.CHARCOAL)>0?Material.CHARCOAL:
+                    bag.count(Material.COAL)>0?Material.COAL:null;
+            if(fuel==null){lightingState="waiting for coal or charcoal";return false;}
+            boolean made;
+            if(bag.count(Material.STICK)==0){
+                Material planks=null;
+                for(Material m:new Material[]{Material.OAK_PLANKS,Material.SPRUCE_PLANKS,Material.BIRCH_PLANKS,
+                        Material.JUNGLE_PLANKS,Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,Material.MANGROVE_PLANKS,
+                        Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS})if(bag.count(m)>=2){planks=m;break;}
+                if(planks==null){lightingState="waiting for stick materials";return false;}
+                made=bag.craft(Map.of(planks,2),new ItemStack(Material.STICK,4));
+                lightingState=made?"crafted sticks for lighting":"stick recipe unavailable";
+            }else{
+                made=bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4));
+                lightingState=made?"crafted outdoor torches":"torch recipe unavailable";
+            }
+            if(made){state="crafting garden lights";moveCooldown=5;}
+            return made;
+        }
+        if(!best.getType().isAir()||!bag.consumePlain(Material.TORCH,1)){
+            lightingState="torch placement unavailable";return false;
+        }
+        Location look=here.clone().setDirection(best.getLocation().add(.5,.4,.5).toVector().subtract(body.getEyeLocation().toVector()));
+        body.setRotation(look.getYaw(),look.getPitch());
+        best.setType(Material.TORCH,true);
+        body.swingMainHand();placedLights++;
+        lightingState="placed torch at "+best.getX()+","+best.getY()+","+best.getZ();
+        state="lighting garden path";moveCooldown=10;return true;
     }
 
     // Improve a well-used aisle in place. Keep full-height blocks so the

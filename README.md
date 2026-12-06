@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.8 — Garden Lighting
+
+When other goals are idle, food is at least 14, food reserve at least 8, and it is daytime, Vitia may light frequently used garden aisles and the doorway approach. It checks actual block light (below 8), a dry full-block support, clear headroom, nearby crops or the doorway direction, and entity collisions. At most eight observed normal torches in the surrounding outdoor area are permitted, counting existing torches. One torch is retained in the backpack; additional torches cost one coal/charcoal and one stick per four, and sticks can be crafted from two available matching planks. No free fuel, automatic outdoor charcoal production or dedicated resource search for lighting in this version. Placement is attempted no more frequently than 80 controller calls and only in already loaded chunks. Debug adds Outdoor lights (session placements) and Lighting (current reason/state). Torches are ordinary world blocks and persist across death/restart. Lighting does not guarantee a mob-free area; full-area lighting and fences are not implemented. Direct edits do not distinguish ownership of suitable empty land. Build and live verification required.
+
 ## v1.1.7 — Garden Paths
 
 When other goals do not need work, Vitia may pave frequently traversed garden aisles and the approach to his doorway using one cobblestone or cobbled deepslate from his backpack, recovering the replaced soil in the same inventory transaction. Only bare, solid grass/dirt/coarse-dirt floors in eligible aisles 3–7 blocks from the shelter are considered; no crops, home footprint, spawn vicinity or water are altered. Full-height blocks preserve existing navigation geometry. Work requires food >=14, food reserve >=8, daytime, and at least nine of the selected stone type (eight kept for other recipes). One attempt per 100 controller calls; at most 24 observed eligible cobble floor blocks in the local area, including previously existing cobble. Debug adds Paved cells (session) and Paths. Existing crops and save files remain intact. No guaranteed continuous road, fencing, leveling or new material-gathering goal for cosmetics. Direct edits cannot distinguish naturally occurring from player-placed soil. Compilation and runtime verification required.
@@ -111,7 +115,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.7.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
