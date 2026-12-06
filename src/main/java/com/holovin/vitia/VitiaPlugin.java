@@ -92,7 +92,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
                 needs.syncHealth(vitia.getHealth());
-                needs.tick(wander.canSwim(vitia.getLocation()) || state.equals("crossing water") || state.equals("walking to real fish") || state.equals("hunting real fish") || state.equals("defending unarmed") || state.equals("defending with sword") || state.equals("walking to iron ore") || state.equals("mining iron ore") || state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(state.equals("clearing path") || wander.canSwim(vitia.getLocation()) || state.equals("crossing water") || state.equals("walking to real fish") || state.equals("hunting real fish") || state.equals("defending unarmed") || state.equals("defending with sword") || state.equals("walking to iron ore") || state.equals("mining iron ore") || state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
@@ -118,7 +118,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.1.0 — Surface Swimming");
+        getLogger().info("Vitia 1.1.1 — Terrain Adaptation");
     }
 
     @Override
@@ -581,7 +581,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         var eq=vitia.getEquipment();
         String state=wander.state();
         Material heldType=null;
-        if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
+        if(state.equals("clearing path"))heldType=wander.pathTool();
+        else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
         else if(state.equals("defending with sword")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
             heldType=GearBrain.sword(backpack);
         ItemStack held=heldType==null?null:backpack.tool(heldType);

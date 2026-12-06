@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.1 — Terrain Adaptation
+
+Ordinary A* remains the first option. When a nearby resource route fails or repeatedly loops, Vitia may clear a one-cell passage (up to two obstructing blocks) toward the goal. Exploration may open a passage onto visible walkable terrain when ordinary exits are exhausted or repeatedly visited, before considering another shore crossing. Natural earth, leaves, bamboo and selected rock are eligible; stone and ore require an appropriate durable pickaxe. Recovered resources enter the backpack before the edit; vegetation without a normal recoverable hand drop yields nothing. No floor excavation, deep shafts, bridges or automatic placement yet. Checks exclude the immediate arrival and shelter area, falling blocks, adjacent water/lava, entities in the way and unloaded chunks; other player-placed natural terrain is not distinguishable. At most six cleared blocks per 600 controller calls, with additional retry delays. Threats interrupt the work. Debug reports pathwork, cleared blocks and completed passages (session counters). Existing data is unchanged. Build and live behavior still require verification.
+
 ## v1.1.0 — Surface Swimming
 
 Navigation accepts source-water surface cells with clear air above, while construction, harvesting stands and respawn points still require solid land. Walking and swimming transitions are limited to adjacent cells and one-block height differences, with slower swimming and no new chunk generation. If ordinary goals fail, a bounded search from the shore (900 visited nodes, 32-block horizontal lookahead, at most 64 steps) finds a reachable exit across connected surface water and commits to the crossing. Recent landing areas are discouraged; if a task is interrupted in water the controller searches for a nearby reachable shore. Gravity is disabled while afloat, and a saved surface-water position may be restored after restart; death still returns to the original land spawn. This is upright, step-based swimming, not a vanilla swim animation. No diving, boats, guaranteed island discovery or automatic chunk generation. `/vitia debug` displays swimming state, water steps, crossings and remaining shore-route steps. Runtime validation required.
@@ -83,7 +87,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.1.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

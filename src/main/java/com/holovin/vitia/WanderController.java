@@ -10,6 +10,7 @@ import org.bukkit.block.data.type.Door;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.entity.Mannequin;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 
 import java.util.ArrayDeque;
@@ -32,6 +33,15 @@ final class WanderController {
     private final Location home;
     private final ArrayDeque<Cell> route = new ArrayDeque<>();
     private Location routeTarget;
+    private Backpack trailBag;
+    private Location shelterSite;
+    private Cell trailOrigin,trailDestination;
+    private Location trailBlock,trailExcluded;
+    private Material trailKind,trailTool;
+    private int trailProgress,clearedBlocks,trailPassages,trailBudget;
+    private long trailWindow,trailRetry;
+    Material pathTool(){return trailTool;}
+    private String trailState="idle";
     private final ArrayDeque<Cell> crossing=new ArrayDeque<>();
     private final ArrayDeque<Cell> recentLandings=new ArrayDeque<>();
     private long nextCrossing;
@@ -44,7 +54,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Swimming: "+swimming+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size();}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Swimming: "+swimming+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -73,6 +83,7 @@ final class WanderController {
     void setPaused(boolean paused) {
         this.paused = paused;
         clearRoute();
+        crossing.clear();cancelTrail();
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -82,6 +93,8 @@ final class WanderController {
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
+        trailBag=backpack;
+        shelterSite=island==null?null:island.site();
         homeDoor=island==null?null:island.doorway();
         swimming=canSwim(current);
         entity.setGravity(!swimming);
@@ -89,7 +102,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
-            crossing.clear();
+            crossing.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
@@ -112,6 +125,14 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        // Complete a small terrain edit before probing a different objective.
+        if(trailDestination!=null){
+            long before=backpack.revision();
+            if(workTrail(entity)){
+                planner.observe(planner.active(),true,backpack.revision()-before);
+                return;
+            }
+        }
         // Finish a committed shore crossing before restarting ordinary jobs.
         if(!crossing.isEmpty()){
             if(followCrossing(entity)){
@@ -171,10 +192,6 @@ final class WanderController {
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
-        if(clock>=nextCrossing){
-            nextCrossing=clock+100;
-            if(findCrossing(current,false)&&followCrossing(entity))return;
-        }
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -197,12 +214,179 @@ final class WanderController {
             if(score<bestScore){bestScore=score;best=to;bestDir=d;}
             break;
         }
+        // Prefer discovering local land to another sea crossing. Clear terrain
+        // only if all ordinary exits are exhausted or repeatedly visited.
+        if((best==null||visits.getOrDefault(best,0)>=4)&&beginTrail(entity,null,false)){
+            return;
+        }
+        if(clock>=nextCrossing&&(best==null||visits.getOrDefault(best,0)>=3)){
+            nextCrossing=clock+100;
+            if(findCrossing(current,false)&&followCrossing(entity))return;
+        }
         if(best!=null&&move(entity,from,best,"walking")){
             direction=bestDir;
             if(--stepsRemaining==0)rest();
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // Local, resource-backed passage clearing. Ordinary A* is always tried first.
+    // No floor removal, deep shafts, arbitrary demolition or unloaded chunk access.
+    private void cancelTrail(){
+        trailOrigin=null;trailDestination=null;trailBlock=null;trailExcluded=null;trailKind=null;trailTool=null;trailProgress=0;
+    }
+
+    private boolean protectedGround(Location p){
+        if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
+                &&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return true;
+        return shelterSite!=null&&p.getWorld().equals(shelterSite.getWorld())
+                &&Math.abs(p.getBlockX()-shelterSite.getBlockX())<=4
+                &&Math.abs(p.getBlockZ()-shelterSite.getBlockZ())<=4;
+    }
+
+    private Material pickFor(Material material){
+        if(trailBag==null)return null;
+        for(Material pick:new Material[]{Material.NETHERITE_PICKAXE,Material.DIAMOND_PICKAXE,
+                Material.IRON_PICKAXE,Material.STONE_PICKAXE,Material.WOODEN_PICKAXE}){
+            if((material==Material.IRON_ORE||material==Material.DEEPSLATE_IRON_ORE)&&pick==Material.WOODEN_PICKAXE)continue;
+            if(trailBag.has(pick))return pick;
+        }
+        return null;
+    }
+
+    private boolean rock(Material m){
+        return switch(m.name()){
+            case "STONE","ANDESITE","DIORITE","GRANITE","DEEPSLATE","TUFF","IRON_ORE","DEEPSLATE_IRON_ORE" -> true;
+            default -> false;
+        };
+    }
+
+    private boolean clearable(Material m){
+        return rock(m)?pickFor(m)!=null:
+                org.bukkit.Tag.LEAVES.isTagged(m)||
+                switch(m.name()){
+                    case "DIRT","GRASS_BLOCK","COARSE_DIRT","ROOTED_DIRT","PODZOL","MOSS_BLOCK",
+                         "VINE","BAMBOO","BAMBOO_SAPLING","HANGING_ROOTS" -> true;
+                    default -> false;
+                };
+    }
+
+    private boolean safeEdit(Block block){
+        World w=block.getWorld();int x=block.getX(),y=block.getY(),z=block.getZ();
+        if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||protectedGround(block.getLocation())
+                ||!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5))
+                ||!clearable(block.getType()))return false;
+        for(int[] d:new int[][]{{0,1,0},{0,2,0},{0,-1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
+            int a=x+d[0],h=y+d[1],c=z+d[2];
+            if(!w.isChunkLoaded(a>>4,c>>4)||h<w.getMinHeight()||h>=w.getMaxHeight())return false;
+            Block neighbor=w.getBlockAt(a,h,c);
+            if(neighbor.isLiquid()||neighbor.getType()==Material.BUBBLE_COLUMN
+                    ||(neighbor.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet && wet.isWaterlogged()))return false;
+            if(d[1]>0&&neighbor.getType().hasGravity())return false;
+        }
+        return true;
+    }
+
+    private List<Block> obstacles(World w,Cell from,Cell to,Location target){
+        List<Block> result=new ArrayList<>(2);
+        if(to.y()<from.y()||to.y()>from.y()+1||to.y()<=w.getMinHeight()||to.y()+2>=w.getMaxHeight()
+                ||!w.isChunkLoaded(to.x()>>4,to.z()>>4)||protectedGround(to.at(w))
+                ||!w.getWorldBorder().isInside(to.at(w)))return result;
+        Block support=w.getBlockAt(to.x(),to.y()-1,to.z());
+        if(!support.getType().isOccluding()||hazardous(support)||support.getType().hasGravity())return result;
+        if(to.y()>from.y()&&!clearColumn(w,from.x(),from.y()+1,from.z()))return result;
+        // Top first so the lower edit never removes the support of an upper obstacle.
+        for(int h=1;h>=0;h--){
+            Block block=w.getBlockAt(to.x(),to.y()+h,to.z());
+            if(passable(block))continue;
+            if((target!=null&&block.getX()==target.getBlockX()&&block.getY()==target.getBlockY()&&block.getZ()==target.getBlockZ())||!safeEdit(block))return List.of();
+            result.add(block);
+        }
+        return result;
+    }
+
+    private boolean beginTrail(Mannequin body,Location target,boolean resourceTarget){
+        if(trailDestination!=null||trailBag==null||clock<trailRetry)return false;
+        if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}
+        if(trailBudget>=6)return false;
+        Location here=body.getLocation();World w=here.getWorld();
+        Cell from=Cell.of(here);
+        if(!centered(here,from)||!canStand(here))return false;
+        // Only clear toward a nearby goal; long-range jobs must first navigate normally.
+        if(target!=null&&(!w.equals(target.getWorld())||here.distanceSquared(target)>144))return false;
+        Cell best=null;double score=Double.POSITIVE_INFINITY;
+        for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1}){
+            Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+            if(legal(w,from,to))continue;
+            List<Block> blocks=obstacles(w,from,to,resourceTarget?target:null);
+            if(blocks.isEmpty()||trailBudget+blocks.size()>6)continue;
+            Cell beyond=new Cell(to.x()+d[0],to.y(),to.z()+d[1]);
+            boolean exit=canStand(beyond.at(w))||canStand(new Cell(beyond.x(),beyond.y()+1,beyond.z()).at(w))
+                    ||canStand(new Cell(beyond.x(),beyond.y()-1,beyond.z()).at(w));
+            // Exploration must open onto an existing walkable area; a nearby resource
+            // goal can justify a small tunnel even when no far exit is visible.
+            if(target==null&&!exit)continue;
+            if(target!=null&&heuristic(to,target)>=heuristic(from,target))continue;
+            double s=blocks.size()*4+visits.getOrDefault(to,0)*2+(exit?0:4)
+                    +(target==null?visits.getOrDefault(beyond,0)*3:heuristic(to,target));
+            if(s<score){score=s;best=to;}
+        }
+        if(best==null){trailRetry=clock+30;return false;}
+        trailOrigin=from;trailDestination=best;trailBlock=null;trailExcluded=resourceTarget&&target!=null?target.clone():null;trailProgress=0;
+        trailState="opening a passage";state="clearing path";clearRoute();
+        return true;
+    }
+
+    private boolean workTrail(Mannequin body){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(!from.equals(trailOrigin)||!centered(here,from)||!canStand(here)){
+            cancelTrail();trailState="interrupted";trailRetry=clock+30;return false;
+        }
+        if(legal(w,from,trailDestination)&&canStand(trailDestination.at(w))){
+            Cell to=trailDestination;cancelTrail();
+            if(move(body,from,to,"walking")){
+                trailPassages++;trailState="passage opened";trailRetry=clock+20;return true;
+            }
+            trailState="passage blocked";trailRetry=clock+50;return false;
+        }
+        List<Block> blocks=obstacles(w,from,trailDestination,trailExcluded);
+        if(blocks.isEmpty()||trailBudget>=6){cancelTrail();trailState="unsafe or edit budget reached";trailRetry=clock+80;return false;}
+        Block block=blocks.getFirst();
+        if(!block.getLocation().equals(trailBlock)||block.getType()!=trailKind){
+            trailBlock=block.getLocation();trailKind=block.getType();trailProgress=0;
+        }
+        trailTool=rock(trailKind)?pickFor(trailKind):null;
+        Location eye=body.getEyeLocation(),center=trailBlock.clone().add(.5,.5,.5);
+        Vector delta=center.toVector().subtract(eye.toVector());double distance=delta.length();
+        if(distance<.01||distance>2.65){cancelTrail();trailRetry=clock+50;return false;}
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),distance,FluidCollisionMode.NEVER,true);
+        if(hit==null||hit.getHitBlock()==null||!hit.getHitBlock().getLocation().equals(trailBlock)){
+            cancelTrail();trailState="obstacle not reachable";trailRetry=clock+50;return false;
+        }
+        Location look=here.clone().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());
+        state="clearing path";trailState="clearing "+trailKind.name();
+        if(++trailProgress<(trailTool!=null?30:15))return true;
+        if(!safeEdit(block)){cancelTrail();trailRetry=clock+80;return false;}
+        BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+2,block.getZ()+1);
+        for(var e:body.getNearbyEntities(4,4,4))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){
+            cancelTrail();trailState="living entity in passage";trailRetry=clock+50;return false;
+        }
+        Material drop=switch(trailKind.name()){
+            case "STONE" -> Material.COBBLESTONE;
+            case "DEEPSLATE" -> Material.COBBLED_DEEPSLATE;
+            case "IRON_ORE","DEEPSLATE_IRON_ORE" -> Material.RAW_IRON;
+            case "GRASS_BLOCK","PODZOL" -> Material.DIRT;
+            case "VINE","HANGING_ROOTS","BAMBOO_SAPLING" -> null;
+            default -> org.bukkit.Tag.LEAVES.isTagged(trailKind)?null:trailKind;
+        };
+        ItemStack output=drop==null?null:new ItemStack(drop,1);
+        boolean stored=trailTool!=null?trailBag.useTool(trailTool,output):output==null||trailBag.add(output);
+        if(!stored){cancelTrail();trailState="tool or storage unavailable";trailRetry=clock+100;return false;}
+        body.swingMainHand();
+        block.setType(Material.AIR,true);
+        clearedBlocks++;trailBudget++;trailBlock=null;trailKind=null;trailProgress=0;
+        trailState="block cleared";moveCooldown=5;return true;
     }
 
     // Search only connected surface-water cells for a reachable exit. The search
@@ -349,6 +533,7 @@ final class WanderController {
         if(!key.equals(trackedGoal)||trackedWood!=wood){trackedGoal=key;trackedWood=wood;routeHistory.clear();}
         long repeats=routeHistory.stream().filter(from::equals).count();
         if(repeats>=3){
+            if(beginTrail(entity,target,wood)){routeHistory.clear();return true;}
             if(blockedGoals.size()>=32)blockedGoals.remove(blockedGoals.keySet().iterator().next());
             blockedGoals.put(key,clock+600);blockedCount++;routeHistory.clear();clearRoute();state="route loop rejected";return false;
         }
@@ -359,7 +544,7 @@ final class WanderController {
             routeTarget = target.clone();
             routeWood = wood;
         }
-        if (route.isEmpty()) return false;
+        if (route.isEmpty()) return beginTrail(entity,target,wood);
         Cell next = route.removeFirst();
         if (move(entity, from, next, state)) {
             if(routeHistory.size()>=24)routeHistory.removeFirst();
