@@ -4,7 +4,7 @@ import org.bukkit.Material;
 
 import java.util.Locale;
 
-/** Experimental survival simulation. Values are independent of vanilla entity health. */
+/** Experimental survival simulation. Food is simulated; health is synchronized with the mannequin. */
 final class SurvivalNeeds {
     private double hunger = 20.0;
     private double health = 20.0;
@@ -12,17 +12,18 @@ final class SurvivalNeeds {
 
     SurvivalNeeds(double food, double health) {
         this.hunger = Math.max(0.0, Math.min(20.0, food));
-        this.health = Math.max(1.0, Math.min(20.0, health));
+        this.health = Math.max(0.0, Math.min(20.0, health));
     }
 
     double food() { return hunger; }
     double health() { return health; }
+    void syncHealth(double value) { health = Math.max(0.0, Math.min(20.0,value)); }
 
     void tick(boolean moving) {
         hunger = Math.max(0.0, hunger - (moving ? 0.05 : 1.0 / 60.0));
         if (++recoverySeconds >= 10) {
             recoverySeconds = 0;
-            if (hunger <= 0.0) health = Math.max(1.0, health - 1.0);
+            if (hunger <= 0.0) health = Math.max(0.0, health - 1.0);
             else if (hunger >= 18.0 && health < 20.0) {
                 health = Math.min(20.0, health + 1.0);
                 hunger = Math.max(0.0, hunger - 0.5);

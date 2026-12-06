@@ -27,7 +27,11 @@ final class LifeStore {
         }
     }
 
-    record State(Point home, Point last, double food, double health, boolean paused, boolean island, Point site) {}
+    record State(Point home, Point last, double food, double health, boolean paused, boolean island, Point site, boolean respawning) {
+        State(Point home, Point last, double food, double health, boolean paused, boolean island, Point site) {
+            this(home,last,food,health,paused,island,site,false);
+        }
+    }
 
     private final Path file;
     private final Logger logger;
@@ -50,13 +54,14 @@ final class LifeStore {
             double food = number(yaml, "food");
             double health = number(yaml, "health");
             if (!home.world().equals(last.world()) || food < 0 || food > 20
-                    || health < 1 || health > 20) throw new IOException("Invalid life state");
+                    || health <= 0 || health > 20) throw new IOException("Invalid life state");
             // Migrate legacy normal-mode saves to independent settlement mode.
             boolean island = true;
             Point site = yaml.contains("site") ? readPoint(yaml, "site") : null;
             if (site != null && !home.world().equals(site.world()))
                 throw new IOException("Invalid island site");
-            return new State(home, last, food, health, yaml.getBoolean("paused"), island, site);
+            boolean respawning = yaml.getBoolean("respawning",false);
+            return new State(home, respawning ? home : last, food, health, yaml.getBoolean("paused"), island, site, respawning);
         } catch (Exception ex) {
             readable = false;
             logger.severe("Cannot load Vitia life state; file preserved: " + ex);
@@ -105,6 +110,7 @@ final class LifeStore {
                 yaml.set("food", state.food());
                 yaml.set("health", state.health());
                 yaml.set("paused", state.paused());
+                yaml.set("respawning", state.respawning());
                 yaml.set("island", state.island());
                 if (state.site() != null) writePoint(yaml, "site", state.site());
             }

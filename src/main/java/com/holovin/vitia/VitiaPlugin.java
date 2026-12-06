@@ -49,6 +49,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private final RenewalBrain renewal = new RenewalBrain();
     private World ticketWorld;
     private int ticketX, ticketZ;
+    private int respawnWait;
+    private boolean respawnDirty;
     private final Woodwork woodwork = new Woodwork();
     private final CraftingBrain crafting = new CraftingBrain();
     private final Map<UUID, Long> droppedGifts = new HashMap<>();
@@ -62,7 +64,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
+            if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) {
+                beginRespawn();
+                return;
+            }
+            if (!isActive() && savedLife != null && savedLife.respawning()) {
+                if (respawnWait > 0) respawnWait -= 2;
+                else restoreLife();
+                return;
+            }
             if (isActive() && wander != null) {
+                needs.syncHealth(vitia.getHealth());
                 wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear);
                 if(vitia.getEquipment()!=null){
                     ItemStack rod=wander.state().equals("fishing with rod")?backpack.tool(org.bukkit.Material.FISHING_ROD):null;
@@ -82,11 +94,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
+                needs.syncHealth(vitia.getHealth());
                 needs.tick(state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
                 }
+                if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
+                if (!isActive() || needs.health() <= 0) return;
                 collectGifts();
             }
         }, 20L, 20L);
@@ -106,12 +121,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.0.5 — Resource-backed Tools");
+        getLogger().info("Vitia 1.0.6 — Mortality and Respawn");
     }
 
     @Override
     public void onDisable() {
-        if (isActive()) saveLife();
+        if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) beginRespawn();
+        else if (isActive()) saveLife();
+        if (respawnDirty && savedLife != null) lifeStore.save(savedLife);
         if (memory != null) memory.save();
         if (planner != null) planner.save();
         removeVitia();
@@ -125,6 +142,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (vitia != null && vitia.isValid()) vitia.remove();
         releaseChunk();
         vitia = null;
+        respawnWait=0;
+        respawnDirty=false;
         wander = null;
         perception = null;
         needs = null;
@@ -164,6 +183,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     private boolean saveLife() {
         if (!isActive() || needs == null || wander == null || savedLife == null) return false;
+        needs.syncHealth(vitia.getHealth());
+        if (needs.health() <= 0) return false;
         LifeStore.State current = new LifeStore.State(savedLife.home(),
                 LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(), wander.isPaused(), true, savedLife.site());
         if (!lifeStore.save(current)) return false;
@@ -173,6 +194,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     private boolean saveSite(Location position) {
         if (savedLife == null || !isActive()) return false;
+        needs.syncHealth(vitia.getHealth());
+        if (needs.health() <= 0) return false;
         LifeStore.State next = new LifeStore.State(savedLife.home(),
                 LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(),
                 wander.isPaused(), true, LifeStore.Point.of(position));
@@ -181,15 +204,39 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
+    private void beginRespawn() {
+        if (vitia == null || savedLife == null) return;
+        // Only a confirmed dead body reaches this method; admin removal is not death.
+        LifeStore.State next = new LifeStore.State(savedLife.home(),savedLife.home(),
+                20.0,20.0,false,true,savedLife.site(),true);
+        boolean saved = lifeStore.save(next);
+        removeVitia();
+        savedLife=next;
+        respawnDirty=!saved;
+        respawnWait=100;
+        getLogger().info("Vitia died; respawn scheduled at the original arrival point.");
+    }
+
     private void restoreLife() {
-        if (savedLife == null || isActive()) return;
+        if (savedLife == null || isActive() || respawnWait > 0) return;
+        if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) { beginRespawn(); return; }
+        if (respawnDirty) {
+            if (!lifeStore.save(savedLife)) { respawnWait=100; return; }
+            respawnDirty=false;
+        }
         Location home = savedLife.home().resolve(getServer());
         Location last = savedLife.last().resolve(getServer());
-        if (home == null) return; // Wait for the saved world to load; never substitute another world.
-        Location target = last;
+        if (home == null) { if(savedLife.respawning())respawnWait=100; return; }
+        boolean rebirth=savedLife.respawning();
+        Location target = rebirth ? home : last;
         WanderController controller = new WanderController(home);
         if (target == null || !controller.contains(target) || !keepChunk(target)
                 || !controller.canStand(target)) {
+            if (rebirth) {
+                releaseChunk();respawnWait=100;
+                getLogger().warning("Vitia's original spawn is obstructed; waiting for a safe respawn.");
+                return;
+            }
             target = home;
             if (!keepChunk(target) || !controller.canStand(target)) {
                 releaseChunk();
@@ -199,10 +246,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         try {
             spawnBody(home, target, savedLife.food(), savedLife.health(), savedLife.paused());
-            getLogger().info("Vitia restored at " + target.getBlockX() + ", "
+            if(rebirth)saveLife();
+            getLogger().info((rebirth?"Vitia respawned at ":"Vitia restored at ") + target.getBlockX() + ", "
                     + target.getBlockY() + ", " + target.getBlockZ());
         } catch (RuntimeException ex) {
             removeVitia();
+            if(rebirth)respawnWait=100;
             getLogger().warning("Vitia restore failed: " + ex);
         }
     }
@@ -213,7 +262,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             entity.setCustomNameVisible(true);
             entity.setDescription(null);
             entity.setImmovable(true);
-            entity.setInvulnerable(true);
+            entity.setInvulnerable(false);
+            entity.setMaxHealth(20.0);
+            entity.setHealth(Math.max(0.01,Math.min(20.0,health)));
             entity.setCollidable(false);
             entity.setPersistent(false);
         });
@@ -319,6 +370,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(island == null ? "Vitia is not loaded." : island.describe() + " | Planks ready: " + IslandBuilder.plankCount(backpack));
             return true;
         }
+        if (action.equals("spawnpoint")) {
+            if (!sender.hasPermission("vitia.manage")) return true;
+            if (savedLife == null) sender.sendMessage("No saved arrival. Use /vitia spawn.");
+            else {
+                LifeStore.Point spawn=savedLife.home();
+                World world=getServer().getWorld(spawn.world());
+                sender.sendMessage(String.format(Locale.ROOT,"Respawn point: %s %.1f, %.1f, %.1f",
+                        world==null?spawn.world().toString():world.getName(),spawn.x(),spawn.y(),spawn.z()));
+            }
+            return true;
+        }
         if (action.equals("home")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to inspect Vitia's home.");
@@ -409,7 +471,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (action.equals("status")) {
-            sender.sendMessage(isActive() ? "Vitia is present. State: " + wander.state() + " | " + needs.describe() : savedLife != null ? "Vitia has a saved home; waiting for safe restoration." : "Vitia is not loaded.");
+            sender.sendMessage(isActive() ? "Vitia is present. State: " + wander.state() + " | " + needs.describe() : savedLife != null ? (savedLife.respawning() ? "Vitia died; waiting to respawn at the original arrival point." : "Vitia has a saved home; waiting for safe restoration.") : "Vitia is not loaded.");
             return true;
         }
         if (!action.equals("spawn") && !action.equals("remove")
@@ -489,6 +551,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onAnimalDeath(EntityDeathEvent event) {
+        if(vitia!=null && event.getEntity().getUniqueId().equals(vitia.getUniqueId())) {
+            // Backpack is the authoritative inventory; displayed equipment must not duplicate.
+            event.getDrops().clear();
+            event.setDroppedExp(0);
+            return;
+        }
         if (isActive()) {
             livestock.collectDeath(event, backpack);
             gear.collectDeath(event, backpack);

@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.6 — Mortality and Respawn
+
+Vitia is no longer invulnerable. The mannequin's actual health is synchronized with SurvivalNeeds, including hunger damage and well-fed recovery; starvation can reach zero. After confirmed death, the saved original arrival point becomes the exclusive respawn destination. A pending respawn is persisted in life.yml with full health and hunger, preserving the settlement, backpack, memory and experience. Respawn is attempted after 100 server ticks (about five seconds at 20 TPS); restarting the server may shorten the delay. A blocked or unloaded-world arrival waits for a safe retry rather than respawning elsewhere. No equipment or experience drops from Vitia's death, to avoid duplicating his persistent inventory. Admin removal still disables restoration. `/vitia spawnpoint` shows the original arrival, distinct from the chosen shelter. Vanilla hostile mob targeting of mannequins, actual damage behavior and starvation/respawn require runtime verification. Inventory retention is intentional in this version.
+
 ## v1.0.5 — Resource-backed Tools
 
 Vitia now needs a fishing rod before shore fishing. The SUPPLY goal gathers actual spider death drops for string, crafts sticks from collected wood and uses three sticks and two string for a rod. Fishing still uses a simulated timed catch, not a vanilla player bobber, but consumes one durability per fish in the same inventory transaction and displays the actual rod in the mannequin's hand. He can seek matching wool from adult sheep, using real shears (crafted from two available iron ingots) when possible, or hunting only when at least three adult sheep are nearby. Shearing yields one wool and sets the real sheep's sheared state; ordinary regrowth applies. Three same-color wool and three planks craft a bed in the backpack. Bed placement, iron mining, vanilla fishing animation, actual damage to Vitia and survival on islands without required resources remain unsupported. No hand-fishing fallback: without a rod he must find other food. Spider combat is a limited exception to threat avoidance when healthy and no other monster is close. /vitia gear reports progress. Existing experience files migrate the new SUPPLY goal. Runtime verification required.
@@ -28,7 +32,7 @@ One player-shaped mannequin with an admin-controlled lifecycle, a greeting on in
 
 Every 40 server ticks Vitia samples nearby loaded blocks (horizontal radius 5, four vertical levels) for logs and water and nearby entities (radius 8) for players and monsters. This is proximity sensing, not line-of-sight vision. If a detected monster is within 5 blocks, Vitia attempts a safe step away, subject to safe movement checks. No combat yet.
 
-Experimental health and hunger: both start at 20. Hunger decreases each simulated second (0.05 while moving; 1/60 while resting). At food <= 6, construction and woodwork pause, but wandering and food seeking continue; threat avoidance takes priority. At zero food, simulated health decreases every 10 seconds, stopping at 1 for now. Health regenerates when well fed. Right-click with supported food (e.g. bread, apple, carrot, cooked meat) to feed one item immediately; creative mode does not consume items. These are plugin-local survival values, not vanilla health, and are restored from life.yml after restart. The mannequin remains invulnerable; no actual combat damage, or death yet. All needs advance only while loaded and the server ticks.
+Experimental health and hunger: both start at 20. Hunger decreases each simulated second (0.05 while moving; 1/60 while resting). At food <= 6, construction and woodwork pause, but wandering and food seeking continue; threat avoidance takes priority. At zero food, simulated health decreases every 10 seconds, stopping at 1 for now. Health regenerates when well fed. Right-click with supported food (e.g. bread, apple, carrot, cooked meat) to feed one item immediately; creative mode does not consume items. These are plugin-local survival values, not vanilla health, and are restored from life.yml after restart. This historical behavior is replaced by mortality and actual health in v1.0.6. All needs advance only while loaded and the server ticks.
 
 Vitia has a 27-slot backpack persisted in plugins/Vitia/inventory.yml, independently of the mannequin's lifecycle. Shift-right-click with a held stack in survival/adventure mode to donate it; alternatively sneak and drop an item within 3 blocks, and Vitia may collect it within 2 blocks for 30 seconds if it has line of sight. Ordinary drops are ignored. At food <= 14, Vitia consumes one supported plain food item per simulated second if available. Inventory changes are saved before transfers, with atomic file replacement; cross-file transactions with Minecraft player/world saves are not crash-atomic. Back up the inventory as part of the server backup. No chest access.
 
@@ -63,7 +67,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.5.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.6.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
@@ -76,6 +80,7 @@ Copy `target/vitia-1.0.5.jar` into the Paper server's plugins directory and rest
 - `/vitia remove` — remove Vitia and disable automatic restoration (operator).
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
+- `/vitia spawnpoint` — show original arrival and respawn coordinates (operator).
 - `/vitia gear` — tool and bed resource progress.
 - `/vitia plan` — inspect current goal, utility ranking and experience (operator).
 - `/vitia memory` — report remembered locations (operator).
