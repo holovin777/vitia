@@ -27,7 +27,7 @@ final class GearBrain {
     private long nextDefenseTick;
     private LivingEntity lastAttacker, nearbyThreat;
     private long attackerUntil, threatScanAt;
-    private int hitsReceived, counterattacks, attackAttempts, playerHits, playerCounters;
+    private int hitsReceived, counterattacks, attackAttempts, playerHits, playerCounters, mobTargets;
     private Player attemptedPlayer;
     private long attemptUntil,lastPlayerHit;
     private UUID confirmedPlayer;
@@ -37,7 +37,7 @@ final class GearBrain {
 
     String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
-            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters;}
+            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets;}
     void recordAttempt(Player player){
         attackAttempts++;attemptedPlayer=player;attemptUntil=System.currentTimeMillis()+4_000L;
         defenseState="player attack attempt";
@@ -69,25 +69,40 @@ final class GearBrain {
         long time=body.getWorld().getTime();
         return !(mob instanceof Spider && time<13000 && !body.equals(mob.getTarget()));
     }
-    Location threat(Mannequin body){
+    void inviteHostileTargets(Mannequin body){
+        if(body.getWorld().getDifficulty()==org.bukkit.Difficulty.PEACEFUL)return;
+        for(var e:body.getNearbyEntities(12,6,12)){
+            if(!(e instanceof Monster m)||!m.isValid()||m.isDead()||!m.hasAI()||m.getTarget()!=null)continue;
+            boolean hostile=switch(m.getType().name()){
+                case "ZOMBIE","HUSK","DROWNED","ZOMBIE_VILLAGER","SKELETON","STRAY","BOGGED","WITHER_SKELETON",
+                     "CREEPER","PILLAGER","VINDICATOR","RAVAGER","WITCH"->true;
+                case "SPIDER","CAVE_SPIDER"->body.getWorld().getTime()>=13000&&body.getWorld().getTime()<23000;
+                default->false;
+            };
+            if(!hostile||m.getLocation().distanceSquared(body.getLocation())>144||!m.hasLineOfSight(body))continue;
+            m.setTarget(body);
+            if(body.equals(m.getTarget()))mobTargets++;
+        }
+    }
+    Location threat(Mannequin body,boolean sheltered){
         LivingEntity attacker=recentAttacker(body);
-        if(attacker!=null&&attacker.getLocation().distanceSquared(body.getLocation())<=144)return attacker.getLocation();
+        if(attacker!=null&&attacker.getLocation().distanceSquared(body.getLocation())<=144&&(!sheltered||body.hasLineOfSight(attacker)))return attacker.getLocation();
         Player attempt=recentAttempt(body);
-        if(attempt!=null&&attempt.getLocation().distanceSquared(body.getLocation())<=64)return attempt.getLocation();
+        if(attempt!=null&&attempt.getLocation().distanceSquared(body.getLocation())<=64&&(!sheltered||body.hasLineOfSight(attempt)))return attempt.getLocation();
         long now=System.currentTimeMillis();
         if(now>=threatScanAt){
             threatScanAt=now+400L;nearbyThreat=null;double best=36;
             for(var e:body.getNearbyEntities(6,4,6))if(e instanceof Monster mob&&dangerous(body,mob)){
                 double d=mob.getLocation().distanceSquared(body.getLocation());
-                if(d<best){best=d;nearbyThreat=mob;}
+                if(d<best&&(!sheltered||body.hasLineOfSight(mob))){best=d;nearbyThreat=mob;}
             }
         }
-        if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<36)return m.getLocation();
+        if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<36&&(!sheltered||body.hasLineOfSight(m)))return m.getLocation();
         return null;
     }
     void retreat(){defenseState="retreating from threat";}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){interrupt();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){interrupt();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -363,19 +378,19 @@ final class GearBrain {
         if(attacker instanceof Player player)return defendPlayer(body,nav,bag,needs,player);
         if(recentAttempt(body)!=null)return false;
         Material weapon=sword(bag);
-        if(needs.health()<(weapon==null?15:10))return false;
+        if(needs.health()<(weapon==null?15:8))return false;
         if(weapon==null && !(attacker instanceof Monster))return false;
         Monster foe=null;int nearby=0;double best=6.25;
         for(var e:body.getNearbyEntities(5,4,5)){
             if(!(e instanceof Monster m)||!dangerous(body,m))continue;
             double distance=body.getLocation().distanceSquared(m.getLocation());
-            if(distance>=25)continue;
+            if(distance>=25||!body.hasLineOfSight(m))continue;
             nearby++;
             if(m instanceof Creeper)return false;
             if(weapon==null&&!m.equals(attacker))continue;
             if(distance<best&&body.hasLineOfSight(m)){best=distance;foe=m;}
         }
-        if(nearby!=1||foe==null)return false;
+        if(foe==null||nearby>(weapon!=null&&needs.health()>=16?2:1))return false;
         state=weapon==null?"defending unarmed":"defending with sword";
         defenseState=state+" against "+foe.getType().name();
         nav.setWorkState(state);

@@ -40,6 +40,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private TerrainMemory terrain;
     private RepairBrain repair;
     private MineBrain mine;
+    private int equipmentClock;
+    private long equipmentRevision=-1;
     private PenBrain pen;
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
@@ -88,7 +90,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
                 wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
-                syncEquipment();
+                if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
+                    syncEquipment();equipmentRevision=backpack.revision();
+                }
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
@@ -118,6 +122,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if (needs.health() < vitia.getHealth() && needs.food()<=0)lastDamage="STARVATION";
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
+                gear.inviteHostileTargets(vitia);
                 collectGifts();
                 if(!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
@@ -130,7 +135,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.23 — Pen Earthworks");
+        getLogger().info("Vitia 1.2.24 — Defense and Room Expansion");
     }
 
     @Override

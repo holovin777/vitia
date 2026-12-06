@@ -94,6 +94,7 @@ final class FarmingBrain {
             if(++failures>=2) abandon();
             return false;
         }
+        if (!harvest&&nav.annexReserved(crop)) { abandon(); return false; }
         if (!visible(body.getEyeLocation(),crop)) { abandon(); return false; }
         boolean preparing=!harvest&&!valid(crop,type,false);
         boolean tilling=!harvest&&!preparing&&(type==Material.WHEAT||type==Material.CARROTS)
@@ -385,7 +386,7 @@ final class FarmingBrain {
                         || (current==Material.WHEAT && bag.count(Material.WHEAT)<12))
                         && valid(target,current,true)) {
                     best=consider(target,current,true,here,nav,best);
-                } else if(current.isAir()&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=4) {
+                } else if(current.isAir()&&!nav.annexReserved(target)&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=4) {
                     Material planned=plannedCrop(x,hx);
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
                     boolean canPlant=planned==Material.SWEET_BERRY_BUSH||hasHoe||block.getRelative(0,-1,0).getType()==Material.FARMLAND;

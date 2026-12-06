@@ -433,7 +433,8 @@ final class WanderController {
         climbing=canClimb(current)&&!canStand(current);
         entity.setGravity(!swimming&&!climbing);
 
-        Location threat = gear.threat(entity);
+        boolean sheltered=island!=null&&island.secureInterior(current);
+        Location threat = gear.threat(entity,sheltered);
         if (threat != null && contains(threat)) {
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
@@ -451,6 +452,12 @@ final class WanderController {
             livestock.interrupt();
             renewal.interrupt();
             memory.interrupt();
+            Location safe=island==null?null:island.site();
+            if(island!=null&&island.secureShelter()&&safe!=null&&safe.getWorld().equals(current.getWorld())
+                    &&current.distanceSquared(safe)<=144&&threat.distanceSquared(safe)>current.distanceSquared(safe)+4
+                    &&current.distanceSquared(safe)>.12&&approach(entity,safe)){
+                state="retreating to home";planner.observe(LifePlanner.Goal.EVADE,true,0);stepsRemaining=0;return;
+            }
             clearRoute();
             evade(entity, threat);
             planner.observe(LifePlanner.Goal.EVADE,true,0);
@@ -579,7 +586,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0);
+                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack));
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -606,8 +613,9 @@ final class WanderController {
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
-                case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null)
-                        || (settled&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter));
+                case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
+                case PEN -> settled&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter);
+                case EXPAND -> settled&&island.expand(entity,this,backpack,woodwork);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
                 case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
@@ -1376,9 +1384,11 @@ final class WanderController {
         trailOrigin=null;trailDestination=null;trailBlock=null;trailExcluded=null;trailKind=null;trailTool=null;trailProgress=0;trapTrail=false;
     }
 
+    boolean annexReserved(Location p){return workshopIsland!=null&&workshopIsland.annexReserved(p);}
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
 
     private boolean protectedGround(Location p){
+        if(annexReserved(p))return true;
         if(pen!=null&&pen.protects(p,shelterSite))return true;
         if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
                 &&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return true;
@@ -2313,7 +2323,10 @@ final class WanderController {
     }
 
     private void closeHomeDoor(Mannequin body){
-        if(!openedHomeDoor)return;
+        if(!openedHomeDoor){
+            if(workshopIsland==null||!workshopIsland.inside(body.getLocation())||!doorPair()
+                    ||!((Door)homeDoor.getBlock().getBlockData()).isOpen())return;
+        }
         if(!doorPair()){openedHomeDoor=false;return;}
         int x=homeDoor.getBlockX(),y=homeDoor.getBlockY(),z=homeDoor.getBlockZ();
         BoundingBox box=new BoundingBox(x,y,z,x+1,y+2,z+1);

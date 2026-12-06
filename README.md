@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.24 — Defense and Room Expansion
+
+Nearby untargeted ordinary hostile mobs can receive Vitia as their actual Bukkit target once per second (visible, within 12 blocks, not Peaceful); existing targets are not replaced, neutral mobs are excluded, and no mobs or artificial damage are spawned. Vanilla AI and other plugins can reject or clear targets. /vitia debug reports accepted target assignments and real damage/counterattacks. With a sword and sufficient health he may fight one or two nearby visible monsters; creepers and dangerous groups still trigger flight. A closed intact house blocks unseen threats from repeatedly interrupting work, and retreat can prefer a safer nearby home. The main door receives higher priority and an open door can be closed from inside even after restart. A separate EXPAND goal adds a rear 4x3 annex to the original 4x4 house when furnished/crowded or partially built: 28 real plank blocks, four extra interior cells, roof before walls, and an interior passage opened only after the new shell is complete. Existing furniture, initial entrance, floor and inventory are preserved; real world blocks determine progress after restart. The annex requires clear level ground, and arbitrary extra rooms, furniture installation and earthworks for the annex are not implemented. Separate PEN scheduling prevents livestock/pen coupling; garden and queued wood work rank higher, and healthy night rest ranks lower. Pen site surveys are spread across decisions (four candidates per probe), earthwork surveys cached for up to one second and invalidated on own edits. No server profiling or live test yet; compile and runtime verification required.
+
 ## v1.2.23 — Pen Earthworks
 
 The pen no longer requires a perfectly flat site. It evaluates loaded candidate footprints at seven elevations within three blocks of home height, scoring actual terrain cuts and fills, and can prepare the saved plot before building fences. Clear natural vegetation and soil/rock in the three-block working headroom, recover real server drops and apply actual tool wear; rock needs a pickaxe. Fill holes and shallow water columns up to three blocks deep from a stable base, using real carried dirt or cobble. If fill supplies are missing, try borrowing protruding natural soil banks outside the plot and garden. Each edit requires a reachable stand, line of sight, loaded chunks and entity clearance. The roughly 900ms edit spacing bounds load without the ordinary shared landscaping quota; normal food/threat interruptions remain. No free blocks, deep-water reclamation, destruction of existing structures/crops, or arbitrary excavation of unsupported terrain. Natural vs player-placed matching terrain cannot be distinguished. Some tall obstructions, inaccessible banks, liquids or deep terrain still require a different site. Existing pen.yml format is retained; actual blocks determine work after restart. /vitia animals reports cuts, fills and borrowed soil (session counts). Build and live verification required.
@@ -215,7 +219,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.23.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.24.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

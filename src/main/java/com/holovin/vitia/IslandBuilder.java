@@ -42,6 +42,10 @@ final class IslandBuilder {
     private int inspectionClock, upgradeRetry, glassWork;
     private int floors, windows;
     private boolean lit, workbench, chest, door;
+    private long nextExpansion,nextExpansionEdit;
+    private int annexBlocks;
+    private static final int ANNEX_TOTAL=28;
+    private String expansionState="waiting for space demand";
     private int charcoalWork;
     private Location sandTarget;
     private String renovation = "waiting for shelter";
@@ -73,7 +77,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -258,7 +262,8 @@ final class IslandBuilder {
                     if (!floor(w.getBlockAt(x+a,y-1,z+b).getType())) return false;
                     boolean wall = a == -1 || a == 2 || b == -1 || b == 2;
                     boolean doorway = a == 0 && b == -1;
-                    boolean planned = h == 2 || (wall && !doorway);
+                    boolean annexPassage=a==0&&b==2&&h<2&&annexBlocks>0&&block.getType().isAir();
+                    boolean planned = h == 2 || (wall && !doorway&&!annexPassage);
                     if (!planned) {
                         if (!block.getType().isAir() && !furnishing(a,b,h,block.getType())
                                 && !(doorway && h<2 && validDoor(block,h))) return false;
@@ -288,6 +293,7 @@ final class IslandBuilder {
         if(site==null || inspectionClock++%50!=0)return;
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
         if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-2,z-2,x+3,z+3))return;
+        annexBlocks=countAnnex();
         List<Block> missing=new ArrayList<>();
         boolean wasComplete=complete;
         if(!inspect(missing)){
@@ -308,6 +314,143 @@ final class IslandBuilder {
         workbench=w.getBlockAt(x+1,y,z).getType()==Material.CRAFTING_TABLE;
         chest=w.getBlockAt(x+1,y,z+1).getType()==Material.CHEST;
         if(complete&&floors==4&&windows==2&&lit&&workbench&&chest&&door)renovation="upgrades complete";
+    }
+
+    boolean needsDoor(){return complete&&site!=null&&!door;}
+    boolean annexReserved(Location p){
+        if(site==null||!site.getWorld().equals(p.getWorld()))return false;
+        int a=p.getBlockX()-site.getBlockX(),b=p.getBlockZ()-site.getBlockZ();
+        return a>=-1&&a<=2&&b>=3&&b<=5;
+    }
+    boolean inside(Location p){
+        if(site==null||!site.getWorld().equals(p.getWorld())||p.getBlockY()!=site.getBlockY())return false;
+        int a=p.getBlockX()-site.getBlockX(),b=p.getBlockZ()-site.getBlockZ();
+        return a>=0&&a<=1&&(b>=0&&b<=1||annexBlocks==ANNEX_TOTAL&&b>=2&&b<=4);
+    }
+    boolean secureShelter(){
+        if(!complete||site==null)return false;
+        Location d=doorway();World w=d.getWorld();
+        if(!w.isChunkLoaded(d.getBlockX()>>4,d.getBlockZ()>>4))return false;
+        Block bottom=d.getBlock(),top=bottom.getRelative(0,1,0);
+        if(!validDoor(bottom,0)||!validDoor(top,1)||bottom.getType()!=top.getType())return false;
+        if(!w.isChunkLoaded(site.getBlockX()>>4,(site.getBlockZ()+2)>>4))return false;
+        for(int h=0;h<2;h++)if(site.clone().add(0,h,2).getBlock().getType().isAir()&&annexBlocks!=ANNEX_TOTAL)return false;
+        return true;
+    }
+    boolean secureInterior(Location p){
+        return inside(p)&&secureShelter()&&!((Door)doorway().getBlock().getBlockData()).isOpen();
+    }
+    private static boolean annexWall(int a,int b){return a==-1||a==2||b==5;}
+    private int countAnnex(){
+        if(site==null)return 0;
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(!loaded(w,x-1,z+3,x+2,z+5))return 0;
+        int n=0;
+        for(int a=-1;a<=2;a++)for(int b=3;b<=5;b++)for(int h=0;h<=2;h++)
+            if((h==2||annexWall(a,b))&&plank(w.getBlockAt(x+a,y+h,z+b).getType()))n++;
+        return n;
+    }
+    boolean wantsExpansion(Backpack bag){
+        if(!complete||site==null||!door||System.currentTimeMillis()<Math.max(nextExpansion,nextExpansionEdit))return false;
+        if(annexBlocks==ANNEX_TOTAL&&loaded(site.getWorld(),site.getBlockX(),site.getBlockZ()+2,site.getBlockX(),site.getBlockZ()+2)
+                &&site.clone().add(0,0,2).getBlock().getType().isAir()&&site.clone().add(0,1,2).getBlock().getType().isAir())return false;
+        // The original 2x2 room loses half its floor to furniture; expand when
+        // equipped, crowded, or already under construction.
+        return annexBlocks>0||workbench&&chest||bag.usedSlots()>=18;
+    }
+    private static boolean annexVisible(Location eye,Block block,boolean remove){
+        var delta=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        World w=block.getWorld();
+        for(int x=Math.min(eye.getBlockX(),block.getX())>>4;x<=Math.max(eye.getBlockX(),block.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),block.getZ())>>4;z<=Math.max(eye.getBlockZ(),block.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return remove?hit!=null&&block.equals(hit.getHitBlock()):hit==null;
+    }
+    private boolean annexPlace(Mannequin body,WanderController nav,Backpack bag,Block block,boolean opening,boolean roof){
+        World w=site.getWorld();Location here=body.getLocation();
+        List<Location> stands=new ArrayList<>();
+        if(opening){
+            stands.add(site.clone().add(0,0,1));stands.add(site.clone().add(0,0,3));
+        }else{
+            int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+            for(int a=-2;a<=3;a++)for(int b=3;b<=6;b++){
+                if(!roof&&a>=-1&&a<=2&&b<=5)continue;
+                Location p=new Location(w,x+a+.5,y,z+b+.5);
+                if(p.distanceSquared(block.getLocation().add(.5,.5,.5))<=9)stands.add(p);
+            }
+        }
+        stands.sort(java.util.Comparator.comparingDouble(here::distanceSquared));
+        for(Location stand:stands){
+            if(!nav.repairStandSafe(stand,block)||nav.targetDeferred(stand,false)||!annexVisible(stand.clone().add(0,1.62,0),block,opening))continue;
+            if(here.distanceSquared(stand)>.12){
+                if(nav.approach(body,stand)){expansionState="walking to expand house";nav.setWorkState(expansionState);return true;}
+                continue;
+            }
+            if(!annexVisible(body.getEyeLocation(),block,opening))continue;
+            BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+1,block.getZ()+1);
+            if(body.getBoundingBox().overlaps(box))continue;
+            boolean occupied=false;
+            for(var entity:w.getNearbyEntities(block.getLocation().add(.5,.5,.5),1,2,1))
+                if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(box)){occupied=true;break;}
+            if(occupied)continue;
+            if(opening){
+                if(!plank(block.getType())||countAnnex()!=ANNEX_TOTAL||!bag.add(new ItemStack(block.getType(),1)))return false;
+                block.setType(Material.AIR,true);expansionState="opening internal passage";
+            }else{
+                if(!block.getType().isAir())return false;
+                Material m=null;for(Material p:PLANKS)if(bag.count(p)>0){m=p;break;}
+                if(m==null||!bag.consumePlain(m,1))return false;
+                block.setType(m,false);annexBlocks=countAnnex();expansionState="building house annex";
+            }
+            body.swingMainHand();nav.penTerrainChanged();nextExpansionEdit=System.currentTimeMillis()+800;
+            nav.setWorkState(expansionState);return true;
+        }
+        return false;
+    }
+    boolean expand(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
+        if(!wantsExpansion(bag)||!body.getWorld().equals(site.getWorld()))return false;
+        long now=System.currentTimeMillis();
+        if(now<nextExpansionEdit)return false;
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(!loaded(w,x-2,z+2,x+3,z+6)){expansionState="annex chunks unloaded";nextExpansion=now+5000;return false;}
+        List<Block> roof=new ArrayList<>(),walls=new ArrayList<>();
+        for(int a=-1;a<=2;a++)for(int b=3;b<=5;b++){
+            Block ground=w.getBlockAt(x+a,y-1,z+b);
+            if(!floor(ground.getType())||ground.getType().hasGravity()&&!ground.getRelative(0,-1,0).getType().isOccluding()){
+                expansionState="annex needs level solid ground";nextExpansion=now+10000;return false;
+            }
+            for(int h=0;h<=2;h++){
+                Block block=w.getBlockAt(x+a,y+h,z+b);
+                if(!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5))){nextExpansion=now+10000;return false;}
+                if(h==2||annexWall(a,b)){
+                    if(block.getType().isAir())(h==2?roof:walls).add(block);
+                    else if(!plank(block.getType())){expansionState="annex obstructed; preserving existing blocks";nextExpansion=now+10000;return false;}
+                }else if(!block.getType().isAir()){
+                    expansionState="annex interior obstructed";nextExpansion=now+10000;return false;
+                }
+            }
+        }
+        if(!roof.isEmpty()||!walls.isEmpty()){
+            if(plankCount(bag)==0){
+                expansionState="gathering wood for expansion";
+                boolean ok=gather(body.getLocation(),nav,bag,woodwork);if(!ok)nextExpansion=now+1500;return ok;
+            }
+            // Roof before walls, and walls from the exterior: do not seal Vitia inside.
+            List<Block> targets=roof.isEmpty()?walls:roof;
+            targets.sort(java.util.Comparator.comparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
+            for(Block b:targets)if(annexPlace(body,nav,bag,b,false,!roof.isEmpty()))return true;
+            expansionState="no reachable annex work cell";nextExpansion=now+3000;return false;
+        }
+        annexBlocks=countAnnex();
+        for(int h=1;h>=0;h--){
+            Block b=w.getBlockAt(x,y+h,z+2);
+            if(b.getType().isAir())continue;
+            if(annexPlace(body,nav,bag,b,true,false))return true;
+            expansionState="internal passage blocked or inventory full";nextExpansion=now+3000;return false;
+        }
+        expansionState="annex complete";return false;
     }
 
     boolean wantsRenovation(Backpack bag) {

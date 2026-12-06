@@ -42,7 +42,12 @@ final class PenBrain {
     private record Earth(Block block,boolean fill,boolean borrow){}
     private record EarthWork(Earth job,Location stand,double score){}
     private EarthWork activeEarth;
-    private int earthCursor;
+    private int earthCursor,siteCursor;
+    private Plan bestSite;
+    private double bestSiteScore=Double.POSITIVE_INFINITY;
+    private Location searchHome;
+    private long nextSurvey;
+    private List<Earth> cachedEarth;
     PenBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
 
     String describe(Location home){
@@ -145,19 +150,28 @@ final class PenBrain {
         }
         return true;
     }
+    boolean available(Location home,SurvivalNeeds needs,Backpack bag){
+        long now=System.currentTimeMillis();
+        return readable&&home!=null&&now>=retryAt&&now>=nextPlacement&&needs.food()>=15&&needs.health()>=14
+                &&!SurvivalNeeds.wantsFood(bag.foodReserve());
+    }
+    private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13}};
     private Plan select(Location home,Location here,WanderController nav){
-        Plan best=null;double score=Double.POSITIVE_INFINITY;
-        for(int[] d:new int[][]{{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13}})
-            for(int dy=-3;dy<=3;dy++){
-                Plan p=new Plan(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),
-                        home.getBlockX()+d[0],home.getBlockY()+dy,home.getBlockZ()+d[1]);
-                List<Earth> jobs=survey(p,home,false);
-                if(jobs==null)continue;
-                double n=here.distanceSquared(p.cell(home.getWorld(),0,0))*.025+Math.abs(dy)*2;
-                for(Earth j:jobs)n+=j.fill()?2:rock(j.block().getType())?2:1;
-                if(n<score){score=n;best=p;}
-            }
-        return best;
+        if(searchHome==null||!searchHome.equals(home)){
+            searchHome=home.clone();siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;
+        }
+        for(int i=0;i<4&&siteCursor<SITES.length*7;i++,siteCursor++){
+            int[] d=SITES[siteCursor/7];int dy=siteCursor%7-3;
+            Plan p=new Plan(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),
+                    home.getBlockX()+d[0],home.getBlockY()+dy,home.getBlockZ()+d[1]);
+            List<Earth> jobs=survey(p,home,false);
+            if(jobs==null)continue;
+            double n=here.distanceSquared(p.cell(home.getWorld(),0,0))*.025+Math.abs(dy)*2;
+            for(Earth j:jobs)n+=j.fill()?2:rock(j.block().getType())?2:1;
+            if(n<bestSiteScore){bestSiteScore=n;bestSite=p;}
+        }
+        if(siteCursor<SITES.length*7)return null;
+        Plan result=bestSite;siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;return result;
     }
     private static boolean visible(Location eye,Block b,boolean fill){
         var delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
@@ -275,7 +289,7 @@ final class PenBrain {
                 b.setType(Material.AIR,true);cuts++;if(j.borrow())borrowed++;
                 state="graded pen terrain: "+m.name();
             }
-            activeEarth=null;earthCursor=0;body.swingMainHand();nav.penTerrainChanged();nextPlacement=System.currentTimeMillis()+900;nav.setWorkState(state);return true;
+            activeEarth=null;earthCursor=0;nextSurvey=0;body.swingMainHand();nav.penTerrainChanged();nextPlacement=System.currentTimeMillis()+900;nav.setWorkState(state);return true;
         }
         activeEarth=null;
         state=fill==null&&jobs.stream().anyMatch(Earth::fill)?"need soil or accessible borrow bank":"terrain work blocked or needs tools";
@@ -339,12 +353,13 @@ final class PenBrain {
         if(plan==null||!plan.matches(home)){
             if(body.getLocation().distanceSquared(home)>24*24)return false;
             Plan p=select(home,body.getLocation(),nav);
-            if(p==null){state="no terraformable loaded site outside garden";retryAt=now+10000;return false;}
+            if(p==null){state=siteCursor>0?"surveying possible pen sites":"no terraformable loaded site outside garden";retryAt=now+(siteCursor>0?300:10000);return false;}
             if(!save(p)){readable=false;return false;}
-            plan=p;activeEarth=null;earthCursor=0;
+            plan=p;activeEarth=null;earthCursor=0;nextSurvey=0;
         }
         if(now<nextPlacement)return false;
-        List<Earth> earth=survey(plan,home,true);
+        if(now>=nextSurvey){cachedEarth=survey(plan,home,true);nextSurvey=now+1000;}
+        List<Earth> earth=cachedEarth;
         if(earth==null){state="site obstructed, unsafe or unloaded";retryAt=now+5000;return false;}
         if(!earth.isEmpty())return earthwork(body,nav,bag,earth,home);
         activeEarth=null;
@@ -382,7 +397,7 @@ final class PenBrain {
                 Gate g=(Gate)item.createBlockData();g.setFacing(BlockFace.NORTH);g.setOpen(false);g.setPowered(false);
                 block.setBlockData(g,true);
             }else block.setType(item,true);
-            body.swingMainHand();placed++;nextPlacement=now+700;
+            body.swingMainHand();placed++;nextSurvey=0;nextPlacement=now+700;
             state="building livestock pen: "+item.name();nav.setWorkState(state);return true;
         }
         state="no accessible pen work position";retryAt=now+3000;return false;
