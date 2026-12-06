@@ -381,7 +381,31 @@ final class WanderController {
     private record Motion(Cell from,Cell to,Location start,Location end,String action,int ticks,int elapsed){}
     double consumeTravelEffort(){double value=travelEffort;travelEffort=0;return value;}
     Location stableLocation(Mannequin body){return motion!=null&&canStand(motion.start())?motion.start().clone():body.getLocation();}
-    private boolean paused;
+    private boolean paused, falling;
+    private int supportLosses;
+    String physicsDescription(Mannequin body){return "Physics: gravity="+body.hasGravity()+" | Immovable="+body.isImmovable()+" | Ground="+body.isOnGround()+" | Falling="+falling+" | Support losses="+supportLosses;}
+    // Run independently of task scheduling, including while paused. Never
+    // use navigation teleports to hold a body whose actual support vanished.
+    boolean checkPhysics(Mannequin body){
+        Location p=body.getLocation();
+        if(!contains(p))return false;
+        Location grid=Cell.of(p).at(p.getWorld());
+        boolean grip=canClimb(grid)&&p.distanceSquared(grid)<.16&&!canStand(grid);
+        boolean wet=touchesWater(p)&&!grip;
+        if(body.isImmovable())body.setImmovable(false);
+        if(grip||wet){falling=false;return false;}
+        if(!body.hasGravity())body.setGravity(true);
+        boolean supported=canStand(p);
+        if(!supported&&!body.isOnGround()){
+            if(!falling){
+                supportLosses++;motion=null;dropFocus();clearRoute();cancelTrail();cancelSurvey("lost physical support");
+                crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();currentEntry=null;
+            }
+            falling=true;swimming=false;climbing=false;state="falling; waiting for landing";return true;
+        }
+        if(falling){falling=false;clearRoute();moveCooldown=4;state="landed; replanning";}
+        return false;
+    }
     private String state = "resting";
 
     private record Cell(int x, int y, int z) {
@@ -408,7 +432,7 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
-        if (paused || motion!=null) return;
+        if (checkPhysics(entity)||paused || motion!=null) return;
         clock++;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -2156,6 +2180,7 @@ final class WanderController {
     // Only the animation advances each server tick. The AI stays on the
     // integer navigation grid and cannot start another step mid-animation.
     void advanceMotion(Mannequin body){
+        if(checkPhysics(body))return;
         Motion m=motion;if(m==null)return;
         double previous=(double)m.elapsed()/m.ticks(),fraction=(double)(m.elapsed()+1)/m.ticks();
         Location here=body.getLocation();

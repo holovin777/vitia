@@ -139,7 +139,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.29 — Settlement Warehouses");
+        getLogger().info("Vitia 1.2.30 — Gravity Recovery");
     }
 
     @Override
@@ -288,7 +288,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             entity.customName(Component.text("Vitia"));
             entity.setCustomNameVisible(true);
             entity.setDescription(null);
-            entity.setImmovable(true);
+            entity.setImmovable(false);
             entity.setGravity(!new WanderController(home).suspended(target));
             entity.setInvulnerable(false);
             entity.setMaxHealth(20.0);
@@ -548,6 +548,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
             sender.sendMessage(wander.decisionDescription());
+            sender.sendMessage(wander.physicsDescription(vitia));
             sender.sendMessage(wander.diagnostics()+" | Goal: "+planner.active());
             sender.sendMessage(terrain.describe());
             sender.sendMessage("Deaths this session: "+sessionDeaths+" | Last recorded death cause: "+lastDeath);

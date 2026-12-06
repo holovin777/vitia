@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.30 — Gravity Recovery
+
+Disable mannequin immovability and check actual support independently of task scheduling on every server tick, including while paused. Restore gravity outside water and verified climbing grips. If unsupported and airborne, cancel movement and routes, suspend task navigation until landing and then replan. Native Minecraft physics handles falls and damage; no artificial immunity or teleport to safety. /vitia debug reports gravity, immovability, ground state, falling and support-loss count. Build and live explosion/fall verification required.
+
 ## v1.2.29 — Settlement Warehouses
 
 A new ESTATE objective responds to storage pressure (14 occupied home chest slots or 22 backpack slots, with registered home chest and safe food/health). Select a clear natural plot near home, persist the plan in estate.yml, construct a detached 4x4 wooden warehouse from real planks, and craft two separate single chests at the real workbench. Storage can route transfers to the registered warehouse chests using actual inventories and a physical work position. Farm and ordinary terrain edits reserve the plot. /vitia house and /vitia storage show progress. The first warehouse requires flat clear ground, has an open doorway, and is one fixed small building, not a general architectural planner. No independent workshop, bridges, second floor or roads added in this release. Build and live verification required.
@@ -239,7 +243,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.29.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.30.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
