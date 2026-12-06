@@ -78,7 +78,7 @@ final class RenewalBrain {
         World w=here.getWorld();
         Material seedling=null;
         for(Material m:SAPLINGS)if(bag.count(m)>0){seedling=m;break;}
-        boolean needSeeds=bag.count(Material.WHEAT_SEEDS)<3;
+        boolean needSeeds=bag.count(Material.WHEAT_SEEDS)<FarmingBrain.SEED_RESERVE;
         boolean needSaplings=seedling==null;
         double best=Double.POSITIVE_INFINITY;
         int localSaplings=0;
@@ -116,7 +116,7 @@ final class RenewalBrain {
         for(int[] d:SIDES)for(int h=-2;h<=1;h++){
             Location next=p.clone().add(d[0]+.5,h,d[1]+.5);
             double score=here.distanceSquared(next)+(sapling==null?4:0);
-            if(score>=best||!nav.canStand(next)||!visible(next.clone().add(0,1.62,0),p))continue;
+            if(score>=best||!nav.canStand(next)||nav.targetDeferred(next,false)||!visible(next.clone().add(0,1.62,0),p))continue;
             best=score;target=p;stand=next;expected=current;planting=sapling;
         }
         return best;

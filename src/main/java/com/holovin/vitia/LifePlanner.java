@@ -41,7 +41,7 @@ final class LifePlanner {
     void deferRest(){restRetry=100;}
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
-                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending){
+                         boolean queuedWood,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady){
         if(restRetry>0)restRetry--;
         boolean night=time>=13000 && time<23000;
         phase=night?"night":"day";
@@ -55,7 +55,7 @@ final class LifePlanner {
             add(list,Goal.HUNT,urgent?155:130);
             add(list,Goal.MEMORY,urgent?150:120);
             if(site&&needSeeds&&food>6)add(list,Goal.RENEW,urgent?145:125);
-            if(needRod)add(list,Goal.SUPPLY,urgent?135:115);
+            if(needRod)add(list,Goal.SUPPLY,rodReady?185:urgent?135:115);
         }else if(needRod)add(list,Goal.SUPPLY,100);
         else if(needBed&&food>12&&!night)add(list,Goal.SUPPLY,68);
         // Cooking already-collected food outranks searching for more. Do not

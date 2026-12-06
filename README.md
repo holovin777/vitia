@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.13 — Sustainable Supplies
+
+Raises the garden target from eight wheat plants (eight per species) to 24 total plants, with wheat allowed to occupy all available slots and carrots/berries still capped at eight each. New planting remains resource-backed and disabled during urgent hunger. The existing row layout extends to nine blocks around the shelter. Existing crops are preserved; a read-only census of loaded garden columns runs at most once per ten seconds independently of the active goal (ordinary job selection also refreshes it). /vitia farm reports total/target, last census age, loaded columns and ripe crops. Seed gathering now targets six seeds while the garden is below capacity. A ready fishing rod recipe takes priority over speculative food search and unrelated sword crafting, except an urgent available harvest. With a sword and adequate health, the equipment controller can seek actual nearby cobwebs, check reach and occupancy, and use the server's real string drop with a durability cost; otherwise it selects a nearby spider and temporarily defers failed spider targets and failed work positions. No synthetic strings, free seeds, forced crop growth, new chunk generation, or guaranteed rod. Crop census is reconstructed from real world blocks, not a second persistent map. No specific guarantee that new plants or cobwebs exist in accessible territory. Build and live verification required.
+
 ## v1.2.12 — Harvest Focus
 
 At hunger <=12 and low food reserve, probe the garden before speculative food search or an existing ordinary goal commitment. Unavailable or cooling-down farm work still falls through to other survival jobs. Successful harvesting does not force a 30-call cooldown while reserves are low, and bread crafting does not force a separate pause. Harvest work positions can be up to two horizontal Manhattan blocks away (actual three-block ray reach and valid dry footing still apply). Existing crops in the reserved doorway direction can be harvested, but new planting there stays excluded. No expansion of the existing seven-block garden scan radius or free food. /vitia farm reports ripe crops seen in the last scan, session harvest count and selected crop coordinates; /vitia nav prints decision/focus. Survey cancellation now labels a selected task rather than implying a resource was acquired. Wild-food and real-fish work positions respect temporary failed-navigation memory. Compile and runtime verification required. A screenshot cannot establish crop age, route reachability or the exact cause of the observed wandering.
@@ -171,7 +175,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.12.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.13.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

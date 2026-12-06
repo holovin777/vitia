@@ -16,7 +16,13 @@ final class GearBrain {
     private static final Material[] PLANKS={Material.OAK_PLANKS,Material.SPRUCE_PLANKS,Material.BIRCH_PLANKS,Material.JUNGLE_PLANKS,
             Material.ACACIA_PLANKS,Material.DARK_OAK_PLANKS,Material.MANGROVE_PLANKS,Material.CHERRY_PLANKS,Material.PALE_OAK_PLANKS};
     private LivingEntity target;
-    private UUID attacking;
+    private UUID attacking,failedSpider;
+    private long failedSpiderUntil;
+    private Location webTarget,webStand;
+    private int webWork;
+    private long webProbe;
+    private int websCollected;
+    boolean rodReady(Backpack bag){return !bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)>=2&&bag.count(Material.STICK)>=3;}
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;
     private LivingEntity lastAttacker, nearbyThreat;
@@ -29,7 +35,7 @@ final class GearBrain {
     private String defenseState="no attack recorded";
     private String state="idle";
 
-    String describe(){return "Gear: "+state;}
+    String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
             " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters;}
     void recordAttempt(Player player){
@@ -80,8 +86,8 @@ final class GearBrain {
         return null;
     }
     void retreat(){defenseState="retreating from threat";}
-    void interrupt(){target=null;attacking=null;timeout=0;}
-    void reset(){interrupt();retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
+    void reset(){interrupt();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -100,7 +106,7 @@ final class GearBrain {
         for(var e:body.getNearbyEntities(5,4,5)){
             if(e instanceof Monster && !(e instanceof Spider) && e.isValid() && !e.isDead()
                     && e.getLocation().distanceSquared(body.getLocation())<25)return false;
-            if(e instanceof Spider s && s.isValid()&&!s.isDead()){
+            if(e instanceof Spider s && s.isValid()&&!s.isDead()&&!spiderDeferred(s)){
                 double d=s.getLocation().distanceSquared(body.getLocation());
                 if(d<best){best=d;spider=s;}
             }
@@ -111,9 +117,10 @@ final class GearBrain {
     }
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled,SurvivalNeeds needs){
+        if(rodReady(bag))return craft(nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
         if(retry>0){retry--;return false;}
         // Make basic protection early, but never block critical food seeking for it.
-        if(sword(bag)==null && needs.food()>10){
+        if(sword(bag)==null && needs.food()>10 && (bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)<2)){
             int planks=IslandBuilder.plankCount(bag);
             if(bag.count(Material.STICK)>0 && planks>=2)
                 return recipe(body,nav,bag,woodwork,2,Map.of(Material.STICK,1),Material.WOODEN_SWORD,1);
@@ -133,12 +140,19 @@ final class GearBrain {
                     return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
                 return craft(nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
             }
-            if(target instanceof Spider s && valid(body,s))return fight(body,nav,bag,s);
+            if(needs.health()<12){state="too injured to seek string";retry=25;return false;}
+            if(target instanceof Spider s && valid(body,s)&&!spiderDeferred(s))return fight(body,nav,bag,s);
             target=null;
-            for(var e:body.getNearbyEntities(9,5,9))if(e instanceof Spider s&&valid(body,s)){
-                target=s;timeout=300;return fight(body,nav,bag,s);
+            // Seek real cobwebs when a sword is available. If absent or
+            // inaccessible, fall back to the nearest non-deferred spider.
+            if(gatherWeb(body,nav,bag))return true;
+            double distance=81;
+            for(var e:body.getNearbyEntities(9,5,9))if(e instanceof Spider s&&valid(body,s)&&!spiderDeferred(s)){
+                double d=body.getLocation().distanceSquared(s.getLocation());
+                if(d<distance){distance=d;target=s;}
             }
-            state="searching for spiders for string";retry=25;return false;
+            if(target instanceof Spider s){timeout=300;return fight(body,nav,bag,s);}
+            state="searching for spiders or cobwebs for string";retry=25;return false;
         }
         if(!settled||hasBed(bag)){interrupt();state="equipment ready";return false;}
         Material wool=null;
@@ -174,6 +188,82 @@ final class GearBrain {
             state="sheared sheep";nav.setWorkState(state);interrupt();retry=20;return true;
         }
         abandon();return false;
+    }
+
+    private boolean spiderDeferred(Spider spider){
+        return spider.getUniqueId().equals(failedSpider)&&System.currentTimeMillis()<failedSpiderUntil;
+    }
+    private boolean webVisible(Location eye,Location point){
+        var w=eye.getWorld();
+        if(!w.equals(point.getWorld()))return false;
+        var delta=point.clone().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        for(int x=Math.min(eye.getBlockX(),point.getBlockX())>>4;x<=Math.max(eye.getBlockX(),point.getBlockX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),point.getBlockZ())>>4;z<=Math.max(eye.getBlockZ(),point.getBlockZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),org.bukkit.FluidCollisionMode.NEVER,true);
+        return hit==null||hit.getHitBlock()!=null&&hit.getHitBlock().getLocation().equals(point);
+    }
+    private boolean gatherWeb(Mannequin body,WanderController nav,Backpack bag){
+        Material weapon=sword(bag);
+        if(weapon==null)return false;
+        Location here=body.getLocation();var w=here.getWorld();
+        long now=System.currentTimeMillis();
+        if(webTarget!=null&&(!w.equals(webTarget.getWorld())||
+                !w.isChunkLoaded(webTarget.getBlockX()>>4,webTarget.getBlockZ()>>4)||
+                webTarget.getBlock().getType()!=Material.COBWEB||!nav.canStand(webStand))){
+            webTarget=null;webStand=null;webWork=0;
+        }
+        if(webTarget==null){
+            if(now<webProbe)return false;
+            webProbe=now+5000;double best=Double.POSITIVE_INFINITY;
+            for(int dx=-6;dx<=6;dx++)for(int dz=-6;dz<=6;dz++){
+                int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+                if(!w.isChunkLoaded(x>>4,z>>4))continue;
+                for(int dy=-2;dy<=2;dy++){
+                    int y=here.getBlockY()+dy;
+                    if(y<=w.getMinHeight()||y+1>=w.getMaxHeight())continue;
+                    var block=w.getBlockAt(x,y,z);
+                    if(block.getType()!=Material.COBWEB)continue;
+                    for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
+                        Location stand=new Location(w,x+d[0]+.5,y+h,z+d[1]+.5);
+                        double score=here.distanceSquared(stand);
+                        if(score>=best||!nav.canStand(stand)||nav.targetDeferred(stand,false)||
+                                !webVisible(stand.clone().add(0,1.62,0),block.getLocation()))continue;
+                        best=score;webTarget=block.getLocation();webStand=stand;
+                    }
+                }
+            }
+        }
+        if(webTarget==null)return false;
+        if(here.distanceSquared(webStand)>.12){
+            webWork=0;state="walking to cobweb for string";
+            if(nav.approach(body,webStand)){nav.setWorkState(state);return true;}
+            webTarget=null;webStand=null;webProbe=now+15_000;return false;
+        }
+        if(!webVisible(body.getEyeLocation(),webTarget)){
+            webTarget=null;webStand=null;webWork=0;webProbe=now+15_000;return false;
+        }
+        var block=webTarget.getBlock();
+        // Do not remove a web currently occupied by a living entity.
+        var box=new org.bukkit.util.BoundingBox(block.getX(),block.getY(),block.getZ(),
+                block.getX()+1,block.getY()+1,block.getZ()+1);
+        for(var e:body.getNearbyEntities(4,4,4))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){
+                webTarget=null;webStand=null;webWork=0;webProbe=now+15_000;return false;
+            }
+        state="cutting cobweb for string";nav.setWorkState(state);
+        if(++webWork<10)return true;
+        // Use the real server loot result for an ordinary sword. No fabricated string.
+        ItemStack string=null;
+        for(ItemStack drop:block.getDrops(new ItemStack(weapon)))
+            if(drop.getType()==Material.STRING&&drop.getAmount()>0){string=drop.clone();break;}
+        if(string!=null&&bag.useTool(weapon,string)){
+            block.setType(Material.AIR,true);body.swingMainHand();websCollected++;
+            state="collected cobweb string";nav.setWorkState(state);
+            webTarget=null;webStand=null;webWork=0;return true;
+        }
+        webTarget=null;webStand=null;webWork=0;webProbe=now+30_000;return false;
     }
 
     private boolean eligible(Mannequin body,Sheep sheep,boolean shear,Material wool){
@@ -303,14 +393,14 @@ final class GearBrain {
         Location here=body.getLocation(),p=e.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
         for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
             Location q=new Location(here.getWorld(),p.getBlockX()+d[0]+.5,p.getBlockY()+h,p.getBlockZ()+d[1]+.5);
-            if(!nav.canStand(q)||q.distanceSquared(p)>6.25)continue;
+            if(!nav.canStand(q)||nav.targetDeferred(q,false)||q.distanceSquared(p)>6.25)continue;
             double dist=here.distanceSquared(q);if(dist<score){score=dist;best=q;}
         }
         state=action;
         if(best!=null&&nav.approach(body,best)){nav.setWorkState(state);return true;}
         abandon();return false;
     }
-    private void abandon(){interrupt();retry=20;state="resource target inaccessible";}
+    private void abandon(){if(target instanceof Spider s){failedSpider=s.getUniqueId();failedSpiderUntil=System.currentTimeMillis()+30_000L;}interrupt();retry=20;state="resource target inaccessible";}
 
     private boolean recipe(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,int n,
                            Map<Material,Integer> extras,Material output,int amount){

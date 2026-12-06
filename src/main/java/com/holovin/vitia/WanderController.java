@@ -520,7 +520,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),backpack.count(Material.WHEAT_SEEDS)<3,repair!=null&&repair.hasWork());
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack));
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -533,6 +533,7 @@ final class WanderController {
         if(committedGoal!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==committedGoal?0:1));
         // When critically hungry, probe the real garden before a speculative
         // food-search commitment. A failed farm probe leaves other goals eligible.
+        if(foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
         if(urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
         var tried=java.util.EnumSet.noneOf(LifePlanner.Goal.class);
         for(var candidate:ordered){

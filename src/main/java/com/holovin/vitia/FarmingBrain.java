@@ -15,8 +15,14 @@ import org.bukkit.util.Vector;
 
 /** Small garden near the self-selected shelter. Crops persist as ordinary world blocks. */
 final class FarmingBrain {
-    private static final int RADIUS=7;
-    private static final int TARGET_PER_CROP=8;
+    private static final int RADIUS=9;
+    static final int GARDEN_TARGET=24, SEED_RESERVE=6;
+    private static final int SECONDARY_CROP_TARGET=8;
+    private long nextCensus,lastCensus;
+    private int loadedColumns;
+    boolean needsSeeds(Backpack bag){
+        return wheat+carrots+berries<GARDEN_TARGET&&bag.count(Material.WHEAT_SEEDS)<SEED_RESERVE;
+    }
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private Location crop, stand, deferred;
     private Material type;
@@ -31,13 +37,13 @@ final class FarmingBrain {
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Ripe observed: "+ripeObserved+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
         basin=null;basinStand=null;sourceWater=null;sourceStand=null;irrigationRetry=0;irrigatedCells=0;irrigationState="idle";
-        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;ripeObserved=0;harvestedCrops=0;layoutHome=null; state="waiting for settlement";
+        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
     }
 
     void interrupt() { work=0; }
@@ -48,6 +54,7 @@ final class FarmingBrain {
         Location here=body.getLocation();
         if (!home.getWorld().equals(here.getWorld())) return false;
         layoutHome=home;
+        observe(home);
         boolean urgent=needs.food()<=12;
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
@@ -57,7 +64,7 @@ final class FarmingBrain {
                 breadMade++;state="crafted bread";nav.setWorkState(state);cooldown=0;return true;
             }
         }
-        if(urgent&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
+        if((urgent||berries+carrots+wheat>=GARDEN_TARGET)&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
         if (cooldown>0) { cooldown--; return false; }
         if (crop==null) {
             if (here.distanceSquared(home)>18*18) {
@@ -304,15 +311,23 @@ final class FarmingBrain {
         state="looking for accessible garden plot";
     }
 
-    private boolean choose(Location home,Location here,WanderController nav,Backpack bag,boolean urgent) {
+    // Independent read-only crop census, including when a different goal is active.
+    // The world blocks are the durable garden memory; no duplicate crop save.
+    void observe(Location home){
+        if(home==null||System.currentTimeMillis()<nextCensus)return;
+        census(home);
+    }
+    private void census(Location home){
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
-        berries=0; carrots=0; wheat=0; organized=0; ripeObserved=0;
+        lastCensus=System.currentTimeMillis();nextCensus=lastCensus+10_000L;
+        berries=0; carrots=0; wheat=0; organized=0; ripeObserved=0;loadedColumns=0;
         // Count plants from the real world, including after a restart.
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
             if(Math.max(Math.abs(dx),Math.abs(dz))<3) continue;
             int x=hx+dx,z=hz+dz;
             if(!w.isChunkLoaded(x>>4,z>>4)) continue;
+            loadedColumns++;
             for(int dy=-1;dy<=1;dy++) {
                 int y=hy+dy;
                 if(y<=w.getMinHeight() || y+1>=w.getMaxHeight()) continue;
@@ -324,9 +339,16 @@ final class FarmingBrain {
                 if(isCrop(m)&&plannedRow(x,hx,m)&&Math.max(Math.abs(dx),Math.abs(dz))>=4)organized++;
             }
         }
-        boolean plantCarrots=!urgent && carrots<TARGET_PER_CROP && bag.count(Material.CARROT)>0;
-        boolean plantBerries=!urgent && berries<TARGET_PER_CROP && bag.count(Material.SWEET_BERRIES)>0;
-        boolean plantWheat=!urgent && wheat<TARGET_PER_CROP && bag.count(Material.WHEAT_SEEDS)>0;
+    }
+
+    private boolean choose(Location home,Location here,WanderController nav,Backpack bag,boolean urgent) {
+        World w=home.getWorld();
+        int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
+        census(home);
+        boolean space=berries+carrots+wheat<GARDEN_TARGET;
+        boolean plantCarrots=!urgent && space && carrots<SECONDARY_CROP_TARGET && bag.count(Material.CARROT)>0;
+        boolean plantBerries=!urgent && space && berries<SECONDARY_CROP_TARGET && bag.count(Material.SWEET_BERRIES)>0;
+        boolean plantWheat=!urgent && space && wheat<GARDEN_TARGET && bag.count(Material.WHEAT_SEEDS)>0;
         boolean gather=bag.foodReserve()<32;
         double best=Double.POSITIVE_INFINITY;
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
@@ -352,7 +374,7 @@ final class FarmingBrain {
                 }
             }
         }
-        if(crop==null) state=ripeObserved>0?"ripe crops observed; no eligible work position":(berries+carrots+wheat==0)?"waiting for seeds or suitable row soil":"waiting for crop growth or row space";
+        if(crop==null) state=ripeObserved>0?"ripe crops observed; no eligible work position":(berries+carrots+wheat==0)?"waiting for seeds or suitable row soil":space?"waiting for growth, seeds or row space":"garden target reached; waiting for growth";
         return crop!=null;
     }
 
