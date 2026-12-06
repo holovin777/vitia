@@ -10,6 +10,14 @@ final class SurvivalNeeds {
     private double health = 20.0;
     private int recoverySeconds;
 
+    SurvivalNeeds(double food, double health) {
+        this.hunger = Math.max(0.0, Math.min(20.0, food));
+        this.health = Math.max(1.0, Math.min(20.0, health));
+    }
+
+    double food() { return hunger; }
+    double health() { return health; }
+
     void tick(boolean moving) {
         hunger = Math.max(0.0, hunger - (moving ? 0.05 : 1.0 / 60.0));
         if (++recoverySeconds >= 10) {

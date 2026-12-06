@@ -2,6 +2,8 @@ package com.holovin.vitia;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.block.Block;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -33,6 +35,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Perception perception;
     private SurvivalNeeds needs;
     private Backpack backpack;
+    private LifeStore lifeStore;
+    private LifeStore.State savedLife;
+    private World ticketWorld;
+    private int ticketX, ticketZ;
     private final Woodwork woodwork = new Woodwork();
     private final CraftingBrain crafting = new CraftingBrain();
     private final Map<UUID, Long> droppedGifts = new HashMap<>();
@@ -40,9 +46,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
+        lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
+        savedLife = lifeStore.load();
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if (isActive() && wander != null) wander.tick(vitia, perception, needs != null && needs.needsRest(), woodwork, backpack);
+            if (isActive() && wander != null) {
+                wander.tick(vitia, perception, needs != null && needs.needsRest(), woodwork, backpack);
+                keepChunk(vitia.getLocation());
+            }
         }, 2L, 2L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) perception = Perception.scan(vitia);
@@ -67,11 +78,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     && vitia.getLocation().distanceSquared(perception.threatPosition()) < 25.0) return;
             crafting.tick(backpack);
         }, 60L, 60L);
-        getLogger().info("Vitia 0.7.0 — Crafting");
+        getServer().getScheduler().runTaskLater(this, this::restoreLife, 20L);
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (isActive()) saveLife();
+            else if (savedLife != null) restoreLife();
+        }, 600L, 600L);
+        getLogger().info("Vitia 0.8.0 — Home");
     }
 
     @Override
     public void onDisable() {
+        if (isActive()) saveLife();
         removeVitia();
     }
 
@@ -80,9 +97,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
 
     private void removeVitia() {
-        if (isActive()) {
-            vitia.remove();
-        }
+        if (vitia != null && vitia.isValid()) vitia.remove();
+        releaseChunk();
         vitia = null;
         wander = null;
         perception = null;
@@ -91,12 +107,121 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         woodwork.clear();
     }
 
+    private void releaseChunk() {
+        if (ticketWorld != null) {
+            ticketWorld.removePluginChunkTicket(ticketX, ticketZ, this);
+            ticketWorld = null;
+        }
+    }
+
+    private boolean keepChunk(Location location) {
+        World world = location.getWorld();
+        int x = location.getBlockX() >> 4, z = location.getBlockZ() >> 4;
+        if (world.equals(ticketWorld) && x == ticketX && z == ticketZ) return true;
+        // Never intentionally generate new terrain for Vitia.
+        if (!world.isChunkLoaded(x, z) && !world.isChunkGenerated(x, z)) return false;
+        if (!world.addPluginChunkTicket(x, z, this)) return false;
+        releaseChunk();
+        ticketWorld = world;
+        ticketX = x;
+        ticketZ = z;
+        return true;
+    }
+
+    private boolean saveLife() {
+        if (!isActive() || needs == null || wander == null || savedLife == null) return false;
+        LifeStore.State current = new LifeStore.State(savedLife.home(),
+                LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(), wander.isPaused());
+        if (!lifeStore.save(current)) return false;
+        savedLife = current;
+        return true;
+    }
+
+    private void restoreLife() {
+        if (savedLife == null || isActive()) return;
+        Location home = savedLife.home().resolve(getServer());
+        Location last = savedLife.last().resolve(getServer());
+        if (home == null) return; // Wait for the saved world to load; never substitute another world.
+        Location target = last;
+        WanderController controller = new WanderController(home);
+        if (target == null || !controller.contains(target) || !keepChunk(target)
+                || !controller.canStand(target)) {
+            target = home;
+            if (!keepChunk(target) || !controller.canStand(target)) {
+                releaseChunk();
+                getLogger().warning("Vitia cannot restore safely; choose a safe /vitia sethome.");
+                return;
+            }
+        }
+        try {
+            spawnBody(home, target, savedLife.food(), savedLife.health(), savedLife.paused());
+            getLogger().info("Vitia restored at " + target.getBlockX() + ", "
+                    + target.getBlockY() + ", " + target.getBlockZ());
+        } catch (RuntimeException ex) {
+            removeVitia();
+            getLogger().warning("Vitia restore failed: " + ex);
+        }
+    }
+
+    private void spawnBody(Location home, Location target, double food, double health, boolean paused) {
+        vitia = target.getWorld().spawn(target, Mannequin.class, entity -> {
+            entity.customName(Component.text("Vitia"));
+            entity.setCustomNameVisible(true);
+            entity.setDescription(null);
+            entity.setImmovable(true);
+            entity.setInvulnerable(true);
+            entity.setCollidable(false);
+            entity.setPersistent(false);
+        });
+        wander = new WanderController(home);
+        wander.setPaused(paused);
+        needs = new SurvivalNeeds(food, health);
+        perception = Perception.scan(vitia);
+    }
+
+    private void chooseHome(Player player) {
+        Location position = player.getLocation();
+        position.setPitch(0);
+        WanderController controller = new WanderController(position);
+        if (!controller.canStand(position)) {
+            player.sendMessage("Choose a safe, flat full-block floor with two blocks of headroom.");
+            return;
+        }
+        double food = needs != null ? needs.food() : savedLife != null ? savedLife.food() : 20.0;
+        double health = needs != null ? needs.health() : savedLife != null ? savedLife.health() : 20.0;
+        boolean paused = wander != null ? wander.isPaused() : savedLife != null && savedLife.paused();
+        LifeStore.Point point = LifeStore.Point.of(position);
+        LifeStore.State next = new LifeStore.State(point, point, food, health, paused);
+        if (!lifeStore.save(next)) {
+            player.sendMessage("Cannot save Vitia's home; check server logs.");
+            return;
+        }
+        removeVitia();
+        savedLife = next;
+        restoreLife();
+        player.sendMessage(isActive() ? "Vitia: This is my home now!" : "Home saved; Vitia could not spawn yet.");
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length != 1) {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("home")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to inspect Vitia's home.");
+                return true;
+            }
+            if (savedLife == null) sender.sendMessage("No saved home. Use /vitia sethome.");
+            else {
+                LifeStore.Point home = savedLife.home();
+                World world = getServer().getWorld(home.world());
+                sender.sendMessage(String.format(Locale.ROOT, "Home: %s %.1f, %.1f, %.1f",
+                        world == null ? home.world().toString() : world.getName(), home.x(), home.y(), home.z()));
+            }
+            return true;
+        }
         if (action.equals("craft") || action.equals("crafton") || action.equals("craftoff")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to manage crafting.");
@@ -173,11 +298,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (action.equals("status")) {
-            sender.sendMessage(isActive() ? "Vitia is present. State: " + wander.state() + " | " + needs.describe() : "Vitia is not loaded.");
+            sender.sendMessage(isActive() ? "Vitia is present. State: " + wander.state() + " | " + needs.describe() : savedLife != null ? "Vitia has a saved home; waiting for safe restoration." : "Vitia is not loaded.");
             return true;
         }
         if (!action.equals("spawn") && !action.equals("remove")
-                && !action.equals("pause") && !action.equals("resume")) {
+                && !action.equals("pause") && !action.equals("resume") && !action.equals("sethome")) {
             return false;
         }
         if (!sender.hasPermission("vitia.manage")) {
@@ -189,41 +314,41 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("Vitia is not loaded.");
                 return true;
             }
+            boolean previous = wander.isPaused();
             wander.setPaused(action.equals("pause"));
+            if (!saveLife()) {
+                wander.setPaused(previous);
+                sender.sendMessage("Cannot save pause state; check server logs.");
+                return true;
+            }
             woodwork.interrupt();
             sender.sendMessage("Vitia: " + (action.equals("pause") ? "I will stay here." : "I will explore."));
             return true;
         }
         if (action.equals("remove")) {
-            if (!isActive()) {
-                sender.sendMessage("Vitia is not loaded.");
+            if (!lifeStore.save(null)) {
+                sender.sendMessage("Cannot disable auto-spawn; check server logs.");
                 return true;
             }
+            savedLife = null;
             removeVitia();
-            sender.sendMessage("Vitia has been removed.");
+            sender.sendMessage("Vitia removed; automatic restoration disabled. Backpack kept.");
             return true;
         }
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Run this command in the game.");
             return true;
         }
-        if (isActive()) {
-            sender.sendMessage("Vitia is already present.");
+        if (action.equals("sethome") || savedLife == null) {
+            chooseHome(player);
             return true;
         }
-        vitia = player.getWorld().spawn(player.getLocation(), Mannequin.class, entity -> {
-            entity.customName(Component.text("Vitia"));
-            entity.setCustomNameVisible(true);
-            entity.setDescription(null);
-            entity.setImmovable(true);
-            entity.setInvulnerable(true);
-            entity.setCollidable(false);
-            entity.setPersistent(false);
-        });
-        wander = new WanderController(vitia.getLocation());
-        needs = new SurvivalNeeds();
-        perception = Perception.scan(vitia);
-        sender.sendMessage("Vitia: Hello! I have arrived.");
+        if (isActive()) {
+            sender.sendMessage("Vitia is already present. Use /vitia sethome to move his home.");
+            return true;
+        }
+        restoreLife();
+        sender.sendMessage(isActive() ? "Vitia restored." : "Cannot restore safely; use /vitia sethome.");
         return true;
     }
 

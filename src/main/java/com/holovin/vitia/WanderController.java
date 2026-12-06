@@ -32,6 +32,13 @@ final class WanderController {
         return paused ? "paused" : state;
     }
 
+    boolean isPaused() { return paused; }
+
+    boolean contains(Location location) {
+        return home.getWorld().equals(location.getWorld()) && withinHome(location)
+                && Math.abs(location.getY() - home.getY()) < 0.01;
+    }
+
     void setPaused(boolean paused) {
         this.paused = paused;
     }
@@ -152,7 +159,7 @@ final class WanderController {
         state = "resting";
     }
 
-    private boolean canStand(Location location) {
+    boolean canStand(Location location) {
         World world = location.getWorld();
         int y = location.getBlockY();
         if (Math.abs(location.getY() - y) > 0.01
