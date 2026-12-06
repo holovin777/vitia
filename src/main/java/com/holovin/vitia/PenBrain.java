@@ -37,7 +37,12 @@ final class PenBrain {
     private boolean readable=true;
     private long retryAt,nextPlacement;
     private String state="waiting for settlement";
-    private int placed;
+    private int placed, cuts, fills, borrowed;
+    private static final int DEPTH=3;
+    private record Earth(Block block,boolean fill,boolean borrow){}
+    private record EarthWork(Earth job,Location stand,double score){}
+    private EarthWork activeEarth;
+    private int earthCursor;
     PenBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
 
     String describe(Location home){
@@ -52,7 +57,8 @@ final class PenBrain {
             if(expected(p.getBlock(),plan.gate(a,b)))n++;
         }
         return "Pen: "+state+" | Center: "+plan.x+","+plan.y+","+plan.z+
-                " | Perimeter: "+(loaded?n+"/16":"not fully loaded")+" | Placed this session: "+placed;
+                " | Perimeter: "+(loaded?n+"/16":"not fully loaded")+" | Placed this session: "+placed+
+                " | Terrain cuts/fills: "+cuts+"/"+fills+" | Borrowed soil: "+borrowed;
     }
 
     private static boolean edge(int a,int b){return Math.max(Math.abs(a),Math.abs(b))==2;}
@@ -76,34 +82,204 @@ final class PenBrain {
     }
     private static boolean safeFloor(Block b){
         return switch(b.getType()){
-            case GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,MOSS_BLOCK,STONE,ANDESITE,DIORITE,GRANITE,SAND,RED_SAND,SANDSTONE,RED_SANDSTONE -> true;
+            case GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,MOSS_BLOCK,STONE,ANDESITE,DIORITE,GRANITE,SAND,RED_SAND,SANDSTONE,RED_SANDSTONE,COBBLESTONE,COBBLED_DEEPSLATE,DEEPSLATE,TUFF,GRAVEL -> true;
             default -> false;
         };
     }
+    private static boolean soil(Material m){
+        return switch(m){case GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,MOSS_BLOCK,SAND,RED_SAND,GRAVEL->true;default->false;};
+    }
+    private static boolean rock(Material m){
+        return switch(m){case STONE,ANDESITE,DIORITE,GRANITE,SANDSTONE,RED_SANDSTONE,DEEPSLATE,TUFF->true;default->false;};
+    }
+    private static boolean plant(Material m){
+        return org.bukkit.Tag.LEAVES.isTagged(m)||org.bukkit.Tag.LOGS.isTagged(m)||
+                switch(m){case SHORT_GRASS,TALL_GRASS,FERN,LARGE_FERN,BAMBOO,BAMBOO_SAPLING,VINE,HANGING_ROOTS,DEAD_BUSH->true;default->false;};
+    }
+    private static boolean cuttable(Material m){return soil(m)||rock(m)||plant(m);}
+    private static boolean stable(Block b){
+        return safeFloor(b)&&b.getType().isOccluding()&&!b.getType().hasGravity();
+    }
+    private static boolean water(Block b){return b.getType()==Material.WATER;}
+    private static boolean vacant(Block b){return b.getType().isAir()||water(b);}
+    private static boolean loadedBlock(Block b){
+        World w=b.getWorld();return b.getY()>=w.getMinHeight()&&b.getY()<w.getMaxHeight()&&
+                w.isChunkLoaded(b.getX()>>4,b.getZ()>>4)&&w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5));
+    }
+    // Return the entire required earthwork, or null if a protected/non-natural obstruction
+    // or a deep unsupported column makes this candidate unsuitable.
+    private List<Earth> survey(Plan p,Location home,boolean existing){
+        World w=home.getWorld();List<Earth> cuts=new ArrayList<>(),fills=new ArrayList<>();
+        for(int a=-3;a<=3;a++)for(int b=-3;b<=3;b++){
+            Location pos=p.cell(w,a,b);
+            if(!loaded(pos)||pos.getBlockY()-DEPTH-1<w.getMinHeight())return null;
+            Block feet=pos.getBlock();
+            boolean furnished=edge(a,b)&&existing&&expected(feet,p.gate(a,b));
+            for(int h=2;h>=0;h--){
+                Block block=feet.getRelative(0,h,0);
+                if(block.getType().isAir()||h==0&&furnished)continue;
+                if(!cuttable(block.getType()))return null;
+                Block above=block.getRelative(0,1,0);
+                if(h==2&&!above.getType().isAir()&&!plant(above.getType()))return null;
+                cuts.add(new Earth(block,false,false));
+            }
+            Block floor=feet.getRelative(0,-1,0);
+            if(safeFloor(floor)&&floor.getType().isOccluding()&&
+                    (!floor.getType().hasGravity()||stable(floor.getRelative(0,-1,0))))continue;
+            if(!vacant(floor)||furnished)return null;
+            int depth=1;
+            while(depth<=DEPTH&&vacant(feet.getRelative(0,-depth,0)))depth++;
+            if(depth>DEPTH+1||!stable(feet.getRelative(0,-depth,0)))return null;
+            for(int h=depth-1;h>=1;h--)fills.add(new Earth(feet.getRelative(0,-h,0),true,false));
+        }
+        cuts.addAll(fills);return cuts;
+    }
     private boolean suitable(Plan p,Location home,WanderController nav,boolean existing){
+        List<Earth> jobs=survey(p,home,existing);
+        if(jobs==null||!jobs.isEmpty())return false;
         World w=home.getWorld();
         for(int a=-3;a<=3;a++)for(int b=-3;b<=3;b++){
             Location pos=p.cell(w,a,b);
-            if(!loaded(pos)||!safeFloor(pos.clone().add(0,-1,0).getBlock())
-                    ||!pos.clone().add(0,1,0).getBlock().getType().isAir()
-                    ||!pos.clone().add(0,2,0).getBlock().getType().isAir())return false;
-            Block block=pos.getBlock();
-            if(edge(a,b)&&existing&&expected(block,p.gate(a,b)))continue;
-            if(!block.getType().isAir()||!nav.canStand(pos))return false;
+            if(edge(a,b)&&existing&&expected(pos.getBlock(),p.gate(a,b)))continue;
+            if(!nav.canStand(pos))return false;
         }
         return true;
     }
     private Plan select(Location home,Location here,WanderController nav){
         Plan best=null;double score=Double.POSITIVE_INFINITY;
-        for(int[] d:new int[][]{{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13}})
-            for(int dy=-1;dy<=1;dy++){
+        for(int[] d:new int[][]{{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13}})
+            for(int dy=-3;dy<=3;dy++){
                 Plan p=new Plan(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),
                         home.getBlockX()+d[0],home.getBlockY()+dy,home.getBlockZ()+d[1]);
-                if(!suitable(p,home,nav,false))continue;
-                double n=here.distanceSquared(p.cell(home.getWorld(),0,0));
+                List<Earth> jobs=survey(p,home,false);
+                if(jobs==null)continue;
+                double n=here.distanceSquared(p.cell(home.getWorld(),0,0))*.025+Math.abs(dy)*2;
+                for(Earth j:jobs)n+=j.fill()?2:rock(j.block().getType())?2:1;
                 if(n<score){score=n;best=p;}
             }
         return best;
+    }
+    private static boolean visible(Location eye,Block b,boolean fill){
+        var delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        World w=b.getWorld();
+        for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getBlockZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||!fill&&b.equals(hit.getHitBlock());
+    }
+    private static boolean safeCut(Block b){
+        if(!loadedBlock(b)||!cuttable(b.getType()))return false;
+        Block above=b.getRelative(0,1,0);
+        if(!above.getType().isAir()&&!plant(above.getType()))return false;
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            Block n=b.getRelative(d[0],0,d[1]);
+            if(!loadedBlock(n)||n.isLiquid()||n.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged())return false;
+        }
+        return true;
+    }
+    private static Material fillMaterial(Backpack bag){
+        for(Material m:new Material[]{Material.DIRT,Material.COARSE_DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})
+            if(bag.count(m)>0)return m;
+        return null;
+    }
+    private static Material tool(Backpack bag,Block b){
+        Material m=b.getType();
+        if(rock(m))return CraftingBrain.bestTool(bag,"PICKAXE");
+        if(soil(m))return CraftingBrain.bestTool(bag,"SHOVEL");
+        if(org.bukkit.Tag.LOGS.isTagged(m))return CraftingBrain.bestTool(bag,"AXE");
+        if(m==Material.BAMBOO||m==Material.BAMBOO_SAPLING)return CraftingBrain.bestTool(bag,"SWORD");
+        return null;
+    }
+    private List<Earth> borrow(Location home,Location here,WanderController nav){
+        List<Earth> jobs=new ArrayList<>();World w=home.getWorld();
+        for(int dx=-6;dx<=6;dx++)for(int dz=-6;dz<=6;dz++){
+            if(Math.max(Math.abs(dx),Math.abs(dz))<=3)continue;
+            for(int h=-1;h<=2;h++){
+                Location pos=plan.cell(w,dx,dz).add(0,h,0);
+                if(!loaded(pos)||Math.max(Math.abs(pos.getBlockX()-home.getBlockX()),Math.abs(pos.getBlockZ()-home.getBlockZ()))<=10)continue;
+                Block b=pos.getBlock();
+                if(!soil(b.getType())||!safeCut(b)||!b.getRelative(0,1,0).getType().isAir()||
+                        !stable(b.getRelative(0,-1,0))||!nav.irrigationAllowed(pos))continue;
+                // Only borrow protruding banks, not the flat floor of a path.
+                boolean bank=false;
+                for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})
+                    if(nav.canStand(pos.clone().add(d[0],0,d[1])))bank=true;
+                if(bank)jobs.add(new Earth(b,false,true));
+            }
+        }
+        return jobs;
+    }
+    private boolean earthwork(Mannequin body,WanderController nav,Backpack bag,List<Earth> jobs,Location home){
+        Location here=body.getLocation();World w=here.getWorld();
+        Material fill=fillMaterial(bag);List<Earth> work=new ArrayList<>(jobs);
+        if(activeEarth==null&&fill==null&&jobs.stream().anyMatch(Earth::fill))work.addAll(borrow(home,here,nav));
+        List<EarthWork> candidates=new ArrayList<>();
+        if(activeEarth!=null){
+            Earth j=activeEarth.job();
+            boolean stillNeeded=jobs.contains(j)||(j.borrow()&&fill==null&&jobs.stream().anyMatch(Earth::fill));
+            if(stillNeeded&&nav.canStand(activeEarth.stand())&&!nav.targetDeferred(activeEarth.stand(),false)
+                    &&(j.fill()?fill!=null&&vacant(j.block())&&stable(j.block().getRelative(0,-1,0)):safeCut(j.block())
+                    &&(!rock(j.block().getType())||tool(bag,j.block())!=null)))
+                candidates.add(activeEarth);
+            else activeEarth=null;
+        }
+        // Keep a travelling work target; otherwise inspect at most twelve
+        // block jobs per probe. Rotate through inaccessible candidates.
+        if(candidates.isEmpty()){
+            work.sort(java.util.Comparator.comparingDouble(j->here.distanceSquared(j.block().getLocation())+(j.borrow()?35:j.fill()?5:0)));
+            int size=work.size(),limit=Math.min(size,12);
+            for(int i=0;i<limit;i++){
+            Earth j=work.get(Math.floorMod(earthCursor+i,size));
+            Block b=j.block();
+            if(j.fill()){
+                if(fill==null||!vacant(b)||!stable(b.getRelative(0,-1,0)))continue;
+            }else if(!safeCut(b)||rock(b.getType())&&tool(bag,b)==null)continue;
+            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{2,0},{-2,0},{0,2},{0,-2}})
+                for(int h=-1;h<=2;h++){
+                    Location stand=b.getLocation().add(d[0]+.5,h,d[1]+.5);
+                    if(!nav.canStand(stand)||nav.targetDeferred(stand,false)||
+                            !visible(stand.clone().add(0,1.62,0),b,j.fill()))continue;
+                    double score=here.distanceSquared(stand)+(j.borrow()?35:j.fill()?5:0);
+                    candidates.add(new EarthWork(j,stand,score));
+                }
+            }
+            if(size>0)earthCursor=Math.floorMod(earthCursor+limit,size);
+        }
+        candidates.sort(java.util.Comparator.comparingDouble(EarthWork::score));
+        for(EarthWork candidate:candidates){
+            Earth j=candidate.job();Block b=j.block();
+            if(here.distanceSquared(candidate.stand())>.12){
+                if(nav.approach(body,candidate.stand())){activeEarth=candidate;state="walking to terrain work";nav.setWorkState(state);return true;}
+                continue;
+            }
+            if(!visible(body.getEyeLocation(),b,j.fill()))continue;
+            if(j.fill()?fill==null||!vacant(b)||!stable(b.getRelative(0,-1,0)):!safeCut(b))continue;
+            BoundingBox box=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+2,b.getZ()+1);
+            if(body.getBoundingBox().overlaps(box))continue;
+            boolean occupied=false;
+            for(var e:w.getNearbyEntities(b.getLocation().add(.5,1,.5),1,2,1))
+                if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){occupied=true;break;}
+            if(occupied)continue;
+            if(j.fill()){
+                if(!bag.consumePlain(fill,1))continue;
+                b.setType(fill,true);fills++;state="filled pen terrain with "+fill.name();
+            }else{
+                Material m=b.getType(),tool=tool(bag,b);
+                if(rock(m)&&tool==null)continue;
+                var drops=new ArrayList<>(tool==null?b.getDrops():b.getDrops(bag.tool(tool)));
+                if(j.borrow()&&drops.stream().noneMatch(s->s.getType()==Material.DIRT||s.getType()==Material.COARSE_DIRT))continue;
+                boolean ok=tool==null?(drops.isEmpty()||bag.addAll(drops)):bag.useToolAll(tool,drops);
+                if(!ok)continue;
+                b.setType(Material.AIR,true);cuts++;if(j.borrow())borrowed++;
+                state="graded pen terrain: "+m.name();
+            }
+            activeEarth=null;earthCursor=0;body.swingMainHand();nav.penTerrainChanged();nextPlacement=System.currentTimeMillis()+900;nav.setWorkState(state);return true;
+        }
+        activeEarth=null;
+        state=fill==null&&jobs.stream().anyMatch(Earth::fill)?"need soil or accessible borrow bank":"terrain work blocked or needs tools";
+        retryAt=System.currentTimeMillis()+2000;return false;
     }
     private List<Work> candidates(Mannequin body,WanderController nav,Location home,boolean gateOnly){
         List<Work> jobs=new ArrayList<>();World w=home.getWorld();
@@ -163,12 +339,17 @@ final class PenBrain {
         if(plan==null||!plan.matches(home)){
             if(body.getLocation().distanceSquared(home)>24*24)return false;
             Plan p=select(home,body.getLocation(),nav);
-            if(p==null){state="no loaded flat 7x7 site outside garden";retryAt=now+10000;return false;}
+            if(p==null){state="no terraformable loaded site outside garden";retryAt=now+10000;return false;}
             if(!save(p)){readable=false;return false;}
-            plan=p;
+            plan=p;activeEarth=null;earthCursor=0;
         }
+        if(now<nextPlacement)return false;
+        List<Earth> earth=survey(plan,home,true);
+        if(earth==null){state="site obstructed, unsafe or unloaded";retryAt=now+5000;return false;}
+        if(!earth.isEmpty())return earthwork(body,nav,bag,earth,home);
+        activeEarth=null;
         if(!suitable(plan,home,nav,true)){
-            state="site obstructed, unsafe or unloaded; no changes";retryAt=now+5000;return false;
+            state="waiting for safe footing";retryAt=now+5000;return false;
         }
         int missing=0;
         for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++)
@@ -214,7 +395,7 @@ final class PenBrain {
             for(String k:new String[]{"hx","hy","hz","x","y","z"})if(!y.isInt(k))throw new IllegalArgumentException("missing "+k);
             Plan p=new Plan(UUID.fromString(y.getString("world")),y.getInt("hx"),y.getInt("hy"),y.getInt("hz"),y.getInt("x"),y.getInt("y"),y.getInt("z"));
             int dx=p.x-p.hx,dz=p.z-p.hz;
-            if(Math.max(Math.abs(dx),Math.abs(dz))!=13||Math.min(Math.abs(dx),Math.abs(dz))>5||Math.abs(p.y-p.hy)>1)
+            if(Math.max(Math.abs(dx),Math.abs(dz))!=13||Math.min(Math.abs(dx),Math.abs(dz))>5||Math.abs(p.y-p.hy)>3)
                 throw new IllegalArgumentException("invalid pen coordinates");
             plan=p;
         }catch(Exception e){readable=false;logger.warning("Cannot load pen; original preserved: "+e);}

@@ -192,6 +192,7 @@ final class WanderController {
     private PenBrain pen;
     void attachMine(MineBrain brain){mine=brain;}
     void attachPen(PenBrain brain){pen=brain;}
+    void penTerrainChanged(){clearRoute();explorationRoute.clear();}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
