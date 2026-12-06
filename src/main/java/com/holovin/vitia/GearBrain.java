@@ -187,10 +187,10 @@ final class GearBrain {
         if(!bag.has(Material.SHEARS)&&bag.count(Material.IRON_INGOT)>=2)
             return craft(body,nav,bag,Map.of(Material.IRON_INGOT,2),Material.SHEARS,1);
         boolean shear=bag.has(Material.SHEARS);
-        if(!(target instanceof Sheep s)||!eligible(body,s,shear,wool)){
+        if(!(target instanceof Sheep s)||!eligible(body,nav,s,shear,wool)){
             target=null;
             double best=144;
-            for(var e:body.getNearbyEntities(12,5,12))if(e instanceof Sheep sheep&&eligible(body,sheep,shear,wool)){
+            for(var e:body.getNearbyEntities(12,5,12))if(e instanceof Sheep sheep&&eligible(body,nav,sheep,shear,wool)){
                 double d=body.getLocation().distanceSquared(sheep.getLocation());
                 if(d<best){best=d;target=sheep;}
             }
@@ -324,10 +324,10 @@ final class GearBrain {
         webTarget=null;webStand=null;webWork=0;webProbe=now+30_000;return false;
     }
 
-    private boolean eligible(Mannequin body,Sheep sheep,boolean shear,Material wool){
+    private boolean eligible(Mannequin body,WanderController nav,Sheep sheep,boolean shear,Material wool){
         return valid(body,sheep)&&sheep.isAdult()&&!sheep.isSheared()
                 && (wool==null||wool.name().equals(sheep.getColor().name()+"_WOOL"))
-                && (shear||(sheep.getLoveModeTicks()==0&&adultsNear(sheep)>=4));
+                && (shear||(!nav.protectedHerd(sheep.getLocation())&&sheep.getLoveModeTicks()==0&&adultsNear(sheep)>=4));
     }
 
     private long adultsNear(Sheep sheep){
@@ -336,7 +336,7 @@ final class GearBrain {
     }
 
     private boolean fight(Mannequin body,WanderController nav,Backpack bag,LivingEntity prey){
-        if(!valid(body,prey)||--timeout<=0||(prey instanceof Sheep sheep&&(adultsNear(sheep)<4||sheep.getLoveModeTicks()>0))){
+        if(!valid(body,prey)||--timeout<=0||(prey instanceof Sheep sheep&&(nav.protectedHerd(sheep.getLocation())||adultsNear(sheep)<4||sheep.getLoveModeTicks()>0))){
             abandon();return false;
         }
         if(!near(body,prey))return approach(body,nav,prey,"tracking "+prey.getType().name());

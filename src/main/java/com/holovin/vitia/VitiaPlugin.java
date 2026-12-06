@@ -43,6 +43,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private int equipmentClock;
     private long equipmentRevision=-1;
     private PenBrain pen;
+    private final HerdBrain herd=new HerdBrain();
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
     private LifePlanner planner;
@@ -135,7 +136,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.24 — Defense and Room Expansion");
+        getLogger().info("Vitia 1.2.25 — Homestead and Herd Expeditions");
     }
 
     @Override
@@ -161,6 +162,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         vitia = null;
         respawnWait=0;
         respawnDirty=false;
+        if(wander!=null)herd.interrupt(wander);
         wander = null;
         perception = null;
         needs = null;
@@ -295,6 +297,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachRepair(repair);
         wander.attachMine(mine);
         wander.attachPen(pen);
+        wander.attachHerd(herd);
         lastDamage="unknown";
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
@@ -352,7 +355,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         if (action.equals("animals")) {
             sender.sendMessage(isActive() ? livestock.describe() : "Vitia is not loaded.");
-            if(isActive())sender.sendMessage(pen.describe(island==null?null:island.site()));
+            if(isActive()){sender.sendMessage(pen.describe(island==null?null:island.site()));sender.sendMessage(herd.describe());}
             return true;
         }
         if (action.equals("cook")) {
@@ -669,7 +672,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
         else if(state.equals("defending with sword")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
             heldType=GearBrain.sword(backpack);
-        ItemStack held=heldType==null?null:backpack.tool(heldType);
+        Material lure=wander.herdFeed();
+        if(state.startsWith("herding ")&&lure!=null&&backpack.count(lure)>0)heldType=lure;
+        ItemStack held=heldType==null?null:state.startsWith("herding ")&&heldType==lure?new ItemStack(lure,1):backpack.tool(heldType);
         ItemStack desired=held==null?new ItemStack(Material.AIR):held;
         if(!desired.equals(eq.getItemInMainHand()))eq.setItemInMainHand(desired);
         for(int j=0;j<IRON_ARMOR.length;j++){

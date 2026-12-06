@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.25 — Homestead and Herd Expeditions
+
+The rear home annex now uses the same physical earthwork engine as the livestock enclosure: cut natural soil, rock (with pickaxe) and vegetation, collect real drops, fill supported holes up to five blocks deep, reclaim empty farmland, borrow accessible nearby natural soil, sand or rock outside reserved areas, and craft sandstone from four sand when needed. Use actual carried solid fill; existing crops/structures, inaccessible/deep columns and unloaded terrain still block edits. The annex remains fixed behind the house. The HERD goal searches loaded terrain in local segments toward radial destinations up to roughly 58 blocks from home, then uses Paper's native animal pathfinder with actual held wheat, carrot or seeds to guide one unowned-looking adult cow, sheep, pig or chicken to the completed enclosure. Vitia approaches, slows/waits for the animal, opens the managed gate briefly and directs the animal through, then releases the gate to close. No teleported/spawned animals, no lead recipe, no forced movement through obstacles. Skip named/leashed animals; ownership of ordinary unnamed animals cannot be known. Target two animals per species, stop new trips at eight pen animals; vanilla breeding can increase the population. Existing penned animals are excluded from intentional hunts, but sheep may be sheared. Trips time out, and danger interrupts them. Herding state is session-only; the world holds real animals and pen census is rebuilt. /vitia animals reports expedition state and delivery counts. Build and live verification required.
+
 ## v1.2.24 — Defense and Room Expansion
 
 Nearby untargeted ordinary hostile mobs can receive Vitia as their actual Bukkit target once per second (visible, within 12 blocks, not Peaceful); existing targets are not replaced, neutral mobs are excluded, and no mobs or artificial damage are spawned. Vanilla AI and other plugins can reject or clear targets. /vitia debug reports accepted target assignments and real damage/counterattacks. With a sword and sufficient health he may fight one or two nearby visible monsters; creepers and dangerous groups still trigger flight. A closed intact house blocks unseen threats from repeatedly interrupting work, and retreat can prefer a safer nearby home. The main door receives higher priority and an open door can be closed from inside even after restart. A separate EXPAND goal adds a rear 4x3 annex to the original 4x4 house when furnished/crowded or partially built: 28 real plank blocks, four extra interior cells, roof before walls, and an interior passage opened only after the new shell is complete. Existing furniture, initial entrance, floor and inventory are preserved; real world blocks determine progress after restart. The annex requires clear level ground, and arbitrary extra rooms, furniture installation and earthworks for the annex are not implemented. Separate PEN scheduling prevents livestock/pen coupling; garden and queued wood work rank higher, and healthy night rest ranks lower. Pen site surveys are spread across decisions (four candidates per probe), earthwork surveys cached for up to one second and invalidated on own edits. No server profiling or live test yet; compile and runtime verification required.
@@ -219,7 +223,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.24.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.25.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

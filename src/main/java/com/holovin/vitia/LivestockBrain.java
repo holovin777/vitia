@@ -94,7 +94,7 @@ final class LivestockBrain {
             }
             if(!found&&shortage){
                 for(Animals animal:nearby) {
-                    if(!animal.isAdult()||animal.getLoveModeTicks()>0||!mayHunt(animal,home))continue;
+                    if(!animal.isAdult()||animal.getLoveModeTicks()>0||nav.protectedHerd(animal.getLocation())||!mayHunt(animal,home))continue;
                     first=animal;breeding=false;found=true;break;
                 }
             }
@@ -144,7 +144,7 @@ final class LivestockBrain {
             return true;
         }
         // Recount at the prey, not just at the old search position. Leave two adults nearby.
-        if(!first.isAdult() || first.getLoveModeTicks()>0 || !mayHunt(first,home)) {
+        if(!first.isAdult() || first.getLoveModeTicks()>0 || nav.protectedHerd(first.getLocation()) || !mayHunt(first,home)) {
             abandon(); return false;
         }
         state="hunting "+first.getType().name();

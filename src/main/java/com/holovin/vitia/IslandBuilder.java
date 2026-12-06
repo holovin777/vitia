@@ -203,7 +203,7 @@ final class IslandBuilder {
         if (plank(m)) return true;
         return switch (m.name()) {
             case "GRASS_BLOCK", "DIRT", "COARSE_DIRT", "PODZOL", "SAND", "RED_SAND",
-                 "STONE", "ANDESITE", "GRANITE", "DIORITE", "GRAVEL", "MOSS_BLOCK" -> true;
+                 "STONE", "ANDESITE", "GRANITE", "DIORITE", "GRAVEL", "MOSS_BLOCK", "COBBLESTONE", "COBBLED_DEEPSLATE", "DEEPSLATE", "TUFF", "SANDSTONE", "RED_SANDSTONE", "ROOTED_DIRT" -> true;
             default -> false;
         };
     }
@@ -415,6 +415,12 @@ final class IslandBuilder {
         if(now<nextExpansionEdit)return false;
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
         if(!loaded(w,x-2,z+2,x+3,z+6)){expansionState="annex chunks unloaded";nextExpansion=now+5000;return false;}
+        int earth=nav.prepareAnnexTerrain(body,bag,site);
+        if(earth!=0){
+            expansionState=earth>0?"preparing annex ground":"annex terrain work waiting for access or supplies";
+            if(earth<0)nextExpansion=now+1200;
+            return earth>0;
+        }
         List<Block> roof=new ArrayList<>(),walls=new ArrayList<>();
         for(int a=-1;a<=2;a++)for(int b=3;b<=5;b++){
             Block ground=w.getBlockAt(x+a,y-1,z+b);

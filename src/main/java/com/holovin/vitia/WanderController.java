@@ -190,9 +190,22 @@ final class WanderController {
     private final StorageBrain storage=new StorageBrain();
     private MineBrain mine;
     private PenBrain pen;
+    private HerdBrain herd;
+    private Location heldPenGate;
+    private long holdPenGateUntil;
+    void attachHerd(HerdBrain brain){herd=brain;}
+    Material herdFeed(){return herd==null?null:herd.heldFeed();}
+    boolean protectedHerd(Location p){return pen!=null&&pen.insidePen(p,shelterSite);}
+    boolean holdPenGate(Mannequin body,Location p){
+        if(p==null||!body.getWorld().equals(p.getWorld())||body.getLocation().distanceSquared(p)>9||pen==null||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||!pen.managedGate(p.getBlock(),shelterSite))return false;
+        if(!openGardenGate(p))return false;
+        openedGardenGate=p.getBlock().getLocation();heldPenGate=openedGardenGate.clone();holdPenGateUntil=System.currentTimeMillis()+1500;return true;
+    }
+    void releasePenGate(){heldPenGate=null;holdPenGateUntil=0;}
     void attachMine(MineBrain brain){mine=brain;}
     void attachPen(PenBrain brain){pen=brain;}
     void penTerrainChanged(){clearRoute();explorationRoute.clear();}
+    int prepareAnnexTerrain(Mannequin body,Backpack bag,Location site){return pen==null?-1:pen.prepareAnnex(body,this,bag,site);}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
@@ -385,6 +398,7 @@ final class WanderController {
 
     void setPaused(boolean paused) {
         this.paused = paused;
+        if(paused&&herd!=null)herd.interrupt(this);
         interruptLandscape();if(mine!=null)mine.interrupt();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
     }
@@ -436,6 +450,7 @@ final class WanderController {
         boolean sheltered=island!=null&&island.secureInterior(current);
         Location threat = gear.threat(entity,sheltered);
         if (threat != null && contains(threat)) {
+            if(herd!=null)herd.interrupt(this);
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
@@ -586,7 +601,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack));
+                woodwork.count()>0,furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0);
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -614,6 +629,7 @@ final class WanderController {
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
                 case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
+                case HERD -> settled&&herd!=null&&pen!=null&&herd.tick(entity,this,pen,shelter,backpack,needs);
                 case PEN -> settled&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter);
                 case EXPAND -> settled&&island.expand(entity,this,backpack,woodwork);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
@@ -1064,6 +1080,7 @@ final class WanderController {
     private void closeGardenGate(Mannequin body){
         if(openedGardenGate==null)return;
         Location p=openedGardenGate;World w=p.getWorld();
+        if(heldPenGate!=null&&heldPenGate.equals(p)&&System.currentTimeMillis()<holdPenGateUntil)return;
         if(!w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return;
         Block block=p.getBlock();
         if(!managedGardenGate(block)){openedGardenGate=null;return;}
@@ -1784,6 +1801,7 @@ final class WanderController {
         if(goal!=LifePlanner.Goal.FARM)farming.interrupt();
         if(goal!=LifePlanner.Goal.COOK&&goal!=LifePlanner.Goal.WORKSHOP)cooking.interrupt();
         if(goal!=LifePlanner.Goal.HUNT)livestock.interrupt();
+        if(goal!=LifePlanner.Goal.HERD&&herd!=null)herd.suspend(this);
         if(goal!=LifePlanner.Goal.RENEW)renewal.interrupt();
         if(goal!=LifePlanner.Goal.MEMORY)memory.interrupt();
         if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY && goal!=LifePlanner.Goal.WORKSHOP)
