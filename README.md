@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.9 — Dry Trap Recovery
+
+When a centered dry standing cell has no legal adjacent exits, the controller probes emergency terrain clearing before ordinary goals. It may open a passage without an already visible onward landing, including a short descent, with a maximum of two obstructing blocks per passage and the existing shared six-block-per-600-controller-call budget. Sand, red sand, gravel and sandstone are eligible materials (sandstone requires a pickaxe); falling blocks above edits, unstable support, liquids beside edits, entities and protected home areas retain conservative checks. Failed emergency destinations are temporarily skipped. Short controlled drops into verified surface water are allowed if the column above the water is clear. Normal navigation avoids two/three-block drops into dry cells with no legal adjacent exits. Existing resource-backed inventory rules and respawn remain unchanged. /vitia nav reports Trap, Attempts/exits, Avoided dead ends and Pathwork. A trap escape counter means a constructed passage was traversed, not that the whole island is navigable. Some traps remain impossible to escape under conservative safety checks. Build and live verification required.
+
 ## v1.2.8 — Food Survey
 
 When ordinary jobs, frontier exploration and terrain adaptation cannot find a useful action, insufficient food reserves trigger a bounded resurvey of another reachable region, including previously visited terrain. Searches inspect at most 384 legal cells, up to 24 steps and 16 blocks horizontally from the current position; destinations are dry, at least five blocks away horizontally, and outside recently surveyed six-by-six regions. Up to 64 recently surveyed regions are retained for 900 controller calls, with bounded retries. Existing food jobs are probed during the trip and can interrupt it when resources become available. Navigation still prioritizes genuine emergencies. The farm controller scans actual loaded garden plots even when farther than 18 blocks from home, instead of relying on session crop counts, and selects real accessible work positions rather than the shelter anchor. Deferred work positions are excluded. /vitia nav reports Food survey, Started, Arrived and Target. No new chunk generation, guaranteed food, free resources or persistence of the temporary survey history. If all eligible regions are unreachable or recently surveyed the controller still waits and retries. Build and live verification required.
@@ -155,7 +159,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

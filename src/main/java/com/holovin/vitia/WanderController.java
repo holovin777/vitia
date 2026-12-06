@@ -196,6 +196,11 @@ final class WanderController {
     private String supportState="idle";
     Material pathTool(){return trailTool;}
     private String trailState="idle";
+    private long nextTrapProbe;
+    private boolean trapTrail;
+    private int trapAttempts,trapEscapes,avoidedDeadEnds;
+    private String trapState="not needed";
+    private final java.util.LinkedHashMap<Cell,Long> failedCuts=new java.util.LinkedHashMap<>();
     private final ArrayDeque<Cell> crossing=new ArrayDeque<>();
     private final ArrayDeque<Cell> recentLandings=new ArrayDeque<>();
     private long nextCrossing;
@@ -219,7 +224,7 @@ final class WanderController {
     // retain access to every physically legal exit.
     private boolean progressEdge(World w,Cell from,Cell to){
         Long until=blockedEntries.get(new Entry(from,to));
-        return until==null||until<=clock;
+        return (until==null||until<=clock)&&!deadEndDrop(w,from,to);
     }
     private void deferFailedEntry(){
         if(currentEntry==null)return;
@@ -247,7 +252,8 @@ final class WanderController {
                 +" | Transit steps: "+transitSteps+" | Avoided loops: "+rescueLoopPreventions+" | Blocked entries: "+blockedEntryCount()
                 +" | Target route: "+route.size()+" | Explore route: "+explorationRoute.size()
                 +" | Water/vine transitions: "+mixedTransitions+" | Safe drops: "+safeDrops
-                +" | "+localGeometry(p);
+                +" | "+localGeometry(p)+" | Trap: "+trapState+" | Attempts/exits: "+trapAttempts+"/"+trapEscapes
+                +" | Avoided dead ends: "+avoidedDeadEnds+" | Pathwork: "+trailState;
     }
     private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<Cell,Long> blockedGoals=new java.util.LinkedHashMap<>();
@@ -365,10 +371,19 @@ final class WanderController {
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         // Complete a small terrain edit before probing a different objective.
         if(trailDestination!=null){
+            boolean escaping=trapTrail;Cell intended=trailDestination;
             long before=backpack.revision();
             if(workTrail(entity)){
+                if(escaping&&trapTrail)trapState="clearing escape passage";
                 planner.observe(planner.active(),true,backpack.revision()-before);
                 return;
+            }
+            if(escaping){
+                failedCuts.entrySet().removeIf(e->e.getValue()<=clock);
+                if(failedCuts.size()>=24)failedCuts.remove(failedCuts.keySet().iterator().next());
+                failedCuts.put(intended,clock+300);
+                trapState="cut failed: "+trailState;
+                nextTrapProbe=clock+10;
             }
         }
         // A verified rescue route is more important than food hunting in water.
@@ -432,6 +447,24 @@ final class WanderController {
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
         rescueState="on dry land";
+        // An actual geometric trap must take precedence over ordinary jobs.
+        // Probe infrequently; use the existing bounded material-backed editor.
+        if(clock>=nextTrapProbe&&centered(current,Cell.of(current))&&canStand(current)){
+            nextTrapProbe=clock+30;
+            if(neighbors(current.getWorld(),Cell.of(current)).isEmpty()){
+                trapAttempts++;
+                dropFocus();cancelSurvey("isolated on land");clearRoute();explorationRoute.clear();
+                if(beginTrail(entity,null,false,true)){
+                    trapState="opening emergency passage";
+                    planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+                }
+                if(buildSupport(entity,null,false)){
+                    trapState="building emergency support";
+                    planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+                }
+                trapState="no safe edit available: "+trailState;
+            }else if(!trapTrail)trapState="legal exit available";
+        }
         if(island!=null)island.refresh();
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
@@ -1051,7 +1084,7 @@ final class WanderController {
     // Local, resource-backed passage clearing. Ordinary A* is always tried first.
     // No floor removal, deep shafts, arbitrary demolition or unloaded chunk access.
     private void cancelTrail(){
-        trailOrigin=null;trailDestination=null;trailBlock=null;trailExcluded=null;trailKind=null;trailTool=null;trailProgress=0;
+        trailOrigin=null;trailDestination=null;trailBlock=null;trailExcluded=null;trailKind=null;trailTool=null;trailProgress=0;trapTrail=false;
     }
 
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
@@ -1076,7 +1109,7 @@ final class WanderController {
 
     private boolean rock(Material m){
         return switch(m.name()){
-            case "STONE","ANDESITE","DIORITE","GRANITE","DEEPSLATE","TUFF","IRON_ORE","DEEPSLATE_IRON_ORE" -> true;
+            case "STONE","ANDESITE","DIORITE","GRANITE","DEEPSLATE","TUFF","IRON_ORE","DEEPSLATE_IRON_ORE","SANDSTONE","RED_SANDSTONE" -> true;
             default -> false;
         };
     }
@@ -1086,7 +1119,7 @@ final class WanderController {
                 org.bukkit.Tag.LEAVES.isTagged(m)||
                 switch(m.name()){
                     case "DIRT","GRASS_BLOCK","COARSE_DIRT","ROOTED_DIRT","PODZOL","MOSS_BLOCK",
-                         "VINE","BAMBOO","BAMBOO_SAPLING","HANGING_ROOTS" -> true;
+                         "VINE","BAMBOO","BAMBOO_SAPLING","HANGING_ROOTS","SAND","RED_SAND","GRAVEL" -> true;
                     default -> false;
                 };
     }
@@ -1109,23 +1142,29 @@ final class WanderController {
 
     private List<Block> obstacles(World w,Cell from,Cell to,Location target){
         List<Block> result=new ArrayList<>(2);
-        if(to.y()<from.y()||to.y()>from.y()+1||to.y()<=w.getMinHeight()||to.y()+2>=w.getMaxHeight()
+        if(to.y()<from.y()-(trapTrail?3:0)||to.y()>from.y()+1||to.y()<=w.getMinHeight()+1||Math.max(to.y(),from.y())+2>=w.getMaxHeight()
                 ||!w.isChunkLoaded(to.x()>>4,to.z()>>4)||protectedGround(to.at(w))
                 ||!w.getWorldBorder().isInside(to.at(w)))return result;
         Block support=w.getBlockAt(to.x(),to.y()-1,to.z());
-        if(!support.getType().isOccluding()||hazardous(support)||support.getType().hasGravity())return result;
+        if(!solidFooting(support))return result;
+        if(support.getType().hasGravity()&&!solidFooting(w.getBlockAt(to.x(),to.y()-2,to.z())))return result;
         if(to.y()>from.y()&&!clearColumn(w,from.x(),from.y()+1,from.z()))return result;
         // Top first so the lower edit never removes the support of an upper obstacle.
-        for(int h=1;h>=0;h--){
+        for(int h=Math.max(1,from.y()+1-to.y());h>=0;h--){
             Block block=w.getBlockAt(to.x(),to.y()+h,to.z());
             if(passable(block))continue;
             if((target!=null&&block.getX()==target.getBlockX()&&block.getY()==target.getBlockY()&&block.getZ()==target.getBlockZ())||!safeEdit(block))return List.of();
             result.add(block);
+            if(result.size()>2)return List.of();
         }
         return result;
     }
 
     private boolean beginTrail(Mannequin body,Location target,boolean resourceTarget){
+        return beginTrail(body,target,resourceTarget,false);
+    }
+
+    private boolean beginTrail(Mannequin body,Location target,boolean resourceTarget,boolean emergency){
         if(trailDestination!=null||trailBag==null||clock<trailRetry)return false;
         if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}
         if(trailBudget>=6)return false;
@@ -1135,9 +1174,10 @@ final class WanderController {
         // Only clear toward a nearby goal; long-range jobs must first navigate normally.
         if(target!=null&&(!w.equals(target.getWorld())||here.distanceSquared(target)>144))return false;
         Cell best=null;double score=Double.POSITIVE_INFINITY;
-        for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1}){
+        trapTrail=emergency;
+        for(int[] d:DIRECTIONS)for(int dy:emergency?HEIGHTS:new int[]{0,1}){
             Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
-            if(legal(w,from,to))continue;
+            if(legal(w,from,to)||emergency&&failedCuts.getOrDefault(to,0L)>clock)continue;
             List<Block> blocks=obstacles(w,from,to,resourceTarget?target:null);
             if(blocks.isEmpty()||trailBudget+blocks.size()>6)continue;
             Cell beyond=new Cell(to.x()+d[0],to.y(),to.z()+d[1]);
@@ -1145,13 +1185,13 @@ final class WanderController {
                     ||canStand(new Cell(beyond.x(),beyond.y()-1,beyond.z()).at(w));
             // Exploration must open onto an existing walkable area; a nearby resource
             // goal can justify a small tunnel even when no far exit is visible.
-            if(target==null&&!exit)continue;
+            if(target==null&&!exit&&!emergency)continue;
             if(target!=null&&heuristic(to,target)>=heuristic(from,target))continue;
-            double s=blocks.size()*4+visits.getOrDefault(to,0)*2+(exit?0:4)
+            double s=blocks.size()*4+visits.getOrDefault(to,0)*2+(exit?0:emergency?12:4)+Math.abs(dy)
                     +(target==null?visits.getOrDefault(beyond,0)*3:heuristic(to,target));
             if(s<score){score=s;best=to;}
         }
-        if(best==null){trailRetry=clock+30;return false;}
+        if(best==null){trapTrail=false;trailState="no safe reachable cut";trailRetry=clock+30;return false;}
         trailOrigin=from;trailDestination=best;trailBlock=null;trailExcluded=resourceTarget&&target!=null?target.clone():null;trailProgress=0;
         trailState="opening a passage";state="clearing path";clearRoute();
         return true;
@@ -1163,9 +1203,10 @@ final class WanderController {
             cancelTrail();trailState="interrupted";trailRetry=clock+30;return false;
         }
         if(legal(w,from,trailDestination)&&canStand(trailDestination.at(w))){
-            Cell to=trailDestination;cancelTrail();
-            if(move(body,from,to,"walking")){
-                trailPassages++;trailState="passage opened";trailRetry=clock+20;return true;
+            Cell to=trailDestination;boolean emergency=trapTrail;cancelTrail();
+            if(move(body,from,to,emergency?"escaping dry trap":"walking")){
+                trailPassages++;if(emergency){trapEscapes++;trapState="escape passage traversed";}
+                trailState="passage opened";trailRetry=clock+20;return true;
             }
             trailState="passage blocked";trailRetry=clock+50;return false;
         }
@@ -1609,11 +1650,16 @@ final class WanderController {
 
     // A short controlled descent, never a jump off an unchecked cliff.
     // Move sideways through clear space, then down a clear landing column.
+    private boolean deadEndDrop(World w,Cell from,Cell to){
+        return from.y()-to.y()>=2&&canStand(to.at(w))&&neighbors(w,to).isEmpty();
+    }
+
     private boolean safeDrop(World w,Cell from,Cell to){
         int drop=from.y()-to.y();
-        if(drop<2||drop>3||!landOrClimb(from.at(w))||!canStand(to.at(w)))return false;
+        boolean wet=canSwim(to.at(w));
+        if(drop<2||drop>3||!landOrClimb(from.at(w))||(!canStand(to.at(w))&&!wet))return false;
         if(!w.isChunkLoaded(to.x()>>4,to.z()>>4))return false;
-        for(int y=to.y();y<=from.y()+1;y++){
+        for(int y=to.y()+(wet?1:0);y<=from.y()+1;y++){
             if(y>=w.getMaxHeight()||y<w.getMinHeight())return false;
             Block block=w.getBlockAt(to.x(),y,to.z());
             // Do not descend through a closed door/gate or a liquid column.
@@ -1665,6 +1711,9 @@ final class WanderController {
     private boolean move(Mannequin entity,Cell from,Cell to,String action) {
         World w=entity.getWorld();
         if (!legal(w,from,to)) return false;
+        if(!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")&&deadEndDrop(w,from,to)){
+            avoidedDeadEnds++;return false;
+        }
         Location next=to.at(w);
         next.setYaw(from.x()==to.x()&&from.z()==to.z()?entity.getLocation().getYaw():(float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
         if (isHomeDoorCell(to.at(w)) && !openHomeDoor()) return false;

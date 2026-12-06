@@ -131,7 +131,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.8 — Food Survey");
+        getLogger().info("Vitia 1.2.9 — Dry Trap Recovery");
     }
 
     @Override
