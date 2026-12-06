@@ -22,6 +22,10 @@ final class SurvivalNeeds {
         }
     }
 
+    boolean shouldEat() {
+        return hunger <= 14.0;
+    }
+
     boolean needsRest() {
         return hunger <= 6.0;
     }

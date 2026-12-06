@@ -1,0 +1,125 @@
+package com.holovin.vitia;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.inventory.ItemStack;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.logging.Logger;
+
+/** A small, persistent inventory. Mutated only on the server thread. */
+final class Backpack {
+    private static final int CAPACITY = 27;
+    private final Path file;
+    private final Logger logger;
+    private List<ItemStack> items = new ArrayList<>();
+    private boolean available = true;
+
+    Backpack(Path file, Logger logger) {
+        this.file = file;
+        this.logger = logger;
+        if (!Files.exists(file)) return;
+        try {
+            YamlConfiguration yaml = new YamlConfiguration();
+            yaml.load(file.toFile());
+            List<?> stored = yaml.getList("items");
+            if (stored == null || stored.size() > CAPACITY) throw new IOException("Invalid inventory size");
+            for (Object value : stored) {
+                if (!(value instanceof ItemStack stack) || stack.getType().isAir()
+                        || stack.getAmount() < 1 || stack.getAmount() > stack.getMaxStackSize()) {
+                    throw new IOException("Invalid inventory entry");
+                }
+                items.add(stack.clone());
+            }
+        } catch (Exception ex) {
+            available = false;
+            items.clear();
+            logger.severe("Cannot load Vitia inventory; existing file preserved: " + ex);
+        }
+    }
+
+    private List<ItemStack> copy() {
+        List<ItemStack> result = new ArrayList<>();
+        for (ItemStack stack : items) result.add(stack.clone());
+        return result;
+    }
+
+    private boolean commit(List<ItemStack> next) {
+        if (!available) return false;
+        Path temp = null;
+        try {
+            Files.createDirectories(file.getParent());
+            temp = Files.createTempFile(file.getParent(), "inventory-", ".tmp");
+            YamlConfiguration yaml = new YamlConfiguration();
+            yaml.set("items", next);
+            Files.writeString(temp, yaml.saveToString(), StandardCharsets.UTF_8);
+            Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            items = next;
+            return true;
+        } catch (Exception ex) {
+            logger.warning("Cannot save Vitia inventory: " + ex);
+            return false;
+        } finally {
+            if (temp != null) {
+                try { Files.deleteIfExists(temp); } catch (IOException ignored) { }
+            }
+        }
+    }
+
+    boolean add(ItemStack offered) {
+        if (!available || offered.getType().isAir() || offered.getAmount() <= 0) return false;
+        List<ItemStack> next = copy();
+        int remaining = offered.getAmount();
+        for (ItemStack stack : next) {
+            if (!stack.isSimilar(offered)) continue;
+            int amount = Math.min(remaining, Math.max(0, stack.getMaxStackSize() - stack.getAmount()));
+            stack.setAmount(stack.getAmount() + amount);
+            remaining -= amount;
+            if (remaining == 0) break;
+        }
+        while (remaining > 0 && next.size() < CAPACITY) {
+            ItemStack stack = offered.clone();
+            int amount = Math.min(remaining, stack.getMaxStackSize());
+            stack.setAmount(amount);
+            next.add(stack);
+            remaining -= amount;
+        }
+        return remaining == 0 && commit(next);
+    }
+
+    int eatOne() {
+        if (!available) return 0;
+        List<ItemStack> next = copy();
+        for (int i = 0; i < next.size(); i++) {
+            ItemStack stack = next.get(i);
+            int nutrition = SurvivalNeeds.nutrition(stack.getType());
+            if (nutrition <= 0 || stack.hasItemMeta()) continue;
+            if (stack.getAmount() == 1) next.remove(i);
+            else stack.setAmount(stack.getAmount() - 1);
+            return commit(next) ? nutrition : 0;
+        }
+        return 0;
+    }
+
+    ItemStack takeFirst() {
+        if (!available || items.isEmpty()) return null;
+        List<ItemStack> next = copy();
+        ItemStack first = next.removeFirst();
+        return commit(next) ? first : null;
+    }
+
+    String describe() {
+        if (!available) return "Backpack unavailable: check server logs.";
+        if (items.isEmpty()) return "Backpack: empty (0/27 slots)";
+        StringBuilder text = new StringBuilder("Backpack: ").append(items.size()).append("/27 slots");
+        for (ItemStack stack : items) {
+            text.append("\n").append(stack.getType().name()).append(" x").append(stack.getAmount());
+        }
+        return text.toString();
+    }
+}

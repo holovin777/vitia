@@ -2,13 +2,15 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
-## v0.4.0 — Survival
+## v0.5.0 — Backpack
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and bounded autonomous wandering. Small synchronous teleport steps simulate movement on level, full-block terrain within 12 blocks of the spawn point. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. It cannot yet jump, climb, navigate complex obstacles, or persist across restarts or unloaded chunks. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
 
 Every 40 server ticks Vitia samples nearby loaded blocks (horizontal radius 5, four vertical levels) for logs and water and nearby entities (radius 8) for players and monsters. This is proximity sensing, not line-of-sight vision. If a detected monster is within 5 blocks, Vitia attempts a safe step away, still within its home radius. No combat or resource gathering yet.
 
-Experimental health and hunger: both start at 20. Hunger decreases each simulated second (0.05 while moving; 1/60 while resting). At food <= 6, wandering pauses, but threat avoidance takes priority. At zero food, simulated health decreases every 10 seconds, stopping at 1 for now. Health regenerates when well fed. Right-click with supported food (e.g. bread, apple, carrot, cooked meat) to feed one item immediately; creative mode does not consume items. These are plugin-local survival values, not vanilla health, and reset on spawn/restart. The mannequin remains invulnerable; no actual combat damage, death, food seeking, or item storage yet. All needs advance only while loaded and the server ticks.
+Experimental health and hunger: both start at 20. Hunger decreases each simulated second (0.05 while moving; 1/60 while resting). At food <= 6, wandering pauses, but threat avoidance takes priority. At zero food, simulated health decreases every 10 seconds, stopping at 1 for now. Health regenerates when well fed. Right-click with supported food (e.g. bread, apple, carrot, cooked meat) to feed one item immediately; creative mode does not consume items. These are plugin-local survival values, not vanilla health, and reset on spawn/restart. The mannequin remains invulnerable; no actual combat damage, death, or independent food seeking yet. All needs advance only while loaded and the server ticks.
+
+Vitia has a 27-slot backpack persisted in plugins/Vitia/inventory.yml, independently of the mannequin's lifecycle. Shift-right-click with a held stack in survival/adventure mode to donate it; alternatively sneak and drop an item within 3 blocks, and Vitia may collect it within 2 blocks for 30 seconds if it has line of sight. Ordinary drops are ignored. At food <= 14, Vitia consumes one supported plain food item per simulated second if available. Inventory changes are saved before transfers, with atomic file replacement; cross-file transactions with Minecraft player/world saves are not crash-atomic. Back up the inventory as part of the server backup. No block breaking or chest access.
 
 ### Build
 Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
@@ -17,7 +19,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-0.4.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-0.5.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — spawn Vitia at your current position (operator).
@@ -26,9 +28,12 @@ Copy `target/vitia-0.4.0.jar` into the Paper server's plugins directory and rest
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
 - `/vitia needs` — view simulated health and food.
+- `/vitia inventory` — list backpack contents (operator).
+- `/vitia take` — retrieve the first stack while near Vitia with an empty slot (operator, survival/adventure).
+- Sneak-right-click to gift a held stack, or sneak-drop a nearby gift.
 - Right-click Vitia with food to feed him, or without food to receive a greeting.
 
 ### Roadmap
-Full navigation, autonomous food seeking, resource gathering, inventory, crafting, persistent memory, cooperation, and optional language-model dialogue. Offline simulation and chunk loading will be designed with resource limits.
+Full navigation, autonomous food seeking, resource gathering, crafting, persistent memory, cooperation, and optional language-model dialogue. Offline simulation and chunk loading will be designed with resource limits.
 
 MIT licensed.

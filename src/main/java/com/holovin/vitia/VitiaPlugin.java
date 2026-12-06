@@ -4,25 +4,36 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Mannequin vitia;
     private WanderController wander;
     private Perception perception;
     private SurvivalNeeds needs;
+    private Backpack backpack;
+    private final Map<UUID, Long> droppedGifts = new HashMap<>();
 
     @Override
     public void onEnable() {
+        backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && wander != null) wander.tick(vitia, perception, needs != null && needs.needsRest());
@@ -34,9 +45,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
                 needs.tick(state.equals("walking") || state.equals("avoiding danger"));
+                if (needs.shouldEat()) {
+                    int nutrition = backpack.eatOne();
+                    if (nutrition > 0) needs.eat(nutrition);
+                }
+                collectGifts();
             }
         }, 20L, 20L);
-        getLogger().info("Vitia 0.4.0 — Survival");
+        getLogger().info("Vitia 0.5.0 — Backpack");
     }
 
     @Override
@@ -56,6 +72,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander = null;
         perception = null;
         needs = null;
+        droppedGifts.clear();
     }
 
     @Override
@@ -64,6 +81,32 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("inventory") || action.equals("take")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to manage Vitia's inventory.");
+                return true;
+            }
+            if (action.equals("inventory")) {
+                sender.sendMessage(backpack.describe());
+                return true;
+            }
+            if (!(sender instanceof Player player) || !canGive(player) || !near(player, 3.0)) {
+                sender.sendMessage("Stand near Vitia in survival or adventure mode.");
+                return true;
+            }
+            int slot = player.getInventory().firstEmpty();
+            if (slot < 0 || slot >= 36) {
+                sender.sendMessage("Make room in your inventory first.");
+                return true;
+            }
+            ItemStack stack = backpack.takeFirst();
+            if (stack == null) sender.sendMessage("No item available or inventory save failed.");
+            else {
+                player.getInventory().setItem(slot, stack);
+                sender.sendMessage("Vitia returned " + stack.getType().name() + " x" + stack.getAmount());
+            }
+            return true;
+        }
         if (action.equals("needs")) {
             sender.sendMessage(isActive() && needs != null ? needs.describe() : "Vitia is not loaded.");
             return true;
@@ -131,6 +174,48 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
+    private boolean canGive(Player player) {
+        return player.getGameMode() == GameMode.SURVIVAL || player.getGameMode() == GameMode.ADVENTURE;
+    }
+
+    private boolean near(Player player, double distance) {
+        return isActive() && player.getWorld().equals(vitia.getWorld())
+                && player.getLocation().distanceSquared(vitia.getLocation()) <= distance * distance;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onGiftDrop(PlayerDropItemEvent event) {
+        Player player = event.getPlayer();
+        if (!canGive(player) || !player.isSneaking() || !near(player, 3.0)) return;
+        if (droppedGifts.size() >= 64) return;
+        droppedGifts.put(event.getItemDrop().getUniqueId(), System.currentTimeMillis() + 30_000);
+        player.sendMessage("Vitia: I will try to collect your gift.");
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onGiftMerge(ItemMergeEvent event) {
+        if (droppedGifts.containsKey(event.getEntity().getUniqueId())
+                || droppedGifts.containsKey(event.getTarget().getUniqueId())) event.setCancelled(true);
+    }
+
+    private void collectGifts() {
+        long now = System.currentTimeMillis();
+        droppedGifts.values().removeIf(expiry -> expiry <= now);
+        if (droppedGifts.isEmpty()) return;
+        for (Entity entity : vitia.getNearbyEntities(2.0, 2.0, 2.0)) {
+            if (!(entity instanceof Item item) || !item.isValid() || item.isDead()
+                    || !droppedGifts.containsKey(item.getUniqueId())
+                    || item.getPickupDelay() > 0
+                    || item.getLocation().distanceSquared(vitia.getLocation()) > 4.0
+                    || !vitia.hasLineOfSight(item)) continue;
+            if (backpack.add(item.getItemStack())) {
+                droppedGifts.remove(item.getUniqueId());
+                item.remove();
+                break; // At most one persisted pickup per second.
+            }
+        }
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onInteract(PlayerInteractEntityEvent event) {
         if (event.getHand() != EquipmentSlot.HAND || !isActive()
@@ -141,6 +226,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         Player player = event.getPlayer();
         if (player.getGameMode() == GameMode.SPECTATOR || needs == null) return;
         ItemStack held = player.getInventory().getItemInMainHand();
+        if (player.isSneaking() && !held.getType().isAir()) {
+            if (!canGive(player) || !near(player, 3.0)) {
+                player.sendMessage("Vitia: Gifts require survival or adventure mode and close range.");
+                return;
+            }
+            if (backpack.add(held)) {
+                player.getInventory().setItemInMainHand(null);
+                player.sendMessage("Vitia: Thank you for the gift!");
+            } else player.sendMessage("Vitia: I cannot store that gift right now.");
+            return;
+        }
         int nutrition = SurvivalNeeds.nutrition(held.getType());
         if (nutrition > 0) {
             if (needs.isFull()) {
