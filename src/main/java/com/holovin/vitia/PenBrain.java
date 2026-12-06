@@ -178,7 +178,7 @@ final class PenBrain {
         if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
         World w=b.getWorld();
         for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
-            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getBlockZ())>>4;z++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getZ())>>4;z++)
                 if(!w.isChunkLoaded(x,z))return false;
         var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
         return hit==null||!fill&&b.equals(hit.getHitBlock());
