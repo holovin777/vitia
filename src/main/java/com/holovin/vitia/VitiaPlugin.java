@@ -34,6 +34,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private SurvivalNeeds needs;
     private Backpack backpack;
     private final Woodwork woodwork = new Woodwork();
+    private final CraftingBrain crafting = new CraftingBrain();
     private final Map<UUID, Long> droppedGifts = new HashMap<>();
 
     @Override
@@ -57,7 +58,16 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 collectGifts();
             }
         }, 20L, 20L);
-        getLogger().info("Vitia 0.6.0 — Woodwork");
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (!isActive() || needs == null || wander == null || needs.needsRest()) return;
+            String state = wander.state();
+            if (!state.equals("resting")) return;
+            if (perception != null && perception.threatPosition() != null
+                    && vitia.getWorld().equals(perception.threatPosition().getWorld())
+                    && vitia.getLocation().distanceSquared(perception.threatPosition()) < 25.0) return;
+            crafting.tick(backpack);
+        }, 60L, 60L);
+        getLogger().info("Vitia 0.7.0 — Crafting");
     }
 
     @Override
@@ -87,6 +97,15 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("craft") || action.equals("crafton") || action.equals("craftoff")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to manage crafting.");
+                return true;
+            }
+            if (!action.equals("craft")) crafting.setEnabled(action.equals("crafton"));
+            sender.sendMessage(crafting.describe());
+            return true;
+        }
         if (action.equals("markwood") || action.equals("clearwood") || action.equals("wood")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to manage woodwork.");

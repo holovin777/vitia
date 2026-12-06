@@ -1,5 +1,6 @@
 package com.holovin.vitia;
 
+import org.bukkit.Material;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.inventory.ItemStack;
 
@@ -10,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 
 /** A small, persistent inventory. Mutated only on the server thread. */
@@ -74,6 +76,10 @@ final class Backpack {
     boolean add(ItemStack offered) {
         if (!available || offered.getType().isAir() || offered.getAmount() <= 0) return false;
         List<ItemStack> next = copy();
+        return insert(next, offered) && commit(next);
+    }
+
+    private boolean insert(List<ItemStack> next, ItemStack offered) {
         int remaining = offered.getAmount();
         for (ItemStack stack : next) {
             if (!stack.isSimilar(offered)) continue;
@@ -89,7 +95,39 @@ final class Backpack {
             next.add(stack);
             remaining -= amount;
         }
-        return remaining == 0 && commit(next);
+        return remaining == 0;
+    }
+
+    int count(Material material) {
+        int count = 0;
+        for (ItemStack stack : items)
+            if (stack.getType() == material && !stack.hasItemMeta()) count += stack.getAmount();
+        return count;
+    }
+
+    boolean has(Material material) {
+        return items.stream().anyMatch(stack -> stack.getType() == material);
+    }
+
+    boolean craft(Map<Material, Integer> ingredients, ItemStack output) {
+        if (!available || ingredients.isEmpty() || output.getAmount() <= 0) return false;
+        List<ItemStack> next = copy();
+        for (var ingredient : ingredients.entrySet()) {
+            int remaining = ingredient.getValue();
+            if (remaining <= 0) return false;
+            var iterator = next.iterator();
+            while (iterator.hasNext() && remaining > 0) {
+                ItemStack stack = iterator.next();
+                if (stack.getType() != ingredient.getKey() || stack.hasItemMeta()) continue;
+                int used = Math.min(remaining, stack.getAmount());
+                remaining -= used;
+                if (used == stack.getAmount()) iterator.remove();
+                else stack.setAmount(stack.getAmount() - used);
+            }
+            if (remaining != 0) return false;
+        }
+        // Inputs and outputs are committed in the same inventory file replacement.
+        return insert(next, output) && commit(next);
     }
 
     int eatOne() {
