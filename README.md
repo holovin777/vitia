@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.0 — Garden Fences
+
+With a completed shelter, sufficient food (14 hunger points and 8 reserve nutrition), daytime and no higher-priority job, Vitia may construct short open-ended garden borders: fence, matching wooden gate, fence. Four fixed candidate locations relative to the shelter (x ±4, z ±7, y ±1) require nearby real crops, level accessible ground on both sides and at both ends, clear space and loaded chunks. Each action crafts or places one batch/item using actual backpack materials: four planks and two sticks for three fences, two planks and four sticks for a gate. Six planks of the selected type are reserved; no free resources or new dedicated wood gathering. Placement checks reach, ray trace and living-entity collision. The route planner recognizes matching gates only at these candidate positions flanked by matching fence posts; Vitia opens a closed gate before crossing and attempts to close it after the passage is clear, without closing powered gates. Actual placed blocks survive restart; counters are session-only. This is not a continuous enclosure or an animal pen, and unsuitable terrain or a lack of supplies may prevent building. Existing player-built matching sections at those positions cannot be distinguished from Vitia's own. Open gates may remain open on interruption or restart. Build and live verification required.
+
 ## v1.1.9 — Garden Preparation
 
 The observed memory was dominated by water locations (103 of 110 records). Existing water memories are compacted at load and new observations are grouped by nearby shore coordinates, retaining at most 32 distinct water records without clearing other resource categories or changing the save format. Garden expansion may now fill a dry one-block depression in a planned crop row using one dirt block already in the backpack. This is only offered when the matching seed is available, a suitable foundation and two adjacent supports exist, the work aisle is accessible, and wheat/carrot soil is near water. Existing suitable soil is preferred. The new soil is placed first; the seed is consumed only in a subsequent planting action. No filling ponds, cutting mountains, removing existing crops or free dirt. Emergency harvest does not perform new soil preparation. /vitia farm adds Soil prepared (session count). Build and live verification required.
@@ -119,7 +123,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

@@ -10,6 +10,7 @@ import org.bukkit.block.data.MultipleFacing;
 import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.type.Door;
+import org.bukkit.block.data.type.Gate;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.entity.Mannequin;
@@ -69,6 +70,10 @@ final class WanderController {
     private int pavedCells;
     private long nextLighting;
     private int placedLights;
+    private long nextFence;
+    private int fencesPlaced,gatesPlaced,gateUses;
+    private Location openedGardenGate;
+    private String fenceState="idle";
     private String lightingState="idle";
     private String pavingState="idle";
     private String supportState="idle";
@@ -92,7 +97,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -141,6 +146,7 @@ final class WanderController {
         swimming=canSwim(current)||wetBody;
         if(!swimming)waterState="dry";
         closeHomeDoor(entity);
+        closeGardenGate(entity);
         if(wetBody&&!canSwim(current)){
             crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();clearRoute();
             if(recoverSurface(entity)){
@@ -265,7 +271,7 @@ final class WanderController {
         // Cosmetic improvements are deliberately a fallback, never an emergency goal.
         long beforePaving=backpack.revision();
         if(settled&&needs.food()>=14&&reserve>=8&&
-                (lightGarden(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack))){
+                (lightGarden(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
             planner.observe(LifePlanner.Goal.EXPLORE,true,backpack.revision()-beforePaving);
             return;
         }
@@ -336,6 +342,163 @@ final class WanderController {
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // Short, open-ended three-cell border sections: fence, gate, fence.
+    // Stable positions relative to the shelter, with no sealed enclosure.
+    private static final String[] FENCE_WOODS={"OAK","SPRUCE","BIRCH","JUNGLE","ACACIA","DARK_OAK","MANGROVE","CHERRY","PALE_OAK"};
+    private record FencePlan(Block block,String wood,boolean gate,double score){}
+    private boolean fenceGarden(Mannequin body,Location site,Backpack bag){
+        if(clock<nextFence||site==null||moveCooldown>0)return false;
+        nextFence=clock+100;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(!site.getWorld().equals(w)||!centered(here,Cell.of(here))||!canStand(here)
+                ||here.distanceSquared(site)>144||w.getTime()>=13000&&w.getTime()<23000)return false;
+        int hx=site.getBlockX(),hy=site.getBlockY(),hz=site.getBlockZ();
+        FencePlan best=null;
+        for(int dx:new int[]{-4,4})for(int dz:new int[]{-7,7})for(int h=-1;h<=1;h++){
+            int cx=hx+dx,y=hy+h,z=hz+dz;
+            if(y<=w.getMinHeight()||y+2>=w.getMaxHeight())continue;
+            boolean suitable=true,hasCrop=false;
+            String wood=null;
+            // Keep each end and both sides accessible at the same height.
+            for(int a=-2;a<=2&&suitable;a++)for(int c=-1;c<=1;c++){
+                int x=cx+a,zz=z+c;
+                if(!w.isChunkLoaded(x>>4,zz>>4)){suitable=false;break;}
+                Location p=new Location(w,x+.5,y,zz+.5);
+                if(!w.getWorldBorder().isInside(p)){suitable=false;break;}
+                Block block=w.getBlockAt(x,y,zz);
+                if(c!=0||Math.abs(a)==2){
+                    if(!canStand(p)){suitable=false;break;}
+                    continue;
+                }
+                Block floor=w.getBlockAt(x,y-1,zz);
+                if(!floor.getType().isOccluding()||hazardous(floor)||floor.getType().hasGravity()
+                        ||!w.getBlockAt(x,y+1,zz).getType().isAir()
+                        ||!w.getBlockAt(x,y+2,zz).getType().isAir()
+                        ||home.getWorld().equals(w)&&Math.abs(x-home.getBlockX())<=1&&Math.abs(zz-home.getBlockZ())<=1){
+                    suitable=false;break;
+                }
+                if(block.getType().isAir())continue;
+                String name=block.getType().name(),suffix=a==0?"_FENCE_GATE":"_FENCE";
+                if(!name.endsWith(suffix)){suitable=false;break;}
+                String existing=name.substring(0,name.length()-suffix.length());
+                if(!java.util.Arrays.asList(FENCE_WOODS).contains(existing)||wood!=null&&!wood.equals(existing)){
+                    suitable=false;break;
+                }
+                wood=existing;
+            }
+            if(!suitable)continue;
+            // Require a real crop on the garden-facing side, not arbitrary fences.
+            for(int a=-1;a<=1;a++)for(int c=2;c<=3;c++){
+                int x=cx+a,zz=z-Integer.signum(dz)*c;
+                if(!w.isChunkLoaded(x>>4,zz>>4))continue;
+                Material crop=w.getBlockAt(x,y,zz).getType();
+                if(crop==Material.WHEAT||crop==Material.CARROTS||crop==Material.SWEET_BERRY_BUSH)hasCrop=true;
+            }
+            if(!hasCrop)continue;
+            if(wood==null){
+                int stock=0;
+                for(String candidate:FENCE_WOODS){
+                    int n=bag.count(Material.valueOf(candidate+"_FENCE"))*10
+                            +bag.count(Material.valueOf(candidate+"_FENCE_GATE"))*10
+                            +bag.count(Material.valueOf(candidate+"_PLANKS"));
+                    if(n>stock){stock=n;wood=candidate;}
+                }
+            }
+            if(wood==null)continue;
+            Block left=w.getBlockAt(cx-1,y,z),right=w.getBlockAt(cx+1,y,z),gate=w.getBlockAt(cx,y,z);
+            // Install the two posts before the gate. Both ends remain open.
+            for(Block block:new Block[]{left,right,gate}){
+                if(!block.getType().isAir())continue;
+                if(block.equals(gate)&&(left.getType().isAir()||right.getType().isAir()))continue;
+                double d=here.distanceSquared(block.getLocation().add(.5,.5,.5));
+                if(d>6.25||d<.5)continue;
+                if(best==null||d<best.score())best=new FencePlan(block,wood,block.equals(gate),d);
+            }
+        }
+        if(best==null){fenceState="waiting for accessible crop border";return false;}
+        Block block=best.block();
+        Material item=Material.valueOf(best.wood()+(best.gate()?"_FENCE_GATE":"_FENCE"));
+        if(bag.count(item)==0){
+            Material planks=Material.valueOf(best.wood()+"_PLANKS");
+            int sticks=best.gate()?4:2,boards=best.gate()?2:4;
+            if(bag.count(Material.STICK)<sticks){
+                if(bag.count(planks)<8){fenceState="saving wood for survival";return false;}
+                boolean ok=bag.craft(Map.of(planks,2),new ItemStack(Material.STICK,4));
+                if(ok){state="crafting garden fence";fenceState="crafted sticks";moveCooldown=5;}
+                return ok;
+            }
+            if(bag.count(planks)<boards+6){fenceState="saving wood for survival";return false;}
+            boolean ok=bag.craft(Map.of(planks,boards,Material.STICK,sticks),new ItemStack(item,best.gate()?1:3));
+            if(ok){state="crafting garden fence";fenceState="crafted "+item.name();moveCooldown=5;}
+            return ok;
+        }
+        // Verify reach, collision and the current block before consuming supplies.
+        if(!block.getType().isAir())return false;
+        Location eye=body.getEyeLocation(),center=block.getLocation().add(.5,.5,.5);
+        Vector delta=center.toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.length()>3)return false;
+        for(int x=Math.min(eye.getBlockX(),block.getX())>>4;x<=Math.max(eye.getBlockX(),block.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),block.getZ())>>4;z<=Math.max(eye.getBlockZ(),block.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        if(w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true)!=null)return false;
+        BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+2,block.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getNearbyEntities(4,4,4))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return false;
+        if(!bag.consumePlain(item,1))return false;
+        if(best.gate()){
+            Gate data=(Gate)item.createBlockData();
+            data.setFacing(BlockFace.NORTH);data.setOpen(false);data.setPowered(false);
+            block.setBlockData(data,true);gatesPlaced++;
+        }else{block.setType(item,true);fencesPlaced++;}
+        Location look=here.clone().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());
+        body.swingMainHand();clearRoute();explorationRoute.clear();
+        fenceState="installed "+item.name();state="building garden fence";moveCooldown=10;return true;
+    }
+
+    private boolean managedGardenGate(Block block){
+        if(shelterSite==null||!shelterSite.getWorld().equals(block.getWorld())
+                ||Math.abs(block.getX()-shelterSite.getBlockX())!=4
+                ||Math.abs(block.getZ()-shelterSite.getBlockZ())!=7
+                ||Math.abs(block.getY()-shelterSite.getBlockY())>1
+                ||!(block.getBlockData() instanceof Gate gate)
+                ||(gate.getFacing()!=BlockFace.NORTH&&gate.getFacing()!=BlockFace.SOUTH))return false;
+        String n=block.getType().name();
+        if(!n.endsWith("_FENCE_GATE"))return false;
+        String wood=n.substring(0,n.length()-"_FENCE_GATE".length());
+        if(!java.util.Arrays.asList(FENCE_WOODS).contains(wood))return false;
+        World w=block.getWorld();int x=block.getX(),y=block.getY(),z=block.getZ();
+        if(!w.isChunkLoaded((x-1)>>4,z>>4)||!w.isChunkLoaded((x+1)>>4,z>>4))return false;
+        Material fence=Material.valueOf(wood+"_FENCE");
+        return w.getBlockAt(x-1,y,z).getType()==fence&&w.getBlockAt(x+1,y,z).getType()==fence;
+    }
+
+    private boolean openGardenGate(Location p){
+        World w=p.getWorld();
+        if(!w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return false;
+        Block block=p.getBlock();
+        if(!managedGardenGate(block))return true;
+        Gate data=(Gate)block.getBlockData();
+        if(data.isOpen())return true;
+        data.setOpen(true);block.setBlockData(data,true);
+        openedGardenGate=block.getLocation();gateUses++;
+        return true;
+    }
+
+    private void closeGardenGate(Mannequin body){
+        if(openedGardenGate==null)return;
+        Location p=openedGardenGate;World w=p.getWorld();
+        if(!w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return;
+        Block block=p.getBlock();
+        if(!managedGardenGate(block)){openedGardenGate=null;return;}
+        BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+2,block.getZ()+1);
+        if(body.getWorld().equals(w)&&body.getBoundingBox().overlaps(box))return;
+        for(var e:w.getNearbyEntities(p.clone().add(.5,.5,.5),2,2,2))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return;
+        Gate data=(Gate)block.getBlockData();
+        if(!data.isPowered()&&data.isOpen()){data.setOpen(false);block.setBlockData(data,true);}
+        openedGardenGate=null;
     }
 
     // Place real torches on known garden aisles, never on farmland or crops.
@@ -1103,6 +1266,7 @@ final class WanderController {
         next.setYaw(here.getYaw());
         if (!canTravel(next) || (!canTravel(here)&&!touchesWater(here))) return false;
         if(isHomeDoorCell(next)&&!openHomeDoor())return false;
+        if(!openGardenGate(next))return false;
         if(!entity.teleport(next))return false;
         swimming=canSwim(next);climbing=canClimb(next)&&!canStand(next);entity.setGravity(!swimming&&!climbing);
         moveCooldown=4;
@@ -1116,6 +1280,7 @@ final class WanderController {
         next.setYaw(from.x()==to.x()&&from.z()==to.z()?entity.getLocation().getYaw():(float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
         if (isHomeDoorCell(to.at(w)) && !openHomeDoor()) return false;
         if (isHomeDoorCell(from.at(w)) && !openHomeDoor()) return false;
+        if(!openGardenGate(from.at(w))||!openGardenGate(next))return false;
         boolean wet=canSwim(next),wasWet=canSwim(from.at(w));
         boolean grip=canClimb(next)&&!canStand(next),wasGrip=canClimb(from.at(w))&&!canStand(from.at(w));
         boolean vertical=from.x()==to.x()&&from.z()==to.z();
@@ -1127,6 +1292,7 @@ final class WanderController {
         if(wet){waterSteps++;waterState="swimming";}
         else if(wasWet){shoreExits++;waterState="reached shore";}
         closeHomeDoor(entity);
+        closeGardenGate(entity);
         if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
@@ -1249,7 +1415,7 @@ final class WanderController {
     }
 
     private boolean passable(Block block) {
-        return (block.isPassable() || managedDoorPart(block)) && !hazardous(block);
+        return (block.isPassable() || managedDoorPart(block) || managedGardenGate(block)) && !hazardous(block);
     }
 
     private boolean isHomeDoorCell(Location l){
