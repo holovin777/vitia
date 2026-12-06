@@ -19,11 +19,46 @@ final class GearBrain {
     private UUID attacking;
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;
+    private LivingEntity lastAttacker, nearbyThreat;
+    private long attackerUntil, threatScanAt;
+    private int hitsReceived, counterattacks;
+    private String defenseState="no attack recorded";
     private String state="idle";
 
     String describe(){return "Gear: "+state;}
+    String defenseDescription(){return "Defense: "+defenseState+" | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks;}
+    void recordAttack(LivingEntity attacker){
+        lastAttacker=attacker;attackerUntil=System.currentTimeMillis()+12_000L;hitsReceived++;
+        defenseState="attacked by "+attacker.getType().name();
+    }
+    private LivingEntity recentAttacker(Mannequin body){
+        if(lastAttacker!=null && (System.currentTimeMillis()>attackerUntil||!valid(body,lastAttacker)))lastAttacker=null;
+        return lastAttacker;
+    }
+    private boolean dangerous(Mannequin body,Monster mob){
+        if(!mob.isValid()||mob.isDead())return false;
+        if(mob.equals(recentAttacker(body)))return true;
+        // A daylight spider not targeting Vitia is not an immediate threat.
+        long time=body.getWorld().getTime();
+        return !(mob instanceof Spider && time<13000 && !body.equals(mob.getTarget()));
+    }
+    Location threat(Mannequin body){
+        LivingEntity attacker=recentAttacker(body);
+        if(attacker!=null&&attacker.getLocation().distanceSquared(body.getLocation())<=144)return attacker.getLocation();
+        long now=System.currentTimeMillis();
+        if(now>=threatScanAt){
+            threatScanAt=now+400L;nearbyThreat=null;double best=36;
+            for(var e:body.getNearbyEntities(6,4,6))if(e instanceof Monster mob&&dangerous(body,mob)){
+                double d=mob.getLocation().distanceSquared(body.getLocation());
+                if(d<best){best=d;nearbyThreat=mob;}
+            }
+        }
+        if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<36)return m.getLocation();
+        return null;
+    }
+    void retreat(){defenseState="retreating";}
     void interrupt(){target=null;attacking=null;timeout=0;}
-    void reset(){interrupt();retry=0;hitDelay=0;nextDefenseTick=0;state="idle";}
+    void reset(){interrupt();retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -37,7 +72,7 @@ final class GearBrain {
 
     // Only spiders are eligible for the deliberate resource-combat exception.
     boolean spiderThreat(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
-        if(bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)>=2||needs.health()<12)return false;
+        if(bag.has(Material.FISHING_ROD)||bag.count(Material.STRING)>=2||needs.health()<12||recentAttacker(body) instanceof Player)return false;
         Spider spider=null;double best=25;
         for(var e:body.getNearbyEntities(5,4,5)){
             if(e instanceof Monster && !(e instanceof Spider) && e.isValid() && !e.isDead()
@@ -48,12 +83,24 @@ final class GearBrain {
             }
         }
         if(spider==null)return false;
-        if(!spider.equals(target)){target=spider;timeout=100;}
+        if(!spider.equals(target)){target=spider;timeout=300;}
         return fight(body,nav,bag,spider);
     }
 
-    boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled){
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled,SurvivalNeeds needs){
         if(retry>0){retry--;return false;}
+        // Make basic protection early, but never block critical food seeking for it.
+        if(sword(bag)==null && needs.food()>10){
+            int planks=IslandBuilder.plankCount(bag);
+            if(bag.count(Material.STICK)>0 && planks>=2)
+                return recipe(body,nav,bag,woodwork,2,Map.of(Material.STICK,1),Material.WOODEN_SWORD,1);
+            if(bag.count(Material.STICK)==0 && planks>=4)
+                return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
+            if(settled && bag.has(Material.FISHING_ROD) && needs.food()>12)
+                return bag.count(Material.STICK)==0
+                        ?recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4)
+                        :recipe(body,nav,bag,woodwork,2,Map.of(Material.STICK,1),Material.WOODEN_SWORD,1);
+        }
         if(!bag.has(Material.FISHING_ROD)){
             if(bag.count(Material.STRING)>=2){
                 if(bag.count(Material.STICK)<3)
@@ -63,7 +110,7 @@ final class GearBrain {
             if(target instanceof Spider s && valid(body,s))return fight(body,nav,bag,s);
             target=null;
             for(var e:body.getNearbyEntities(9,5,9))if(e instanceof Spider s&&valid(body,s)){
-                target=s;timeout=100;return fight(body,nav,bag,s);
+                target=s;timeout=300;return fight(body,nav,bag,s);
             }
             state="searching for spiders for string";retry=25;return false;
         }
@@ -141,7 +188,7 @@ final class GearBrain {
 
     private static double attackDamage(Backpack bag){
         Material weapon=sword(bag);
-        if(weapon==null||!bag.useTool(weapon,null))return 3.0;
+        if(weapon==null||!bag.useTool(weapon,null))return 1.0;
         return switch(weapon){
             case NETHERITE_SWORD -> 8;
             case DIAMOND_SWORD -> 7;
@@ -151,20 +198,27 @@ final class GearBrain {
         };
     }
 
-    /** Defensive melee only: never attack players or chase creepers. */
+    /** Defensive melee only. Unarmed retaliation requires a real mob attacker. */
     boolean defend(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
-        if(sword(bag)==null||needs.health()<12||needs.food()<6)return false;
+        LivingEntity attacker=recentAttacker(body);
+        if(attacker instanceof Player)return false;
+        Material weapon=sword(bag);
+        if(needs.health()<(weapon==null?15:10))return false;
+        if(weapon==null && !(attacker instanceof Monster))return false;
         Monster foe=null;int nearby=0;double best=6.25;
         for(var e:body.getNearbyEntities(5,4,5)){
-            if(!(e instanceof Monster m)||!m.isValid()||m.isDead())continue;
+            if(!(e instanceof Monster m)||!dangerous(body,m))continue;
             double distance=body.getLocation().distanceSquared(m.getLocation());
             if(distance>=25)continue;
             nearby++;
             if(m instanceof Creeper)return false;
+            if(weapon==null&&!m.equals(attacker))continue;
             if(distance<best&&body.hasLineOfSight(m)){best=distance;foe=m;}
         }
         if(nearby!=1||foe==null)return false;
-        state="defending with sword";nav.setWorkState(state);
+        state=weapon==null?"defending unarmed":"defending with sword";
+        defenseState=state+" against "+foe.getType().name();
+        nav.setWorkState(state);
         long now=body.getWorld().getFullTime();
         if(now<nextDefenseTick && nextDefenseTick-now<=24)return true;
         var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
@@ -173,7 +227,7 @@ final class GearBrain {
         }
         nextDefenseTick=now+24;
         attacking=foe.getUniqueId();
-        try{foe.damage(attackDamage(bag),body);}finally{attacking=null;}
+        try{body.swingMainHand();foe.damage(attackDamage(bag),body);counterattacks++;}finally{attacking=null;}
         return true;
     }
 

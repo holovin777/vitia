@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.9 — Self Defense
+
+Incoming entity damage records the real attacker (including projectile shooters) for up to twelve seconds. Local threats are refreshed independently of the slower resource perception scan. A healthy Vitia may retaliate with an available sword, or with a bare hand against a recent monster attacker. A basic wooden sword can be crafted from real planks and a stick before iron technology; this does not override emergency food priority. Players are not attacked; he retreats from a recent player attacker. Creepers, multiple nearby monsters and low health favor retreat. Escape uses bounded three-step local lookahead and recent-cell penalties rather than only the immediate distance. Daytime non-targeting spiders no longer automatically cause evasion, although string collection can still intentionally seek spiders. /vitia debug displays session combat counters and last defense activity. Does not force vanilla mobs to target mannequins, add shields or guarantee an escape. No existing save or inventory reset. Build/runtime verification required.
+
 ## v1.0.8 — Survival Recovery
 
 Fixes the reported starvation/repeated shore travel loop. Water memories are not food destinations without a rod; failed or exhausted remembered destinations defer nearby same-kind memories for two minutes. Critical hunger prioritizes food, while the SUPPLY goal remains eligible even at zero hunger. Exploration prefers less-visited nearby cells. Navigation no longer runs a different goal during movement cooldown and rejects repeatedly revisited cells on the same route (temporary 60-second target deferral). Adds wild melon harvest and attacks on actual reachable cod/salmon, collecting only actual death drops when no rod is available. No simulated catch without a rod. `/vitia debug` reports current plan, needs, gear, navigation and memory. No inventory reset or world migration. Still cannot swim or guarantee food on an isolated resource-poor island; runtime validation required.
@@ -75,7 +79,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.8.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

@@ -79,13 +79,14 @@ final class WanderController {
         homeDoor=island==null?null:island.doorway();
         closeHomeDoor(entity);
 
-        Location threat = perception == null ? null : perception.threatPosition();
-        if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
+        Location threat = gear.threat(entity);
+        if (threat != null && contains(threat)) {
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;
             }
+            gear.retreat();
             gear.interrupt();
             woodwork.interrupt();
             foraging.interrupt();
@@ -111,7 +112,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && !gear.hasBed(backpack));
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null));
         boolean foodNeeded=needs.food()<=16 && reserve<8;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -119,7 +120,7 @@ final class WanderController {
             LifePlanner.Goal goal=candidate.goal();
             long before=backpack.revision();
             boolean handled=switch(goal){
-                case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled);
+                case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
                 case HUNT -> livestock.tick(entity,this,backpack,needs,settled);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
@@ -202,14 +203,26 @@ final class WanderController {
         Location here = entity.getLocation();
         Cell from = Cell.of(here);
         if (!centered(here, from)) { center(entity, from); return; }
-        Cell best = null;
-        double distance = here.distanceSquared(threat);
-        for (Cell next : neighbors(here.getWorld(), from)) {
-            double d = next.at(here.getWorld()).distanceSquared(threat);
-            if (d > distance) { best = next; distance = d; }
+        // Bounded three-step lookahead: a lateral step can escape a wall or dead end.
+        // Never take a first step substantially closer to a threat.
+        Cell best=null;
+        double startDistance=here.distanceSquared(threat),bestScore=-Double.MAX_VALUE;
+        for(Cell first:neighbors(here.getWorld(),from)){
+            double d=first.at(here.getWorld()).distanceSquared(threat);
+            if(d+1<startDistance)continue;
+            double far=d;
+            for(Cell second:neighbors(here.getWorld(),first)){
+                if(second.equals(from))continue;
+                far=Math.max(far,second.at(here.getWorld()).distanceSquared(threat));
+                for(Cell third:neighbors(here.getWorld(),second)){
+                    if(third.equals(first)||third.equals(from))continue;
+                    far=Math.max(far,third.at(here.getWorld()).distanceSquared(threat));
+                }
+            }
+            double score=far+0.5*d-0.8*Math.min(20,visits.getOrDefault(first,0));
+            if(score>bestScore){bestScore=score;best=first;}
         }
-        if (best == null || !move(entity, from, best, "avoiding danger"))
-            state = "danger: no safe step";
+        if(best==null||!move(entity,from,best,"avoiding danger"))state="danger: no safe step";
     }
 
     void setWorkState(String state) { this.state = state; }
