@@ -15,11 +15,15 @@ import java.util.Locale;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Mannequin vitia;
+    private WanderController wander;
 
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
-        getLogger().info("Vitia 0.1.0 — The Birth");
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            if (isActive() && wander != null) wander.tick(vitia);
+        }, 2L, 2L);
+        getLogger().info("Vitia 0.2.0 — First Steps");
     }
 
     @Override
@@ -36,6 +40,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             vitia.remove();
         }
         vitia = null;
+        wander = null;
     }
 
     @Override
@@ -45,14 +50,24 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         String action = args[0].toLowerCase(Locale.ROOT);
         if (action.equals("status")) {
-            sender.sendMessage(isActive() ? "Vitia is present." : "Vitia is not loaded.");
+            sender.sendMessage(isActive() ? "Vitia is present. State: " + wander.state() : "Vitia is not loaded.");
             return true;
         }
-        if (!action.equals("spawn") && !action.equals("remove")) {
+        if (!action.equals("spawn") && !action.equals("remove")
+                && !action.equals("pause") && !action.equals("resume")) {
             return false;
         }
         if (!sender.hasPermission("vitia.manage")) {
             sender.sendMessage("You do not have permission to manage Vitia.");
+            return true;
+        }
+        if (action.equals("pause") || action.equals("resume")) {
+            if (!isActive()) {
+                sender.sendMessage("Vitia is not loaded.");
+                return true;
+            }
+            wander.setPaused(action.equals("pause"));
+            sender.sendMessage("Vitia: " + (action.equals("pause") ? "I will stay here." : "I will explore."));
             return true;
         }
         if (action.equals("remove")) {
@@ -81,6 +96,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             entity.setCollidable(false);
             entity.setPersistent(false);
         });
+        wander = new WanderController(vitia.getLocation());
         sender.sendMessage("Vitia: Hello! I have arrived.");
         return true;
     }
