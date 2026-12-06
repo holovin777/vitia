@@ -49,7 +49,8 @@ final class TerrainMemory {
         dirty=true;
     }
     private static boolean adjacent(Point a,Point b){
-        return a.world.equals(b.world)&&Math.abs(a.x-b.x)+Math.abs(a.z-b.z)==1&&Math.abs(a.y-b.y)<=1;
+        int horizontal=Math.abs(a.x-b.x)+Math.abs(a.z-b.z),vertical=Math.abs(a.y-b.y);
+        return a.world.equals(b.world)&&((horizontal==1&&vertical<=1)||(horizontal==0&&vertical==1));
     }
     // Search previously traversed connections, rechecking current terrain at every edge.
     // For exploration, prefer an actual reachable unvisited neighboring cell.
@@ -69,6 +70,16 @@ final class TerrainMemory {
             }else if(target==null){
                 for(int[] dir:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int dy:new int[]{0,1,-1}){
                     Point next=new Point(p.world,p.x+dir[0],p.y+dy,p.z+dir[1]);
+                    if(visits.containsKey(next))continue;
+                    Location q=next.at(w);
+                    if(!land.test(q)||!legal.test(here,q))continue;
+                    double s=d+Math.min(12,visits.getOrDefault(p,0))*.25;
+                    if(s<score){score=s;best=p;frontier=next;}
+                }
+            }
+            if(target==null){
+                for(int dy:new int[]{1,-1}){
+                    Point next=new Point(p.world,p.x,p.y+dy,p.z);
                     if(visits.containsKey(next))continue;
                     Location q=next.at(w);
                     if(!land.test(q)||!legal.test(here,q))continue;

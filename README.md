@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.5 — Vertical Exploration
+
+Adds bounded vertical navigation on attached vines and ladders, with verified head clearance and neighboring landing cells. A* can ascend and descend one cell at a time; ordinary work and respawn still require dry solid ground. Exploration can seek higher reachable land through a connected climbing route (160 searched nodes, up to 24 blocks vertically), and when suspended without a task it searches for an exit. Gravity is disabled while gripping a valid climbable cell. Successfully traversed vertical connections are saved in the existing terrain.yml graph; no format reset is required. Debug adds Climbing, Climb steps, Climb exits and Climb route. No new chunks are generated, no vines/ladders are placed, and no free climbing over bare walls is permitted. Movement remains block-step teleportation, not a native climbing animation. Attachment checks are conservative and hanging vines with no confirmed support within 12 blocks may be rejected. Compile and in-game verification required.
+
 ## v1.1.4 — Shore Recovery
 
 Fixes a likely cause of the reported stuck-at-shore behavior: wet-body detection is separate from integer-grid navigation. A displaced or shallowly submerged mannequin can recover a verified surface cell in its own column (up to three blocks upward), without crossing solid terrain. Surface water navigation accepts flowing water and passable aquatic vegetation; these are excluded from normal land standing. When a committed crossing is absent, adjacent dry land is tried before a wider shore search. Shore search enumerates all legal landing heights instead of the first per direction; rescue favors the shortest path. Debug adds water recovery state, recovery count and successful water-to-land exits. No unrestricted underwater movement or teleport to a distant shore. Deep submersion, obstructed columns, loaded-chunk boundaries and inaccessible banks may still prevent recovery. No save reset. Build and live verification required.
@@ -99,7 +103,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.4.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.5.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

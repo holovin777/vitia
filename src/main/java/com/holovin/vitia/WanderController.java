@@ -5,6 +5,9 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.MultipleFacing;
+import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.type.Door;
 import org.bukkit.entity.LivingEntity;
@@ -43,7 +46,7 @@ final class WanderController {
     }
     private boolean knownStep(Location a,Location b){
         World w=a.getWorld();
-        return w.equals(b.getWorld())&&canStand(a)&&canStand(b)&&legal(w,Cell.of(a),Cell.of(b));
+        return w.equals(b.getWorld())&&landOrClimb(a)&&landOrClimb(b)&&legal(w,Cell.of(a),Cell.of(b));
     }
     private int visitWeight(Cell cell,World w){
         return visits.getOrDefault(cell,0)+(terrain==null?0:Math.min(12,terrain.visits(cell.at(w))));
@@ -51,7 +54,7 @@ final class WanderController {
     private List<Cell> rememberedRoute(Location here,Location target){
         if(terrain==null||clock<nextRememberedRoute)return List.of();
         nextRememberedRoute=clock+20;
-        return terrain.route(here,target,this::knownStep,this::canStand).stream().map(Cell::of).toList();
+        return terrain.route(here,target,this::knownStep,this::landOrClimb).stream().map(Cell::of).toList();
     }
     private Backpack trailBag;
     private Location shelterSite;
@@ -70,6 +73,10 @@ final class WanderController {
     private long nextCrossing;
     private int waterSteps, crossings;
     private boolean swimming;
+    private final ArrayDeque<Cell> climbRoute=new ArrayDeque<>();
+    private long nextClimb;
+    private int climbSteps,climbExits;
+    private boolean climbing;
     private int waterRecoveries,shoreExits;
     private String waterState="dry";
     private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
@@ -79,7 +86,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -108,7 +115,7 @@ final class WanderController {
     void setPaused(boolean paused) {
         this.paused = paused;
         clearRoute();
-        crossing.clear();explorationRoute.clear();cancelTrail();
+        crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -129,7 +136,7 @@ final class WanderController {
         if(!swimming)waterState="dry";
         closeHomeDoor(entity);
         if(wetBody&&!canSwim(current)){
-            crossing.clear();explorationRoute.clear();cancelTrail();clearRoute();
+            crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();clearRoute();
             if(recoverSurface(entity)){
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);
                 return;
@@ -140,7 +147,14 @@ final class WanderController {
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);
             return;
         }
-        entity.setGravity(!swimming);
+        Location centeredClimb=Cell.of(current).at(current.getWorld());
+        if(!centered(current,Cell.of(current))&&canClimb(centeredClimb)&&!canStand(centeredClimb)
+                &&current.distanceSquared(centeredClimb)<.16){
+            entity.setGravity(false);centeredClimb.setYaw(current.getYaw());centeredClimb.setPitch(current.getPitch());
+            if(entity.teleport(centeredClimb)){climbing=true;state="climbing";moveCooldown=4;return;}
+        }
+        climbing=canClimb(current)&&!canStand(current);
+        entity.setGravity(!swimming&&!climbing);
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
@@ -198,6 +212,11 @@ final class WanderController {
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);
             return;
         }
+        if(!climbRoute.isEmpty()){
+            if(followClimb(entity)){
+                planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+            }
+        }
         if(island!=null)island.refresh();
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
@@ -240,9 +259,16 @@ final class WanderController {
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
+        if(climbing){
+            if(clock>=nextClimb){
+                nextClimb=clock+30;
+                if(findClimbExit(current,true)&&followClimb(entity))return;
+            }
+            state="clinging to vines; searching for landing";return;
+        }
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
-            if(centered(current,from)&&canStand(next.at(current.getWorld()))&&move(entity,from,next,"exploring remembered path")){
+            if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&move(entity,from,next,"exploring remembered path")){
                 explorationRoute.removeFirst();return;
             }
             explorationRoute.clear();
@@ -273,11 +299,15 @@ final class WanderController {
         // only if all ordinary exits are exhausted or repeatedly visited.
         if((best==null||visitWeight(best,current.getWorld())>=3)&&terrain!=null&&clock>=nextFrontier){
             nextFrontier=clock+40;
-            explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::canStand).stream().map(Cell::of).toList());
+            explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::landOrClimb).stream().map(Cell::of).toList());
             if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
                 explorationRoute.removeFirst();return;
             }
             explorationRoute.clear();
+        }
+        if((best==null||visitWeight(best,current.getWorld())>=2)&&clock>=nextClimb){
+            nextClimb=clock+80;
+            if(findClimbExit(current,false)&&followClimb(entity))return;
         }
         if((best==null||visitWeight(best,current.getWorld())>=4)&&beginTrail(entity,null,false)){
             return;
@@ -293,6 +323,57 @@ final class WanderController {
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // Explore a connected vine/ladder route with a real, dry landing.
+    // The local budget is deliberately small; no scanning whole mountains.
+    private boolean findClimbExit(Location here,boolean rescue){
+        World w=here.getWorld();Cell start=Cell.of(here);
+        if(!centered(here,start))return false;
+        if(!canClimb(here)&&neighbors(w,start).stream().noneMatch(n->canClimb(n.at(w))))return false;
+        climbRoute.clear();
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        Node root=new Node(start,null,0,0),best=null;
+        pending.add(root);seen.add(start);
+        double bestScore=Double.POSITIVE_INFINITY;
+        int scanned=0;
+        while(!pending.isEmpty()&&scanned++<160){
+            Node n=pending.removeFirst();
+            for(Cell to:neighbors(w,n.cell())){
+                if(Math.abs(to.x()-start.x())>6||Math.abs(to.z()-start.z())>6||
+                        Math.abs(to.y()-start.y())>24||!seen.add(to))continue;
+                Location p=to.at(w);
+                Node step=new Node(to,n,n.cost()+1,0);
+                if(canStand(p)&&n!=root){
+                    int rise=to.y()-start.y();
+                    if(rescue||rise>=2){
+                        double score=step.cost()+visitWeight(to,w)*(rescue?.1:2.0)-(rescue?0:Math.min(8,rise)*.5);
+                        if(score<bestScore){best=step;bestScore=score;}
+                    }
+                }
+                if(canClimb(p)&&step.cost()<36)pending.addLast(step);
+            }
+            if(best!=null&&rescue&&n.cost()>best.cost()+3)break;
+        }
+        if(best==null)return false;
+        climbRoute.addAll(unwind(best));clearRoute();explorationRoute.clear();
+        return !climbRoute.isEmpty();
+    }
+
+    private boolean followClimb(Mannequin body){
+        if(climbRoute.isEmpty())return false;
+        Location here=body.getLocation();Cell from=Cell.of(here);
+        if(!centered(here,from)){
+            if(center(body,from))return true;
+            climbRoute.clear();return false;
+        }
+        if(!move(body,from,climbRoute.peekFirst(),"climbing route")){
+            climbRoute.clear();nextClimb=clock+20;return false;
+        }
+        climbRoute.removeFirst();
+        if(climbRoute.isEmpty())nextClimb=clock+150;
+        return true;
     }
 
     // One-block stepping stones and raised steps: use actual backpack supplies.
@@ -761,7 +842,7 @@ final class WanderController {
     }
 
     private boolean goal(World world, Cell c, Location target, boolean wood) {
-        if (!wood) return c.equals(Cell.of(target));
+        if (!wood) return c.equals(Cell.of(target))&&canStand(c.at(world));
         // Wood and other block work must occur from land.
         if(!canStand(c.at(world)))return false;
         Location eye = c.at(world).add(0,1.62,0);
@@ -778,11 +859,15 @@ final class WanderController {
     }
 
     private List<Cell> neighbors(World w, Cell from) {
-        List<Cell> result=new ArrayList<>(4);
+        List<Cell> result=new ArrayList<>(8);
+        if(canClimb(from.at(w)))for(int dy:new int[]{1,-1}){
+            Cell to=new Cell(from.x(),from.y()+dy,from.z());
+            if(legal(w,from,to))result.add(to);
+        }
         for (int[] d:DIRECTIONS) {
             for (int dy:HEIGHTS) {
                 Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
-                if (legal(w,from,to)) { result.add(to); break; }
+                if (legal(w,from,to)) { result.add(to); if(!canClimb(from.at(w))&&!canClimb(to.at(w)))break; }
             }
         }
         return result;
@@ -815,8 +900,13 @@ final class WanderController {
     }
 
     private boolean legal(World w, Cell from, Cell to) {
-        if (Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1
-                || Math.abs(from.y()-to.y())>1 || !canTravel(to.at(w))) return false;
+        int horizontal=Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z());
+        int dy=to.y()-from.y();
+        if(horizontal==0){
+            return Math.abs(dy)==1&&canClimb(from.at(w))&&canClimb(to.at(w));
+        }
+        if(horizontal!=1||Math.abs(dy)>1||!canTravel(to.at(w)))return false;
+        if((canClimb(from.at(w))||canClimb(to.at(w)))&&(canSwim(from.at(w))||canSwim(to.at(w))))return false;
         boolean wetFrom=canSwim(from.at(w)),wetTo=canSwim(to.at(w));
         if(wetFrom||wetTo){
             if(wetFrom&&wetTo)return from.y()==to.y();
@@ -849,7 +939,7 @@ final class WanderController {
         if (!canTravel(next) || (!canTravel(here)&&!touchesWater(here))) return false;
         if(isHomeDoorCell(next)&&!openHomeDoor())return false;
         if(!entity.teleport(next))return false;
-        swimming=canSwim(next);entity.setGravity(!swimming);
+        swimming=canSwim(next);climbing=canClimb(next)&&!canStand(next);entity.setGravity(!swimming&&!climbing);
         moveCooldown=4;
         return true;
     }
@@ -858,22 +948,26 @@ final class WanderController {
         World w=entity.getWorld();
         if (!legal(w,from,to)) return false;
         Location next=to.at(w);
-        next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
+        next.setYaw(from.x()==to.x()&&from.z()==to.z()?entity.getLocation().getYaw():(float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
         if (isHomeDoorCell(to.at(w)) && !openHomeDoor()) return false;
         if (isHomeDoorCell(from.at(w)) && !openHomeDoor()) return false;
         boolean wet=canSwim(next),wasWet=canSwim(from.at(w));
-        if(wet)entity.setGravity(false);
-        if (!entity.teleport(next)){entity.setGravity(!wasWet);return false;}
-        swimming=wet;entity.setGravity(!wet);
+        boolean grip=canClimb(next)&&!canStand(next),wasGrip=canClimb(from.at(w))&&!canStand(from.at(w));
+        boolean vertical=from.x()==to.x()&&from.z()==to.z();
+        if(wet||grip)entity.setGravity(false);
+        if (!entity.teleport(next)){entity.setGravity(!wasWet&&!wasGrip);return false;}
+        swimming=wet;climbing=grip;entity.setGravity(!wet&&!grip);
+        if(grip||vertical)climbSteps++;
+        if(wasGrip&&!grip&&canStand(next))climbExits++;
         if(wet){waterSteps++;waterState="swimming";}
         else if(wasWet){shoreExits++;waterState="reached shore";}
         closeHomeDoor(entity);
-        if(terrain!=null&&!wet&&!wasWet)terrain.record(from.at(w),to.at(w));
+        if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
         while(visits.size()>128)visits.remove(visits.keySet().iterator().next());
-        moveCooldown=wet?8:5; // slower surface movement than walking
-        state=wet?"swimming":action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
+        moveCooldown=wet?8:(grip||vertical?9:5);
+        state=wet?"swimming":(grip||vertical)?"climbing":action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
         return true;
     }
 
@@ -884,7 +978,36 @@ final class WanderController {
         state="resting";
     }
 
-    boolean canTravel(Location location){return canStand(location)||canSwim(location);}
+    boolean canTravel(Location location){return landOrClimb(location)||canSwim(location);}
+    private boolean landOrClimb(Location p){return canStand(p)||canClimb(p);}
+    boolean suspended(Location p){return canSwim(p)||(canClimb(p)&&!canStand(p));}
+
+    // Only vines and ladders with verified attachment. Ordinary work still
+    // requires a solid standing position; these cells are for transit only.
+    boolean canClimb(Location p){
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        if(Math.abs(p.getY()-y)>.01||y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)
+                ||!w.getWorldBorder().isInside(p))return false;
+        if(Math.abs(p.getX()-x-.5)>.2||Math.abs(p.getZ()-z-.5)>.2)return false;
+        Block b=w.getBlockAt(x,y,z),head=w.getBlockAt(x,y+1,z);
+        if(b.getType()!=Material.VINE&&b.getType()!=Material.LADDER)return false;
+        if(!passable(b)||!passable(head))return false;
+        if(b.getBlockData() instanceof Directional ladder&&b.getType()==Material.LADDER)
+            return solidAttachment(w,b,ladder.getFacing().getOppositeFace());
+        // Hanging vines can inherit support from a directly attached vine above.
+        for(int h=0;h<=12&&y+h<w.getMaxHeight();h++){
+            Block vine=w.getBlockAt(x,y+h,z);
+            if(vine.getType()!=Material.VINE||!(vine.getBlockData() instanceof MultipleFacing faces))break;
+            for(BlockFace face:faces.getFaces())if(solidAttachment(w,vine,face))return true;
+        }
+        return false;
+    }
+    private boolean solidAttachment(World w,Block b,BlockFace face){
+        int x=b.getX()+face.getModX(),y=b.getY()+face.getModY(),z=b.getZ()+face.getModZ();
+        if(y<w.getMinHeight()||y>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return false;
+        Block support=w.getBlockAt(x,y,z);
+        return support.getType().isOccluding()&&!hazardous(support);
+    }
 
     // Water plants and flowing water are valid liquid cells if the block has
     // no obstructing collision. Never treat lava, bubble columns or solid
