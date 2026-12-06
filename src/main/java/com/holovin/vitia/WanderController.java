@@ -36,7 +36,7 @@ final class WanderController {
         this.paused = paused;
     }
 
-    void tick(Mannequin entity, Perception perception, boolean hungry) {
+    void tick(Mannequin entity, Perception perception, boolean hungry, Woodwork woodwork, Backpack backpack) {
         if (paused) return;
         Location current = entity.getLocation();
         if (!home.getWorld().equals(current.getWorld())) {
@@ -46,13 +46,19 @@ final class WanderController {
         Location threat = perception == null ? null : perception.threatPosition();
         if (threat != null && current.getWorld().equals(threat.getWorld())
                 && current.distanceSquared(threat) < 25.0) {
+            woodwork.interrupt();
             evade(entity, current, threat);
             stepsRemaining = 0;
             return;
         }
         if (hungry) {
             stepsRemaining = 0;
+            woodwork.interrupt();
             state = "hungry: resting";
+            return;
+        }
+        if (woodwork.tick(entity, this, backpack)) {
+            stepsRemaining = 0;
             return;
         }
         if (restTicks > 0) {
@@ -101,6 +107,37 @@ final class WanderController {
             }
         }
         state = "danger: no safe step";
+    }
+
+    void setWorkState(String state) { this.state = state; }
+
+    boolean inWorkArea(Location location) {
+        return home.getWorld().equals(location.getWorld())
+                && withinHome(location.clone().add(0.5, 0, 0.5))
+                && location.getBlockY() >= home.getBlockY()
+                && location.getBlockY() <= home.getBlockY() + 2;
+    }
+
+    boolean approach(Mannequin entity, Location target) {
+        Location current = entity.getLocation();
+        double dx = target.getX() - current.getX();
+        double dz = target.getZ() - current.getZ();
+        double distance = dx * dx + dz * dz;
+        double direction = Math.atan2(-dx, dz);
+        for (double offset : new double[] {0, 30, -30, 60, -60}) {
+            double angle = direction + Math.toRadians(offset);
+            Location next = current.clone().add(-Math.sin(angle) * STEP, 0, Math.cos(angle) * STEP);
+            double nx = target.getX() - next.getX();
+            double nz = target.getZ() - next.getZ();
+            if (nx * nx + nz * nz >= distance || !withinHome(next) || !canStand(next)) continue;
+            next.setYaw((float) Math.toDegrees(angle));
+            next.setPitch(0);
+            if (entity.teleport(next)) {
+                state = "approaching wood";
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean withinHome(Location location) {

@@ -2,6 +2,10 @@ package com.holovin.vitia;
 
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.block.Block;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -29,6 +33,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Perception perception;
     private SurvivalNeeds needs;
     private Backpack backpack;
+    private final Woodwork woodwork = new Woodwork();
     private final Map<UUID, Long> droppedGifts = new HashMap<>();
 
     @Override
@@ -36,7 +41,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if (isActive() && wander != null) wander.tick(vitia, perception, needs != null && needs.needsRest());
+            if (isActive() && wander != null) wander.tick(vitia, perception, needs != null && needs.needsRest(), woodwork, backpack);
         }, 2L, 2L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) perception = Perception.scan(vitia);
@@ -44,7 +49,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("walking") || state.equals("avoiding danger"));
+                needs.tick(state.equals("walking") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne();
                     if (nutrition > 0) needs.eat(nutrition);
@@ -52,7 +57,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 collectGifts();
             }
         }, 20L, 20L);
-        getLogger().info("Vitia 0.5.0 — Backpack");
+        getLogger().info("Vitia 0.6.0 — Woodwork");
     }
 
     @Override
@@ -73,6 +78,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         perception = null;
         needs = null;
         droppedGifts.clear();
+        woodwork.clear();
     }
 
     @Override
@@ -81,6 +87,33 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("markwood") || action.equals("clearwood") || action.equals("wood")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to manage woodwork.");
+                return true;
+            }
+            if (action.equals("wood")) {
+                sender.sendMessage("Approved logs: " + woodwork.count() + "/16");
+                return true;
+            }
+            if (action.equals("clearwood")) {
+                woodwork.clear();
+                sender.sendMessage("All woodwork permissions cleared.");
+                return true;
+            }
+            if (!(sender instanceof Player player) || !isActive()
+                    || !player.getWorld().equals(vitia.getWorld())) {
+                sender.sendMessage("Spawn Vitia and stand in his world first.");
+                return true;
+            }
+            Block block = player.getTargetBlockExact(5, FluidCollisionMode.NEVER);
+            if (block == null || !woodwork.mark(block, wander)) {
+                sender.sendMessage("Aim at an unstripped log within Vitia's home radius and height. Limit: 16.");
+                return true;
+            }
+            sender.sendMessage("Vitia: Log approved for harvesting. Total: " + woodwork.count());
+            return true;
+        }
         if (action.equals("inventory") || action.equals("take")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to manage Vitia's inventory.");
@@ -138,6 +171,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             wander.setPaused(action.equals("pause"));
+            woodwork.interrupt();
             sender.sendMessage("Vitia: " + (action.equals("pause") ? "I will stay here." : "I will explore."));
             return true;
         }
@@ -172,6 +206,16 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         perception = Perception.scan(vitia);
         sender.sendMessage("Vitia: Hello! I have arrived.");
         return true;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onLogBreak(BlockBreakEvent event) {
+        woodwork.forget(event.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onLogPlace(BlockPlaceEvent event) {
+        woodwork.forget(event.getBlockPlaced());
     }
 
     private boolean canGive(Player player) {
