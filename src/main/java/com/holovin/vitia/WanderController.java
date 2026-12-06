@@ -1412,6 +1412,9 @@ final class WanderController {
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
 
     private Woodwork activeWoodwork;
+    boolean scaffoldPlacement(Mannequin body,Backpack bag,Block target,Material material){return activeWoodwork!=null&&activeWoodwork.requestPlacement(body,this,bag,target,material);}
+    boolean scaffoldBlock(Location p){return activeWoodwork!=null&&activeWoodwork.ownsSupport(p);}
+    void scaffoldPlacementDone(Block block,Material material){if(repair!=null)repair.scaffoldPlaced(block,material);}
     private boolean treeApproach;
     boolean approachTree(Mannequin body,Location target){
         treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}

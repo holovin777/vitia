@@ -81,6 +81,10 @@ final class RepairBrain {
         if(job!=null&&job.point().equals(p))job=null;
     }
     void interrupt(){job=null;nextProbe=0;}
+    void scaffoldPlaced(Block block,Material material){
+        Point p=Point.of(block);Material original=pending.get(p);
+        if(original==material||original==Material.GRASS_BLOCK&&material==Material.DIRT){pending.remove(p);retry.remove(p);dirty=true;repaired++;job=null;state="repaired using temporary stairs";}
+    }
     private static boolean loaded(World w,Point p){
         return w.getUID().equals(p.world())&&p.y()>w.getMinHeight()&&p.y()+1<w.getMaxHeight()&&
                 w.isChunkLoaded(p.x()>>4,p.z()>>4);
@@ -92,14 +96,18 @@ final class RepairBrain {
         if(original==Material.GRASS_BLOCK&&bag.count(Material.DIRT)>0)return Material.DIRT;
         return null;
     }
-    private static boolean supportedPlacement(Block b,Material m){
+    private static boolean supportedPlacement(Block b,Material m,WanderController nav){
         World w=b.getWorld();int x=b.getX(),y=b.getY(),z=b.getZ();
         if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||
                 !w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
         // Repair from solid foundations, never create floating or falling blocks.
         Block bottom=w.getBlockAt(x,y-1,z);
-        return bottom.getType().isOccluding()&&!bottom.getType().hasGravity()
-                &&bottom.getType()!=Material.MAGMA_BLOCK;
+        if(bottom.getType().isOccluding()&&!bottom.getType().hasGravity()&&bottom.getType()!=Material.MAGMA_BLOCK&&!nav.scaffoldBlock(bottom.getLocation()))return true;
+        // Recorded wooden roof/wall blocks may attach sideways to permanent wood.
+        if(!m.name().endsWith("_PLANKS"))return false;
+        for(int[] d:SIDES){Block side=b.getRelative(d[0],0,d[1]);
+            if(w.isChunkLoaded(side.getX()>>4,side.getZ()>>4)&&side.getType().name().endsWith("_PLANKS")&&!nav.scaffoldBlock(side.getLocation()))return true;}
+        return false;
     }
     private static boolean visible(Location eye,Block b){
         World w=b.getWorld();
@@ -135,7 +143,7 @@ final class RepairBrain {
                 if(p.at(w).distanceSquared(here)>32*32||retry.getOrDefault(p,0L)>now)continue;
                 Material mat=supply(entry.getValue(),bag);
                 if(mat==null){needMaterial=true;continue;}
-                if(!supportedPlacement(block,mat))continue;
+                if(!supportedPlacement(block,mat,nav))continue;
                 options.add(new Job(p,entry.getValue(),null,p.at(w).distanceSquared(here)));
             }
             // Bottom-up first, then nearest within that layer. Limit geometry work.
@@ -151,6 +159,7 @@ final class RepairBrain {
                     best=stand;score=distance;
                 }
                 if(best!=null){job=new Job(p,option.original(),best,option.distance());break;}
+                if(nav.scaffoldPlacement(body,bag,block,supply(option.original(),bag))){state="building temporary access to recorded damage";return true;}
                 defer(p,now);
             }
             if(job==null){state=pending.isEmpty()?"no recorded damage":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
@@ -158,11 +167,12 @@ final class RepairBrain {
         Point p=job.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
         Material mat=supply(job.original(),bag);
         if(!missing(block)){forget(block);return false;}
-        if(mat==null||!supportedPlacement(block,mat)||!nav.repairStandSafe(job.stand(),block)){
+        if(mat==null||!supportedPlacement(block,mat,nav)||!nav.repairStandSafe(job.stand(),block)){
             defer(p,now);state="repair site or supplies changed";return false;
         }
         if(here.distanceSquared(job.stand())>.12){
             if(nav.approach(body,job.stand())){state="walking to damage";nav.setWorkState("walking to repair site");return true;}
+            if(nav.scaffoldPlacement(body,bag,block,mat)){job=null;state="temporary access to damage";return true;}
             defer(p,now);state="repair route unreachable";return false;
         }
         if(now<nextPlacement){nav.setWorkState("building terrain repair");return true;}

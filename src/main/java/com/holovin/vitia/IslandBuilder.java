@@ -447,6 +447,11 @@ final class IslandBuilder {
             List<Block> targets=roof.isEmpty()?walls:roof;
             targets.sort(java.util.Comparator.comparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
             for(Block b:targets)if(annexPlace(body,nav,bag,b,false,!roof.isEmpty()))return true;
+            // Use recoverable access stairs only after ordinary access failed.
+            for(Block b:targets){
+                Material m=null;for(Material p:PLANKS)if(bag.count(p)>0){m=p;break;}
+                if(m!=null&&nav.scaffoldPlacement(body,bag,b,m)){expansionState="temporary stairs for annex construction";return true;}
+            }
             expansionState="no reachable annex work cell";nextExpansion=now+3000;return false;
         }
         annexBlocks=countAnnex();

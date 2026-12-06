@@ -137,7 +137,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.27 — Whole Tree Harvesting");
+        getLogger().info("Vitia 1.2.28 — Reusable Construction Scaffolds");
     }
 
     @Override
@@ -640,7 +640,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     public void onCreeperExplosion(org.bukkit.event.entity.EntityExplodeEvent event){
         if(repair==null||savedLife==null||!(event.getEntity() instanceof org.bukkit.entity.Creeper))return;
         Location home=savedLife.site()!=null?savedLife.site().resolve(getServer()):savedLife.home().resolve(getServer());
-        repair.capture(event.blockList(),home);
+        repair.capture(event.blockList().stream().filter(b->!woodwork.ownsSupport(b.getLocation())).toList(),home);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

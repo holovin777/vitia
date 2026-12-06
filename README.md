@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.28 — Reusable Construction Scaffolds
+
+Share the persistent temporary staircase engine with annex construction and recorded explosion repair. If ordinary reachable positions fail, reserve one real permanent block, plan recoverable stairs outside protected footprints, climb legal steps and place the requested block only when visible, unoccupied and attached to permanent solid structure. Recover temporary supports afterward, never the permanent block. Recorded plank roof/wall repairs may attach sideways to permanent wood; temporary supports are excluded from blast-repair capture and cannot count as permanent repair foundations. Pending construction targets and material survive restart in woodwork.yml; /vitia wood includes construction placements and current project. One scaffold at a time; limits and ordinary safety checks remain. No arbitrary tall house designs or guaranteed access to every roof; terrain, supplies and protected footprints can still block a scaffold. Build and live verification required.
+
 ## v1.2.27 — Whole Tree Harvesting
 
 One selected natural-looking tree becomes a durable connected same-species log job, including diagonal branches, up to 384 logs within a bounded local envelope. Work no longer discards the remaining tree when building materials become available; finishing the active tree gets higher utility priority, while food, hostile threats and health can interrupt. When ordinary standing positions fail, plan a temporary reversible full-block staircase (up to 16 rises), consuming real dirt, cobble or planks, clearing nonpersistent leaves along the route, and walking up legal one-block steps. Recover the recorded supports from top to bottom after harvesting or cancellation, with actual tool wear and drops. Do not remove unrelated blocks or supports occupied by living entities. Journal woodwork.yml preserves pending logs, stair plan and exact placed block coordinates across restarts; world and inventory writes are not jointly crash-atomic. Natural-looking player-built logs cannot always be distinguished from trees; unloaded, overlapping, unusually tall or obstructed trees can require retries or another approach. Full backpack or missing tools may delay cleanup. /vitia wood reports remaining logs and temporary blocks; /vitia clearwood cancels logs but preserves cleanup. No forced tree collapse or teleporting to remote positions. Build and live verification required.
@@ -231,7 +235,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.27.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.28.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
