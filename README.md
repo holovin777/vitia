@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.12 — Harvest Focus
+
+At hunger <=12 and low food reserve, probe the garden before speculative food search or an existing ordinary goal commitment. Unavailable or cooling-down farm work still falls through to other survival jobs. Successful harvesting does not force a 30-call cooldown while reserves are low, and bread crafting does not force a separate pause. Harvest work positions can be up to two horizontal Manhattan blocks away (actual three-block ray reach and valid dry footing still apply). Existing crops in the reserved doorway direction can be harvested, but new planting there stays excluded. No expansion of the existing seven-block garden scan radius or free food. /vitia farm reports ripe crops seen in the last scan, session harvest count and selected crop coordinates; /vitia nav prints decision/focus. Survey cancellation now labels a selected task rather than implying a resource was acquired. Wild-food and real-fish work positions respect temporary failed-navigation memory. Compile and runtime verification required. A screenshot cannot establish crop age, route reachability or the exact cause of the observed wandering.
+
 ## v1.2.11 — Terrain Restoration
 
 Records supported plain terrain and plank blocks in uncancelled creeper explosions within 24 blocks horizontally and 12 vertically of the saved shelter (or arrival before a shelter exists), up to 256 entries in repair.yml. Existing old craters are not retrospectively reconstructed. REPAIR is a lower-priority utility goal available at food >=14 and health >=12; food acquisition and danger take precedence. Vitia looks for accessible recorded damage in loaded chunks, works from a dry position with an independent exit, checks visibility, a solid non-falling foundation and entity collision, consumes one actual matching backpack block and places it in the recorded missing location. Dirt can replace grass blocks; normal grass spread may restore the surface later. Only air and water in recorded damaged locations are replaced. Player edits invalidate corresponding records. No free materials, special block inventories, crops, doors, floating roofs, dedicated material harvesting or whole-world rollback. Existing shelter construction can still handle its own structural repairs separately. Queue persists across deaths and periodic/shutdown saves; inventory and world writes are not jointly crash-atomic. /vitia repair reports the queue and work state. Unsupported or inaccessible damage can remain unrepaired. Direct edits near home cannot establish terrain ownership. Build and live verification required.
@@ -167,7 +171,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.11.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.12.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

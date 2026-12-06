@@ -50,7 +50,7 @@ final class LifePlanner {
         ArrayList<Candidate> list=new ArrayList<>(10);
         if(shortage){
             // Food is the primary objective even when the hunger bar is full.
-            if(site)add(list,Goal.FARM,urgent?165:145);
+            if(site)add(list,Goal.FARM,urgent?200:145);
             add(list,Goal.FOOD,urgent?175:140);
             add(list,Goal.HUNT,urgent?155:130);
             add(list,Goal.MEMORY,urgent?150:120);

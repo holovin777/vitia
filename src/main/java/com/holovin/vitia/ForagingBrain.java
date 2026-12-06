@@ -128,7 +128,7 @@ final class ForagingBrain {
             Location best=null;double score=Double.POSITIVE_INFINITY;
             for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=2;h++){
                 Location q=new Location(here.getWorld(),p.getBlockX()+dx+.5,p.getBlockY()+h,p.getBlockZ()+dz+.5);
-                if(q.distanceSquared(p)>5||!nav.canStand(q))continue;
+                if(q.distanceSquared(p)>5||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
                 double d=here.distanceSquared(q);if(d<score){score=d;best=q;}
             }
             if(best!=null&&nav.approach(body,best)){state="walking to real fish";nav.setWorkState(state);return true;}
@@ -193,7 +193,7 @@ final class ForagingBrain {
                 if(lower>best+12) continue;
                 for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}) for(int h=-1;h<=1;h++) {
                     Location next=new Location(w,x+d[0]+.5,y+h,z+d[1]+.5);
-                    if(!wander.canStand(next) || !visible(next.clone().add(0,1.62,0),candidate,m)) continue;
+                    if(!wander.canStand(next) || wander.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),candidate,m)) continue;
                     if(m==Material.MELON&&next.getBlockY()>y)continue;
                     double score=here.distanceSquared(next)+(m==Material.WATER?16:0);
                     if(score>=best) continue;

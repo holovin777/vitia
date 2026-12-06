@@ -531,6 +531,9 @@ final class WanderController {
                 ||clock>=commitUntil||ranked.stream().noneMatch(c->c.goal()==committedGoal)))dropFocus();
         var ordered=new ArrayList<>(ranked);
         if(committedGoal!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==committedGoal?0:1));
+        // When critically hungry, probe the real garden before a speculative
+        // food-search commitment. A failed farm probe leaves other goals eligible.
+        if(urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
         var tried=java.util.EnumSet.noneOf(LifePlanner.Goal.class);
         for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
@@ -553,7 +556,7 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
-                cancelSurvey("resource task found");explorationRoute.clear();
+                cancelSurvey("task selected: "+goal.name()+" (not necessarily completed)");explorationRoute.clear();
                 if(committedGoal!=goal){
                     committedGoal=goal;commitUntil=clock+100;
                     committedUrgent=urgent;committedShortage=foodNeeded;
