@@ -131,7 +131,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.4 — Survival First");
+        getLogger().info("Vitia 1.2.5 — Mixed Terrain Recovery");
     }
 
     @Override
@@ -487,6 +487,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     ? "Vitia is still observing." : perception.describe());
             return true;
         }
+        if (action.equals("nav")) {
+            if(!sender.hasPermission("vitia.manage"))return true;
+            if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
+            sender.sendMessage(wander.rescueDescription(vitia.getLocation()));
+            sender.sendMessage(needs.describe()+" | Food reserve: "+backpack.foodReserve()+"/"+SurvivalNeeds.FOOD_RESERVE);
+            return true;
+        }
         if (action.equals("debug")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
@@ -499,6 +506,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(gear.defenseDescription());
             sender.sendMessage("Rod: "+backpack.has(Material.FISHING_ROD)+" | String: "+backpack.count(Material.STRING));
             sender.sendMessage(memory.describe(vitia.getLocation()));
+            sender.sendMessage(wander.rescueDescription(vitia.getLocation()));
             return true;
         }
         if (action.equals("status")) {

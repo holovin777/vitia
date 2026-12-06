@@ -143,6 +143,17 @@ final class WanderController {
     private boolean climbing;
     private int waterRecoveries,shoreExits;
     private String waterState="dry";
+    private final ArrayDeque<Cell> rescueRoute=new ArrayDeque<>();
+    private long nextRescue;
+    private int rescueAttempts,rescueSuccesses,rescueFailures,mixedTransitions;
+    private String rescueState="not needed";
+    String rescueDescription(Location p){
+        return "Position: "+p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ()
+                +" | State: "+state()+" | Rescue: "+rescueState
+                +" | Route left: "+rescueRoute.size()+" | Attempts: "+rescueAttempts
+                +" | Exits: "+rescueSuccesses+" | Failures: "+rescueFailures
+                +" | Water/vine transitions: "+mixedTransitions;
+    }
     private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<Cell,Long> blockedGoals=new java.util.LinkedHashMap<>();
     private final java.util.ArrayDeque<Cell> routeHistory=new java.util.ArrayDeque<>();
@@ -150,7 +161,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Escape steps: "+escapeSteps+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Escape steps: "+escapeSteps+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState+" | Rescue: "+rescueState+" | Mixed exits: "+rescueSuccesses;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -184,7 +195,7 @@ final class WanderController {
     void setPaused(boolean paused) {
         this.paused = paused;
         dropFocus();clearRoute();
-        crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();
+        crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -200,18 +211,23 @@ final class WanderController {
         homeDoor=island==null?null:island.doorway();
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
-        boolean wetBody=touchesWater(current);
+        // A vine immediately above water is a grip, not a submerged body.
+        // Test the actual centered grip before applying water recovery.
+        Location grid=Cell.of(current).at(current.getWorld());
+        boolean gripAtGrid=canClimb(grid)&&!canStand(grid);
+        boolean wetBody=touchesWater(current)&&!(gripAtGrid&&current.distanceSquared(grid)<.16);
         swimming=canSwim(current)||wetBody;
         if(!swimming)waterState="dry";
         closeHomeDoor(entity);
         closeGardenGate(entity);
-        if(wetBody&&!canSwim(current)){
-            crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();clearRoute();
+        if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
+            crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();clearRoute();
             if(recoverSurface(entity)){
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);
                 return;
             }
             entity.setGravity(true);
+            rescueState="no safe surface in current column";
             waterState="wet; no clear local surface";
             state="seeking water surface";
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);
@@ -229,7 +245,7 @@ final class WanderController {
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
             dropFocus();decision="danger interrupts current goal";
-            crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();
+            crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
@@ -260,10 +276,10 @@ final class WanderController {
                 return;
             }
         }
-        if(swimming&&needs.food()<=12&&!backpack.has(Material.FISHING_ROD)){
-            long before=backpack.revision();
-            if(foraging.surfaceFish(entity,this,backpack)){
-                planner.observe(LifePlanner.Goal.FOOD,true,backpack.revision()-before);return;
+        // A verified rescue route is more important than food hunting in water.
+        if(!rescueRoute.isEmpty()){
+            if(followRescue(entity)){
+                planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
             }
         }
         // Finish a committed shore crossing before restarting ordinary jobs.
@@ -273,27 +289,44 @@ final class WanderController {
                 return;
             }
         }
-        // If another task was interrupted in the water, get back to land first.
-        if(swimming){
-            if(leaveWater(entity)){
-                crossing.clear();clearRoute();
-                planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
-            }
-            if(clock>=nextCrossing){
-                findCrossing(current,true);
-                nextCrossing=clock+40;
-                if(followCrossing(entity)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
-            }
-            waterState="searching for shore";
-            state="afloat; searching for reachable shore";
-            planner.observe(LifePlanner.Goal.EXPLORE,true,0);
-            return;
-        }
         if(!climbRoute.isEmpty()){
             if(followClimb(entity)){
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
             }
         }
+        // Search water and attached vines together, before ordinary jobs.
+        // Do not repeatedly abandon a feasible exit to hunt a passing fish.
+        if(swimming||climbing){
+            if(clock>=nextRescue){
+                nextRescue=clock+30;
+                rescueAttempts++;
+                if(findMixedExit(current)&&followRescue(entity)){
+                    planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+                }
+                rescueFailures++;
+                // Keep the longer shore search as a second option, at its old
+                // bounded frequency, when the mixed local search cannot exit.
+                if(swimming&&clock>=nextCrossing){
+                    nextCrossing=clock+60;
+                    if(findCrossing(current,true)&&followCrossing(entity)){
+                        rescueState="following longer shore route";
+                        planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+                    }
+                }
+                rescueState="no verified exit; retrying";
+            }
+            // Only fish while waiting for the next search, never while a
+            // verified escape route exists. Search resumes after 30 calls.
+            if(swimming&&needs.food()<=12&&!backpack.has(Material.FISHING_ROD)){
+                long before=backpack.revision();
+                if(foraging.surfaceFish(entity,this,backpack)){
+                    planner.observe(LifePlanner.Goal.FOOD,true,backpack.revision()-before);return;
+                }
+            }
+            state=swimming?"afloat; searching for reachable shore":"clinging to vines; searching for landing";
+            planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+        }
+        rescueState="on dry land";
         if(island!=null)island.refresh();
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
@@ -1061,6 +1094,60 @@ final class WanderController {
 
     // Search only connected surface-water cells for a reachable exit. The search
     // is bounded in work and loaded territory, not by an island ownership radius.
+    // One bounded search graph includes dry land, water and attached grips.
+    // The destination is actual stable land, not another suspended dead end.
+    private boolean findMixedExit(Location here){
+        World w=here.getWorld();Cell start=Cell.of(here);
+        if(!centered(here,start)||!(canSwim(here)||canClimb(here)))return false;
+        rescueRoute.clear();
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(start,null,0,0));seen.add(start);
+        int scanned=0;
+        while(!pending.isEmpty()&&scanned++<256){
+            Node n=pending.removeFirst();
+            if(n.cost()>0&&canStand(n.cell().at(w))){
+                rescueRoute.addAll(unwind(n));
+                crossing.clear();climbRoute.clear();explorationRoute.clear();clearRoute();
+                rescueState="verified mixed terrain exit";
+                return !rescueRoute.isEmpty();
+            }
+            if(n.cost()>=32)continue;
+            List<Cell> adjacent=shoreNeighbors(w,n.cell());
+            for(int dy:new int[]{1,-1}){
+                Cell q=new Cell(n.cell().x(),n.cell().y()+dy,n.cell().z());
+                if(legal(w,n.cell(),q))adjacent.add(q);
+            }
+            // BFS chooses the nearest valid dry exit. Within the same depth
+            // prefer land, then a grip, then water.
+            adjacent.sort(Comparator.comparingInt(c->canStand(c.at(w))?0:canClimb(c.at(w))?1:2));
+            for(Cell to:adjacent){
+                if(Math.abs(to.x()-start.x())>16||Math.abs(to.z()-start.z())>16
+                        ||Math.abs(to.y()-start.y())>24||!seen.add(to))continue;
+                if(canTravel(to.at(w)))pending.addLast(new Node(to,n,n.cost()+1,0));
+            }
+        }
+        return false;
+    }
+
+    private boolean followRescue(Mannequin body){
+        if(rescueRoute.isEmpty())return false;
+        Location here=body.getLocation();Cell from=Cell.of(here),to=rescueRoute.peekFirst();
+        if(!centered(here,from)){
+            if(center(body,from))return true;
+            rescueRoute.clear();rescueState="off grid during rescue";nextRescue=clock+10;return false;
+        }
+        if(!move(body,from,to,"escaping water or cliff")){
+            rescueRoute.clear();rescueState="exit changed or blocked";nextRescue=clock+10;return false;
+        }
+        rescueRoute.removeFirst();
+        if(rescueRoute.isEmpty()&&canStand(body.getLocation())){
+            rescueSuccesses++;rescueState="reached safe land";state="reached shore";
+            nextRescue=clock;nextCrossing=clock+900;
+        }else rescueState="following verified exit";
+        return true;
+    }
+
     private boolean findCrossing(Location here,boolean rescue){
         World world=here.getWorld();
         Cell start=Cell.of(here);
@@ -1297,14 +1384,14 @@ final class WanderController {
 
     private List<Cell> neighbors(World w, Cell from) {
         List<Cell> result=new ArrayList<>(8);
-        if(canClimb(from.at(w)))for(int dy:new int[]{1,-1}){
+        if(canClimb(from.at(w))||canSwim(from.at(w)))for(int dy:new int[]{1,-1}){
             Cell to=new Cell(from.x(),from.y()+dy,from.z());
             if(legal(w,from,to))result.add(to);
         }
         for (int[] d:DIRECTIONS) {
             for (int dy:HEIGHTS) {
                 Cell to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
-                if (legal(w,from,to)) { result.add(to); if(!canClimb(from.at(w))&&!canClimb(to.at(w)))break; }
+                if (legal(w,from,to)) { result.add(to); if(!canClimb(from.at(w))&&!canClimb(to.at(w))&&!canSwim(from.at(w))&&!canSwim(to.at(w)))break; }
             }
         }
         return result;
@@ -1340,10 +1427,17 @@ final class WanderController {
         int horizontal=Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z());
         int dy=to.y()-from.y();
         if(horizontal==0){
-            return Math.abs(dy)==1&&canClimb(from.at(w))&&canClimb(to.at(w));
+            if(Math.abs(dy)!=1)return false;
+            Location a=from.at(w),b=to.at(w);
+            // Only adjacent vertical moves on verified attached vines/ladder,
+            // or gripping a vine immediately above the water surface.
+            return (canClimb(a)&&canClimb(b))
+                    ||(dy==1&&canSwim(a)&&canClimb(b))
+                    ||(dy==-1&&canClimb(a)&&canSwim(b));
         }
         if(horizontal!=1||Math.abs(dy)>1||!canTravel(to.at(w)))return false;
-        if((canClimb(from.at(w))||canClimb(to.at(w)))&&(canSwim(from.at(w))||canSwim(to.at(w))))return false;
+        // Wet-to-grip and grip-to-wet are legal when the existing headroom
+        // checks below pass. Both endpoints still require validated cells.
         boolean wetFrom=canSwim(from.at(w)),wetTo=canSwim(to.at(w));
         if(wetFrom||wetTo){
             if(wetFrom&&wetTo)return from.y()==to.y();
@@ -1398,7 +1492,7 @@ final class WanderController {
                 &&centered(here,from)&&canStand(here)&&canStand(next)
                 &&!isHomeDoorCell(here)&&!isHomeDoorCell(next)
                 &&!managedGardenGate(here.getBlock())&&!managedGardenGate(next.getBlock())
-                &&!action.equals("building path")&&!action.equals("crossing water")&&!action.equals("climbing route");
+                &&!action.equals("building path")&&!action.equals("crossing water")&&!action.equals("climbing route")&&!action.equals("escaping water or cliff");
         if(smooth){
             int ticks=action.equals("running from danger")?4:6;
             motion=new Motion(from,to,here.clone(),next.clone(),action,ticks,0);
@@ -1437,7 +1531,7 @@ final class WanderController {
     }
 
     private void abortMotion(Mannequin body,Motion m,boolean correct){
-        motion=null;clearRoute();explorationRoute.clear();climbRoute.clear();crossing.clear();dropFocus();
+        motion=null;clearRoute();explorationRoute.clear();climbRoute.clear();crossing.clear();rescueRoute.clear();dropFocus();
         if(correct&&body.getWorld().equals(m.start().getWorld())&&canStand(m.start()))body.teleport(m.start());
         state="movement interrupted";moveCooldown=1;
     }
@@ -1449,6 +1543,7 @@ final class WanderController {
         boolean vertical=from.x()==to.x()&&from.z()==to.z();
         travelEffort+=action.equals("running from danger")?.007:wet||grip||vertical?.006:.0035;
         swimming=wet;climbing=grip;entity.setGravity(!wet&&!grip);
+        if((wasWet&&grip)||(wasGrip&&wet))mixedTransitions++;
         if(grip||vertical)climbSteps++;
         if(wasGrip&&!grip&&canStand(next))climbExits++;
         if(wet){waterSteps++;waterState="swimming";}
