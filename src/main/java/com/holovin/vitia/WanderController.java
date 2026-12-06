@@ -36,7 +36,7 @@ final class WanderController {
         this.paused = paused;
     }
 
-    void tick(Mannequin entity, Perception perception) {
+    void tick(Mannequin entity, Perception perception, boolean hungry) {
         if (paused) return;
         Location current = entity.getLocation();
         if (!home.getWorld().equals(current.getWorld())) {
@@ -48,6 +48,11 @@ final class WanderController {
                 && current.distanceSquared(threat) < 25.0) {
             evade(entity, current, threat);
             stepsRemaining = 0;
+            return;
+        }
+        if (hungry) {
+            stepsRemaining = 0;
+            state = "hungry: resting";
             return;
         }
         if (restTicks > 0) {

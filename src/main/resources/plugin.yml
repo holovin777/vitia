@@ -1,12 +1,12 @@
 name: Vitia
-version: '0.3.0'
+version: '0.4.0'
 main: com.holovin.vitia.VitiaPlugin
 api-version: '26.1.2'
 description: Autonomous Minecraft companion by VitiaCraft
 commands:
   vitia:
     description: Manage Vitia
-    usage: /vitia <spawn|status|remove|pause|resume|look>
+    usage: /vitia <spawn|status|remove|pause|resume|look|needs>
 permissions:
   vitia.manage:
     description: Manage Vitia
