@@ -15,7 +15,7 @@ import java.util.logging.Logger;
 
 /** Utility AI: explicit needs, small learned preferences, and durable activity statistics. */
 final class LifePlanner {
-    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE, SUPPLY, REPAIR, LANDSCAPE, WORKSHOP, STORAGE, MINE, PEN, EXPAND, HERD }
+    enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE, SUPPLY, REPAIR, LANDSCAPE, WORKSHOP, STORAGE, MINE, PEN, EXPAND, HERD, ESTATE }
     record Candidate(Goal goal,double score) {}
     private static final long LIMIT=1_000_000_000_000L;
     private static final class Experience {
@@ -41,7 +41,7 @@ final class LifePlanner {
     void deferRest(){restRetry=100;}
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
-                         boolean queuedWood,boolean finishingTree,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority){
+                         boolean queuedWood,boolean finishingTree,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority,int estatePriority){
         if(restRetry>0)restRetry--;
         boolean night=time>=13000 && time<23000;
         phase=night?"night":"day";
@@ -78,6 +78,7 @@ final class LifePlanner {
         if(expansion&&!shortage&&!night&&food>=14&&health>=14)add(list,Goal.EXPAND,84);
         if(pen&&!shortage&&!night)add(list,Goal.PEN,74);
         if(herdPriority>0&&!shortage&&food>13&&health>=12)add(list,Goal.HERD,herdPriority);
+        if(estatePriority>0&&!night&&!shortage)add(list,Goal.ESTATE,estatePriority);
         if(repairPending&&food>=14&&health>=12)add(list,Goal.REPAIR,85);
         if(settled&&site&&food>8&&health>=10&&workshopPending)add(list,Goal.WORKSHOP,urgent?75:shortage?105:126);
         if(settled&&site&&!night&&food>=14&&health>=12)add(list,Goal.LANDSCAPE,shortage?25:76);
@@ -133,7 +134,7 @@ final class LifePlanner {
             for(Goal g:Goal.values()){
                 String key="goals."+g.name();
                 Experience e=experience.get(g);
-                if((g==Goal.SUPPLY||g==Goal.REPAIR||g==Goal.LANDSCAPE||g==Goal.WORKSHOP||g==Goal.STORAGE||g==Goal.MINE||g==Goal.PEN||g==Goal.EXPAND||g==Goal.HERD)&&!yaml.contains(key))continue; // migrate v1.0.x experience
+                if((g==Goal.SUPPLY||g==Goal.REPAIR||g==Goal.LANDSCAPE||g==Goal.WORKSHOP||g==Goal.STORAGE||g==Goal.MINE||g==Goal.PEN||g==Goal.EXPAND||g==Goal.HERD||g==Goal.ESTATE)&&!yaml.contains(key))continue; // migrate v1.0.x experience
                 e.probes=number(yaml,key+".probes");
                 e.activeTicks=number(yaml,key+".activeTicks");
                 e.changes=number(yaml,key+".changes");

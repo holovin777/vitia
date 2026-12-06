@@ -204,6 +204,9 @@ final class WanderController {
     void releasePenGate(){heldPenGate=null;holdPenGateUntil=0;}
     void attachMine(MineBrain brain){mine=brain;}
     void attachPen(PenBrain brain){pen=brain;}
+    private EstateBrain estate;
+    void attachEstate(EstateBrain brain){estate=brain;storage.attachEstate(brain);}
+    boolean estateReserved(Location p){return estate!=null&&estate.reserved(p,shelterSite);}
     void penTerrainChanged(){clearRoute();explorationRoute.clear();}
     int prepareAnnexTerrain(Mannequin body,Backpack bag,Location site){return pen==null?-1:pen.prepareAnnex(body,this,bag,site);}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
@@ -608,7 +611,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0);
+                woodwork.count()>0,woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -638,6 +641,7 @@ final class WanderController {
                 case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
                 case HERD -> settled&&herd!=null&&pen!=null&&herd.tick(entity,this,pen,shelter,backpack,needs);
                 case PEN -> settled&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter);
+                case ESTATE -> settled&&estate!=null&&estate.tick(entity,this,backpack,island,woodwork,needs);
                 case EXPAND -> settled&&island.expand(entity,this,backpack,woodwork);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
@@ -1408,7 +1412,7 @@ final class WanderController {
         trailOrigin=null;trailDestination=null;trailBlock=null;trailExcluded=null;trailKind=null;trailTool=null;trailProgress=0;trapTrail=false;
     }
 
-    boolean annexReserved(Location p){return workshopIsland!=null&&workshopIsland.annexReserved(p);}
+    boolean annexReserved(Location p){return estateReserved(p)||workshopIsland!=null&&workshopIsland.annexReserved(p);}
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
 
     private Woodwork activeWoodwork;
@@ -1828,7 +1832,7 @@ final class WanderController {
         if(goal!=LifePlanner.Goal.HERD&&herd!=null)herd.suspend(this);
         if(goal!=LifePlanner.Goal.RENEW)renewal.interrupt();
         if(goal!=LifePlanner.Goal.MEMORY)memory.interrupt();
-        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY && goal!=LifePlanner.Goal.WORKSHOP && goal!=LifePlanner.Goal.MINE && goal!=LifePlanner.Goal.PEN && goal!=LifePlanner.Goal.EXPAND)
+        if(goal!=LifePlanner.Goal.WOOD && goal!=LifePlanner.Goal.BUILD && goal!=LifePlanner.Goal.COOK && goal!=LifePlanner.Goal.SUPPLY && goal!=LifePlanner.Goal.WORKSHOP && goal!=LifePlanner.Goal.MINE && goal!=LifePlanner.Goal.PEN && goal!=LifePlanner.Goal.EXPAND && goal!=LifePlanner.Goal.ESTATE)
             woodwork.interrupt();
     }
 

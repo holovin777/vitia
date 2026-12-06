@@ -35,13 +35,18 @@ final class StorageBrain {
     private record Transfer(Material material,int count,boolean withdraw,int priority){}
     private long nextProbe,nextRetry,nextTransfer;
     private Transfer planned;
+    private Location selected;
+    private EstateBrain estate;
+    void attachEstate(EstateBrain e){estate=e;}
     private int priority,stored,taken;
     private String state="waiting for home";
     private static Location position(Location home){return home.clone().add(1,0,1);}
     private static Chest chest(Location home){
         if(home==null)return null;
-        Location p=position(home);
-        if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return null;
+        return chestAt(position(home));
+    }
+    private static Chest chestAt(Location p){
+        if(p==null||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return null;
         Block block=p.getBlock();
         if(block.getType()!=Material.CHEST||
                 !(block.getBlockData() instanceof org.bukkit.block.data.type.Chest data)||
@@ -51,6 +56,8 @@ final class StorageBrain {
     private static boolean owned(Chest c){
         return c!=null&&c.getPersistentDataContainer().has(OWNER,PersistentDataType.BYTE);
     }
+    static boolean registered(Location p){return owned(chestAt(p));}
+    static int used(Location p){Chest c=chestAt(p);if(!owned(c))return 0;int n=0;for(ItemStack s:c.getBlockInventory().getStorageContents())if(!empty(s))n++;return n;}
     static void markNew(Block block){
         if(block.getState() instanceof Chest c){
             c.getPersistentDataContainer().set(OWNER,PersistentDataType.BYTE,(byte)1);
@@ -122,6 +129,7 @@ final class StorageBrain {
         Location p=position(home);
         if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)){planned=null;return priority=0;}
         if(c==null&&!p.getBlock().getType().isAir()){state="storage slot obstructed";planned=null;return priority=0;}
+        selected=position(home);
         planned=choose(bag,owned(c)?c.getBlockInventory():null,food,needSeeds);
         if(c==null){
             if(!bag.has(Material.CHEST)&&IslandBuilder.plankCount(bag)<8){
@@ -132,6 +140,11 @@ final class StorageBrain {
             return priority=food>14?110:0;
         }
         if(!owned(c)){state="registering empty home chest";return priority=food>14?100:0;}
+        if(estate!=null)for(Location extra:estate.storageSlots(home)){
+            Chest other=chestAt(extra);if(!owned(other))continue;
+            Transfer t=choose(bag,other.getBlockInventory(),food,needSeeds);
+            if(t!=null&&(planned==null||t.priority()>planned.priority()||t.priority()==planned.priority()&&!t.withdraw()&&used(extra)<used(selected))){planned=t;selected=extra;}
+        }
         if(planned==null){state="no useful storage transfer";return priority=0;}
         return priority=planned.priority();
     }
@@ -147,7 +160,9 @@ final class StorageBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,SurvivalNeeds needs,boolean needSeeds){
         Location home=island==null?null:island.site();
         if(home==null||!body.getWorld().equals(home.getWorld())||priority(home,bag,needs.food(),needSeeds)==0)return false;
-        Chest c=chest(home);
+        boolean extra=selected!=null&&!selected.equals(position(home));
+        Chest c=extra?chestAt(selected):chest(home);
+        if(extra&&!owned(c))return fail("warehouse chest unavailable");
         if(c==null&&!bag.has(Material.CHEST)){
             int access=nav.workshopAccess(body,bag);
             if(access!=2)return access==1;
@@ -156,10 +171,11 @@ final class StorageBrain {
             if(left!=0||!bag.craft(recipe,new ItemStack(Material.CHEST)))return fail("chest recipe unavailable");
             state="crafted storage chest";nav.setWorkState(state);nextProbe=0;return true;
         }
-        if(!nav.canStand(home))return fail("home storage work position unavailable");
-        if(body.getLocation().distanceSquared(home)>.12){
-            state="returning to storage";
-            return nav.approach(body,home)?work(nav):fail("storage route unavailable");
+        Location stand=extra?estate.storageStand(home):home;
+        if(stand==null||!nav.canStand(stand))return fail("storage work position unavailable");
+        if(body.getLocation().distanceSquared(stand)>.12){
+            state=extra?"returning to warehouse storage":"returning to home storage";
+            return nav.approach(body,stand)?work(nav):fail("storage route unavailable");
         }
         if(c==null){
             boolean ok=island.installStorage(body,nav,bag);
@@ -211,6 +227,6 @@ final class StorageBrain {
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+
-                " | Deposited/withdrawn: "+stored+"/"+taken;
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Deposited/withdrawn: "+stored+"/"+taken;
     }
 }

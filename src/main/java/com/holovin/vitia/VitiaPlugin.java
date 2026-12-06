@@ -43,6 +43,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private int equipmentClock;
     private long equipmentRevision=-1;
     private PenBrain pen;
+    private EstateBrain estate;
     private final HerdBrain herd=new HerdBrain();
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
@@ -77,6 +78,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         repair = new RepairBrain(getDataFolder().toPath().resolve("repair.yml"), getLogger());
         mine = new MineBrain(getDataFolder().toPath().resolve("mine.yml"), getLogger());
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
+        estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
@@ -137,7 +139,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.28 — Reusable Construction Scaffolds");
+        getLogger().info("Vitia 1.2.29 — Settlement Warehouses");
     }
 
     @Override
@@ -299,6 +301,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachRepair(repair);
         wander.attachMine(mine);
         wander.attachPen(pen);
+        wander.attachEstate(estate);
         wander.attachHerd(herd);
         lastDamage="unknown";
         wander.setPaused(paused);
@@ -401,6 +404,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             sender.sendMessage(island == null ? "Vitia is not loaded." : island.describe() + " | Planks ready: " + IslandBuilder.plankCount(backpack));
+            if(island!=null)sender.sendMessage(estate.describe(island.site()));
             return true;
         }
         if (action.equals("spawnpoint")) {
@@ -514,14 +518,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (action.equals("storage")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
-            sender.sendMessage(wander.storageDescription());return true;
+            sender.sendMessage(wander.storageDescription());sender.sendMessage(estate.describe(island==null?null:island.site()));return true;
         }
         if (action.equals("workshop")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
             sender.sendMessage(wander.workshopDescription());sender.sendMessage(crafting.describe());
             sender.sendMessage(crafting.equipmentDescription(backpack));
-            sender.sendMessage(wander.furnaceDescription());sender.sendMessage(wander.storageDescription());return true;
+            sender.sendMessage(wander.furnaceDescription());sender.sendMessage(wander.storageDescription());sender.sendMessage(estate.describe(island==null?null:island.site()));return true;
         }
         if (action.equals("landscape")) {
             if(!sender.hasPermission("vitia.manage"))return true;
