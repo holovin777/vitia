@@ -77,6 +77,7 @@ final class WanderController {
             stepsRemaining = 0;
             return;
         }
+        if(island!=null)island.refresh();
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
         int reserve=backpack.foodReserve();
@@ -85,7 +86,7 @@ final class WanderController {
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
         var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
-                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime());
+                woodwork.count()>0,backpack.has(org.bukkit.Material.FURNACE),rawFood,current.getWorld().getTime(),settled && island.wantsRenovation(backpack));
         boolean foodNeeded=needs.food()<=16 && reserve<8;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
@@ -97,7 +98,8 @@ final class WanderController {
                 case HUNT -> livestock.tick(entity,this,backpack,needs,settled);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
-                case BUILD -> island!=null && (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding());
+                case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
+                        : (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding()));
                 case WOOD -> woodwork.tick(entity,this,backpack);
                 case RENEW -> renewal.tick(entity,this,backpack,shelter);
                 case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded);

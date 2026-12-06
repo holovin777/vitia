@@ -1,6 +1,7 @@
 package com.holovin.vitia;
 
 import org.bukkit.Location;
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
@@ -34,6 +35,10 @@ final class IslandBuilder {
     private int cooldown;
     private int built;
     private boolean complete;
+    private int inspectionClock, upgradeRetry, glassWork;
+    private int floors, windows;
+    private Location sandTarget;
+    private String renovation = "waiting for shelter";
     private String state = "searching for a home";
 
     IslandBuilder(Location site) { this.site = site == null ? null : site.clone(); }
@@ -43,7 +48,8 @@ final class IslandBuilder {
     String describe() {
         String coordinates = site == null ? "not chosen" :
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
-        return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL;
+        return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
+                + " | Floor: " + floors + "/4 | Windows: " + windows + "/2 | " + renovation;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -138,19 +144,19 @@ final class IslandBuilder {
     }
 
     private boolean gather(Location here, WanderController wander, Backpack bag, Woodwork woodwork) {
-        state = "gathering building materials";
+        if(!complete)state = "gathering building materials";
         for (int i=0; i<LOGS.length; i++) {
             if (bag.count(LOGS[i])>0 && bag.craft(Map.of(LOGS[i],1),new ItemStack(PLANKS[i],4))) {
-                state = "crafted building planks";
-                wander.setWorkState(state);
+                if(!complete)state = "crafted building planks";
+                wander.setWorkState("crafted building planks");
                 return true;
             }
         }
         if (woodwork.count()==0) {
             Block tree=findTree(here,wander,woodwork);
-            if (tree!=null && woodwork.mark(tree,wander)) state = "wood source queued";
-            else state = "no nearby accessible logs; exploring";
-        } else state = "waiting for queued woodwork";
+            if (tree!=null && woodwork.mark(tree,wander)) { if(!complete)state = "wood source queued"; }
+            else if(!complete)state = "no nearby accessible logs; exploring";
+        } else if(!complete)state = "waiting for queued woodwork";
         return false;
     }
 
@@ -166,6 +172,7 @@ final class IslandBuilder {
     }
 
     private static boolean floor(Material m) {
+        if (plank(m)) return true;
         return switch (m.name()) {
             case "GRASS_BLOCK", "DIRT", "COARSE_DIRT", "PODZOL", "SAND", "RED_SAND",
                  "STONE", "ANDESITE", "GRANITE", "DIORITE", "GRAVEL", "MOSS_BLOCK" -> true;
@@ -232,9 +239,165 @@ final class IslandBuilder {
                         if (!block.getType().isAir()) return false;
                     } else if (block.getType().isAir()) {
                         missing.add(block);
-                    } else if (!plank(block.getType())) return false;
+                    } else if (!plank(block.getType()) && !(window(a,b,h) && block.getType()==Material.GLASS)) return false;
                 }
         return true;
+    }
+
+    // Windows are restricted to two known wall cells, preserving the doorway.
+    private static boolean window(int a,int b,int h) {
+        return h==1 && ((a==-1 && b==0) || (a==2 && b==1));
+    }
+
+    /** Inspect loaded shelter periodically, including after a restart. No chunk generation. */
+    void refresh() {
+        if(upgradeRetry>0)upgradeRetry--;
+        if(site==null || inspectionClock++%50!=0)return;
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-2,z-2,x+3,z+3))return;
+        List<Block> missing=new ArrayList<>();
+        boolean wasComplete=complete;
+        if(!inspect(missing)){
+            complete=false;renovation="shelter obstructed; inspect site";
+            return;
+        }
+        built=TOTAL-missing.size();complete=missing.isEmpty();
+        if(wasComplete&&!complete){
+            state="damage detected; repairing shelter";cooldown=0;
+        }else if(complete)state="shelter complete";
+        floors=0;windows=0;
+        for(int a=0;a<2;a++)for(int c=0;c<2;c++)
+            if(plank(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
+        for(int a:new int[]{-1,2})if(w.getBlockAt(x+a,y+1,z+(a==-1?0:1)).getType()==Material.GLASS)windows++;
+        if(complete&&floors==4&&windows==2)renovation="upgrades complete";
+    }
+
+    boolean wantsRenovation(Backpack bag) {
+        return complete && site!=null && upgradeRetry==0 &&
+                (floors<4 || (windows<2 && (bag.count(Material.GLASS)>0 || bag.has(Material.FURNACE))));
+    }
+
+    boolean renovate(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork) {
+        if(!wantsRenovation(bag))return false;
+        Location here=body.getLocation();
+        if(!here.getWorld().equals(site.getWorld()))return false;
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(floors<4 && plankCount(bag)==0){
+            renovation="collecting floor materials";
+            boolean crafted=gather(here,nav,bag,woodwork);
+            if(!crafted)upgradeRetry=15;
+            return crafted;
+        }
+        // Produce glass only after the floor, and only with a real inventory furnace.
+        if(floors==4 && windows<2 && bag.count(Material.GLASS)==0){
+            if(!bag.has(Material.FURNACE))return false;
+            if(plankCount(bag)==0){
+                renovation="collecting glass fuel";
+                boolean crafted=gather(here,nav,bag,woodwork);
+                if(!crafted)upgradeRetry=15;
+                return crafted;
+            }
+            if(bag.count(Material.SAND)==0)return gatherSand(body,nav,bag);
+            Material fuel=null;
+            for(Material p:PLANKS)if(bag.count(p)>0){fuel=p;break;}
+            if(fuel==null)return false;
+            renovation="smelting glass";nav.setWorkState(renovation);
+            if(++glassWork<100)return true;
+            glassWork=0;
+            boolean ok=bag.craft(Map.of(Material.SAND,1,fuel,1),new ItemStack(Material.GLASS,1));
+            renovation=ok?"made glass":"glass storage unavailable";upgradeRetry=ok?0:30;
+            return ok;
+        }
+        if(!loaded(w,x-2,z-2,x+3,z+3)||here.distanceSquared(site)>.12){
+            renovation="returning to renovate";
+            if(nav.approach(body,site)){nav.setWorkState(renovation);return true;}
+            upgradeRetry=30;return false;
+        }
+        if(floors<4){
+            for(int a=0;a<2;a++)for(int c=0;c<2;c++){
+                Block floor=w.getBlockAt(x+a,y-1,z+c);
+                if(plank(floor.getType())||!floor(floor.getType()))continue;
+                for(Material p:PLANKS)if(bag.count(p)>0 && bag.consumePlain(p,1)){
+                    // Swap solid support for solid support, without creating an open hole.
+                    floor.setType(p,false);floors++;
+                    renovation="renovating wooden floor";nav.setWorkState(renovation);
+                    upgradeRetry=10;return true;
+                }
+            }
+        }
+        if(windows<2 && bag.count(Material.GLASS)>0){
+            for(int a:new int[]{-1,2}){
+                Block wall=w.getBlockAt(x+a,y+1,z+(a==-1?0:1));
+                if(!plank(wall.getType()))continue;
+                // Reuse the displaced plank: glass input and recovered wood are one bag transaction.
+                if(bag.craft(Map.of(Material.GLASS,1),new ItemStack(wall.getType(),1))){
+                    wall.setType(Material.GLASS,false);windows++;
+                    renovation="replacing wall with window";nav.setWorkState(renovation);
+                    upgradeRetry=10;return true;
+                }
+            }
+        }
+        upgradeRetry=30;return false;
+    }
+
+    private boolean gatherSand(Mannequin body,WanderController nav,Backpack bag){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(sandTarget==null||!sandAllowed(sandTarget,here)){
+            sandTarget=null;double best=Double.POSITIVE_INFINITY;
+            for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
+                int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+                if(!w.isChunkLoaded(x>>4,z>>4))continue;
+                for(int h=-1;h<=1;h++){
+                    Location candidate=new Location(w,x,here.getBlockY()+h,z);
+                    if(!sandAllowed(candidate,here))continue;
+                    double d=here.distanceSquared(candidate.clone().add(.5,.5,.5));
+                    if(d<best){best=d;sandTarget=candidate;}
+                }
+            }
+        }
+        if(sandTarget==null){
+            renovation="searching for sand";upgradeRetry=40;return false;
+        }
+        Location center=sandTarget.clone().add(.5,.5,.5);
+        var delta=center.toVector().subtract(body.getEyeLocation().toVector());
+        double d=delta.length();
+        boolean reach=false;
+        if(d>.01&&d<=2.65){
+            Location eye=body.getEyeLocation();
+            boolean chunks=true;
+            for(int cx=Math.min(eye.getBlockX(),sandTarget.getBlockX())>>4;cx<=Math.max(eye.getBlockX(),sandTarget.getBlockX())>>4;cx++)
+                for(int cz=Math.min(eye.getBlockZ(),sandTarget.getBlockZ())>>4;cz<=Math.max(eye.getBlockZ(),sandTarget.getBlockZ())>>4;cz++)
+                    if(!w.isChunkLoaded(cx,cz))chunks=false;
+            if(chunks){
+                var hit=w.rayTraceBlocks(eye,delta.normalize(),d,FluidCollisionMode.NEVER,true);
+                reach=hit!=null&&hit.getHitBlock()!=null&&hit.getHitBlock().getLocation().equals(sandTarget);
+            }
+        }
+        if(!reach){
+            renovation="walking to sand";
+            if(nav.approachWood(body,center)){nav.setWorkState(renovation);return true;}
+            sandTarget=null;upgradeRetry=40;return false;
+        }
+        Block block=sandTarget.getBlock();
+        for(var e:body.getNearbyEntities(4,4,4)){
+            Location feet=e.getLocation();
+            if(e instanceof LivingEntity&&feet.getBlockX()==block.getX()&&feet.getBlockZ()==block.getZ()
+                    &&Math.abs(feet.getY()-block.getY()-1)<.25){sandTarget=null;upgradeRetry=30;return false;}
+        }
+        if(bag.add(new ItemStack(Material.SAND,1))){
+            block.setType(Material.AIR,true);sandTarget=null;
+            renovation="collected sand";nav.setWorkState(renovation);return true;
+        }
+        sandTarget=null;upgradeRetry=30;return false;
+    }
+
+    private boolean sandAllowed(Location p,Location here){
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)
+                ||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
+        if(Math.abs(x-site.getBlockX())<=4&&Math.abs(z-site.getBlockZ())<=4)return false;
+        if(x==here.getBlockX()&&z==here.getBlockZ()&&y<=here.getBlockY())return false;
+        return p.getBlock().getType()==Material.SAND&&w.getBlockAt(x,y+1,z).getType().isAir();
     }
 
     private static Block findTree(Location here, WanderController wander, Woodwork woodwork) {

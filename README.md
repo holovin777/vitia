@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.2 — Home Renovation
+
+Completed shelters are periodically inspected when loaded. Missing planned walls or roof blocks reactivate incremental construction. Vitia may upgrade the four interior floor blocks to planks and two designated wall blocks to glass, recovering the displaced planks. The open doorway and original footprint are preserved. For glass, he may collect exposed sand outside the immediate shelter area and smelt it in the existing virtual furnace, using one plank per glass. Upgrades compete with other daytime tasks only when hunger and reserves permit. The original shelter layout, inventory and existing upgrades remain compatible across restarts. Obstructed or structurally changed sites are reported, not automatically demolished. No enlargement, door, bed or physical furniture yet. Runtime testing is still needed.
+
 ## v1.0.1 — Incremental Building
 
 A shelter no longer requires all 38 planks before construction starts. Vitia can return with any available building planks and place them one by one, leaving the doorway open for further resource trips. Unloaded queued logs are removed so they do not prevent new local targets; searching for wood no longer requires adjacent chunks to be loaded. `/vitia house` reports available planks, and `/vitia wood` reports active work progress. Existing shelter coordinates and inventory are retained. The change addresses a reported 36-plank, 0/38-block stall; real server behavior still needs verification.
@@ -47,7 +51,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.1.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.2.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
