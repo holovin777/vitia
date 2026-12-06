@@ -92,7 +92,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
                 needs.syncHealth(vitia.getHealth());
-                needs.tick(state.equals("walking to real fish") || state.equals("hunting real fish") || state.equals("defending unarmed") || state.equals("defending with sword") || state.equals("walking to iron ore") || state.equals("mining iron ore") || state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
+                needs.tick(wander.canSwim(vitia.getLocation()) || state.equals("crossing water") || state.equals("walking to real fish") || state.equals("hunting real fish") || state.equals("defending unarmed") || state.equals("defending with sword") || state.equals("walking to iron ore") || state.equals("mining iron ore") || state.equals("fighting spider for string") || state.equals("hunting sheep for wool") || state.startsWith("tracking ") || state.equals("walking to sheep") || state.equals("returning to install door") || state.equals("returning to furnish home") || state.equals("returning to renovate") || state.equals("walking to sand") || state.equals("renovating wooden floor") || state.equals("returning home for the night") || state.startsWith("revisiting ") || state.equals("walking to renewable resource") || state.equals("gathering seeds or saplings") || state.equals("planting tree") || state.equals("tracking animal") || state.equals("walking to breeding pair") || state.startsWith("hunting ") || state.equals("walking to stone") || state.equals("mining stone") || state.equals("walking to garden") || state.equals("returning to garden") || state.equals("planting garden") || state.equals("harvesting garden") || state.equals("walking to food") || state.equals("harvesting food") || state.equals("walking") || state.equals("stepping up") || state.equals("stepping down") || state.equals("returning to home area") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne(needs.food() > 6.0, needs.food() > 8.0 && backpack.has(org.bukkit.Material.FURNACE));
                     if (nutrition > 0) needs.eat(nutrition);
@@ -118,7 +118,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.0.9 — Self Defense");
+        getLogger().info("Vitia 1.1.0 — Surface Swimming");
     }
 
     @Override
@@ -228,7 +228,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         Location target = rebirth ? home : last;
         WanderController controller = new WanderController(home);
         if (target == null || !controller.contains(target) || !keepChunk(target)
-                || !controller.canStand(target)) {
+                || !(rebirth?controller.canStand(target):controller.canTravel(target))) {
             if (rebirth) {
                 releaseChunk();respawnWait=100;
                 getLogger().warning("Vitia's original spawn is obstructed; waiting for a safe respawn.");
@@ -259,6 +259,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             entity.setCustomNameVisible(true);
             entity.setDescription(null);
             entity.setImmovable(true);
+            entity.setGravity(!new WanderController(home).canSwim(target));
             entity.setInvulnerable(false);
             entity.setMaxHealth(20.0);
             entity.setHealth(Math.max(0.01,Math.min(20.0,health)));

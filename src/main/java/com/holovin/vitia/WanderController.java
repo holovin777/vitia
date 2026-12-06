@@ -2,6 +2,7 @@ package com.holovin.vitia;
 
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.Bisected;
@@ -31,6 +32,11 @@ final class WanderController {
     private final Location home;
     private final ArrayDeque<Cell> route = new ArrayDeque<>();
     private Location routeTarget;
+    private final ArrayDeque<Cell> crossing=new ArrayDeque<>();
+    private final ArrayDeque<Cell> recentLandings=new ArrayDeque<>();
+    private long nextCrossing;
+    private int waterSteps, crossings;
+    private boolean swimming;
     private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<Cell,Long> blockedGoals=new java.util.LinkedHashMap<>();
     private final java.util.ArrayDeque<Cell> routeHistory=new java.util.ArrayDeque<>();
@@ -38,7 +44,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Swimming: "+swimming+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size();}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -77,10 +83,13 @@ final class WanderController {
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
         homeDoor=island==null?null:island.doorway();
+        swimming=canSwim(current);
+        entity.setGravity(!swimming);
         closeHomeDoor(entity);
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
+            crossing.clear();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
@@ -103,6 +112,24 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        // Finish a committed shore crossing before restarting ordinary jobs.
+        if(!crossing.isEmpty()){
+            if(followCrossing(entity)){
+                planner.observe(LifePlanner.Goal.EXPLORE,true,0);
+                return;
+            }
+        }
+        // If another task was interrupted in the water, get back to land first.
+        if(swimming){
+            if(clock>=nextCrossing){
+                findCrossing(current,true);
+                nextCrossing=clock+40;
+                if(followCrossing(entity)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
+            }
+            state="afloat; searching for reachable shore";
+            planner.observe(LifePlanner.Goal.EXPLORE,true,0);
+            return;
+        }
         if(island!=null)island.refresh();
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
@@ -144,6 +171,10 @@ final class WanderController {
         planner.observe(LifePlanner.Goal.EXPLORE,true,0);
         clearRoute();
         if (moveCooldown > 0) return;
+        if(clock>=nextCrossing){
+            nextCrossing=clock+100;
+            if(findCrossing(current,false)&&followCrossing(entity))return;
+        }
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -161,7 +192,7 @@ final class WanderController {
         Cell best=null;int bestDir=direction;double bestScore=Double.POSITIVE_INFINITY;
         for(int d=0;d<4;d++)for(int dy:HEIGHTS){
             Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
-            if(!legal(current.getWorld(),from,to))continue;
+            if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld())))continue;
             double score=visits.getOrDefault(to,0)*5.0+(d==direction?0:1.0)+ThreadLocalRandom.current().nextDouble();
             if(score<bestScore){bestScore=score;best=to;bestDir=d;}
             break;
@@ -172,6 +203,75 @@ final class WanderController {
             return;
         }
         state="no safe exploration step";rest();
+    }
+
+    // Search only connected surface-water cells for a reachable exit. The search
+    // is bounded in work and loaded territory, not by an island ownership radius.
+    private boolean findCrossing(Location here,boolean rescue){
+        World world=here.getWorld();
+        Cell start=Cell.of(here);
+        if(!centered(here,start))return false;
+        if(!canSwim(here)&&neighbors(world,start).stream().noneMatch(n->canSwim(n.at(world))))return false;
+        crossing.clear();
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        Node root=new Node(start,null,0,0);
+        pending.add(root);seen.add(start);
+        Node best=null;double bestScore=Double.POSITIVE_INFINITY;
+        int scanned=0;
+        while(!pending.isEmpty()&&scanned++<900){
+            Node node=pending.removeFirst();
+            for(Cell next:neighbors(world,node.cell())){
+                if(Math.abs(next.x()-start.x())>32||Math.abs(next.z()-start.z())>32)continue;
+                if(!seen.add(next))continue;
+                Node step=new Node(next,node,node.cost()+1,0);
+                if(canSwim(next.at(world))){
+                    if(step.cost()<64)pending.addLast(step);
+                    continue;
+                }
+                if(node==root || !canStand(next.at(world)))continue;
+                // Don't merely step back onto the shore we departed from.
+                int dx=next.x()-start.x(),dz=next.z()-start.z();
+                if(!rescue&&(step.cost()<9||dx*dx+dz*dz<64))continue;
+                double score=step.cost()+Math.min(20,visits.getOrDefault(next,0))*3;
+                if(!rescue)for(Cell old:recentLandings){
+                    int ax=old.x()-next.x(),az=old.z()-next.z();
+                    if(ax*ax+az*az<36)score+=60;
+                }
+                if(score<bestScore){bestScore=score;best=step;}
+            }
+            if(best!=null && rescue && node.cost()>best.cost()+3)break;
+            if(best!=null && !rescue && node.cost()>best.cost()+12)break;
+        }
+        if(best==null)return false;
+        if(!rescue && bestScore>=best.cost()+60)return false;
+        crossing.addAll(unwind(best));
+        clearRoute();
+        return !crossing.isEmpty();
+    }
+
+    private boolean followCrossing(Mannequin body){
+        if(crossing.isEmpty())return false;
+        Location here=body.getLocation();
+        Cell from=Cell.of(here),to=crossing.peekFirst();
+        if(!centered(here,from)){
+            if(center(body,from))return true;
+            crossing.clear();return false;
+        }
+        if(!move(body,from,to,"crossing water")){
+            crossing.clear();nextCrossing=clock+40;return false;
+        }
+        crossing.removeFirst();
+        if(crossing.isEmpty()&&canStand(body.getLocation())){
+            crossings++;
+            if(recentLandings.size()>=8)recentLandings.removeFirst();
+            recentLandings.addLast(from);
+            recentLandings.addLast(to);
+            while(recentLandings.size()>8)recentLandings.removeFirst();
+            nextCrossing=clock+900;
+            state="reached shore";
+        }
+        return true;
     }
 
     private void interruptOtherJobs(LifePlanner.Goal goal,Woodwork woodwork,ForagingBrain foraging,
@@ -284,7 +384,7 @@ final class WanderController {
             if (n.estimate() < best.estimate()) best=n;
             for (Cell next : neighbors(world,n.cell())) {
                 if (Math.abs(next.x()-start.x())>LOOKAHEAD || Math.abs(next.z()-start.z())>LOOKAHEAD) continue;
-                int cost=n.cost()+1;
+                int cost=n.cost()+(canSwim(next.at(world))?3:1);
                 if (cost>=costs.getOrDefault(next,Integer.MAX_VALUE)) continue;
                 costs.put(next,cost);
                 open.add(new Node(next,n,cost,heuristic(next,target)));
@@ -308,7 +408,8 @@ final class WanderController {
 
     private boolean goal(World world, Cell c, Location target, boolean wood) {
         if (!wood) return c.equals(Cell.of(target));
-        // A wood goal is a walkable position with direct reach to the log, not the log itself.
+        // Wood and other block work must occur from land.
+        if(!canStand(c.at(world)))return false;
         Location eye = c.at(world).add(0,1.62,0);
         Vector delta = target.toVector().subtract(eye.toVector());
         double distance = delta.length();
@@ -334,7 +435,15 @@ final class WanderController {
 
     private boolean legal(World w, Cell from, Cell to) {
         if (Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1
-                || Math.abs(from.y()-to.y())>1 || !canStand(to.at(w))) return false;
+                || Math.abs(from.y()-to.y())>1 || !canTravel(to.at(w))) return false;
+        boolean wetFrom=canSwim(from.at(w)),wetTo=canSwim(to.at(w));
+        if(wetFrom||wetTo){
+            if(wetFrom&&wetTo)return from.y()==to.y();
+            // A shore step may differ by one block, but its head path must be clear.
+            if(to.y()>from.y())return clearColumn(w,from.x(),from.y()+1,from.z());
+            if(to.y()<from.y())return clearColumn(w,to.x(),from.y(),to.z());
+            return true;
+        }
         // A one-block rise needs overhead clearance at takeoff. A drop needs
         // clearance above the landing; the destination must have a solid floor.
         if (to.y()>from.y()) return clearColumn(w,from.x(),from.y()+1,from.z());
@@ -356,9 +465,10 @@ final class WanderController {
         Location here=entity.getLocation();
         Location next=cell.at(here.getWorld());
         next.setYaw(here.getYaw());
-        if (!canStand(here) || !canStand(next)) return false;
+        if (!canTravel(here) || !canTravel(next)) return false;
         if(isHomeDoorCell(next)&&!openHomeDoor())return false;
         if(!entity.teleport(next))return false;
+        swimming=canSwim(next);entity.setGravity(!swimming);
         moveCooldown=4;
         return true;
     }
@@ -370,13 +480,17 @@ final class WanderController {
         next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
         if (isHomeDoorCell(to.at(w)) && !openHomeDoor()) return false;
         if (isHomeDoorCell(from.at(w)) && !openHomeDoor()) return false;
-        if (!entity.teleport(next)) return false;
+        boolean wet=canSwim(next),wasWet=canSwim(from.at(w));
+        if(wet)entity.setGravity(false);
+        if (!entity.teleport(next)){entity.setGravity(!wasWet);return false;}
+        swimming=wet;entity.setGravity(!wet);
+        if(wet)waterSteps++;
         closeHomeDoor(entity);
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
         while(visits.size()>128)visits.remove(visits.keySet().iterator().next());
-        moveCooldown=5; // approximately 2 blocks/sec at 20 TPS
-        state=action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
+        moveCooldown=wet?8:5; // slower surface movement than walking
+        state=wet?"swimming":action.equals("walking") ? (to.y()>from.y()?"stepping up":to.y()<from.y()?"stepping down":"walking") : action;
         return true;
     }
 
@@ -385,6 +499,25 @@ final class WanderController {
         stepsRemaining=0;
         restTicks=ThreadLocalRandom.current().nextInt(8,26);
         state="resting";
+    }
+
+    boolean canTravel(Location location){return canStand(location)||canSwim(location);}
+
+    // Feet occupy the top water block; the head remains in air. Not diving.
+    // No waterlogged blocks, flowing-water columns, bubbles or submerged tunnels.
+    boolean canSwim(Location location){
+        World w=location.getWorld();int y=location.getBlockY();
+        if(Math.abs(location.getY()-y)>.01||y<w.getMinHeight()||y+2>=w.getMaxHeight()
+                ||!w.getWorldBorder().isInside(location))return false;
+        int minX=(int)Math.floor(location.getX()-HALF_WIDTH),maxX=(int)Math.floor(location.getX()+HALF_WIDTH);
+        int minZ=(int)Math.floor(location.getZ()-HALF_WIDTH),maxZ=(int)Math.floor(location.getZ()+HALF_WIDTH);
+        for(int x=minX;x<=maxX;x++)for(int z=minZ;z<=maxZ;z++){
+            if(!w.isChunkLoaded(x>>4,z>>4))return false;
+            Block water=w.getBlockAt(x,y,z);
+            if(water.getType()!=Material.WATER||!(water.getBlockData() instanceof org.bukkit.block.data.Levelled level)||level.getLevel()!=0)return false;
+            if(!w.getBlockAt(x,y+1,z).getType().isAir()||!passable(w.getBlockAt(x,y+2,z)))return false;
+        }
+        return true;
     }
 
     boolean canStand(Location location) {
