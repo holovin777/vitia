@@ -124,7 +124,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.2 — Fight or Flight");
+        getLogger().info("Vitia 1.2.3 — Goal-directed Exploration");
     }
 
     @Override
@@ -483,6 +483,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (action.equals("debug")) {
             if(!sender.hasPermission("vitia.manage"))return true;
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
+            sender.sendMessage(wander.decisionDescription());
             sender.sendMessage(wander.diagnostics()+" | Goal: "+planner.active());
             sender.sendMessage(terrain.describe());
             sender.sendMessage("Deaths this session: "+sessionDeaths+" | Last recorded death cause: "+lastDeath);

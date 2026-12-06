@@ -33,7 +33,7 @@ final class Woodwork {
 
     boolean mark(Block block, WanderController wander) {
         Location key = block.getLocation();
-        if (!log(block.getType()) || !wander.inWorkArea(key) || isDeferred(block) ||
+        if (!log(block.getType()) || !wander.inWorkArea(key) || isDeferred(block) || wander.targetDeferred(key,true) ||
                 (!marked.containsKey(key) && marked.size() >= LIMIT)) return false;
         marked.put(key, block.getType());
         return true;
@@ -78,7 +78,7 @@ final class Woodwork {
                 iterator.remove(); // Do not let unavailable old targets block new local work.
                 continue;
             }
-            if (key.getBlock().getType() != entry.getValue()) { iterator.remove(); continue; }
+            if (key.getBlock().getType() != entry.getValue() || wander.targetDeferred(key,true)) { iterator.remove(); continue; }
             double distance = origin.distanceSquared(key.clone().add(0.5, 0.5, 0.5));
             if (distance < best) { best = distance; target = key; }
         }
@@ -93,7 +93,8 @@ final class Woodwork {
             interrupt();
             if (wander.approachWood(body, center)) return true;
             marked.remove(target);
-            if (deferred.size() < 64) deferred.put(target, System.currentTimeMillis()+15_000);
+            if (deferred.size() >= 64) deferred.remove(deferred.keySet().iterator().next());
+            deferred.put(target, System.currentTimeMillis()+120_000);
             retry = 10;
             return false;
         }

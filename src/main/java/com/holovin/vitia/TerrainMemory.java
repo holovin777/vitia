@@ -25,6 +25,10 @@ final class TerrainMemory {
         }
     }
     private record Edge(Point a,Point b){}
+    private record Failed(Point point,boolean wood){}
+    private final LinkedHashMap<Failed,Long> failures=new LinkedHashMap<>();
+    private static final int FAILURE_LIMIT=128;
+    private static final long RETRY_MS=120_000L;
     private final Map<Point,Set<Point>> links=new HashMap<>();
     private final LinkedHashMap<Point,Integer> visits=new LinkedHashMap<>(16,.75f,true);
     private final Path file;
@@ -32,8 +36,23 @@ final class TerrainMemory {
     private boolean dirty,readable=true;
     TerrainMemory(Path file,Logger logger){this.file=file;this.logger=logger;load();}
     int size(){return visits.size();}
+    boolean deferred(Location p,boolean wood){
+        return failures.getOrDefault(new Failed(Point.of(p),wood),0L)>System.currentTimeMillis();
+    }
+    void defer(Location p,boolean wood){
+        pruneFailures();
+        Failed key=new Failed(Point.of(p),wood);
+        failures.remove(key);
+        failures.put(key,System.currentTimeMillis()+RETRY_MS);
+        while(failures.size()>FAILURE_LIMIT)failures.remove(failures.keySet().iterator().next());
+        dirty=true;
+    }
+    private void pruneFailures(){
+        if(failures.values().removeIf(until->until<=System.currentTimeMillis()))dirty=true;
+    }
+    int failedTargets(){pruneFailures();return failures.size();}
     int visits(Location p){return visits.getOrDefault(Point.of(p),0);}
-    String describe(){return "Terrain: "+size()+"/"+LIMIT+" mapped cells | "+(links.values().stream().mapToInt(Set::size).sum()/2)+" proven connections"+(readable?"":" | session only");}
+    String describe(){return "Terrain: "+size()+"/"+LIMIT+" mapped cells | "+(links.values().stream().mapToInt(Set::size).sum()/2)+" proven connections | Deferred targets: "+failedTargets()+(readable?"":" | session only");}
     void record(Location a,Location b){
         Point x=Point.of(a),y=Point.of(b);
         if(!adjacent(x,y))return;
@@ -113,6 +132,15 @@ final class TerrainMemory {
                 int n=Integer.parseInt(a[1]);if(n<1||n>1000)throw new IllegalArgumentException("visits");
                 visits.put(Point.read(a[0]),n);
             }
+            var savedFailures=y.getStringList("failed-targets");
+            if(savedFailures.size()>FAILURE_LIMIT)throw new IllegalArgumentException("failure capacity");
+            long now=System.currentTimeMillis();
+            for(String s:savedFailures){
+                String[] a=s.split(";",-1);
+                if(a.length!=3||(!a[1].equals("true")&&!a[1].equals("false")))throw new IllegalArgumentException("failure");
+                long until=Long.parseLong(a[2]);
+                if(until>now&&until<=now+RETRY_MS)failures.put(new Failed(Point.read(a[0]),Boolean.parseBoolean(a[1])),until);
+            }
             for(String s:edges){
                 String[] a=s.split(";",-1);if(a.length!=2)throw new IllegalArgumentException("edge");
                 Point x=Point.read(a[0]),z=Point.read(a[1]);
@@ -120,9 +148,10 @@ final class TerrainMemory {
                 links.computeIfAbsent(x,k->new HashSet<>()).add(z);
                 links.computeIfAbsent(z,k->new HashSet<>()).add(x);
             }
-        }catch(Exception e){visits.clear();links.clear();readable=false;logger.warning("Terrain memory preserved; cannot load: "+e);}
+        }catch(Exception e){visits.clear();links.clear();failures.clear();readable=false;logger.warning("Terrain memory preserved; cannot load: "+e);}
     }
     void save(){
+        pruneFailures();
         if(!dirty||!readable)return;
         Path tmp=null;
         try{
@@ -135,6 +164,9 @@ final class TerrainMemory {
                 seen.add(new Edge(e.getKey(),p));edges.add(e.getKey().encode()+";"+p.encode());
             }
             YamlConfiguration y=new YamlConfiguration();y.set("format",1);y.set("cells",nodes);y.set("edges",edges);
+            List<String> failed=new ArrayList<>();
+            for(var e:failures.entrySet())failed.add(e.getKey().point().encode()+";"+e.getKey().wood()+";"+e.getValue());
+            y.set("failed-targets",failed);
             Files.writeString(tmp,y.saveToString());
             Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;
         }catch(Exception e){logger.warning("Cannot save terrain: "+e);}

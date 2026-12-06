@@ -41,6 +41,57 @@ final class WanderController {
     private WorldMemory resourceMemory;
     private final ArrayDeque<Cell> explorationRoute=new ArrayDeque<>();
     private long nextFrontier, nextRememberedRoute;
+    private LifePlanner.Goal committedGoal;
+    private long commitUntil,nextExploreProbe;
+    private boolean committedUrgent,committedShortage;
+    private int goalSwitches,newCells,routeFailures,exploreWaits;
+    private String decision="starting";
+    private double bestTargetDistance=Double.POSITIVE_INFINITY;
+    private int stepsWithoutProgress;
+    boolean targetDeferred(Location target,boolean wood){
+        return terrain!=null&&terrain.deferred(target,wood);
+    }
+    String decisionDescription(){
+        return "Decision: "+decision+" | Focus: "+(committedGoal==null?"none":committedGoal)
+                +" | Goal switches: "+goalSwitches+" | New cells: "+newCells
+                +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits;
+    }
+    private void dropFocus(){committedGoal=null;commitUntil=0;}
+    private void rejectTarget(Location target,boolean wood){
+        Cell key=Cell.of(target);
+        if(blockedGoals.size()>=32)blockedGoals.remove(blockedGoals.keySet().iterator().next());
+        blockedGoals.put(key,clock+600);
+        if(terrain!=null)terrain.defer(target,wood);
+        routeFailures++;clearRoute();routeHistory.clear();trackedGoal=null;
+        decision="unreachable target deferred";
+    }
+    private boolean newLanding(Cell c,World w){
+        if(unexplored(c,w))return true;
+        for(Cell next:neighbors(w,c))if(canStand(next.at(w))&&unexplored(next,w))return true;
+        return false;
+    }
+    private boolean unexplored(Cell c,World w){
+        return visits.getOrDefault(c,0)==0&&(terrain==null||terrain.visits(c.at(w))==0);
+    }
+    // A real frontier search through loaded, legal land/climb cells. Unlike
+    // random wandering, every returned path ends at an unvisited cell.
+    private List<Cell> findNewGround(Location here){
+        World w=here.getWorld();Cell start=Cell.of(here);
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(start,null,0,0));seen.add(start);
+        int scanned=0;
+        while(!pending.isEmpty()&&scanned++<160){
+            Node n=pending.removeFirst();
+            if(n.cost()>0&&unexplored(n.cell(),w))return unwind(n);
+            if(n.cost()>=24)continue;
+            for(Cell next:neighbors(w,n.cell())){
+                if(!landOrClimb(next.at(w))||!seen.add(next))continue;
+                pending.addLast(new Node(next,n,n.cost()+1,0));
+            }
+        }
+        return List.of();
+    }
     void attachTerrain(TerrainMemory memory){terrain=memory;}
     boolean queueRememberedWood(Location here,Woodwork woodwork){
         return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork);
@@ -127,7 +178,7 @@ final class WanderController {
 
     void setPaused(boolean paused) {
         this.paused = paused;
-        clearRoute();
+        dropFocus();clearRoute();
         crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();
     }
 
@@ -172,6 +223,7 @@ final class WanderController {
 
         Location threat = gear.threat(entity);
         if (threat != null && contains(threat)) {
+            dropFocus();decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();cancelTrail();
             if(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -244,8 +296,17 @@ final class WanderController {
         boolean foodNeeded=needs.food()<=16 && reserve<8;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=planner.active();
-        for(var candidate:ranked){
+        boolean urgent=needs.food()<=10;
+        // Keep working on a valid task for a short window; a new food emergency,
+        // failure or unavailable objective releases the focus immediately.
+        if(committedGoal!=null&&(urgent!=committedUrgent||foodNeeded!=committedShortage
+                ||clock>=commitUntil||ranked.stream().noneMatch(c->c.goal()==committedGoal)))dropFocus();
+        var ordered=new ArrayList<>(ranked);
+        if(committedGoal!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==committedGoal?0:1));
+        var tried=java.util.EnumSet.noneOf(LifePlanner.Goal.class);
+        for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
+            if(!tried.add(goal))continue;
             long before=backpack.revision();
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
@@ -264,11 +325,22 @@ final class WanderController {
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
                 explorationRoute.clear();
-                if(previous!=goal)interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+                if(committedGoal!=goal){
+                    committedGoal=goal;commitUntil=clock+100;
+                    committedUrgent=urgent;committedShortage=foodNeeded;
+                }
+                // A material transaction is evidence of progress; allow a
+                // productive task to continue instead of switching on a timer.
+                if(backpack.revision()!=before)commitUntil=clock+100;
+                decision="working on "+goal.name();
+                if(previous!=goal){goalSwitches++;interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);}
                 stepsRemaining=0;
                 return;
             }
+            if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
         }
+        dropFocus();
+        if(previous!=LifePlanner.Goal.EXPLORE)goalSwitches++;
         if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
         // Cosmetic improvements are deliberately a fallback, never an emergency goal.
         long beforePaving=backpack.revision();
@@ -294,6 +366,7 @@ final class WanderController {
             }
             explorationRoute.clear();
         }
+        if(clock<nextExploreProbe){state="waiting for new exploration opportunity";return;}
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -318,7 +391,7 @@ final class WanderController {
         }
         // Prefer discovering local land to another sea crossing. Clear terrain
         // only if all ordinary exits are exhausted or repeatedly visited.
-        if((best==null||visitWeight(best,current.getWorld())>=3)&&terrain!=null&&clock>=nextFrontier){
+        if((best==null||!unexplored(best,current.getWorld()))&&terrain!=null&&clock>=nextFrontier){
             nextFrontier=clock+40;
             explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::landOrClimb).stream().map(Cell::of).toList());
             if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
@@ -326,24 +399,35 @@ final class WanderController {
             }
             explorationRoute.clear();
         }
-        if((best==null||visitWeight(best,current.getWorld())>=2)&&clock>=nextClimb){
+        if(best==null||!unexplored(best,current.getWorld())){
+            explorationRoute.addAll(findNewGround(current));
+            if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
+                explorationRoute.removeFirst();decision="following route to unvisited ground";return;
+            }
+            explorationRoute.clear();
+        }
+        if((best==null||!unexplored(best,current.getWorld()))&&clock>=nextClimb){
             nextClimb=clock+80;
             if(findClimbExit(current,false)&&followClimb(entity))return;
         }
-        if((best==null||visitWeight(best,current.getWorld())>=4)&&beginTrail(entity,null,false)){
+        if((best==null||!unexplored(best,current.getWorld()))&&beginTrail(entity,null,false)){
             return;
         }
-        if((best==null||visitWeight(best,current.getWorld())>=4)&&buildSupport(entity,null,false))return;
-        if(clock>=nextCrossing&&(best==null||visitWeight(best,current.getWorld())>=3)){
+        if((best==null||!unexplored(best,current.getWorld()))&&buildSupport(entity,null,false))return;
+        if(clock>=nextCrossing&&(best==null||!unexplored(best,current.getWorld()))){
             nextCrossing=clock+100;
             if(findCrossing(current,false)&&followCrossing(entity))return;
         }
-        if(best!=null&&move(entity,from,best,"walking")){
+        if(best!=null&&unexplored(best,current.getWorld())&&move(entity,from,best,"walking")){
+            decision="exploring new cell";
             direction=bestDir;
             if(--stepsRemaining==0)rest();
             return;
         }
-        state="no safe exploration step";rest();
+        // No blind back-and-forth when all known exits are exhausted.
+        exploreWaits++;nextExploreProbe=clock+30;
+        decision="no new reachable ground; retrying after pause";
+        state="waiting for new exploration opportunity";
     }
 
     // Short, open-ended three-cell border sections: fence, gate, fence.
@@ -677,7 +761,7 @@ final class WanderController {
                 Node step=new Node(to,n,n.cost()+1,0);
                 if(canStand(p)&&n!=root){
                     int rise=to.y()-start.y();
-                    if(rescue||rise>=2){
+                    if(rescue||(rise>=2&&newLanding(to,w))){
                         double score=step.cost()+visitWeight(to,w)*(rescue?.1:2.0)-(rescue?0:Math.min(8,rise)*.5);
                         if(score<bestScore){best=step;bestScore=score;}
                     }
@@ -991,7 +1075,7 @@ final class WanderController {
                 if(node==root || !canStand(next.at(world)))continue;
                 // Don't merely step back onto the shore we departed from.
                 int dx=next.x()-start.x(),dz=next.z()-start.z();
-                if(!rescue&&(step.cost()<9||dx*dx+dz*dz<64))continue;
+                if(!rescue&&(step.cost()<9||dx*dx+dz*dz<64||!newLanding(next,world)))continue;
                 double score=step.cost()+(rescue?0:Math.min(20,visits.getOrDefault(next,0))*3);
                 if(!rescue)for(Cell old:recentLandings){
                     int ax=old.x()-next.x(),az=old.z()-next.z();
@@ -1107,10 +1191,13 @@ final class WanderController {
         if (centered(here,from) && goal(here.getWorld(),from,target,wood)){clearRoute();return false;}
         Cell key=Cell.of(target);
         blockedGoals.entrySet().removeIf(e->e.getValue()<=clock);
-        if(blockedGoals.containsKey(key))return false;
+        if(blockedGoals.containsKey(key)||targetDeferred(target,wood))return false;
         if(moveCooldown>0)return true;
         if (!centered(here, from)) return center(entity, from);
-        if(!key.equals(trackedGoal)||trackedWood!=wood){trackedGoal=key;trackedWood=wood;routeHistory.clear();}
+        if(!key.equals(trackedGoal)||trackedWood!=wood){trackedGoal=key;trackedWood=wood;routeHistory.clear();bestTargetDistance=heuristic(from,target);stepsWithoutProgress=0;}
+        double remaining=heuristic(from,target);
+        if(remaining+.25<bestTargetDistance){bestTargetDistance=remaining;stepsWithoutProgress=0;}
+        if(stepsWithoutProgress>=24){rejectTarget(target,wood);state="route made no progress";return false;}
         long repeats=routeHistory.stream().filter(from::equals).count();
         if(repeats>=3){
             List<Cell> known=rememberedRoute(here,target);
@@ -1120,8 +1207,7 @@ final class WanderController {
                 clearRoute();
             }
             if(beginTrail(entity,target,wood)||buildSupport(entity,target,wood)){routeHistory.clear();return true;}
-            if(blockedGoals.size()>=32)blockedGoals.remove(blockedGoals.keySet().iterator().next());
-            blockedGoals.put(key,clock+600);blockedCount++;routeHistory.clear();clearRoute();state="route loop rejected";return false;
+            blockedCount++;rejectTarget(target,wood);state="route loop rejected";return false;
         }
         if (routeTarget == null || !routeTarget.equals(target) || routeWood != wood) clearRoute();
         if (route.isEmpty() || !legal(here.getWorld(), from, route.peekFirst())) {
@@ -1131,11 +1217,14 @@ final class WanderController {
             routeWood = wood;
         }
         if(route.isEmpty())route.addAll(rememberedRoute(here,target));
-        if (route.isEmpty()) return beginTrail(entity,target,wood)||buildSupport(entity,target,wood);
+        if (route.isEmpty()) {
+            if(beginTrail(entity,target,wood)||buildSupport(entity,target,wood))return true;
+            rejectTarget(target,wood);return false;
+        }
         Cell next = route.removeFirst();
         if (move(entity, from, next, state)) {
             if(routeHistory.size()>=24)routeHistory.removeFirst();
-            routeHistory.addLast(from);return true;
+            routeHistory.addLast(from);stepsWithoutProgress++;return true;
         }
         clearRoute();
         return false;
@@ -1302,6 +1391,7 @@ final class WanderController {
         else if(wasWet){shoreExits++;waterState="reached shore";}
         closeHomeDoor(entity);
         closeGardenGate(entity);
+        if(unexplored(to,w)&&!wet)newCells++;
         if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
