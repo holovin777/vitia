@@ -808,6 +808,8 @@ final class WanderController {
         trailOrigin=null;trailDestination=null;trailBlock=null;trailExcluded=null;trailKind=null;trailTool=null;trailProgress=0;
     }
 
+    boolean irrigationAllowed(Location p){return !protectedGround(p);}
+
     private boolean protectedGround(Location p){
         if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
                 &&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return true;

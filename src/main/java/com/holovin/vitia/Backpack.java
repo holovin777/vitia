@@ -143,7 +143,12 @@ final class Backpack {
     }
 
     boolean craft(Map<Material, Integer> ingredients, ItemStack output) {
-        if (!available || ingredients.isEmpty() || output.getAmount() <= 0) return false;
+        return craftAll(ingredients,List.of(output));
+    }
+
+    boolean craftAll(Map<Material, Integer> ingredients, List<ItemStack> outputs) {
+        if (!available || ingredients.isEmpty() || outputs.isEmpty()) return false;
+        for(ItemStack item:outputs)if(item.getAmount()<=0)return false;
         List<ItemStack> next = copy();
         for (var ingredient : ingredients.entrySet()) {
             int remaining = ingredient.getValue();
@@ -160,7 +165,8 @@ final class Backpack {
             if (remaining != 0) return false;
         }
         // Inputs and outputs are committed in the same inventory file replacement.
-        return insert(next, output) && commit(next);
+        for(ItemStack output:outputs)if(!insert(next,output))return false;
+        return commit(next);
     }
 
     boolean consumePlain(Material material, int amount) {

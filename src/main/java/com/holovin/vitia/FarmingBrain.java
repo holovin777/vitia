@@ -26,13 +26,17 @@ final class FarmingBrain {
     private int berries, carrots, wheat, organized;
     private int breadMade, soilPrepared;
     private Location layoutHome;
+    private Location basin,basinStand,sourceWater,sourceStand;
+    private int irrigationRetry,irrigatedCells;
+    private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared;
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState;
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
+        basin=null;basinStand=null;sourceWater=null;sourceStand=null;irrigationRetry=0;irrigatedCells=0;irrigationState="idle";
         failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;layoutHome=null; state="waiting for settlement";
     }
 
@@ -45,6 +49,8 @@ final class FarmingBrain {
         if (!home.getWorld().equals(here.getWorld())) return false;
         layoutHome=home;
         boolean urgent=needs.food()<=10;
+        if(irrigationRetry>0)irrigationRetry--;
+        if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
         if(bag.count(Material.WHEAT)>=3&&bag.foodReserve()<16&&needs.food()<=16){
             if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
@@ -62,7 +68,13 @@ final class FarmingBrain {
                 }
                 cooldown=30; return false;
             }
-            if (!choose(home,here,nav,bag,urgent)) { cooldown=40; return false; }
+            if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
+                    &&irrigationRetry==0&&irrigate(body,nav,bag,home))return true;
+            if (!choose(home,here,nav,bag,urgent)) {
+                if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&irrigationRetry==0
+                        &&irrigate(body,nav,bag,home))return true;
+                cooldown=40;return false;
+            }
         }
         if ((!valid(crop,type,harvest)&&!(!harvest&&!urgent&&canPrepare(crop,type,bag))) || !nav.canStand(stand) || (!harvest&&!aisle(stand,home))) {
             abandon(); return false;
@@ -136,6 +148,149 @@ final class FarmingBrain {
         }
         nav.setWorkState(state);
         crop=null; stand=null; work=0; failures=0; cooldown=30;
+        return true;
+    }
+
+    // One contained water source in a crop row, never in the reserved aisle.
+    // Inventory and existing world blocks remain the authoritative resources.
+    private boolean irrigate(Mannequin body,WanderController nav,Backpack bag,Location home){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(!w.equals(home.getWorld())||here.distanceSquared(home)>18*18)return false;
+        if(bag.count(Material.WHEAT_SEEDS)==0&&bag.count(Material.CARROT)==0){
+            irrigationState="waiting for crops to expand";return false;
+        }
+        if(basin==null||!validBasin(basin,home,nav)||!nav.canStand(basinStand)){
+            basin=null;basinStand=null;sourceWater=null;sourceStand=null;
+            double best=Double.POSITIVE_INFINITY;
+            for(int dx=-7;dx<=7;dx++)for(int dz=-7;dz<=7;dz++){
+                if(Math.max(Math.abs(dx),Math.abs(dz))<5||Math.floorMod(dx,2)==0)continue;
+                int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
+                if(!w.isChunkLoaded(x>>4,z>>4))continue;
+                for(int dy=-1;dy<=1;dy++){
+                    int y=home.getBlockY()+dy;
+                    Location p=new Location(w,x,y,z);
+                    if(!validBasin(p,home,nav))continue;
+                    Material type=plannedCrop(x,home.getBlockX());
+                    if(type!=Material.WHEAT&&type!=Material.CARROTS)continue;
+                    if(type==Material.WHEAT&&bag.count(Material.WHEAT_SEEDS)==0||
+                            type==Material.CARROTS&&bag.count(Material.CARROT)==0)continue;
+                    // Require at least two currently dry, otherwise plantable cells
+                    // in the same row within the future hydration radius.
+                    int useful=0;
+                    for(int offset=-4;offset<=4;offset++){
+                        if(offset==0||Math.abs(dz+offset)>RADIUS||!w.isChunkLoaded(x>>4,(z+offset)>>4))continue;
+                        Block ground=w.getBlockAt(x,y-1,z+offset);
+                        Material soil=ground.getType();
+                        if((soil==Material.DIRT||soil==Material.GRASS_BLOCK||soil==Material.FARMLAND)
+                                &&w.getBlockAt(x,y,z+offset).getType().isAir()
+                                &&w.getBlockAt(x,y+1,z+offset).getType().isAir()
+                                &&!waterNearby(w,x,y-1,z+offset))useful++;
+                    }
+                    if(useful<2)continue;
+                    for(int side:new int[]{-1,1}){
+                        Location stand=p.clone().add(side+.5,0,.5);
+                        if(!aisle(stand,home)||!nav.canStand(stand)||!visible(stand.clone().add(0,1.62,0),p.clone().add(0,-1,0)))continue;
+                        double score=here.distanceSquared(stand)-useful*3;
+                        if(score<best){best=score;basin=p;basinStand=stand;}
+                    }
+                }
+            }
+        }
+        if(basin==null){irrigationState="no suitable dry row";irrigationRetry=100;return false;}
+        if(!bag.has(Material.BUCKET)&&!bag.has(Material.WATER_BUCKET)){
+            if(bag.count(Material.IRON_INGOT)<3){irrigationState="waiting for three iron ingots";irrigationRetry=40;return false;}
+            boolean ok=bag.craft(java.util.Map.of(Material.IRON_INGOT,3),new ItemStack(Material.BUCKET,1));
+            irrigationState=ok?"crafted bucket":"bucket recipe unavailable";nav.setWorkState(irrigationState);
+            if(!ok)irrigationRetry=40;
+            return ok;
+        }
+        if(!bag.has(Material.WATER_BUCKET)){
+            if(sourceWater==null||!refillableSource(sourceWater)||!nav.canStand(sourceStand)){
+                sourceWater=null;sourceStand=null;double best=Double.POSITIVE_INFINITY;
+                for(int dx=-7;dx<=7;dx++)for(int dz=-7;dz<=7;dz++){
+                    int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
+                    if(!w.isChunkLoaded(x>>4,z>>4))continue;
+                    for(int dy=-2;dy<=1;dy++){
+                        Location p=new Location(w,x,here.getBlockY()+dy,z);
+                        if(!refillableSource(p))continue;
+                        for(int[] d:SIDES)for(int h=0;h<=1;h++){
+                            Location stand=p.clone().add(d[0]+.5,h,d[1]+.5);
+                            if(!nav.canStand(stand)||!visible(stand.clone().add(0,1.62,0),p))continue;
+                            double score=here.distanceSquared(stand);
+                            if(score<best){best=score;sourceWater=p;sourceStand=stand;}
+                        }
+                    }
+                }
+            }
+            if(sourceWater==null){irrigationState="no reachable replenishable source";irrigationRetry=80;return false;}
+            if(here.distanceSquared(sourceStand)>.12){
+                if(nav.approach(body,sourceStand)){irrigationState="walking to fill bucket";nav.setWorkState(irrigationState);return true;}
+                sourceWater=null;sourceStand=null;irrigationRetry=80;return false;
+            }
+            if(!refillableSource(sourceWater)||!visible(body.getEyeLocation(),sourceWater)){sourceWater=null;sourceStand=null;irrigationRetry=40;return false;}
+            if(!bag.craft(java.util.Map.of(Material.BUCKET,1),new ItemStack(Material.WATER_BUCKET,1))){
+                irrigationRetry=40;return false;
+            }
+            sourceWater.getBlock().setType(Material.AIR,true);
+            sourceWater=null;sourceStand=null;
+            irrigationState="filled water bucket";nav.setWorkState(irrigationState);body.swingMainHand();return true;
+        }
+        if(here.distanceSquared(basinStand)>.12){
+            if(nav.approach(body,basinStand)){irrigationState="carrying water to garden";nav.setWorkState(irrigationState);return true;}
+            basin=null;basinStand=null;irrigationRetry=80;return false;
+        }
+        Location soil=basin.clone().add(0,-1,0);
+        if(!validBasin(basin,home,nav)||!visible(body.getEyeLocation(),soil)){basin=null;basinStand=null;irrigationRetry=80;return false;}
+        Block block=soil.getBlock();
+        BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+2,block.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getNearbyEntities(4,4,4))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){irrigationRetry=40;return false;}
+        // One atomic inventory exchange: return the bucket and recover the soil.
+        if(!bag.craftAll(java.util.Map.of(Material.WATER_BUCKET,1),
+                java.util.List.of(new ItemStack(Material.BUCKET,1),new ItemStack(Material.DIRT,1)))){
+            irrigationRetry=40;return false;
+        }
+        block.setType(Material.WATER,true);
+        body.swingMainHand();irrigatedCells++;basin=null;basinStand=null;irrigationRetry=100;
+        irrigationState="irrigated garden row";nav.setWorkState(irrigationState);return true;
+    }
+
+    private static boolean source(Block b){
+        return b.getType()==Material.WATER&&b.getBlockData() instanceof org.bukkit.block.data.Levelled l&&l.getLevel()==0;
+    }
+    private static boolean refillableSource(Location p){
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)
+                ||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
+        if(!source(w.getBlockAt(x,y,z))||!w.getBlockAt(x,y+1,z).getType().isAir())return false;
+        Block bottom=w.getBlockAt(x,y-1,z);
+        if(!bottom.getType().isOccluding()&&!source(bottom))return false;
+        int n=0;
+        for(int[] d:SIDES){
+            int a=x+d[0],c=z+d[1];
+            if(!w.isChunkLoaded(a>>4,c>>4))return false;
+            if(source(w.getBlockAt(a,y,c)))n++;
+        }
+        return n>=2;
+    }
+    private static boolean validBasin(Location p,Location home,WanderController nav){
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        int dx=x-home.getBlockX(),dz=z-home.getBlockZ();
+        if(!w.equals(home.getWorld())||Math.max(Math.abs(dx),Math.abs(dz))<5||Math.max(Math.abs(dx),Math.abs(dz))>RADIUS
+                ||Math.abs(y-home.getBlockY())>1||plannedCrop(x,home.getBlockX())==null
+                ||!nav.irrigationAllowed(p)||y-2<w.getMinHeight()||y+1>=w.getMaxHeight()
+                ||!w.isChunkLoaded(x>>4,z>>4)||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
+        if(!w.getBlockAt(x,y,z).getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir())return false;
+        Material soil=w.getBlockAt(x,y-1,z).getType();
+        if(soil!=Material.GRASS_BLOCK&&soil!=Material.DIRT)return false;
+        if(!w.getBlockAt(x,y-2,z).getType().isOccluding()||waterNearby(w,x,y-1,z))return false;
+        // A contained one-block source cannot run down a slope or into an aisle.
+        for(int[] d:SIDES){
+            int a=x+d[0],c=z+d[1];
+            if(!w.isChunkLoaded(a>>4,c>>4))return false;
+            Block side=w.getBlockAt(a,y-1,c);
+            if(!side.getType().isOccluding()||side.getType().hasGravity())return false;
+        }
         return true;
     }
 

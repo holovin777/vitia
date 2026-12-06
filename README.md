@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.1 — Garden Irrigation
+
+When ordinary planting or harvesting cannot find work, Vitia may prepare one contained water source within a planned wheat/carrot row. It requires sufficient food, relevant seed supplies, at least two nearby dry plantable cells, solid bottom and all four solid sides, a reachable aisle, and an eligible location outside the spawn/shelter exclusion. An empty bucket costs three real iron ingots; iron smithing also prioritizes a bucket before shears/armor once an iron sword and pickaxe exist and crop seeds are available. Water is collected from a real accessible source with at least two neighboring sources and suitable bottom (normal game fluid updates apply). It is transported as a WATER_BUCKET in the persistent backpack. Placement exchanges the filled bucket for the empty bucket and recovered dirt in one inventory commit, then changes the selected soil block to water. World/inventory writes are not jointly crash-atomic. Subsequent crop planting uses the existing hydration checks. No long canals, free water, forced growth, irrigation of uncontained slopes, or new chunk generation. /vitia farm reports Irrigated cells and Irrigation. Existing memory, inventory and garden remain. The new job requires actual iron and seed supplies, which may remain unavailable on the island. Compile and runtime verification required.
+
 ## v1.2.0 — Garden Fences
 
 With a completed shelter, sufficient food (14 hunger points and 8 reserve nutrition), daytime and no higher-priority job, Vitia may construct short open-ended garden borders: fence, matching wooden gate, fence. Four fixed candidate locations relative to the shelter (x ±4, z ±7, y ±1) require nearby real crops, level accessible ground on both sides and at both ends, clear space and loaded chunks. Each action crafts or places one batch/item using actual backpack materials: four planks and two sticks for three fences, two planks and four sticks for a gate. Six planks of the selected type are reserved; no free resources or new dedicated wood gathering. Placement checks reach, ray trace and living-entity collision. The route planner recognizes matching gates only at these candidate positions flanked by matching fence posts; Vitia opens a closed gate before crossing and attempts to close it after the passage is clear, without closing powered gates. Actual placed blocks survive restart; counters are session-only. This is not a continuous enclosure or an animal pen, and unsuitable terrain or a lack of supplies may prevent building. Existing player-built matching sections at those positions cannot be distinguished from Vitia's own. Open gates may remain open on interruption or restart. Build and live verification required.
@@ -123,7 +127,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.1.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

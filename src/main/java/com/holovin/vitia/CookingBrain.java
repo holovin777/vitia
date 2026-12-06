@@ -167,6 +167,9 @@ final class CookingBrain {
             wanted=Material.IRON_PICKAXE;cost=3;sticks=2;
         }else if(!bag.has(Material.IRON_SWORD)){
             wanted=Material.IRON_SWORD;cost=2;sticks=1;
+        }else if(!bag.has(Material.BUCKET)&&!bag.has(Material.WATER_BUCKET)
+                &&(bag.count(Material.WHEAT_SEEDS)>0||bag.count(Material.CARROT)>0)){
+            wanted=Material.BUCKET;cost=3;
         }else if(!bag.has(Material.SHEARS)){
             wanted=Material.SHEARS;cost=2;
         }else{
