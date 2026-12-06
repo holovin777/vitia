@@ -25,7 +25,7 @@ final class WanderController {
     WanderController(Location home) { this(home, false); }
 
     WanderController(Location home, boolean island) {
-        this.radiusSquared = island ? 4096.0 : 144.0;
+        this.radiusSquared = island ? Double.POSITIVE_INFINITY : 144.0;
         this.home = home.clone();
         this.yaw = home.getYaw();
         this.restTicks = 10;

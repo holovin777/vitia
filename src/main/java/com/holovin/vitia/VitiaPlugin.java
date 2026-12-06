@@ -84,7 +84,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
         }, 600L, 600L);
-        getLogger().info("Vitia 0.9.0 — Island Settlement");
+        getLogger().info("Vitia 0.9.1 — Free Roam");
     }
 
     @Override
@@ -185,7 +185,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             entity.setCollidable(false);
             entity.setPersistent(false);
         });
-        wander = new WanderController(home);
+        wander = new WanderController(home, savedLife.island());
         wander.setPaused(paused);
         island = savedLife.island() ? new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer())) : null;
         needs = new SurvivalNeeds(food, health);
@@ -221,6 +221,24 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("where")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to locate Vitia.");
+                return true;
+            }
+            if (!isActive()) {
+                sender.sendMessage("Vitia is not loaded.");
+                return true;
+            }
+            Location pos = vitia.getLocation();
+            LifeStore.Point arrival = savedLife.home();
+            double distance = Math.hypot(pos.getX() - arrival.x(), pos.getZ() - arrival.z());
+            sender.sendMessage(String.format(Locale.ROOT,
+                    "Vitia: %s %.1f, %.1f, %.1f | Distance from arrival: %.1f blocks | Mode: %s",
+                    pos.getWorld().getName(), pos.getX(), pos.getY(), pos.getZ(), distance,
+                    savedLife.island() ? "island (no radius limit)" : "normal (12 blocks)"));
+            return true;
+        }
         if (action.equals("house")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to inspect the settlement.");

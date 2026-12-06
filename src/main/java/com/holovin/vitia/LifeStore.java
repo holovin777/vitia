@@ -53,8 +53,7 @@ final class LifeStore {
                     || health < 1 || health > 20) throw new IOException("Invalid life state");
             boolean island = yaml.getBoolean("island", false);
             Point site = island && yaml.contains("site") ? readPoint(yaml, "site") : null;
-            if (site != null && (!home.world().equals(site.world()) || Math.abs(site.y()-home.y()) > 0.01
-                    || Math.hypot(site.x()-home.x(), site.z()-home.z()) > 64))
+            if (site != null && (!home.world().equals(site.world()) || Math.abs(site.y()-home.y()) > 0.01))
                 throw new IOException("Invalid island site");
             return new State(home, last, food, health, yaml.getBoolean("paused"), island, site);
         } catch (Exception ex) {
