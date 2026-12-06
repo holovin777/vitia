@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.1.4 — Shore Recovery
+
+Fixes a likely cause of the reported stuck-at-shore behavior: wet-body detection is separate from integer-grid navigation. A displaced or shallowly submerged mannequin can recover a verified surface cell in its own column (up to three blocks upward), without crossing solid terrain. Surface water navigation accepts flowing water and passable aquatic vegetation; these are excluded from normal land standing. When a committed crossing is absent, adjacent dry land is tried before a wider shore search. Shore search enumerates all legal landing heights instead of the first per direction; rescue favors the shortest path. Debug adds water recovery state, recovery count and successful water-to-land exits. No unrestricted underwater movement or teleport to a distant shore. Deep submersion, obstructed columns, loaded-chunk boundaries and inaccessible banks may still prevent recovery. No save reset. Build and live verification required.
+
 ## v1.1.3 — Path Construction
 
 If normal navigation, remembered routes and obstacle clearing fail or local exploration is repeatedly visiting the same cells, Vitia can consume an available solid building block to fill a one-cell air gap or create a raised step toward a two-block-high ledge. An accessible onward landing is required; the actual edited block and movement are verified separately. Dirt and suitable stone are preferred; planks are used only with more than six of that type remaining. Placement is bounded to one attempt per 60 controller calls, checks loaded chunks, world border, adjacent hazards, falling blocks, entity collision, arrival and shelter exclusion. Actual successful steps are recorded by terrain memory. Debug adds Steps built, Gaps bridged and Support. This is not a multi-block bridge builder, water bridge, staircase planner, vine climbing system or arbitrary construction system. Direct edits do not distinguish ownership of surrounding terrain. Build and live verification required.
@@ -95,7 +99,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.1.3.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.1.4.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
