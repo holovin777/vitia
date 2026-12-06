@@ -2,7 +2,7 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
-## v0.9.4 — Foraging
+## v0.9.5 — Farming
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and autonomous wandering. Block-center movement simulates walking across full-block terrain without an artificial distance limit. Vitia can ascend and descend one-block steps, with overhead clearance and solid safe landings. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. Movement is discrete teleportation, not vanilla jump physics. Slabs, stairs, swimming and complex terrain remain unsupported. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
 
@@ -24,6 +24,8 @@ Terrain navigation: local A* explores up to 160 nodes in a 16-block horizontal l
 
 Food seeking: at food <=16 with less than 8 points of plain food in reserve, Vitia searches nearby loaded blocks for mature berry bushes, carrots, or a shoreline next to surface water at least two blocks deep. Harvesting yields two items and resets the plant age for regrowth. Simulated hand fishing produces one raw cod or salmon after 300 uninterrupted server ticks (15 seconds at 20 TPS); it is not vanilla fishing, does not remove a fish entity, and requires no rod. Raw cod and salmon provide 2 food points. Threats interrupt gathering. The local search is bounded and cached, not a global range limit; inaccessible sources are temporarily deferred. No guarantee of survival on dry or inaccessible terrain. The existing inventory and world saves are not crash-atomic. /vitia food reports the food activity and reserve.
 
+Farming: after a shelter site is selected, Vitia checks plots three to seven blocks from the site and within one block of its elevation. He seeks up to eight berry bushes and eight carrot plants (observed plants in loaded plots), spends one inventory item per planting, tills and moistens carrot soil only near existing water, and uses normal Minecraft crop growth. Ripe crops give two items and are reset to a younger growth stage; no instant growth. Farm work is attempted above 10 food points, and ordinary eating reserves the last plain berry or carrot while food is above six. Plants persist as world blocks; the garden is rediscovered rather than stored separately. Without initial seeds, suitable soil or water, he cannot start the corresponding crop. No automatic seed creation, hoe durability, irrigation digging or full farm navigation yet. /vitia farm reports observed plants and activity.
+
 ### Build
 Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 
@@ -31,7 +33,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-0.9.4.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-0.9.5.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
@@ -44,6 +46,7 @@ Copy `target/vitia-0.9.4.jar` into the Paper server's plugins directory and rest
 - `/vitia remove` — remove Vitia and disable automatic restoration (operator).
 - `/vitia pause` / `/vitia resume` — control wandering (operator).
 - `/vitia look` — display the latest perception snapshot (operator).
+- `/vitia farm` — report garden activity and observed plant counts.
 - `/vitia food` — report food search, reserve and needs.
 - `/vitia needs` — view simulated health and food.
 - `/vitia inventory` — list backpack contents (operator).

@@ -152,13 +152,15 @@ final class Backpack {
         return total;
     }
 
-    int eatOne() {
+    int eatOne(boolean preserveSeed) {
         if (!available) return 0;
         List<ItemStack> next = copy();
         for (int i = 0; i < next.size(); i++) {
             ItemStack stack = next.get(i);
             int nutrition = SurvivalNeeds.nutrition(stack.getType());
             if (nutrition <= 0 || stack.hasItemMeta()) continue;
+            if (preserveSeed && (stack.getType() == Material.CARROT || stack.getType() == Material.SWEET_BERRIES)
+                    && count(stack.getType()) <= 1) continue;
             if (stack.getAmount() == 1) next.remove(i);
             else stack.setAmount(stack.getAmount() - 1);
             return commit(next) ? nutrition : 0;

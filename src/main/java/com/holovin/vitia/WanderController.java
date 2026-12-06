@@ -56,7 +56,7 @@ final class WanderController {
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
-              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging) {
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming) {
         if (paused) return;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -66,12 +66,20 @@ final class WanderController {
         if (threat != null && contains(threat) && current.distanceSquared(threat) < 25.0) {
             woodwork.interrupt();
             foraging.interrupt();
+            farming.interrupt();
             clearRoute();
             evade(entity, threat);
             stepsRemaining = 0;
             return;
         }
+        if (needs.food() > 10 && island != null && farming.tick(entity, this, backpack, needs, island.site())) {
+            foraging.interrupt();
+            woodwork.interrupt();
+            stepsRemaining = 0;
+            return;
+        }
         if (foraging.tick(entity, this, backpack, needs)) {
+            farming.interrupt();
             woodwork.interrupt();
             stepsRemaining = 0;
             return;

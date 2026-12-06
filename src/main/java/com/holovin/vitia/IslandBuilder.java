@@ -38,6 +38,7 @@ final class IslandBuilder {
 
     IslandBuilder(Location site) { this.site = site == null ? null : site.clone(); }
     boolean complete() { return complete; }
+    Location site() { return site == null ? null : site.clone(); }
 
     String describe() {
         String coordinates = site == null ? "not chosen" :
