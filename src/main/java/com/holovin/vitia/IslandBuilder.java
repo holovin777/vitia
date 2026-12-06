@@ -11,6 +11,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -37,6 +38,8 @@ final class IslandBuilder {
     private boolean complete;
     private int inspectionClock, upgradeRetry, glassWork;
     private int floors, windows;
+    private boolean lit, workbench, chest;
+    private int charcoalWork;
     private Location sandTarget;
     private String renovation = "waiting for shelter";
     private String state = "searching for a home";
@@ -49,7 +52,8 @@ final class IslandBuilder {
         String coordinates = site == null ? "not chosen" :
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
-                + " | Floor: " + floors + "/4 | Windows: " + windows + "/2 | " + renovation;
+                + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | " + renovation;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -236,7 +240,7 @@ final class IslandBuilder {
                     boolean doorway = a == 0 && b == -1;
                     boolean planned = h == 2 || (wall && !doorway);
                     if (!planned) {
-                        if (!block.getType().isAir()) return false;
+                        if (!block.getType().isAir() && !furnishing(a,b,h,block.getType())) return false;
                     } else if (block.getType().isAir()) {
                         missing.add(block);
                     } else if (!plank(block.getType()) && !(window(a,b,h) && block.getType()==Material.GLASS)) return false;
@@ -247,6 +251,14 @@ final class IslandBuilder {
     // Windows are restricted to two known wall cells, preserving the doorway.
     private static boolean window(int a,int b,int h) {
         return h==1 && ((a==-1 && b==0) || (a==2 && b==1));
+    }
+
+    // Keep the doorway (0,-1), central work/rest cell (0,0) and rear
+    // walkway (0,1) clear at body height. A torch is passable.
+    private static boolean furnishing(int a,int b,int h,Material m){
+        return h==0 && ((a==0&&b==1&&m==Material.TORCH)
+                || (a==1&&b==0&&m==Material.CRAFTING_TABLE)
+                || (a==1&&b==1&&m==Material.CHEST));
     }
 
     /** Inspect loaded shelter periodically, including after a restart. No chunk generation. */
@@ -269,12 +281,17 @@ final class IslandBuilder {
         for(int a=0;a<2;a++)for(int c=0;c<2;c++)
             if(plank(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
         for(int a:new int[]{-1,2})if(w.getBlockAt(x+a,y+1,z+(a==-1?0:1)).getType()==Material.GLASS)windows++;
-        if(complete&&floors==4&&windows==2)renovation="upgrades complete";
+        lit=w.getBlockAt(x,y,z+1).getType()==Material.TORCH;
+        workbench=w.getBlockAt(x+1,y,z).getType()==Material.CRAFTING_TABLE;
+        chest=w.getBlockAt(x+1,y,z+1).getType()==Material.CHEST;
+        if(complete&&floors==4&&windows==2&&lit&&workbench&&chest)renovation="upgrades complete";
     }
 
     boolean wantsRenovation(Backpack bag) {
         return complete && site!=null && upgradeRetry==0 &&
-                (floors<4 || (windows<2 && (bag.count(Material.GLASS)>0 || bag.has(Material.FURNACE))));
+                (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || bag.has(Material.FURNACE))
+                || floors<4 || !workbench || !chest
+                || (windows<2 && (bag.count(Material.GLASS)>0 || bag.has(Material.FURNACE))));
     }
 
     boolean renovate(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork) {
@@ -282,11 +299,48 @@ final class IslandBuilder {
         Location here=body.getLocation();
         if(!here.getWorld().equals(site.getWorld()))return false;
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        // Lighting first when its inputs are available; then floor and storage.
+        if(!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0
+                || bag.count(Material.CHARCOAL)>0 || bag.has(Material.FURNACE))){
+            if(bag.count(Material.TORCH)>0)return placeFurnishing(body,nav,bag,Material.TORCH,0,1);
+            Material fuel=bag.count(Material.COAL)>0?Material.COAL:
+                    bag.count(Material.CHARCOAL)>0?Material.CHARCOAL:null;
+            if(fuel!=null){
+                if(bag.count(Material.STICK)==0)return woodenRecipe(here,nav,bag,woodwork,2,Material.STICK,4);
+                return furnishRecipe(nav,bag,Map.of(fuel,1,Material.STICK,1),Material.TORCH,4);
+            }
+            if(plankCount(bag)==0)return furnishSupplies(here,nav,bag,woodwork);
+            Material log=null,plank=null;
+            for(Material m:LOGS)if(bag.count(m)>0){log=m;break;}
+            for(Material m:PLANKS)if(bag.count(m)>0){plank=m;break;}
+            if(log==null){
+                renovation="collecting wood for charcoal";
+                if(woodwork.count()==0){
+                    Block tree=findTree(here,nav,woodwork);
+                    if(tree!=null)woodwork.mark(tree,nav);
+                }
+                upgradeRetry=20;return false;
+            }
+            if(plank==null)return false;
+            renovation="making charcoal";nav.setWorkState(renovation);
+            if(++charcoalWork<100)return true;
+            charcoalWork=0;
+            return furnishRecipe(nav,bag,Map.of(log,1,plank,1),Material.CHARCOAL,1);
+        }
         if(floors<4 && plankCount(bag)==0){
             renovation="collecting floor materials";
             boolean crafted=gather(here,nav,bag,woodwork);
             if(!crafted)upgradeRetry=15;
             return crafted;
+        }
+        if(floors==4&&!workbench){
+            // Keep one portable workbench for the existing crafting brain.
+            if(bag.count(Material.CRAFTING_TABLE)<2)return woodenRecipe(here,nav,bag,woodwork,4,Material.CRAFTING_TABLE,1);
+            return placeFurnishing(body,nav,bag,Material.CRAFTING_TABLE,1,0);
+        }
+        if(floors==4&&!chest){
+            if(bag.count(Material.CHEST)==0)return woodenRecipe(here,nav,bag,woodwork,8,Material.CHEST,1);
+            return placeFurnishing(body,nav,bag,Material.CHEST,1,1);
         }
         // Produce glass only after the floor, and only with a real inventory furnace.
         if(floors==4 && windows<2 && bag.count(Material.GLASS)==0){
@@ -338,6 +392,61 @@ final class IslandBuilder {
             }
         }
         upgradeRetry=30;return false;
+    }
+
+    private boolean furnishSupplies(Location here,WanderController nav,Backpack bag,Woodwork woodwork){
+        renovation="collecting furnishing materials";
+        boolean made=gather(here,nav,bag,woodwork);
+        if(!made)upgradeRetry=15;
+        return made;
+    }
+
+    private boolean woodenRecipe(Location here,WanderController nav,Backpack bag,Woodwork woodwork,
+                                 int count,Material output,int amount){
+        // Chest and sticks can mix wood types, as can the crafting table.
+        Map<Material,Integer> ingredients=new EnumMap<>(Material.class);
+        int remaining=count;
+        for(Material p:PLANKS){
+            int n=Math.min(remaining,bag.count(p));
+            if(n>0)ingredients.put(p,n);
+            remaining-=n;
+            if(remaining==0)break;
+        }
+        if(remaining>0)return furnishSupplies(here,nav,bag,woodwork);
+        return furnishRecipe(nav,bag,ingredients,output,amount);
+    }
+
+    private boolean furnishRecipe(WanderController nav,Backpack bag,Map<Material,Integer> ingredients,
+                                  Material output,int amount){
+        boolean ok=bag.craft(ingredients,new ItemStack(output,amount));
+        renovation=ok?"crafted "+output.name():"furnishing recipe unavailable";
+        nav.setWorkState(renovation);upgradeRetry=ok?10:30;return ok;
+    }
+
+    private boolean placeFurnishing(Mannequin body,WanderController nav,Backpack bag,Material material,int a,int b){
+        Location here=body.getLocation();World w=site.getWorld();
+        int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(!loaded(w,x-2,z-2,x+3,z+3)||here.distanceSquared(site)>.12){
+            renovation="returning to furnish home";
+            if(nav.approach(body,site)){nav.setWorkState(renovation);return true;}
+            upgradeRetry=30;return false;
+        }
+        Block block=w.getBlockAt(x+a,y,z+b);
+        if(!block.getType().isAir()||!floor(w.getBlockAt(x+a,y-1,z+b).getType())){
+            renovation="furnishing position blocked";upgradeRetry=50;return false;
+        }
+        BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),
+                block.getX()+1,block.getY()+1,block.getZ()+1);
+        if(body.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
+        for(var e:body.getNearbyEntities(4,4,4))
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
+        if(!bag.consumePlain(material,1)){upgradeRetry=30;return false;}
+        block.setType(material,false);
+        if(material==Material.TORCH)lit=true;
+        if(material==Material.CRAFTING_TABLE)workbench=true;
+        if(material==Material.CHEST)chest=true;
+        renovation="installed "+material.name();nav.setWorkState(renovation);upgradeRetry=10;
+        return true;
     }
 
     private boolean gatherSand(Mannequin body,WanderController nav,Backpack bag){
