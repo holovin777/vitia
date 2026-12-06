@@ -196,7 +196,29 @@ final class WanderController {
     private String supportState="idle";
     Material pathTool(){return trailTool;}
     private String trailState="idle";
-    private long nextTrapProbe;
+    private long nextTrapProbe,nextPocketProbe;
+    private final java.util.Set<Cell> escapingPocket=new java.util.HashSet<>();
+    private final java.util.LinkedHashMap<Cell,Long> avoidedPockets=new java.util.LinkedHashMap<>();
+    private int pocketAttempts,pocketExits,pocketReturnsPrevented;
+    private String pocketState="idle";
+    private boolean pocketEntryBlocked(Cell from,Cell to){
+        return avoidedPockets.getOrDefault(to,0L)>clock
+                &&avoidedPockets.getOrDefault(from,0L)<=clock;
+    }
+    private void rememberPocket(){
+        avoidedPockets.entrySet().removeIf(e->e.getValue()<=clock);
+        for(Cell cell:escapingPocket){
+            if(avoidedPockets.size()>=128&&!avoidedPockets.containsKey(cell))
+                avoidedPockets.remove(avoidedPockets.keySet().iterator().next());
+            avoidedPockets.put(cell,clock+1200);
+        }
+        escapingPocket.clear();
+    }
+    String pocketDescription(){
+        avoidedPockets.entrySet().removeIf(e->e.getValue()<=clock);
+        return "Pocket: "+pocketState+" | Attempts/exits: "+pocketAttempts+"/"+pocketExits
+                +" | Avoided cells: "+avoidedPockets.size()+" | Prevented returns: "+pocketReturnsPrevented;
+    }
     private boolean trapTrail;
     private int trapAttempts,trapEscapes,avoidedDeadEnds;
     private String trapState="not needed";
@@ -224,7 +246,7 @@ final class WanderController {
     // retain access to every physically legal exit.
     private boolean progressEdge(World w,Cell from,Cell to){
         Long until=blockedEntries.get(new Entry(from,to));
-        return (until==null||until<=clock)&&!deadEndDrop(w,from,to);
+        return (until==null||until<=clock)&&!deadEndDrop(w,from,to)&&!pocketEntryBlocked(from,to);
     }
     private void deferFailedEntry(){
         if(currentEntry==null)return;
@@ -387,6 +409,9 @@ final class WanderController {
             }
         }
         // A verified rescue route is more important than food hunting in water.
+        if(rescueRoute.isEmpty()&&!escapingPocket.isEmpty()){
+            escapingPocket.clear();pocketState="exit interrupted";
+        }
         if(!rescueRoute.isEmpty()){
             if(followRescue(entity)){
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
@@ -447,6 +472,18 @@ final class WanderController {
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
         rescueState="on dry land";
+        // Small dry pockets can have legal neighboring cells but no usable
+        // land route. Check connected land before choosing normal tasks.
+        if(clock>=nextPocketProbe&&centered(current,Cell.of(current))&&canStand(current)){
+            nextPocketProbe=clock+40;
+            if(findPocketExit(current)){
+                dropFocus();cancelSurvey("escaping water-enclosed pocket");
+                interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+                if(followRescue(entity)){
+                    planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+                }
+            }
+        }
         // An actual geometric trap must take precedence over ordinary jobs.
         // Probe infrequently; use the existing bounded material-backed editor.
         if(clock>=nextTrapProbe&&centered(current,Cell.of(current))&&canStand(current)){
@@ -556,7 +593,7 @@ final class WanderController {
             if(surveyDestination!=null){markSurveyed(surveyDestination);cancelSurvey("survey path changed");}
             explorationRoute.clear();
         }
-        if(clock<nextExploreProbe){state="waiting for new exploration opportunity";return;}
+        if(clock<nextExploreProbe){state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";return;}
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -574,7 +611,7 @@ final class WanderController {
         Cell best=null;int bestDir=direction;double bestScore=Double.POSITIVE_INFINITY;
         for(int d=0;d<4;d++)for(int dy:HEIGHTS){
             Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
-            if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld())))continue;
+            if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld()))||!progressEdge(current.getWorld(),from,to))continue;
             double score=visitWeight(to,current.getWorld())*5.0+(d==direction?0:1.0)+ThreadLocalRandom.current().nextDouble();
             if(score<bestScore){bestScore=score;best=to;bestDir=d;}
             break;
@@ -1287,6 +1324,70 @@ final class WanderController {
         return true;
     }
 
+    // Identify an entire small reachable dry/grip component (not simply
+    // the number of neighboring cells). A shoreline exit may be very short
+    // and may lead to already visited land: escape is not exploration.
+    private boolean findPocketExit(Location here){
+        World w=here.getWorld();Cell start=Cell.of(here);
+        java.util.Set<Cell> pocket=new java.util.HashSet<>();
+        ArrayDeque<Cell> dry=new ArrayDeque<>();
+        pocket.add(start);dry.add(start);
+        boolean hasWaterExit=false;
+        while(!dry.isEmpty()){
+            Cell c=dry.removeFirst();
+            for(Cell to:neighbors(w,c)){
+                Location p=to.at(w);
+                if(canSwim(p)){hasWaterExit=true;continue;}
+                if(!landOrClimb(p)||!pocket.add(to))continue;
+                if(pocket.size()>12){pocketState="ordinary connected land";return false;}
+                dry.addLast(to);
+            }
+        }
+        if(!hasWaterExit){pocketState="no water exit in local pocket";return false;}
+        pocketAttempts++;
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        java.util.Set<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(start,null,0,0));seen.add(start);
+        int scanned=0;
+        while(!pending.isEmpty()&&scanned++<384){
+            Node n=pending.removeFirst();Cell c=n.cell();
+            if(n.cost()>0&&!pocket.contains(c)&&canStand(c.at(w))
+                    &&usableLanding(w,c,pocket)){
+                rescueRoute.clear();rescueRoute.addAll(unwind(n));
+                escapingPocket.clear();escapingPocket.addAll(pocket);
+                crossing.clear();climbRoute.clear();explorationRoute.clear();clearRoute();
+                pocketState="following short exit to connected land";
+                rescueState="verified pocket escape";return true;
+            }
+            if(n.cost()>=32)continue;
+            for(Cell to:neighbors(w,c)){
+                if(Math.abs(to.x()-start.x())>16||Math.abs(to.z()-start.z())>16
+                        ||Math.abs(to.y()-start.y())>12||!seen.add(to))continue;
+                pending.addLast(new Node(to,n,n.cost()+1,0));
+            }
+        }
+        pocketState="no verified landing outside pocket";return false;
+    }
+
+    // Require at least four connected dry/grip cells outside the old
+    // pocket, so that another isolated ledge is not counted as an escape.
+    private boolean usableLanding(World w,Cell start,java.util.Set<Cell> pocket){
+        java.util.Set<Cell> seen=new java.util.HashSet<>();
+        ArrayDeque<Cell> pending=new ArrayDeque<>();
+        seen.add(start);pending.add(start);
+        int dryCount=0;
+        while(!pending.isEmpty()&&seen.size()<=16){
+            Cell c=pending.removeFirst();
+            if(canStand(c.at(w))&&++dryCount>=4)return true;
+            for(Cell to:neighbors(w,c)){
+                if(pocket.contains(to)||!landOrClimb(to.at(w))||!seen.add(to))continue;
+                pending.addLast(to);
+            }
+        }
+        // Count dry cells already discovered before reaching the work cap.
+        return seen.stream().filter(c->canStand(c.at(w))).limit(4).count()>=4;
+    }
+
     private boolean findMixedExit(Location here){
         World w=here.getWorld();Cell start=Cell.of(here);
         if(!centered(here,start)||!(canSwim(here)||canClimb(here)))return false;
@@ -1335,6 +1436,11 @@ final class WanderController {
         rescueRoute.removeFirst();
         if(rescueRoute.isEmpty()&&canStand(body.getLocation())){
             rescueSuccesses++;rescueState="reached safe land";state="reached shore";
+            if(!escapingPocket.isEmpty()){
+                if(!escapingPocket.contains(Cell.of(body.getLocation()))){
+                    pocketExits++;rememberPocket();pocketState="escaped; old pocket deferred";
+                }else{escapingPocket.clear();pocketState="returned to pocket";}
+            }
             nextRescue=clock+30;nextCrossing=clock+900;nextClimb=clock+80;
         }else rescueState="following verified exit";
         return true;
@@ -1711,8 +1817,9 @@ final class WanderController {
     private boolean move(Mannequin entity,Cell from,Cell to,String action) {
         World w=entity.getWorld();
         if (!legal(w,from,to)) return false;
-        if(!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")&&deadEndDrop(w,from,to)){
-            avoidedDeadEnds++;return false;
+        if(!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")){
+            if(deadEndDrop(w,from,to)){avoidedDeadEnds++;return false;}
+            if(pocketEntryBlocked(from,to)){pocketReturnsPrevented++;return false;}
         }
         Location next=to.at(w);
         next.setYaw(from.x()==to.x()&&from.z()==to.z()?entity.getLocation().getYaw():(float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));

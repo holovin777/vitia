@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.10 — Crater Escape
+
+Recognizes small dry/grip components of up to twelve connected reachable cells with an exit into surface water. A bounded mixed-terrain search (384 nodes, 32 steps, 16 horizontal/12 vertical blocks) seeks a dry landing outside that component with at least four reachable dry cells, regardless of prior visits or the usual exploratory crossing minimum distance. The existing rescue route executor follows the verified route. After a successful exit, up to 128 former pocket cells are excluded from ordinary re-entry for 1200 controller calls; rescue and flight can still cross them. /vitia nav reports Pocket, Attempts/exits, Avoided cells and Prevented returns. Also keeps the food-survey wait label consistent while awaiting a retry. No detection of the actual explosion event, no artificial blocks or forced relocation. Pocket avoidance is temporary and session-only; inaccessible water or obstructed banks may still prevent escape. Build and live verification required.
+
 ## v1.2.9 — Dry Trap Recovery
 
 When a centered dry standing cell has no legal adjacent exits, the controller probes emergency terrain clearing before ordinary goals. It may open a passage without an already visible onward landing, including a short descent, with a maximum of two obstructing blocks per passage and the existing shared six-block-per-600-controller-call budget. Sand, red sand, gravel and sandstone are eligible materials (sandstone requires a pickaxe); falling blocks above edits, unstable support, liquids beside edits, entities and protected home areas retain conservative checks. Failed emergency destinations are temporarily skipped. Short controlled drops into verified surface water are allowed if the column above the water is clear. Normal navigation avoids two/three-block drops into dry cells with no legal adjacent exits. Existing resource-backed inventory rules and respawn remain unchanged. /vitia nav reports Trap, Attempts/exits, Avoided dead ends and Pathwork. A trap escape counter means a constructed passage was traversed, not that the whole island is navigable. Some traps remain impossible to escape under conservative safety checks. Build and live verification required.
@@ -159,7 +163,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.9.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.10.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
