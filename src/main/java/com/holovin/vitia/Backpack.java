@@ -130,6 +130,21 @@ final class Backpack {
         return insert(next, output) && commit(next);
     }
 
+    boolean consumePlain(Material material, int amount) {
+        if (!available || amount <= 0) return false;
+        List<ItemStack> next = copy();
+        var iterator = next.iterator();
+        while (iterator.hasNext() && amount > 0) {
+            ItemStack stack = iterator.next();
+            if (stack.getType() != material || stack.hasItemMeta()) continue;
+            int used = Math.min(amount, stack.getAmount());
+            amount -= used;
+            if (used == stack.getAmount()) iterator.remove();
+            else stack.setAmount(stack.getAmount() - used);
+        }
+        return amount == 0 && commit(next);
+    }
+
     int eatOne() {
         if (!available) return 0;
         List<ItemStack> next = copy();

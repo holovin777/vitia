@@ -37,6 +37,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Backpack backpack;
     private LifeStore lifeStore;
     private LifeStore.State savedLife;
+    private IslandBuilder island;
     private World ticketWorld;
     private int ticketX, ticketZ;
     private final Woodwork woodwork = new Woodwork();
@@ -51,7 +52,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && wander != null) {
-                wander.tick(vitia, perception, needs != null && needs.needsRest(), woodwork, backpack);
+                wander.tick(vitia, perception, needs != null && needs.needsRest(), woodwork, backpack, island, this::saveSite);
                 keepChunk(vitia.getLocation());
             }
         }, 2L, 2L);
@@ -61,7 +62,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive() && needs != null && wander != null) {
                 String state = wander.state();
-                needs.tick(state.equals("walking") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood"));
+                needs.tick(state.equals("walking") || state.equals("avoiding danger") || state.equals("approaching wood") || state.equals("gathering wood") || state.equals("walking to build site") || state.equals("building shelter"));
                 if (needs.shouldEat()) {
                     int nutrition = backpack.eatOne();
                     if (nutrition > 0) needs.eat(nutrition);
@@ -76,14 +77,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (perception != null && perception.threatPosition() != null
                     && vitia.getWorld().equals(perception.threatPosition().getWorld())
                     && vitia.getLocation().distanceSquared(perception.threatPosition()) < 25.0) return;
-            crafting.tick(backpack);
+            if (island == null || island.complete()) crafting.tick(backpack);
         }, 60L, 60L);
         getServer().getScheduler().runTaskLater(this, this::restoreLife, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
         }, 600L, 600L);
-        getLogger().info("Vitia 0.8.0 — Home");
+        getLogger().info("Vitia 0.9.0 — Island Settlement");
     }
 
     @Override
@@ -105,6 +106,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         needs = null;
         droppedGifts.clear();
         woodwork.clear();
+        island = null;
     }
 
     private void releaseChunk() {
@@ -131,9 +133,19 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private boolean saveLife() {
         if (!isActive() || needs == null || wander == null || savedLife == null) return false;
         LifeStore.State current = new LifeStore.State(savedLife.home(),
-                LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(), wander.isPaused());
+                LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(), wander.isPaused(), savedLife.island(), savedLife.site());
         if (!lifeStore.save(current)) return false;
         savedLife = current;
+        return true;
+    }
+
+    private boolean saveSite(Location position) {
+        if (savedLife == null || !savedLife.island() || !isActive()) return false;
+        LifeStore.State next = new LifeStore.State(savedLife.home(),
+                LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(),
+                wander.isPaused(), true, LifeStore.Point.of(position));
+        if (!lifeStore.save(next)) return false;
+        savedLife = next;
         return true;
     }
 
@@ -143,7 +155,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         Location last = savedLife.last().resolve(getServer());
         if (home == null) return; // Wait for the saved world to load; never substitute another world.
         Location target = last;
-        WanderController controller = new WanderController(home);
+        WanderController controller = new WanderController(home, savedLife.island());
         if (target == null || !controller.contains(target) || !keepChunk(target)
                 || !controller.canStand(target)) {
             target = home;
@@ -175,14 +187,15 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         });
         wander = new WanderController(home);
         wander.setPaused(paused);
+        island = savedLife.island() ? new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer())) : null;
         needs = new SurvivalNeeds(food, health);
         perception = Perception.scan(vitia);
     }
 
-    private void chooseHome(Player player) {
+    private void chooseHome(Player player, boolean islandMode) {
         Location position = player.getLocation();
         position.setPitch(0);
-        WanderController controller = new WanderController(position);
+        WanderController controller = new WanderController(position, islandMode);
         if (!controller.canStand(position)) {
             player.sendMessage("Choose a safe, flat full-block floor with two blocks of headroom.");
             return;
@@ -191,7 +204,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         double health = needs != null ? needs.health() : savedLife != null ? savedLife.health() : 20.0;
         boolean paused = wander != null ? wander.isPaused() : savedLife != null && savedLife.paused();
         LifeStore.Point point = LifeStore.Point.of(position);
-        LifeStore.State next = new LifeStore.State(point, point, food, health, paused);
+        LifeStore.State next = new LifeStore.State(point, point, food, health, islandMode ? false : paused, islandMode, null);
         if (!lifeStore.save(next)) {
             player.sendMessage("Cannot save Vitia's home; check server logs.");
             return;
@@ -199,7 +212,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         removeVitia();
         savedLife = next;
         restoreLife();
-        player.sendMessage(isActive() ? "Vitia: This is my home now!" : "Home saved; Vitia could not spawn yet.");
+        player.sendMessage(isActive() ? (islandMode ? "Vitia: I will find a place for my shelter." : "Vitia: This is my home now!") : "Arrival saved; Vitia could not spawn yet.");
     }
 
     @Override
@@ -208,6 +221,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return false;
         }
         String action = args[0].toLowerCase(Locale.ROOT);
+        if (action.equals("house")) {
+            if (!sender.hasPermission("vitia.manage")) {
+                sender.sendMessage("You do not have permission to inspect the settlement.");
+                return true;
+            }
+            sender.sendMessage(island == null ? "Island mode inactive or Vitia not loaded." : island.describe());
+            return true;
+        }
         if (action.equals("home")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to inspect Vitia's home.");
@@ -215,9 +236,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
             if (savedLife == null) sender.sendMessage("No saved home. Use /vitia sethome.");
             else {
-                LifeStore.Point home = savedLife.home();
+                LifeStore.Point home = savedLife.site() != null ? savedLife.site() : savedLife.home();
                 World world = getServer().getWorld(home.world());
-                sender.sendMessage(String.format(Locale.ROOT, "Home: %s %.1f, %.1f, %.1f",
+                sender.sendMessage(String.format(Locale.ROOT, savedLife.island() && savedLife.site() == null ? "Arrival: %s %.1f, %.1f, %.1f" : "Home: %s %.1f, %.1f, %.1f",
                         world == null ? home.world().toString() : world.getName(), home.x(), home.y(), home.z()));
             }
             return true;
@@ -302,7 +323,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             return true;
         }
         if (!action.equals("spawn") && !action.equals("remove")
-                && !action.equals("pause") && !action.equals("resume") && !action.equals("sethome")) {
+                && !action.equals("pause") && !action.equals("resume") && !action.equals("sethome") && !action.equals("island")) {
             return false;
         }
         if (!sender.hasPermission("vitia.manage")) {
@@ -339,8 +360,16 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("Run this command in the game.");
             return true;
         }
+        if (action.equals("island")) {
+            if (savedLife != null && savedLife.island()) {
+                sender.sendMessage("Island already assigned. Use /vitia remove first to start a new settlement.");
+                return true;
+            }
+            chooseHome(player, true);
+            return true;
+        }
         if (action.equals("sethome") || savedLife == null) {
-            chooseHome(player);
+            chooseHome(player, false);
             return true;
         }
         if (isActive()) {

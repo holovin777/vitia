@@ -27,7 +27,7 @@ final class LifeStore {
         }
     }
 
-    record State(Point home, Point last, double food, double health, boolean paused) {}
+    record State(Point home, Point last, double food, double health, boolean paused, boolean island, Point site) {}
 
     private final Path file;
     private final Logger logger;
@@ -51,7 +51,12 @@ final class LifeStore {
             double health = number(yaml, "health");
             if (!home.world().equals(last.world()) || food < 0 || food > 20
                     || health < 1 || health > 20) throw new IOException("Invalid life state");
-            return new State(home, last, food, health, yaml.getBoolean("paused"));
+            boolean island = yaml.getBoolean("island", false);
+            Point site = island && yaml.contains("site") ? readPoint(yaml, "site") : null;
+            if (site != null && (!home.world().equals(site.world()) || Math.abs(site.y()-home.y()) > 0.01
+                    || Math.hypot(site.x()-home.x(), site.z()-home.z()) > 64))
+                throw new IOException("Invalid island site");
+            return new State(home, last, food, health, yaml.getBoolean("paused"), island, site);
         } catch (Exception ex) {
             readable = false;
             logger.severe("Cannot load Vitia life state; file preserved: " + ex);
@@ -100,6 +105,8 @@ final class LifeStore {
                 yaml.set("food", state.food());
                 yaml.set("health", state.health());
                 yaml.set("paused", state.paused());
+                yaml.set("island", state.island());
+                if (state.site() != null) writePoint(yaml, "site", state.site());
             }
             Files.writeString(temp, yaml.saveToString(), StandardCharsets.UTF_8);
             Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);

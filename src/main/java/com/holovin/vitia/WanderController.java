@@ -13,7 +13,7 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 final class WanderController {
     private static final double STEP = 0.18;
-    private static final double RADIUS_SQUARED = 144.0;
+    private final double radiusSquared;
     private static final double HALF_WIDTH = 0.30;
     private final Location home;
     private float yaw;
@@ -22,7 +22,10 @@ final class WanderController {
     private boolean paused;
     private String state = "resting";
 
-    WanderController(Location home) {
+    WanderController(Location home) { this(home, false); }
+
+    WanderController(Location home, boolean island) {
+        this.radiusSquared = island ? 4096.0 : 144.0;
         this.home = home.clone();
         this.yaw = home.getYaw();
         this.restTicks = 10;
@@ -43,7 +46,8 @@ final class WanderController {
         this.paused = paused;
     }
 
-    void tick(Mannequin entity, Perception perception, boolean hungry, Woodwork woodwork, Backpack backpack) {
+    void tick(Mannequin entity, Perception perception, boolean hungry, Woodwork woodwork, Backpack backpack,
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite) {
         if (paused) return;
         Location current = entity.getLocation();
         if (!home.getWorld().equals(current.getWorld())) {
@@ -62,6 +66,10 @@ final class WanderController {
             stepsRemaining = 0;
             woodwork.interrupt();
             state = "hungry: resting";
+            return;
+        }
+        if (island != null && (island.tick(entity, this, backpack, woodwork, saveSite) || island.holding())) {
+            stepsRemaining = 0;
             return;
         }
         if (woodwork.tick(entity, this, backpack)) {
@@ -150,7 +158,7 @@ final class WanderController {
     private boolean withinHome(Location location) {
         double dx = location.getX() - home.getX();
         double dz = location.getZ() - home.getZ();
-        return dx * dx + dz * dz <= RADIUS_SQUARED;
+        return dx * dx + dz * dz <= radiusSquared;
     }
 
     private void rest() {
