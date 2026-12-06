@@ -99,7 +99,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.0.0 — Artificial Life");
+        getLogger().info("Vitia 1.0.1 — Incremental Building");
     }
 
     @Override
@@ -304,7 +304,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("You do not have permission to inspect the settlement.");
                 return true;
             }
-            sender.sendMessage(island == null ? "Vitia is not loaded." : island.describe());
+            sender.sendMessage(island == null ? "Vitia is not loaded." : island.describe() + " | Planks ready: " + IslandBuilder.plankCount(backpack));
             return true;
         }
         if (action.equals("home")) {
@@ -336,7 +336,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 return true;
             }
             if (action.equals("wood")) {
-                sender.sendMessage("Queued logs: " + woodwork.count() + "/16");
+                sender.sendMessage(woodwork.describe());
                 return true;
             }
             if (action.equals("clearwood")) {

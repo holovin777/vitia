@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.0.1 — Incremental Building
+
+A shelter no longer requires all 38 planks before construction starts. Vitia can return with any available building planks and place them one by one, leaving the doorway open for further resource trips. Unloaded queued logs are removed so they do not prevent new local targets; searching for wood no longer requires adjacent chunks to be loaded. `/vitia house` reports available planks, and `/vitia wood` reports active work progress. Existing shelter coordinates and inventory are retained. The change addresses a reported 36-plank, 0/38-block stall; real server behavior still needs verification.
+
 ## v1.0.0 — Artificial Life
 
 One player-shaped mannequin with an admin-controlled lifecycle, a greeting on interaction, and autonomous wandering. Block-center movement simulates walking across full-block terrain without an artificial distance limit. Vitia can ascend and descend one-block steps, with overhead clearance and solid safe landings. The controller checks nearby blocks and loaded chunks; it does not generate terrain or edit blocks. Movement is discrete teleportation, not vanilla jump physics. Slabs, stairs, swimming and complex terrain remain unsupported. It is not a real connected player. No external AI or NPC plugins are required. Bedrock/Geyser rendering is not yet verified.
@@ -43,7 +47,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.0.0.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.0.1.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

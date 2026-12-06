@@ -61,13 +61,12 @@ final class IslandBuilder {
             site = candidate;
             state = "home site chosen";
         }
-        // Gather first if the site is distant and unloaded. Return when carrying enough for a full shelter.
+        // Return as soon as we have building materials, even if the site is far away.
         if (!loaded(site.getWorld(), site.getBlockX() - 2, site.getBlockZ() - 2,
                 site.getBlockX() + 3, site.getBlockZ() + 3)) {
-            if (plankCount(bag) < TOTAL) {
-                gather(here, wander, bag, woodwork);
+            if (plankCount(bag) == 0) {
                 cooldown = 20;
-                return false;
+                return gather(here, wander, bag, woodwork);
             }
             state = "returning to home area";
             if (wander.approach(body, site)) { wander.setWorkState(state); return true; }
@@ -89,12 +88,10 @@ final class IslandBuilder {
             return false;
         }
         complete = false;
-        // Gather enough materials for the entire remainder before enclosing ourselves.
-        if (plankCount(bag) < missing.size()) {
-            state = "gathering building materials";
-            gather(here, wander, bag, woodwork);
+        // Build incrementally. The permanent open doorway permits further resource trips.
+        if (plankCount(bag) == 0) {
             cooldown = 20;
-            return false; // Autonomous woodwork and exploration continue.
+            return gather(here, wander, bag, woodwork);
         }
         woodwork.clear();
         // Keep the doorway open; from this interior position all planned blocks are in reach.
@@ -140,18 +137,24 @@ final class IslandBuilder {
                 (state.equals("building shelter") || state.equals("waiting for clear building space"));
     }
 
-    private void gather(Location here, WanderController wander, Backpack bag, Woodwork woodwork) {
+    private boolean gather(Location here, WanderController wander, Backpack bag, Woodwork woodwork) {
         state = "gathering building materials";
         for (int i=0; i<LOGS.length; i++) {
-            if (bag.count(LOGS[i])>0 && bag.craft(Map.of(LOGS[i],1),new ItemStack(PLANKS[i],4))) return;
+            if (bag.count(LOGS[i])>0 && bag.craft(Map.of(LOGS[i],1),new ItemStack(PLANKS[i],4))) {
+                state = "crafted building planks";
+                wander.setWorkState(state);
+                return true;
+            }
         }
         if (woodwork.count()==0) {
             Block tree=findTree(here,wander,woodwork);
-            if (tree!=null) woodwork.mark(tree,wander);
-        }
+            if (tree!=null && woodwork.mark(tree,wander)) state = "wood source queued";
+            else state = "no nearby accessible logs; exploring";
+        } else state = "waiting for queued woodwork";
+        return false;
     }
 
-    private static int plankCount(Backpack bag) {
+    static int plankCount(Backpack bag) {
         int count = 0;
         for (Material plank : PLANKS) count += bag.count(plank);
         return count;
@@ -242,7 +245,7 @@ final class IslandBuilder {
         for (int dx = -6; dx <= 6; dx++)
             for (int dz = -6; dz <= 6; dz++) {
                 int x = here.getBlockX() + dx, z = here.getBlockZ() + dz;
-                if (!loaded(w, x-2,z-2,x+2,z+2)) continue;
+                if (!w.isChunkLoaded(x>>4,z>>4)) continue;
                 for (int h = -1; h <= 3; h++) {
                     if (y+h < w.getMinHeight() || y+h >= w.getMaxHeight()) continue;
                     Block block = w.getBlockAt(x,y+h,z);

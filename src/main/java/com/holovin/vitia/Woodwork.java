@@ -53,6 +53,11 @@ final class Woodwork {
 
     int count() { return marked.size(); }
 
+    String describe() {
+        return "Queued logs: " + marked.size() + "/16 | Active work: " +
+                (working == null ? "none" : working.getBlockX()+","+working.getBlockY()+","+working.getBlockZ()+" ("+progress+"/"+WORK_STEPS+")");
+    }
+
     void interrupt() {
         working = null;
         progress = 0;
@@ -69,7 +74,10 @@ final class Woodwork {
             var entry = iterator.next();
             Location key = entry.getKey();
             if (!key.getWorld().equals(origin.getWorld()) ||
-                    !key.getWorld().isChunkLoaded(key.getBlockX() >> 4, key.getBlockZ() >> 4)) continue;
+                    !key.getWorld().isChunkLoaded(key.getBlockX() >> 4, key.getBlockZ() >> 4)) {
+                iterator.remove(); // Do not let unavailable old targets block new local work.
+                continue;
+            }
             if (key.getBlock().getType() != entry.getValue()) { iterator.remove(); continue; }
             double distance = origin.distanceSquared(key.clone().add(0.5, 0.5, 0.5));
             if (distance < best) { best = distance; target = key; }
