@@ -53,6 +53,8 @@ final class WanderController {
     private int idleReturns;
     private boolean idleReturn,harvestReturn;
     private int cropWaits;
+    private int productiveDayActions;
+    private String daytimePolicy="normal";
     private int gardenRestCount;
     private final java.util.EnumMap<LifePlanner.Goal,Integer> unavailableByGoal=new java.util.EnumMap<>(LifePlanner.Goal.class);
     private String surveyState="idle";
@@ -139,7 +141,8 @@ final class WanderController {
                 +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
-                +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn;
+                +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -772,6 +775,10 @@ final class WanderController {
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
         boolean daylight=!nightHours(current.getWorld().getTime());
         int carried=backpack.foodReserve();
+        boolean productiveDay=settled&&daylight&&needs.food()>=16&&needs.health()>=14;
+        boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
+        boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=18);
+        daytimePolicy=productiveDay?"active settlement work":needs.food()<=4?"emergency food":needs.food()<=8?"conserve if no food job":"food first";
         long harvestNow=System.currentTimeMillis();
         if(settled&&daylight&&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)
                 &&current.distanceSquared(shelter)>18*18&&harvestNow>=nextHarvestReturn&&!idleReturn){
@@ -794,20 +801,25 @@ final class WanderController {
         if(settled&&daylight&&needs.food()>=15&&needs.health()>=12&&current.distanceSquared(shelter)<=100
                 &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()){
             long before=backpack.revision();
-            if(lightGarden(entity,shelter,backpack)||bridgeLocalWater(entity,shelter,backpack)){
+            if(lightGarden(entity,shelter,backpack)||bridgeLocalWater(entity,shelter,backpack)
+                    ||productiveDay&&(paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
+                if(productiveDay)productiveDayActions++;
                 planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
             }
         }
         // Recover invested materials before cosmetic or speculative work.
         // Leave the urgent food and night routines above this decision.
         boolean cleanupProbe=woodwork.recoveringStairs()&&!nightHours(current.getWorld().getTime())
-                &&carried>=12&&needs.food()>=14&&needs.health()>=10&&backpack.usedSlots()<26;
+                &&(carried>=12||recoverLocal)&&needs.food()>=14&&needs.health()>=10&&backpack.usedSlots()<26
+                &&clock>=goalRetry.getOrDefault(LifePlanner.Goal.WOOD,0L);
         if(cleanupProbe){
             long before=backpack.revision();
             if(woodwork.tick(entity,this,backpack)){
                 idleSince=0;decision="recovering temporary work materials";
+                if(productiveDay)productiveDayActions++;
                 planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
             }
+            goalRetry.put(LifePlanner.Goal.WOOD,clock+50);
         }
         int reserve=backpack.foodReserve();
         boolean rawFood=false;
@@ -816,7 +828,7 @@ final class WanderController {
             if(backpack.count(m)>0){rawFood=true;break;}
         int planningReserve=Math.max(0,reserve-(foodTarget-SurvivalNeeds.FOOD_RESERVE));
         var ranked=planner.rank(needs.food(),needs.health(),planningReserve,settled,shelter!=null,
-                woodwork.count()>0&&(!woodwork.recoveringStairs()||carried>=12),woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork()&&(!settled||carried>=24),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
+                woodwork.count()>0&&(!woodwork.recoveringStairs()||carried>=12||recoverLocal),woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork()&&(!settled||carried>=24),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
         boolean foodNeeded=reserve<foodTarget;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=lastOrdinaryGoal;
@@ -864,7 +876,7 @@ final class WanderController {
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
                 case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
                         : (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding()));
-                case WOOD -> !cleanupProbe&&(!woodwork.recoveringStairs()||carried>=12)&&woodwork.tick(entity,this,backpack);
+                case WOOD -> !cleanupProbe&&(!woodwork.recoveringStairs()||carried>=12||recoverLocal)&&woodwork.tick(entity,this,backpack);
                 case RENEW -> renewal.tick(entity,this,backpack,shelter,foodNeeded);
                 case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
                 case REST -> restAtHome(entity,shelter,planner);
@@ -885,14 +897,15 @@ final class WanderController {
                 }
                 // A material transaction is evidence of progress; allow a
                 // productive task to continue instead of switching on a timer.
-                if(backpack.revision()!=before){commitUntil=clock+FOCUS_WINDOW;goalRetry.clear();}
+                if(backpack.revision()!=before){commitUntil=clock+FOCUS_WINDOW;goalRetry.remove(goal);}
+                if(productiveDay&&(goal==LifePlanner.Goal.WOOD||goal==LifePlanner.Goal.LANDSCAPE||goal==LifePlanner.Goal.WORKSHOP||goal==LifePlanner.Goal.BUILD||goal==LifePlanner.Goal.FARM))productiveDayActions++;
                 decision="working on "+goal.name();
                 if(previous!=goal){goalSwitches++;lastOrdinaryGoal=goal;interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);}
                 stepsRemaining=0;
                 return;
             }
             unavailableGoals++;unavailableByGoal.merge(goal,1,Integer::sum);
-            goalRetry.put(goal,clock+(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK?10:25));
+            goalRetry.put(goal,clock+(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK?30:50));
             if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
         }
         dropFocus();clearRoute();
@@ -924,11 +937,11 @@ final class WanderController {
         if(!foodNeeded&&surveyDestination!=null){cancelSurvey("food reserve sufficient");explorationRoute.clear();}
         long recoveryNow=System.currentTimeMillis();
         boolean nearGarden=settled&&shelter!=null&&current.distanceSquared(shelter)<=12*12;
-        boolean restEligible=foodNeeded&&nearGarden&&needs.food()>1.5&&farming.awaitingGrowth()
-                &&(farming.harvestSoon()||needs.health()<10&&needs.food()>6);
+        boolean restEligible=foodNeeded&&nearGarden&&needs.food()>4&&needs.food()<=8&&farming.awaitingGrowth()
+                &&(farming.harvestSoon()||needs.health()<10);
         if(restEligible){
             if(recoveryNow>=gardenRestUntil&&recoveryNow>=nextGardenRest){
-                gardenRestUntil=recoveryNow+30000;nextGardenRest=recoveryNow+60000;gardenRestCount++;
+                gardenRestUntil=recoveryNow+15000;nextGardenRest=recoveryNow+60000;gardenRestCount++;
                 if(farming.harvestSoon())cropWaits++;
                 cancelSurvey("waiting near maturing crops");explorationRoute.clear();
             }

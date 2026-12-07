@@ -87,7 +87,7 @@ final class LifePlanner {
         if(estatePriority>0&&!night&&!shortage)add(list,Goal.ESTATE,estatePriority);
         if(repairPending&&food>=12&&health>=12)add(list,Goal.REPAIR,!settled&&site?138:85);
         if(settled&&site&&food>8&&health>=10&&workshopPending)add(list,Goal.WORKSHOP,urgent?75:shortage?105:126);
-        if(settled&&site&&!night&&food>=14&&health>=12)add(list,Goal.LANDSCAPE,shortage?25:76);
+        if(settled&&site&&!night&&food>=14&&health>=12)add(list,Goal.LANDSCAPE,shortage?(food>=16&&health>=14?118:25):76);
         if(settled&&site&&storagePriority>0)add(list,Goal.STORAGE,storagePriority);
         if(settled&&site&&minePriority>0)add(list,Goal.MINE,minePriority);
         // Exploration is always a fallback, even when starving.

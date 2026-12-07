@@ -430,7 +430,9 @@ final class FarmingBrain {
             if(horizontal<1||horizontal>(harvesting?2:1))continue;
             Location next=target.clone().add(dx+.5,h,dz+.5);
             // Plant from a neighboring reserved aisle, not from another crop row.
-            if(!harvesting&&(dx==0||h!=0||!aisle(next,layoutHome)))continue;
+            // A dry neighboring aisle one block higher/lower can be a valid
+            // work position on uneven shores; visibility and reach still apply.
+            if(!harvesting&&(dx==0||!aisle(next,layoutHome)))continue;
             double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next);
             if(score>=best || failedStands.containsKey(next) || !nav.canStand(next) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;

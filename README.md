@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.46 — Active Daylight
+
+Restrict intentional garden recovery pauses to hunger above four and at most eight, for at most 15 seconds per minute. Healthy, well-fed daytime bodies may perform local paving, fencing, lighting and bounded cleanup near home even before the pantry reaches its target; ripe harvests and immediate safety retain priority. Allow garden work from a neighboring reserved aisle one block above or below the crop, subject to existing visibility and safe footing checks. Space out failed goal probes and stop clearing unrelated goal cooldowns after every inventory change. Report daytime policy and productive work probes (not completed jobs). Existing resource, terrain and protection requirements remain. No forced movement when no useful safe job exists. Compile and live verification required.
+
 ## v1.2.45 — Sustainable Food Planning
 
 Raise the garden target to 64 within the existing loaded local plot radius, without forced growth. Count almost mature plants (one growth stage before ripe), and permit short nearby planting above three hunger points. After ordinary food jobs fail, pause near promising crops for up to 30 seconds with a 60-second interval, stopping the pause at very low hunger. Permit harvest return even at critical hunger, unlike ordinary idle return. Estimate a full Minecraft day's nutrition from smoothed actual activity drain, retain existing pantry targets and pass the food target to foraging. Expand real fish detection to twelve blocks with four-second scan pacing; allow pickup of visible unowned natural loose string for a real rod recipe. Existing rod catches remain simulated, consuming rod durability, and reports distinguish them from actual fish kills. No free healing, forced crop growth, new chunk loads or guaranteed fishing. Compile and live verification required.
@@ -303,7 +307,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.45.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.46.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
