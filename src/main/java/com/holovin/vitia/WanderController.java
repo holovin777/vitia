@@ -550,9 +550,15 @@ final class WanderController {
         if(island!=null)island.refresh();
         homeDoor=island==null?null:island.doorway();
         long dayTime=current.getWorld().getTime();
-        if(!nightHours(dayTime)||shelterSite==null||backpack.foodReserve()>0||needs.food()>=8)nightFoodTrip=false;
+        // A dusk return is a commitment, not a threshold that moves as we
+        // approach home. Release it at dawn; start it according to actual distance.
+        if(!duskWindow(dayTime)&&nightActive){
+            nightActive=false;dropFocus();clearRoute();homeward.clear();nextHomeward=0;
+        }
+        boolean nightWindow=nightActive||duskDue(current,needs);
+        if(!nightWindow||shelterSite==null||backpack.foodReserve()>0||needs.food()>=8)nightFoodTrip=false;
         else if(needs.food()<=5)nightFoodTrip=true;
-        boolean curfew=nightHours(dayTime)&&shelterSite!=null&&!nightFoodTrip;
+        boolean curfew=nightWindow&&shelterSite!=null&&!nightFoodTrip;
         if(curfew&&!nightActive){
             nightActive=true;dropFocus();clearRoute();cancelTrail();cancelSurvey("dusk return");
             explorationRoute.clear();crossing.clear();climbRoute.clear();rescueRoute.clear();
@@ -603,6 +609,15 @@ final class WanderController {
         Location creeper=gear.creeperThreat(entity,sheltered);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered);
         if (threat != null && contains(threat)) {
+            lastDangerAt=clock;
+            // Do not run out of a closed shelter just because a non-creeper
+            // attacker is visible outside. An attacker inside still needs defense.
+            if(sheltered&&creeper==null&&island!=null&&!island.inside(threat)){
+                closeHomeDoor(entity);dropFocus();clearRoute();
+                state="sheltering from nearby threat";decision="visible external danger";
+                nightState="holding secure shelter while threat remains";
+                planner.observe(LifePlanner.Goal.EVADE,true,0);return;
+            }
             idleReturn=false;harvestReturn=false;idleSince=0;
             if(herd!=null)herd.interrupt(this);
             if(!curfew||creeper!=null)homeward.clear();
@@ -642,6 +657,11 @@ final class WanderController {
             return;
         }
         updateHomeEmergency(island,current);
+        if(!homeEmergency&&!curfew&&sheltered&&clock-lastDangerAt<80&&needs.food()>5){
+            closeHomeDoor(entity);clearRoute();
+            state="checking safety after danger";decision="short threat recovery";
+            nightState="daytime threat recovery";planner.observe(LifePlanner.Goal.EVADE,true,0);return;
+        }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(woodwork.onStair(current)){
@@ -784,7 +804,7 @@ final class WanderController {
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
-        boolean daylight=!nightHours(current.getWorld().getTime());
+        boolean daylight=!nightActive&&!duskDue(current,needs);
         int carried=backpack.foodReserve();
         boolean productiveDay=settled&&daylight&&needs.food()>=16&&needs.health()>=14;
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
@@ -837,7 +857,7 @@ final class WanderController {
         }
         // Recover invested materials before cosmetic or speculative work.
         // Leave the urgent food and night routines above this decision.
-        boolean cleanupProbe=woodwork.recoveringStairs()&&!nightHours(current.getWorld().getTime())
+        boolean cleanupProbe=woodwork.recoveringStairs()&&daylight
                 &&(carried>=12||recoverLocal)&&needs.food()>=14&&needs.health()>=10&&backpack.usedSlots()<26
                 &&clock>=goalRetry.getOrDefault(LifePlanner.Goal.WOOD,0L);
         if(cleanupProbe){
@@ -1063,7 +1083,7 @@ final class WanderController {
         long idleNow=System.currentTimeMillis();
         if(idleSince==0)idleSince=idleNow;
         if(!idleReturn&&idleNow-idleSince>=20000&&idleNow>=nextIdleReturn&&settled&&shelter!=null
-                &&needs.food()>6&&!nightHours(current.getWorld().getTime())&&current.distanceSquared(shelter)>8*8){
+                &&needs.food()>6&&!nightActive&&!duskDue(current,needs)&&current.distanceSquared(shelter)>8*8){
             idleReturn=true;harvestReturn=false;idleReturnUntil=idleNow+45000;nextIdleReturn=idleNow+90000;idleReturns++;
             homeward.clear();returnVisits.clear();nextHomeward=0;
             if(followHomeward(entity)){decision="returning to settlement after exhausted search";return;}
@@ -2190,7 +2210,7 @@ final class WanderController {
     private boolean followHomeward(Mannequin body,Location threat){
         Location here=body.getLocation();World w=here.getWorld();
         if(repairSupplyTrip||shelterSite==null||!w.equals(shelterSite.getWorld()))return false;
-        boolean exact=!homeEmergency&&(idleReturn||nightHours(w.getTime())&&!nightFoodTrip);
+        boolean exact=!homeEmergency&&(idleReturn||nightActive&&!nightFoodTrip);
         if(here.distanceSquared(shelterSite)<=(exact?.12:12*12))return false;
         if(!homeEmergency&&!exact)return false;
         Cell from=Cell.of(here);
@@ -2407,15 +2427,32 @@ final class WanderController {
         planner.observe(LifePlanner.Goal.REPAIR,true,0);
         return true;
     }
-    private static boolean nightHours(long time){return time>=10500&&time<23000;}
+    private static boolean duskWindow(long time){return time>=10500&&time<23000;}
     private boolean nightActive;
-    private long nightMineRetry;
-    private String nightState="daytime";
-    String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip;}
+    private long nightMineRetry,lastDangerAt=-1000;
+    private int duskReturnTick=13000;
+    private String nightState="daytime",duskReason="no shelter";
+    private boolean duskDue(Location here,SurvivalNeeds needs){
+        long time=here.getWorld().getTime();
+        if(shelterSite==null||!here.getWorld().equals(shelterSite.getWorld())){
+            duskReason="no shelter";return false;
+        }
+        double distance=here.distance(shelterSite);
+        int start=distance>40?10500:distance>24?11500:distance>8?12500:13000;
+        boolean weather=here.getWorld().isThundering()||here.getWorld().hasStorm();
+        boolean vulnerable=needs.health()<12||needs.food()<10;
+        if(weather||vulnerable)start=Math.max(10500,start-500);
+        duskReturnTick=start;
+        duskReason=(distance>40?"far from home":distance>24?"away from home":distance>8?"near home":"beside home")
+                +(weather?"; storm or rain":"")+(vulnerable?"; vulnerable":"");
+        return duskWindow(time)&&time>=start;
+    }
+    String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip
+            +" | Dusk return tick: "+duskReturnTick+" | Dusk risk: "+duskReason
+            +" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt));}
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite){
-        long time=body.getWorld().getTime();
-        boolean night=nightHours(time);
+        boolean night=nightActive||duskDue(body.getLocation(),needs);
         if(!night){if(nightActive){nightActive=false;dropFocus();clearRoute();}nightState="daytime";return false;}
         Location home=island==null?null:island.site();
         if(home==null||!home.getWorld().equals(body.getWorld())){nightState="no home yet";return false;}

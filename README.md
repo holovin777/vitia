@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.48 — Adaptive Dusk Safety
+
+Begin the committed night return at tick 10500 only when over 40 blocks from home, 11500 beyond 24, 12500 beyond eight, and 13000 beside home. Rain/thunder or low health/food advance the threshold by 500 ticks (minimum 10500). Once started, the return stays committed until dawn at tick 23000; emergency food exceptions and immediate danger remain higher priority. Remove the competing fixed-time REST candidate from the utility planner. Hold a secure shelter against visible non-creeper threats outside; after a recent threat, wait briefly (80 controller ticks) if already safely inside and not critically hungry. Creeper avoidance and defense against attackers inside remain active. Reports show the dusk threshold, risk reasons, commitment and recent danger timer. These are heuristic time/distance rules, not a guarantee of monster-free routes or actual light measurement. Compile and live verification required.
+
 ## v1.2.47 — Adaptive Work Retries
 
 Space out repeated unsuccessful ordinary task probes using a per-goal failure streak (up to 8 seconds for food/farm/cooking, 30 seconds for ordinary optional jobs; urgent food retries at most 3 seconds). Successful handled work resets that goal's streak. When a settled body is healthy and well-fed near home, periodically inspect and attempt to repair one-block gaps directly beneath existing planned walls over solid, non-falling ground, using real supplies and existing placement safety checks. Prioritize actual essential repair targets; don't spend this optional repair pass on surrounding blast craters. Report failure streaks and foundation work actions (not completed repairs). No forced movement, free blocks, forced crop growth or changes to persistent file formats. Compile and live verification required.

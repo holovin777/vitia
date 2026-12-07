@@ -71,8 +71,8 @@ final class LifePlanner {
             }
             if(queuedWood&&!shortage)add(list,Goal.WOOD,finishingTree?132:90);
             if(!settled&&!shortage)add(list,Goal.MEMORY,36);
-            if(night&&settled&&site&&restRetry==0&&food>=16&&!shortage)
-                add(list,Goal.REST,health<18?158:150);
+            // Shelter timing is owned by WanderController's adaptive dusk policy.
+            // A second time-based REST candidate would send the body home early.
         }
         // A modest reserve shortage must not permanently prevent the tools,
         // planks and shelter improvements that make renewable food possible.
