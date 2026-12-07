@@ -21,7 +21,28 @@ final class GearBrain {
     private Location webTarget,webStand;
     private int webWork;
     private long webProbe;
-    private int websCollected,looseWoodCollected,bambooSticks;
+    private int websCollected,looseWoodCollected,bambooSticks,looseStringCollected;
+    private long nextStringScan;
+    private boolean seekString(Mannequin body,WanderController nav,Backpack bag){
+        long now=System.currentTimeMillis();if(now<nextStringScan)return false;nextStringScan=now+3000;
+        Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
+        for(var e:body.getNearbyEntities(6,3,6)){
+            if(!(e instanceof org.bukkit.entity.Item item)||!item.isValid()||item.isDead()||item.getPickupDelay()>0
+                    ||item.getOwner()!=null||item.getThrower()!=null||item.getItemStack().getType()!=Material.STRING||!body.hasLineOfSight(item))continue;
+            Location p=item.getLocation();
+            if(here.distanceSquared(p)<=4&&bag.add(item.getItemStack())){
+                looseStringCollected+=item.getItemStack().getAmount();item.remove();state="collected loose string";nav.setWorkState(state);return true;
+            }
+            for(int[] d:new int[][]{{0,0},{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
+                Location q=new Location(here.getWorld(),p.getBlockX()+d[0]+.5,p.getBlockY()+h,p.getBlockZ()+d[1]+.5);
+                double dist=here.distanceSquared(q);
+                if(dist>=score||q.distanceSquared(p)>2.25||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
+                best=q;score=dist;
+            }
+        }
+        if(best!=null&&nav.approach(body,best)){nextStringScan=now+500;state="walking to loose string";nav.setWorkState(state);return true;}
+        return false;
+    }
     boolean rodReady(Backpack bag){return !bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)>=2&&bag.count(Material.STICK)>=3;}
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;
@@ -35,7 +56,7 @@ final class GearBrain {
     private String defenseState="no attack recorded";
     private String state="idle";
 
-    String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks;}
+    String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks+" | Loose string: "+looseStringCollected;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
             " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets;}
     void recordAttempt(Player player){
@@ -152,6 +173,7 @@ final class GearBrain {
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled,SurvivalNeeds needs){
         if(rodReady(bag))return craft(body,nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
+        if(!bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)<2&&seekString(body,nav,bag))return true;
         if(retry>0){retry--;return false;}
         if(!bag.has(Material.FISHING_ROD)&&bag.count(Material.STICK)<3&&bag.count(Material.BAMBOO)<6&&needs.food()>6){
             if(seekLooseWood(body,nav,bag))return true;

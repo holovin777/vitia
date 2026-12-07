@@ -51,7 +51,8 @@ final class WanderController {
     private long nextGardenRest,gardenRestUntil;
     private long idleSince,idleReturnUntil,nextIdleReturn;
     private int idleReturns;
-    private boolean idleReturn;
+    private boolean idleReturn,harvestReturn;
+    private int cropWaits;
     private int gardenRestCount;
     private final java.util.EnumMap<LifePlanner.Goal,Integer> unavailableByGoal=new java.util.EnumMap<>(LifePlanner.Goal.class);
     private String surveyState="idle";
@@ -137,7 +138,7 @@ final class WanderController {
                 +" | Goal switches: "+goalSwitches+" | New cells: "+newCells
                 +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
-                +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount
+                +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
@@ -588,7 +589,7 @@ final class WanderController {
         Location creeper=gear.creeperThreat(entity,sheltered);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered);
         if (threat != null && contains(threat)) {
-            idleReturn=false;idleSince=0;
+            idleReturn=false;harvestReturn=false;idleSince=0;
             if(herd!=null)herd.interrupt(this);
             if(!curfew||creeper!=null)homeward.clear();
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
@@ -662,9 +663,9 @@ final class WanderController {
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(idleReturn){
-            if(curfew||homeEmergency||shelterSite==null||needs.food()<=6||System.currentTimeMillis()>=idleReturnUntil
-                    ||island.inside(current)){
-                idleReturn=false;idleSince=0;
+            if(curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6)||System.currentTimeMillis()>=idleReturnUntil
+                    ||island.inside(current)||(harvestReturn&&current.distanceSquared(shelterSite)<=10*10)){
+                idleReturn=false;harvestReturn=false;idleSince=0;
                 if(!curfew&&!homeEmergency)homeward.clear();
             }else if(followHomeward(entity)){
                 decision="returning to settlement after exhausted search";
@@ -767,16 +768,16 @@ final class WanderController {
         Location shelter=island==null?null:island.site();
         if(homeEmergency&&emergencyHome(entity,island,backpack,woodwork,needs,planner,saveSite,farming,foraging,cooking))return;
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
-        int foodTarget=settled?storage.foodTarget(shelter):SurvivalNeeds.FOOD_RESERVE;
-        farming.foodTarget(foodTarget);
+        int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
+        farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
         boolean daylight=!nightHours(current.getWorld().getTime());
         int carried=backpack.foodReserve();
         long harvestNow=System.currentTimeMillis();
-        if(settled&&daylight&&carried<foodTarget&&farming.hasRipe()&&needs.food()>6
+        if(settled&&daylight&&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)
                 &&current.distanceSquared(shelter)>18*18&&harvestNow>=nextHarvestReturn&&!idleReturn){
             // Return in bounded segments to the known garden instead of
             // repeatedly trying a distant crop with the local path planner.
-            idleReturn=true;idleReturnUntil=harvestNow+90000;nextHarvestReturn=harvestNow+120000;harvestReturns++;
+            idleReturn=true;harvestReturn=true;idleReturnUntil=harvestNow+90000;nextHarvestReturn=harvestNow+120000;harvestReturns++;
             homeward.clear();returnVisits.clear();nextHomeward=0;
             if(followHomeward(entity)){morningState="returning to known ripe crops";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
         }
@@ -876,7 +877,7 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
-                idleSince=0;idleReturn=false;
+                idleSince=0;idleReturn=false;harvestReturn=false;
                 cancelSurvey("task selected: "+goal.name()+" (not necessarily completed)");explorationRoute.clear();
                 if(committedGoal!=goal){
                     committedGoal=goal;commitUntil=clock+FOCUS_WINDOW;
@@ -921,6 +922,21 @@ final class WanderController {
             surveyDestination=null;
         }
         if(!foodNeeded&&surveyDestination!=null){cancelSurvey("food reserve sufficient");explorationRoute.clear();}
+        long recoveryNow=System.currentTimeMillis();
+        boolean nearGarden=settled&&shelter!=null&&current.distanceSquared(shelter)<=12*12;
+        boolean restEligible=foodNeeded&&nearGarden&&needs.food()>1.5&&farming.awaitingGrowth()
+                &&(farming.harvestSoon()||needs.health()<10&&needs.food()>6);
+        if(restEligible){
+            if(recoveryNow>=gardenRestUntil&&recoveryNow>=nextGardenRest){
+                gardenRestUntil=recoveryNow+30000;nextGardenRest=recoveryNow+60000;gardenRestCount++;
+                if(farming.harvestSoon())cropWaits++;
+                cancelSurvey("waiting near maturing crops");explorationRoute.clear();
+            }
+            if(recoveryNow<gardenRestUntil){
+                state="conserving energy near growing garden";decision="bounded garden recovery pause";
+                planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
+        }else gardenRestUntil=0;
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
             if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,surveyDestination!=null?"surveying for food":"exploring remembered path")){
@@ -933,18 +949,6 @@ final class WanderController {
         // Ordinary food jobs were tried above. Before another speculative
         // trip, an injured body may briefly conserve energy near its garden.
         // This is a timed pause, not an indefinite wait for growth.
-        long recoveryNow=System.currentTimeMillis();
-        boolean restEligible=foodNeeded&&settled&&shelter!=null&&needs.health()<10&&needs.food()>6
-                &&current.distanceSquared(shelter)<=12*12&&farming.awaitingGrowth();
-        if(restEligible){
-            if(recoveryNow>=gardenRestUntil&&recoveryNow>=nextGardenRest){
-                gardenRestUntil=recoveryNow+20000;nextGardenRest=recoveryNow+90000;gardenRestCount++;
-            }
-            if(recoveryNow<gardenRestUntil){
-                state="conserving energy near growing garden";decision="bounded garden recovery pause";
-                planner.observe(LifePlanner.Goal.REST,true,0);return;
-            }
-        }else gardenRestUntil=0;
         // Search distinct areas before reusing a generic remembered path.
         if(foodNeeded&&startFoodSurvey(entity))return;
         if (restTicks > 0) {
@@ -1012,7 +1016,7 @@ final class WanderController {
         if(idleSince==0)idleSince=idleNow;
         if(!idleReturn&&idleNow-idleSince>=20000&&idleNow>=nextIdleReturn&&settled&&shelter!=null
                 &&needs.food()>6&&!nightHours(current.getWorld().getTime())&&current.distanceSquared(shelter)>8*8){
-            idleReturn=true;idleReturnUntil=idleNow+45000;nextIdleReturn=idleNow+90000;idleReturns++;
+            idleReturn=true;harvestReturn=false;idleReturnUntil=idleNow+45000;nextIdleReturn=idleNow+90000;idleReturns++;
             homeward.clear();returnVisits.clear();nextHomeward=0;
             if(followHomeward(entity)){decision="returning to settlement after exhausted search";return;}
         }

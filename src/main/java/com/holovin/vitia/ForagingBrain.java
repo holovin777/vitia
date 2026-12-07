@@ -28,14 +28,17 @@ final class ForagingBrain {
     private Material kind;
     private int progress;
     private int retry;
+    private int foodTarget=SurvivalNeeds.FOOD_RESERVE,fishCaught,rodCatches;
+    private long nextFishScan;
+    void foodTarget(int target){foodTarget=Math.max(SurvivalNeeds.FOOD_RESERVE,target);}
     private Location deferred;
     private int deferTicks;
     private String state="idle";
 
-    String describe() { return "Food activity: "+state; }
+    String describe() { return "Food activity: "+state+" | Real fish caught: "+fishCaught+" | Simulated rod catches: "+rodCatches; }
 
     void reset() {
-        source=null; stand=null; kind=null; progress=0; retry=0;
+        source=null; stand=null; kind=null; progress=0; retry=0;fishCaught=0;rodCatches=0;nextFishScan=0;
         deferred=null; deferTicks=0; state="idle"; fish=null;attacking=null;failedFish=null;failedFishUntil=0;hitDelay=0;fishTimeout=0;
     }
 
@@ -43,7 +46,7 @@ final class ForagingBrain {
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag, SurvivalNeeds needs) {
         if (deferTicks>0 && --deferTicks==0) deferred=null;
-        if (!SurvivalNeeds.wantsFood(bag.foodReserve())) {
+        if (bag.foodReserve()>=foodTarget) {
             source=null; stand=null; progress=0; fish=null; state="enough food";
             return false;
         }
@@ -94,6 +97,7 @@ final class ForagingBrain {
         if (!(kind==Material.WATER ? bag.useTool(Material.FISHING_ROD,new ItemStack(result,amount)) : bag.add(new ItemStack(result,amount)))) {
             state="food storage unavailable"; postpone(); return false;
         }
+        if(kind==Material.WATER)rodCatches++;
         if(kind==Material.MELON)block.setType(Material.AIR,true);
         if (kind!=Material.WATER && block.getBlockData() instanceof Ageable age) {
             age.setAge(kind==Material.CARROTS?0:1);
@@ -111,10 +115,11 @@ final class ForagingBrain {
     private boolean huntFish(Mannequin body,WanderController nav,Backpack bag){
         if(fish!=null&&fishTimeout<=1){failedFish=fish.getUniqueId();failedFishUntil=System.currentTimeMillis()+45000;fish=null;}
         if(fish==null||!fish.isValid()||fish.isDead()||!fish.getWorld().equals(body.getWorld())||
-                fish.getLocation().distanceSquared(body.getLocation())>64||--fishTimeout<=0){
+                fish.getLocation().distanceSquared(body.getLocation())>144||--fishTimeout<=0){
             fish=null;
-            double best=64;
-            for(var e:body.getNearbyEntities(8,4,8)){
+            long now=System.currentTimeMillis();if(now<nextFishScan)return false;nextFishScan=now+4000;
+            double best=144;
+            for(var e:body.getNearbyEntities(12,5,12)){
                 if(!(e instanceof Fish candidate)||!candidate.isValid()||candidate.isDead())continue;
                 if(candidate.getType()!=org.bukkit.entity.EntityType.COD&&candidate.getType()!=org.bukkit.entity.EntityType.SALMON)continue;
                 if(candidate.getUniqueId().equals(failedFish)&&System.currentTimeMillis()<failedFishUntil)continue;
@@ -143,7 +148,7 @@ final class ForagingBrain {
 
     private Location fishStand(Location here,Location p,WanderController nav){
         Location best=null;double score=Double.POSITIVE_INFINITY;
-        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=2;h++){
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=3;h++){
             Location q=new Location(here.getWorld(),p.getBlockX()+dx+.5,p.getBlockY()+h,p.getBlockZ()+dz+.5);
             if(q.distanceSquared(p)>5||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
             double d=here.distanceSquared(q);
@@ -170,6 +175,7 @@ final class ForagingBrain {
 
     void collectDeath(EntityDeathEvent event,Backpack bag){
         if(attacking==null||!attacking.equals(event.getEntity().getUniqueId()))return;
+        fishCaught++;
         var it=event.getDrops().iterator();
         while(it.hasNext()){var drop=it.next();if(bag.add(drop))it.remove();}
     }

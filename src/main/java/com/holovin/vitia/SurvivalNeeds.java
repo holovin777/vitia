@@ -7,7 +7,8 @@ import java.util.Locale;
 /** Experimental survival simulation. Food is simulated; health is synchronized with the mannequin. */
 final class SurvivalNeeds {
     static final int FOOD_RESERVE=24;
-    private double lastDrain;
+    private double lastDrain, typicalDrain=.012;
+    int dailyFoodBudget(){return (int)Math.ceil(Math.max(8,Math.min(40,typicalDrain*1200)));}
     static boolean wantsFood(int reserve){return reserve<FOOD_RESERVE;}
     private double hunger = 20.0;
     private double health = 20.0;
@@ -29,6 +30,7 @@ final class SurvivalNeeds {
     // activity string that can persist while waiting for an inaccessible target.
     void tick(double travelEffort,boolean working) {
         lastDrain=.004+Math.min(.10,Math.max(0,travelEffort))+(working?.004:0);
+        typicalDrain+=(lastDrain-typicalDrain)/120.0;
         if(spoiledFoodSeconds>0){spoiledFoodSeconds--;lastDrain+=.04;}
         hunger = Math.max(0.0, hunger - lastDrain);
         if (++recoverySeconds >= 10) {
@@ -87,6 +89,6 @@ final class SurvivalNeeds {
     String describe() {
         return String.format(Locale.ROOT, "Health: %.1f/20 | Food: %.1f/20%s",
                 health, hunger, needsRest() ? " | Hungry: prioritizing food" : "")
-                +String.format(Locale.ROOT," | Hunger drain: %.3f/s",lastDrain)+" | Spoiled food penalty: "+spoiledFoodSeconds+"s";
+                +String.format(Locale.ROOT," | Hunger drain: %.3f/s",lastDrain)+" | Spoiled food penalty: "+spoiledFoodSeconds+"s | Estimated daily nutrition: "+dailyFoodBudget();
     }
 }
