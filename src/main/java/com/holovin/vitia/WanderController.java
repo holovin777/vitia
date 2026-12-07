@@ -48,7 +48,8 @@ final class WanderController {
     private Cell surveyDestination;
     private long nextSurvey;
     private int surveysStarted,surveysCompleted,wellFedSurveyBaseline,surveyBreaks;
-    private long surveyBreakUntil;
+    private long surveyBreakUntil,localNoWorkSince;
+    private int emptyWorkBreaks;
     private int surveyFoodReserve;
     private long nextGardenRest,gardenRestUntil;
     private long idleSince,idleReturnUntil,nextIdleReturn;
@@ -73,7 +74,7 @@ final class WanderController {
     String surveyDescription(){
         return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
                 +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z())
-                +" | Survey breaks: "+surveyBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock);
+                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock);
     }
     private void cancelSurvey(String reason){
         if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
@@ -820,6 +821,7 @@ final class WanderController {
             surveyBreakUntil=clock+600;wellFedSurveyBaseline=surveysStarted;surveyBreaks++;
         }
         boolean settlementBreak=settled&&daylight&&needs.food()>14&&needs.health()>=14&&clock<surveyBreakUntil;
+        if(!settlementBreak)localNoWorkSince=0;
         daytimePolicy=settlementBreak?"local work after unproductive survey":productiveDay?"active settlement work":needs.food()<=4?"emergency food":needs.food()<=8?"conserve if no food job":"food first";
         long harvestNow=System.currentTimeMillis();
         if(settled&&daylight&&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)
@@ -974,6 +976,7 @@ final class WanderController {
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
                 failedGoalStreak.remove(goal);
+                if(backpack.revision()!=before)localNoWorkSince=0;
                 idleSince=0;idleReturn=false;harvestReturn=false;
                 cancelSurvey("task selected: "+goal.name()+" (not necessarily completed)");explorationRoute.clear();
                 if(committedGoal!=goal){
@@ -1021,6 +1024,7 @@ final class WanderController {
         }
         if(!foodNeeded&&surveyDestination!=null){cancelSurvey("food reserve sufficient");explorationRoute.clear();}
         if(settlementBreak){
+            if(localNoWorkSince==0)localNoWorkSince=clock;
             cancelSurvey("bounded break from repeated food surveys");explorationRoute.clear();
             if(current.distanceSquared(shelter)>12*12&&clock>=nextExploreProbe){
                 nextExploreProbe=clock+30;
@@ -1028,9 +1032,12 @@ final class WanderController {
                     state="returning for settlement work";decision="food survey break";return;
                 }
             }
-            // No safe local task was accepted; retry the ordinary scheduler
-            // rather than spending energy on an unproductive random walk.
-            state="rechecking local work";decision="bounded food survey break";return;
+            // Do not wait out a full minute when every local goal is blocked.
+            if(clock-localNoWorkSince<100){
+                state="rechecking local work";decision="bounded food survey break";return;
+            }
+            surveyBreakUntil=0;localNoWorkSince=0;emptyWorkBreaks++;
+            decision="local work unavailable; resuming resource search";
         }
         long recoveryNow=System.currentTimeMillis();
         boolean nearGarden=settled&&shelter!=null&&current.distanceSquared(shelter)<=12*12;

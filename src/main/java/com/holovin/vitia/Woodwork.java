@@ -71,7 +71,8 @@ final class Woodwork {
     private int constructionPlaced;
     private int progress,harvested,trees,placed,reclaimed,retry;
     private long nextEdit,cleanupRetry;
-    private int sideRecoveryAttempts,blockedStairRecoveries;
+    private int sideRecoveryAttempts,blockedStairRecoveries,alternateLogs;
+    private long nextAlternateTree;
     boolean recoveringStairs(){return readable&&cleaning&&stair!=null;}
     private String state="idle";
 
@@ -91,7 +92,9 @@ final class Woodwork {
     boolean mark(Block block,WanderController nav){
         Pos seed=Pos.of(block.getLocation());Material species=block.getType();
         if(!readable||!log(species)||!editable(seed,nav)||isDeferred(block))return false;
-        if(!logs.isEmpty()||!supports.isEmpty()||stair!=null)return logs.containsKey(seed);
+        if(logs.containsKey(seed))return true;
+        boolean alternate=cleaning&&stair!=null&&constructionMaterial==null&&System.currentTimeMillis()<cleanupRetry&&logs.size()<32;
+        if(!alternate&&(!logs.isEmpty()||!supports.isEmpty()||stair!=null))return false;
         // Follow actual connected same-species logs, including diagonal branches.
         // Require natural leaves or a soil-rooted trunk, not an arbitrary wooden wall.
         ArrayDeque<Pos> queue=new ArrayDeque<>();Set<Pos> seen=new HashSet<>();
@@ -112,8 +115,15 @@ final class Woodwork {
             }
         }
         if(found.isEmpty()||!natural){defer(seed);state="not a verified natural tree";return false;}
-        logs.putAll(found);started=false;state="tree selected";dirty=true;
-        if(!save()){logs.clear();return false;}return true;
+        var added=new ArrayList<Pos>();
+        for(var en:found.entrySet()){
+            if(logs.size()>=LIMIT)break;
+            if(!logs.containsKey(en.getKey())){logs.put(en.getKey(),en.getValue());added.add(en.getKey());}
+        }
+        if(added.isEmpty())return false;
+        if(!alternate)started=false;
+        state=alternate?"alternate natural tree queued":"tree selected";dirty=true;
+        if(!save()){for(Pos q:added)logs.remove(q);return false;}return true;
     }
     void forget(Block b){
         Pos p=Pos.of(b.getLocation());
@@ -138,7 +148,7 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
-            +" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
+            +" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
@@ -437,6 +447,49 @@ final class Woodwork {
         if(supports.containsKey(up)&&nav.treeStep(body,stand.cell()))return act(body,nav,"climbing temporary stairs");
         defer(stairTarget);cleaning=true;dirty=true;save();return false;
     }
+    // A blocked scaffold must not monopolize all timber work. Keep its
+    // persistent journal and harvest only from verified dry positions.
+    private boolean alternateTimber(Mannequin body,WanderController nav,Backpack bag){
+        if(constructionMaterial!=null||onStair(body.getLocation())||bag.usedSlots()>=26)return false;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(!nav.canStand(here))return false;
+        var candidates=new ArrayList<Pos>();
+        for(Pos q:logs.keySet())if(q.loaded()&&q.world.equals(w.getUID())
+                &&q.block().getType()==logs.get(q)&&q.center().distanceSquared(here)<=64
+                &&!isDeferred(q.block()))candidates.add(q);
+        candidates.sort(Comparator.comparingDouble(q->q.center().distanceSquared(here)));
+        if(working!=null&&candidates.remove(working))candidates.addFirst(working);
+        for(Pos q:candidates)if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
+            int before=harvested;
+            if(cutLog(body,nav,bag,q)){alternateLogs+=harvested-before;return true;}
+        }
+        for(Pos q:candidates.stream().limit(4).toList()){
+            for(int[] d:SIDES)for(int dy=-1;dy<=1;dy++){
+                Pos stand=q.add(d[0],dy,d[1]);
+                if(!stand.loaded()||!nav.canStand(stand.cell())||nav.targetDeferred(stand.cell(),false)
+                        ||!near(q,stand.cell().add(0,1.62,0),false))continue;
+                if(nav.approachTree(body,stand.cell()))return act(body,nav,"approaching reachable timber during scaffold retry");
+            }
+        }
+        if(System.currentTimeMillis()<nextAlternateTree||logs.size()>=32)return false;
+        nextAlternateTree=System.currentTimeMillis()+5000;
+        // Nearby new trunks only; use mark's normal natural-tree validation.
+        var trunks=new ArrayList<Pos>();
+        Pos origin=Pos.of(here);
+        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++)for(int dy=-1;dy<=2;dy++){
+            Pos q=origin.add(dx,dy,dz);
+            if(!q.loaded()||logs.containsKey(q)||!log(q.block().getType())||isDeferred(q.block())||!editable(q,nav))continue;
+            boolean reachable=false;
+            for(int[] d:SIDES){
+                Pos stand=q.add(d[0],0,d[1]);
+                if(stand.loaded()&&nav.canStand(stand.cell())&&!nav.targetDeferred(stand.cell(),false)&&near(q,stand.cell().add(0,1.62,0),false)){reachable=true;break;}
+            }
+            if(reachable)trunks.add(q);
+        }
+        trunks.sort(Comparator.comparingDouble(q->q.center().distanceSquared(here)));
+        for(Pos q:trunks.stream().limit(3).toList())if(mark(q.block(),nav))return act(body,nav,"queued alternate reachable tree");
+        return false;
+    }
     boolean tick(Mannequin body,WanderController nav,Backpack bag){
         if(!readable)return false;
         deferred.values().removeIf(t->t<=System.currentTimeMillis());
@@ -448,7 +501,7 @@ final class Woodwork {
                 if(p.loaded()&&p.block().getType()!=en.getValue()){it.remove();changed=true;}
             }
             if(changed){cleaning=true;dirty=true;save();}
-            if(System.currentTimeMillis()<cleanupRetry)return leaveStair(body,nav);
+            if(System.currentTimeMillis()<cleanupRetry)return leaveStair(body,nav)||cleaning&&alternateTimber(body,nav,bag);
             boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
             if(!ok&&stair!=null)retry=10;
             return ok;

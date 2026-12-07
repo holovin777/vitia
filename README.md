@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.50 — Unblock Settlement Work
+
+Keep recorded temporary stairs and unfinished logs while allowing reachable timber work during a blocked cleanup retry, including bounded searches for additional nearby verified natural trees. Never start another scaffold during that retry. Expand the garden scan from nine to twelve blocks around home, with five height layers, and permit diagonal/two-step work positions in reserved aisles, retaining crop, hydration, reach and safety checks. Broaden repair stand candidates to include diagonal and lower positions with unchanged support, occupancy, reach and visibility requirements. End empty local-work breaks after 100 controller ticks rather than waiting the full minute when all tasks remain unavailable. Report newly planted crops, alternate logs actually harvested and empty work breaks. Existing persistent journals are retained. No guarantee that the current terrain permits a repair, new plot or tree harvest. Compile and live verification required.
+
 ## v1.2.49 — Productive Settlement Breaks
 
 After three new food survey starts without a carried nutrition increase, a healthy, well-fed settled body pauses speculative exploration for up to 600 controller ticks while continuing ordinary tasks. Prefer real harvest, cooking and storage, then available local construction, timber and workshop tasks; permit normal food jobs and end the break at hunger 14, new food, or night. If no task is available, attempt a bounded return toward home rather than wandering randomly. Permit local scaffold recovery down to hunger 16 with a healthy body and add actual sandstone crafting or nearby material gathering for essential foundation repairs. Report survey breaks and use the running plugin version in the report header. No free food, resource generation, guaranteed task completion or forced crop growth. Compile and live verification required.

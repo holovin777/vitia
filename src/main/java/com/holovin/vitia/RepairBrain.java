@@ -243,8 +243,10 @@ final class RepairBrain {
             for(Job option:options.stream().limit(16).toList()){
                 Point p=option.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
                 Location best=null;double score=Double.POSITIVE_INFINITY;
-                for(int[] d:SIDES)for(int dy=-1;dy<=2;dy++){
-                    Location stand=new Location(w,p.x()+d[0]+.5,p.y()+dy,p.z()+d[1]+.5);
+                for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-2;dy<=2;dy++){
+                    int horizontal=Math.abs(dx)+Math.abs(dz);
+                    if(horizontal<1||horizontal>3)continue;
+                    Location stand=new Location(w,p.x()+dx+.5,p.y()+dy,p.z()+dz+.5);
                     double distance=here.distanceSquared(stand);
                     if(distance>=score||!nav.repairStandSafe(stand,block)||nav.targetDeferred(stand,false)
                             ||!visible(stand.clone().add(0,1.62,0),block))continue;

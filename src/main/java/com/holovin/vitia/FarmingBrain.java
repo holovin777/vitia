@@ -15,7 +15,7 @@ import org.bukkit.util.Vector;
 
 /** Small garden near the self-selected shelter. Crops persist as ordinary world blocks. */
 final class FarmingBrain {
-    private static final int RADIUS=9;
+    private static final int RADIUS=12;
     static final int GARDEN_TARGET=64, SEED_RESERVE=6;
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
@@ -37,21 +37,21 @@ final class FarmingBrain {
     private int cooldown, work, failures, deferTicks;
     private String state="waiting for settlement";
     private int berries, carrots, wheat, organized;
-    private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled;
+    private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled, plantedCrops;
     private Location layoutHome;
     private Location basin,basinStand,sourceWater,sourceStand;
     private int irrigationRetry,irrigatedCells;
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
         nextSelection=0;deferredUntil=0;failedStands.clear();failedGardenRoutes=0;nearlyRipe=0;
         basin=null;basinStand=null;sourceWater=null;sourceStand=null;irrigationRetry=0;irrigatedCells=0;irrigationState="idle";
-        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;tilled=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
+        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;tilled=0;plantedCrops=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
     }
 
     void interrupt() { work=0; }
@@ -187,7 +187,7 @@ final class FarmingBrain {
             }
             state="planted "+item.name();
             if(type==Material.WHEAT) wheat++; else if(type==Material.CARROTS) carrots++; else berries++;
-            organized++;
+            organized++;plantedCrops++;
         }
         nav.setWorkState(state);
         crop=null; stand=null; work=0; failures=0;
@@ -365,7 +365,7 @@ final class FarmingBrain {
             int x=hx+dx,z=hz+dz;
             if(!w.isChunkLoaded(x>>4,z>>4)) continue;
             loadedColumns++;
-            for(int dy=-1;dy<=1;dy++) {
+            for(int dy=-2;dy<=2;dy++) {
                 int y=hy+dy;
                 if(y<=w.getMinHeight() || y+1>=w.getMaxHeight()) continue;
                 Material m=w.getBlockAt(x,y,z).getType();
@@ -397,7 +397,7 @@ final class FarmingBrain {
             // Keep the doorway clear of new planting, but harvest existing crops there.
             int x=hx+dx,z=hz+dz;
             if(!w.isChunkLoaded(x>>4,z>>4)) continue;
-            for(int dy=-1;dy<=1;dy++) {
+            for(int dy=-2;dy<=2;dy++) {
                 int y=hy+dy;
                 if(y<=w.getMinHeight() || y+1>=w.getMaxHeight()) continue;
                 Block block=w.getBlockAt(x,y,z);
@@ -427,12 +427,12 @@ final class FarmingBrain {
         double rowBonus=harvesting?0:rowBonus(target,material)-(valid(target,material,false)?0:18);
         for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=-1;h<=1;h++) {
             int horizontal=Math.abs(dx)+Math.abs(dz);
-            if(horizontal<1||horizontal>(harvesting?2:1))continue;
+            if(horizontal<1||horizontal>2)continue;
             Location next=target.clone().add(dx+.5,h,dz+.5);
             // Plant from a neighboring reserved aisle, not from another crop row.
             // A dry neighboring aisle one block higher/lower can be a valid
             // work position on uneven shores; visibility and reach still apply.
-            if(!harvesting&&(dx==0||!aisle(next,layoutHome)))continue;
+            if(!harvesting&&!aisle(next,layoutHome))continue;
             double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next);
             if(score>=best || failedStands.containsKey(next) || !nav.canStand(next) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;
