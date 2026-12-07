@@ -16,7 +16,7 @@ import org.bukkit.util.Vector;
 /** Small garden near the self-selected shelter. Crops persist as ordinary world blocks. */
 final class FarmingBrain {
     private static final int RADIUS=9;
-    static final int GARDEN_TARGET=24, SEED_RESERVE=6;
+    static final int GARDEN_TARGET=36, SEED_RESERVE=6;
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
     private int loadedColumns;
@@ -47,6 +47,7 @@ final class FarmingBrain {
     }
 
     void interrupt() { work=0; }
+    boolean awaitingGrowth(){return wheat+carrots+berries>0&&ripeObserved==0;}
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,Location home) {
         if (deferTicks>0 && --deferTicks==0) deferred=null;
@@ -55,12 +56,12 @@ final class FarmingBrain {
         if (!home.getWorld().equals(here.getWorld())) return false;
         layoutHome=home;
         observe(home);
-        boolean urgent=needs.food()<=12||needs.recovering()&&SurvivalNeeds.wantsFood(bag.foodReserve());
+        boolean urgent=needs.food()<=8||needs.recovering()&&SurvivalNeeds.wantsFood(bag.foodReserve());
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
         // Keep wheat for breeding unless the food shortage is urgent.
-        if(bag.count(Material.WHEAT)>=(urgent?3:7)&&SurvivalNeeds.wantsFood(bag.foodReserve())){
+        if(bag.count(Material.WHEAT)>=3&&SurvivalNeeds.wantsFood(bag.foodReserve())){
             int access=nav.workshopAccess(body,bag);
             if(access!=2)return access==1;
             if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
@@ -68,7 +69,7 @@ final class FarmingBrain {
             }
         }
         if((urgent||berries+carrots+wheat>=GARDEN_TARGET)&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
-        if (cooldown>0) { cooldown--; return false; }
+        if (cooldown>0) { cooldown--; if(crop!=null){nav.setWorkState("waiting for next garden action");return true;} return false; }
         if (crop==null) {
             if (here.distanceSquared(home)>18*18) {
                 // Check actual loaded plots even after a restart. Travel to a
@@ -170,11 +171,10 @@ final class FarmingBrain {
             organized++;
         }
         nav.setWorkState(state);
-        boolean gathered=harvest&&state.startsWith("harvested ");
         crop=null; stand=null; work=0; failures=0;
         // A successful harvest is evidence of a productive location. Continue
         // checking the garden without a forced exploration interval.
-        cooldown=gathered&&SurvivalNeeds.wantsFood(bag.foodReserve())?0:30;
+        cooldown=SurvivalNeeds.wantsFood(bag.foodReserve())?0:10;
         return true;
     }
 

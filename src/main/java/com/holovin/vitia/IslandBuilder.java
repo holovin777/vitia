@@ -156,7 +156,7 @@ final class IslandBuilder {
         return placeFurnishing(body,nav,bag,Material.CRAFTING_TABLE,1,0);
     }
     boolean installStorage(Mannequin body,WanderController nav,Backpack bag){
-        return complete&&site!=null&&bag.has(Material.CHEST)&&placeFurnishing(body,nav,bag,Material.CHEST,1,1);
+        return complete&&site!=null&&adaptedFurnishingSlot(1,1)&&bag.has(Material.CHEST)&&placeFurnishing(body,nav,bag,Material.CHEST,1,1);
     }
     Location site() { return site == null ? null : site.clone(); }
 
@@ -580,8 +580,39 @@ final class IslandBuilder {
         expansionState="annex complete";return false;
     }
 
+    private boolean adaptedFurnishingSlot(int a,int b){
+        if(!adaptedRoom)return true;
+        if(room==null||site==null)return false;
+        int x=site.getBlockX()+a,z=site.getBlockZ()+b,y=site.getBlockY();
+        World w=site.getWorld();
+        RoomCell target=new RoomCell(x,z);
+        if(!room.cells.contains(target)||!w.isChunkLoaded(x>>4,z>>4)
+                ||!w.getBlockAt(x,y,z).getType().isAir()||!roomFloor(w.getBlockAt(x,y-1,z)))return false;
+        if(a!=1||b!=1)return true; // torches remain passable
+        // A chest must not cut off the only route to the adopted doorway.
+        RoomCell start=new RoomCell(site.getBlockX(),site.getBlockZ());
+        java.util.ArrayDeque<RoomCell> todo=new java.util.ArrayDeque<>();
+        java.util.Set<RoomCell> seen=new java.util.HashSet<>();
+        todo.add(start);seen.add(start);
+        while(!todo.isEmpty()){
+            RoomCell p=todo.removeFirst();
+            if(Math.abs(p.x-room.door.getBlockX())+Math.abs(p.z-room.door.getBlockZ())==1)return true;
+            for(int[] d:ROOM_SIDES){
+                RoomCell q=new RoomCell(p.x+d[0],p.z+d[1]);
+                if(q.equals(target)||!room.cells.contains(q)||!seen.add(q))continue;
+                if(roomAir(w.getBlockAt(q.x,y,q.z))&&roomAir(w.getBlockAt(q.x,y+1,q.z)))todo.addLast(q);
+            }
+        }
+        return false;
+    }
     boolean wantsRenovation(Backpack bag) {
-        return !adaptedRoom && complete && site!=null && upgradeRetry==0 &&
+        if(adaptedRoom){
+            return complete&&site!=null&&upgradeRetry==0&&(
+                !chest&&adaptedFurnishingSlot(1,1)&&!bag.has(Material.CHEST)&&plankCount(bag)<8
+                ||!lit&&adaptedFurnishingSlot(0,1)&&(bag.count(Material.TORCH)>0||bag.count(Material.COAL)>0
+                    ||bag.count(Material.CHARCOAL)>0||FurnaceStation.installed(site)));
+        }
+        return complete && site!=null && upgradeRetry==0 &&
                 (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))
                 || !door || floors<4 || !workbench || !chest
                 || (windows<2 && (bag.count(Material.GLASS)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))));
@@ -595,13 +626,13 @@ final class IslandBuilder {
         // A door is useful before cosmetic improvements; the navigation controller handles it.
         if(!door)return installDoor(body,nav,bag,woodwork);
         // Gather chest wood before decorative upgrades. The STORAGE goal crafts it at the real table.
-        if(!chest&&loaded(w,x+1,z+1,x+1,z+1)&&w.getBlockAt(x+1,y,z+1).getType().isAir()
+        if(!chest&&adaptedFurnishingSlot(1,1)&&loaded(w,x+1,z+1,x+1,z+1)&&w.getBlockAt(x+1,y,z+1).getType().isAir()
                 &&!bag.has(Material.CHEST)&&plankCount(bag)<8){
             renovation="collecting wood for home chest";
             return furnishSupplies(here,nav,bag,woodwork);
         }
         // Lighting first when its inputs are available; then floor.
-        if(!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0
+        if(!lit && adaptedFurnishingSlot(0,1) && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0
                 || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))){
             if(bag.count(Material.TORCH)>0)return placeFurnishing(body,nav,bag,Material.TORCH,0,1);
             Material fuel=bag.count(Material.COAL)>0?Material.COAL:
@@ -626,6 +657,7 @@ final class IslandBuilder {
             renovation="bringing logs to physical furnace";
             return nav.smelt(body,bag,log,plank,Material.CHARCOAL);
         }
+        if(adaptedRoom)return false; // no cosmetic edits to an accepted alternate layout
         if(floors<4 && plankCount(bag)==0){
             renovation="collecting floor materials";
             boolean crafted=gather(here,nav,bag,woodwork);

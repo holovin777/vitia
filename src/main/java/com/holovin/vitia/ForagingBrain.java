@@ -109,6 +109,7 @@ final class ForagingBrain {
     // No rod: strike only a real edible fish that is already within reach of land.
     // No artificial fish spawning, water entry or guaranteed synthetic loot.
     private boolean huntFish(Mannequin body,WanderController nav,Backpack bag){
+        if(fish!=null&&fishTimeout<=1){failedFish=fish.getUniqueId();failedFishUntil=System.currentTimeMillis()+45000;fish=null;}
         if(fish==null||!fish.isValid()||fish.isDead()||!fish.getWorld().equals(body.getWorld())||
                 fish.getLocation().distanceSquared(body.getLocation())>64||--fishTimeout<=0){
             fish=null;
@@ -118,19 +119,14 @@ final class ForagingBrain {
                 if(candidate.getType()!=org.bukkit.entity.EntityType.COD&&candidate.getType()!=org.bukkit.entity.EntityType.SALMON)continue;
                 if(candidate.getUniqueId().equals(failedFish)&&System.currentTimeMillis()<failedFishUntil)continue;
                 double d=candidate.getLocation().distanceSquared(body.getLocation());
-                if(d<best){fish=candidate;best=d;}
+                if(d<best&&(d<=6.25&&body.hasLineOfSight(candidate)||fishStand(body.getLocation(),candidate.getLocation(),nav)!=null)){fish=candidate;best=d;}
             }
             fishTimeout=100;
         }
         if(fish==null)return false;
         Location here=body.getLocation(),p=fish.getLocation();
         if(here.distanceSquared(p)>6.25||!body.hasLineOfSight(fish)){
-            Location best=null;double score=Double.POSITIVE_INFINITY;
-            for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=2;h++){
-                Location q=new Location(here.getWorld(),p.getBlockX()+dx+.5,p.getBlockY()+h,p.getBlockZ()+dz+.5);
-                if(q.distanceSquared(p)>5||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
-                double d=here.distanceSquared(q);if(d<score){score=d;best=q;}
-            }
+            Location best=fishStand(here,p,nav);
             if(best!=null&&nav.approach(body,best)){state="walking to real fish";nav.setWorkState(state);return true;}
             failedFish=fish.getUniqueId();failedFishUntil=System.currentTimeMillis()+15_000L;
             fish=null;return false;
@@ -145,6 +141,16 @@ final class ForagingBrain {
         return true;
     }
 
+    private Location fishStand(Location here,Location p,WanderController nav){
+        Location best=null;double score=Double.POSITIVE_INFINITY;
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=2;h++){
+            Location q=new Location(here.getWorld(),p.getBlockX()+dx+.5,p.getBlockY()+h,p.getBlockZ()+dz+.5);
+            if(q.distanceSquared(p)>5||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
+            double d=here.distanceSquared(q);
+            if(d<score){score=d;best=q;}
+        }
+        return best;
+    }
     boolean surfaceFish(Mannequin body,WanderController nav,Backpack bag){
         if(bag.has(Material.FISHING_ROD)||!SurvivalNeeds.wantsFood(bag.foodReserve()))return false;
         Fish prey=null;double best=6.25;

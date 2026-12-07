@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.38 — Focus and Food Security
+
+Hold ordinary goals for up to 400 controller ticks without material progress; real inventory changes renew focus. Failed probes receive short retry delays, expired commitments are deferred longer, and danger/critical hunger/night safety retain priority. Count ordinary task switches separately from transient rescue activity. Mark interrupted food survey regions and prefer distinct areas; briefly conserve energy near immature crops. Latch emergency night food searches until food returns, instead of alternating between shelter and food routes. Permit safe daytime timber and shelter-supply work during moderate food shortage. Grow the garden target from 24 to 36 plants, plant above critical hunger, and make bread from three wheat whenever reserve is short. Improve existing real-fish hunting by screening shore positions and deferring timed-out fish. Discard unreachable unbuilt staircase plans without losing pending logs or removing existing supports. Allow safe fixed-slot chest supplies and lighting in an accepted alternate shelter, without cosmetic blueprint edits. Actual crops, fish, tools, crafting ingredients and blocks are required. No free food or forced growth. Build and live verification required.
+
 ## v1.2.37 — Recovery Before Repair
 
 Fix the injury/repair deadlock: an injured body eats healthy food up to 19 hunger rather than stopping at 16, prioritizes recovery food while home repair is blocked, and may consume actual rotten flesh only in an emergency without normal food. Each flesh gives four simulated hunger points and a deterministic 30-second extra hunger drain (0.04/s); this is a custom simulation, not exact vanilla saturation or random effects. Local repair supply trips are permitted after threat checks at health >=4 and food >6 even at night; distant timber expeditions retain their health and daylight requirements. Collect exposed dirt as well as sand/stone outside protected ground, use dirt as a supported emergency wall substitute. Avoid the conflicting eight-block return threshold during local work. Reports include farm/foraging state, injury and hunger penalty, and the actual emergency goal instead of stale EXPLORE. No free food, healing, teleport or world reset. Compile and live verification required.
@@ -271,7 +275,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.37.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.38.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

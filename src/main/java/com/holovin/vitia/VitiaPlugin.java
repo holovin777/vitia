@@ -81,7 +81,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void exportReport(CommandSender sender){
         if(reportWriting){sender.sendMessage("A report is already being written.");return;}
         sampleReport();
-        StringBuilder out=new StringBuilder("Vitia report v1.2.37\n").append(java.time.Instant.now()).append('\n');
+        StringBuilder out=new StringBuilder("Vitia report v1.2.38\n").append(java.time.Instant.now()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
         Location home=island==null?null:island.site();
@@ -91,6 +91,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                .append(wander.decisionDescription()).append('\n').append(wander.physicsDescription(vitia)).append('\n')
                .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
                .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n')
+               .append(wander.surveyDescription()).append('\n')
                .append(memory.describe(vitia.getLocation())).append('\n').append(gear.defenseDescription()).append('\n');
         }else out.append("Vitia inactive\n");
         if(island!=null)out.append(island.describe()).append('\n').append(island.repairSupplyDescription()).append('\n');
@@ -210,7 +211,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();sampleReport();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.37 — Recovery Before Repair");
+        getLogger().info("Vitia 1.2.38 — Focus and Food Security");
     }
 
     @Override

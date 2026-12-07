@@ -241,7 +241,15 @@ final class WorldMemory {
         return false;
     }
 
-    void interrupt(){destination=null;journey=0;}
+    void interrupt(){
+        if(destination!=null&&journey<570){
+            long until=System.currentTimeMillis()+45000;
+            retryAfter.merge(destination.key(),until,Math::max);
+            World w=org.bukkit.Bukkit.getWorld(destination.key().world());
+            if(w!=null){if(avoided.size()>=32)avoided.removeFirst();avoided.addLast(new Avoid(destination.key().kind(),destination.stand(w),until));}
+        }
+        destination=null;journey=0;
+    }
     void resetTrip(){interrupt();retry=0;avoided.clear();state="observing";}
 
     private boolean useful(Kind kind,boolean foodNeeded,boolean woodNeeded,boolean rod){

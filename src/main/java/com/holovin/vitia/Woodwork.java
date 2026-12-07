@@ -133,7 +133,9 @@ final class Woodwork {
     boolean finishing(){return started||stair!=null||!supports.isEmpty();}
     String describe(){return "Wood: "+state+" | Remaining tree logs: "+logs.size()+" | Harvested: "+harvested+" | Trees completed: "+trees+
             " | Temporary blocks: "+supports.size()+" | Placed/recovered: "+placed+"/"+reclaimed+" | Cleaning: "+cleaning+
-            " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
+            " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
+            +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
+            +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
         if(stair==null||!stair.base.world.equals(here.getWorld().getUID()))return false;
@@ -342,6 +344,12 @@ final class Woodwork {
         state="temporary stairs retained; need space, tool or clear work position";
         return leaveStair(body,nav);
     }
+    private void deferUnbuiltStair(){
+        if(stair==null||!supports.isEmpty())return;
+        if(stairTarget!=null)defer(stairTarget);
+        stair=null;stairTarget=null;constructionMaterial=null;cleaning=false;
+        dirty=true;save();state="unreachable unbuilt stairs; retry another approach";
+    }
     private boolean buildStair(Mannequin body,WanderController nav,Backpack bag){
         if(stair==null)return false;
         if(stairTarget!=null&&stairTarget.loaded()&&logs.containsKey(stairTarget)&&stairTarget.block().getType()!=logs.get(stairTarget)){logs.remove(stairTarget);dirty=true;save();}
@@ -352,7 +360,7 @@ final class Woodwork {
             return false;
         }
         int top=highest(),at=position(body);
-        if(at<0){if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"walking to tree stairs");return false;}
+        if(at<0){if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"walking to tree stairs");deferUnbuiltStair();return false;}
         if(System.currentTimeMillis()<nextEdit)return act(body,nav,"building temporary tree stairs");
         if(constructionMaterial!=null){
             if(bag.count(constructionMaterial)==0||!permanentAnchor(stairTarget)){cleaning=true;dirty=true;save();return finishStair(body,nav,bag);}

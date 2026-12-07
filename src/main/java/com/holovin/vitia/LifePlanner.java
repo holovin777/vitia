@@ -69,10 +69,16 @@ final class LifePlanner {
             if(settled&&!shortage){
                 add(list,Goal.HUNT,food>14?72:40);add(list,Goal.RENEW,52);
             }
-            if(queuedWood)add(list,Goal.WOOD,finishingTree?132:90);
+            if(queuedWood&&!shortage)add(list,Goal.WOOD,finishingTree?132:90);
             if(!settled&&!shortage)add(list,Goal.MEMORY,36);
             if(night&&settled&&site&&restRetry==0&&food>=16&&!shortage)
                 add(list,Goal.REST,health<18?158:150);
+        }
+        // A modest reserve shortage must not permanently prevent the tools,
+        // planks and shelter improvements that make renewable food possible.
+        if(shortage&&food>=10&&health>=10&&!night){
+            if(queuedWood)add(list,Goal.WOOD,finishingTree?158:142);
+            if(settled&&renovation)add(list,Goal.BUILD,143);
         }
         if(needsDoor&&food>8&&health>=8){list.removeIf(c->c.goal()==Goal.BUILD);add(list,Goal.BUILD,shortage?110:145);}
         if(expansion&&!shortage&&!night&&food>=14&&health>=14)add(list,Goal.EXPAND,84);

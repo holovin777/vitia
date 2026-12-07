@@ -54,7 +54,7 @@ final class WanderController {
         SurveyArea key=SurveyArea.of(c);
         surveyedAreas.remove(key);
         if(surveyedAreas.size()>=64)surveyedAreas.remove(surveyedAreas.keySet().iterator().next());
-        surveyedAreas.put(key,clock+900);
+        surveyedAreas.put(key,clock+1800);
     }
     private boolean recentlySurveyed(Cell c){
         return surveyedAreas.getOrDefault(SurveyArea.of(c),0L)>clock;
@@ -64,7 +64,7 @@ final class WanderController {
                 +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z());
     }
     private void cancelSurvey(String reason){
-        if(surveyDestination!=null){surveyDestination=null;surveyState=reason;}
+        if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
     }
     // A survey is a bounded trip to another six-block region. Known ground
     // remains useful because crops mature and animals change position.
@@ -110,6 +110,15 @@ final class WanderController {
     private LifePlanner.Goal committedGoal;
     private long commitUntil,nextExploreProbe;
     private boolean committedUrgent,committedShortage;
+    private LifePlanner.Goal lastOrdinaryGoal=LifePlanner.Goal.EXPLORE;
+    private final java.util.EnumMap<LifePlanner.Goal,Long> goalRetry=new java.util.EnumMap<>(LifePlanner.Goal.class);
+    private int focusTimeouts,unavailableGoals;
+    private boolean nightFoodTrip;
+    private static final long FOCUS_WINDOW=400;
+    private static boolean survivalGoal(LifePlanner.Goal g){
+        return g==LifePlanner.Goal.FOOD||g==LifePlanner.Goal.FARM||g==LifePlanner.Goal.COOK
+                ||g==LifePlanner.Goal.HUNT||g==LifePlanner.Goal.SUPPLY||g==LifePlanner.Goal.MEMORY||g==LifePlanner.Goal.STORAGE;
+    }
     private int goalSwitches,newCells,routeFailures,exploreWaits;
     private String decision="starting";
     private double bestTargetDistance=Double.POSITIVE_INFINITY;
@@ -120,7 +129,9 @@ final class WanderController {
     String decisionDescription(){
         return "Decision: "+decision+" | Focus: "+(committedGoal==null?"none":committedGoal)
                 +" | Goal switches: "+goalSwitches+" | New cells: "+newCells
-                +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits;
+                +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits
+                +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
+                +" | Unavailable probes: "+unavailableGoals;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -442,6 +453,9 @@ final class WanderController {
         shelterSite=island==null?null:island.site();workshopIsland=island;
         if(island!=null)island.refresh();
         homeDoor=island==null?null:island.doorway();
+        long dayTime=current.getWorld().getTime();
+        if(dayTime<12000||dayTime>=23000||shelterSite==null||backpack.foodReserve()>0||needs.food()>=12)nightFoodTrip=false;
+        else if(needs.food()<=8)nightFoodTrip=true;
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
         // A vine immediately above water is a grip, not a submerged body.
@@ -542,7 +556,7 @@ final class WanderController {
         // A return commitment owns navigation before generic transit/exploration.
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
-        }else if(!homeward.isEmpty()){homeward.clear();homewardState="near settlement";}
+        }else if(!homeward.isEmpty()&&(shelterSite==null||current.distanceSquared(shelterSite)<=8*8||!homeEmergency&&(nightFoodTrip||dayTime<12000||dayTime>=23000))){homeward.clear();homewardState="return no longer required";}
         // A verified rescue route is more important than food hunting in water.
         if(rescueRoute.isEmpty()&&!escapingPocket.isEmpty()){
             escapingPocket.clear();pocketState="exit interrupted";
@@ -570,7 +584,7 @@ final class WanderController {
             if(swimming&&leaveWater(entity)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
             LifePlanner.Goal transitGoal=committedGoal==null?LifePlanner.Goal.EXPLORE:committedGoal;
             if(continueTransit(entity)){
-                if(committedGoal!=null)commitUntil=clock+100;
+                // Transit does not renew the entire work commitment forever.
                 planner.observe(transitGoal,true,0);return;
             }
             deferFailedEntry();
@@ -652,18 +666,28 @@ final class WanderController {
                 woodwork.count()>0,woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
         boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
         boolean woodNeeded=needs.food()>6 && !settled;
-        LifePlanner.Goal previous=planner.active();
-        boolean urgent=needs.food()<=12;
-        // Keep working on a valid task for a short window; a new food emergency,
-        // failure or unavailable objective releases the focus immediately.
-        if(committedGoal!=null&&(urgent!=committedUrgent||foodNeeded!=committedShortage
-                ||clock>=commitUntil||ranked.stream().noneMatch(c->c.goal()==committedGoal)))dropFocus();
+        LifePlanner.Goal previous=lastOrdinaryGoal;
+        boolean urgent=needs.food()<=8;
+        // Ordinary work gets a substantial commitment window, renewed only by
+        // real inventory progress. Danger, unsafe transit, and night safety
+        // already run above this scheduler.
+        if(committedGoal!=null){
+            boolean invalid=ranked.stream().noneMatch(c->c.goal()==committedGoal)
+                    ||urgent&&!committedUrgent&&(!survivalGoal(committedGoal)||committedGoal==LifePlanner.Goal.MEMORY
+                            ||committedGoal==LifePlanner.Goal.SUPPLY&&!gear.rodReady(backpack));
+            if(invalid){dropFocus();clearRoute();}
+            else if(clock>=commitUntil){
+                goalRetry.put(committedGoal,clock+100);focusTimeouts++;
+                if(committedGoal==LifePlanner.Goal.MEMORY)memory.interrupt();
+                dropFocus();clearRoute();
+            }
+        }
         var ordered=new ArrayList<>(ranked);
         if(committedGoal!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==committedGoal?0:1));
         // When critically hungry, probe the real garden before a speculative
         // food-search commitment. A failed farm probe leaves other goals eligible.
-        if(foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
-        if(urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
+        if(committedGoal==null&&foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
+        if(committedGoal==null&&urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
         if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=210))
             ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.STORAGE?0:1));
         if(ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.MINE&&c.score()>=240))
@@ -672,6 +696,8 @@ final class WanderController {
         for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
             if(!tried.add(goal))continue;
+            boolean mandatory=goal==LifePlanner.Goal.STORAGE&&candidate.score()>=210||goal==LifePlanner.Goal.MINE&&candidate.score()>=240;
+            if(!mandatory&&goalRetry.getOrDefault(goal,0L)>clock)continue;
             long before=backpack.revision();
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
@@ -700,21 +726,22 @@ final class WanderController {
             if(handled){
                 cancelSurvey("task selected: "+goal.name()+" (not necessarily completed)");explorationRoute.clear();
                 if(committedGoal!=goal){
-                    committedGoal=goal;commitUntil=clock+100;
+                    committedGoal=goal;commitUntil=clock+FOCUS_WINDOW;
                     committedUrgent=urgent;committedShortage=foodNeeded;
                 }
                 // A material transaction is evidence of progress; allow a
                 // productive task to continue instead of switching on a timer.
-                if(backpack.revision()!=before)commitUntil=clock+100;
+                if(backpack.revision()!=before){commitUntil=clock+FOCUS_WINDOW;goalRetry.clear();}
                 decision="working on "+goal.name();
-                if(previous!=goal){goalSwitches++;interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);}
+                if(previous!=goal){goalSwitches++;lastOrdinaryGoal=goal;interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);}
                 stepsRemaining=0;
                 return;
             }
+            unavailableGoals++;goalRetry.put(goal,clock+5);
             if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
         }
         dropFocus();clearRoute();
-        if(previous!=LifePlanner.Goal.EXPLORE)goalSwitches++;
+        if(previous!=LifePlanner.Goal.EXPLORE){goalSwitches++;lastOrdinaryGoal=LifePlanner.Goal.EXPLORE;}
         if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
         // Cosmetic improvements are deliberately a fallback, never an emergency goal.
         long beforePaving=backpack.revision();
@@ -749,6 +776,11 @@ final class WanderController {
             explorationRoute.clear();
         }
         if(clock<nextExploreProbe){state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";return;}
+        // Search distinct areas before reusing a generic remembered path.
+        if(foodNeeded&&startFoodSurvey(entity))return;
+        if(foodNeeded&&settled&&shelter!=null&&needs.food()>8&&current.distanceSquared(shelter)<=12*12&&farming.awaitingGrowth()){
+            nextExploreProbe=clock+30;state="conserving energy near growing garden";decision="waiting briefly for local work";return;
+        }
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -808,7 +840,6 @@ final class WanderController {
         }
         // Exhausted exploration is not an excuse to stop searching for food.
         // Revisit a distinct region, not the same adjacent block repeatedly.
-        if(foodNeeded&&startFoodSurvey(entity))return;
         exploreWaits++;nextExploreProbe=clock+30;
         decision=foodNeeded?"no reachable fresh survey region; retrying":"no new reachable ground; retrying after pause";
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
@@ -1887,7 +1918,7 @@ final class WanderController {
         Location here=body.getLocation();World w=here.getWorld();
         if(repairSupplyTrip||shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)<=(homeEmergency?12*12:8*8))return false;
         long time=w.getTime();
-        if(!homeEmergency&&!(time>=12000&&time<23000))return false;
+        if(!homeEmergency&&(nightFoodTrip||!(time>=12000&&time<23000)))return false;
         Cell from=Cell.of(here);
         if(!centered(here,from)||!canTravel(here))return false;
         if(!homeward.isEmpty()){
@@ -2098,7 +2129,7 @@ final class WanderController {
     private boolean nightActive;
     private long nightMineRetry;
     private String nightState="daytime";
-    String nightDescription(){return "Night safety: "+nightState;}
+    String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip;}
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite){
         long time=body.getWorld().getTime();
@@ -2119,6 +2150,7 @@ final class WanderController {
             }
         }
         if(woodwork.onStair(here)&&woodwork.leaveStair(body,this)){nightState="descending temporary stairs";return true;}
+        if(nightFoodTrip){nightState="committed emergency food search";return false;}
         if(mine!=null&&now>=nightMineRetry&&mine.nightReady(home,here,bag,needs,this)){
             long before=bag.revision();
             if(mine.tick(body,this,bag,home,needs,island,woodwork)){
@@ -2139,7 +2171,7 @@ final class WanderController {
                     nightState="inside closed shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;
                 }
             }
-            if(!island.inside(here)&&restAtHome(body,home,planner)){nightState="returning to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+            if(!island.inside(here)&&(followHomeward(body)||restAtHome(body,home,planner))){nightState="returning to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;}
         }else if(here.distanceSquared(home)<=144&&needs.health()>=10&&needs.food()>8){
             // Repair with carried supplies only when no immediate threat was detected.
             long before=bag.revision();
