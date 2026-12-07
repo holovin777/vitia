@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.59 — Forest Explorer
+
+Start timber expeditions after 25 seconds without supply progress or failed local projects, with a daylight-distance budget rather than a fixed morning cutoff. Reserve-based ceilings are 48/96/128 blocks; the actual radius can be smaller. Group persisted wood observations by 16-block sector and distinct trunk columns to guide search, including unloaded observations as hints only. Finish chosen route segments, retain daytime return routes, mark reached sectors, and use existing bounded local passage/support edits when dry exploration is blocked. Commit to one timber work stand for up to 30 seconds, with a 45-second per-log limit; report departure blockers, heading, route failures and access actions. No guaranteed forest discovery or new independent scaffolds. Compile and live verification required.
+
 ## v1.2.58 — Forest Expeditions & Accessible Settlement
 
 When local timber supply fails, start a separate daylight wood expedition with an initial 48-block radius without reserve, or 96 with at least five carried nutrition. Search bounded reversible dry route segments through loaded terrain, rescan for trees, and return on six acquired logs, hunger, injury, danger, time or dusk. Avoid searched sectors for ten minutes and failed supply logs for three minutes; remembered timber must have a plausible standing position. Limit speculative harvest pauses to short intervals. Allow sandstone in the existing house annex, with real drops and tool wear for the connecting passage. No forced chunk loading, automatic long bridges, guaranteed forest discovery or full independent scaffolds. Compile and live verification required.

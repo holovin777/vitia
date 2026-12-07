@@ -64,6 +64,9 @@ final class Woodwork {
     private int supplyHarvested,supplyProjects;
     private boolean supplyUnavailable;
     int supplyProjects(){return supplyProjects;}
+    int supplyHarvested(){return supplyHarvested;}
+    private Location supplyStand;
+    private long supplyStandDeadline;
     boolean supplyUnavailable(){return supplyUnavailable;}
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
     private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
@@ -169,7 +172,7 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
-            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
+            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
@@ -505,21 +508,32 @@ final class Woodwork {
         if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
         for(Pos q:candidates.stream().limit(12).toList()){
             double d=here.distanceSquared(q.center());
-            if(!q.equals(supplyTarget)){supplyTarget=q;supplyDistance=d;supplyDeadline=now+20000;}
-            else if(d+1<supplyDistance){supplyDistance=d;supplyDeadline=now+20000;}
-            if(now>=supplyDeadline){deferSupply(q);supplyTarget=null;interrupt();continue;}
+            if(!q.equals(supplyTarget)){supplyTarget=q;supplyStand=null;supplyDeadline=now+45000;}
             if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
                 if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
             }
-            for(Location stand:supplyStands(q,here,nav).stream().limit(4).toList())
-                if(nav.approachTree(body,stand)){state="walking to independent timber";nav.setWorkState(state);return true;}
-            deferSupply(q);supplyTarget=null;
+            if(now>=supplyDeadline){deferSupply(q);supplyTarget=null;supplyStand=null;interrupt();continue;}
+            if(supplyStand!=null){
+                if(now<supplyStandDeadline&&nav.canStand(supplyStand)&&!nav.targetDeferred(supplyStand,false)
+                        &&here.distanceSquared(supplyStand)>.12&&nav.approachTree(body,supplyStand)){
+                    state="walking to committed timber stand";nav.setWorkState(state);return true;
+                }
+                supplyStand=null;
+            }
+            for(Location stand:supplyStands(q,here,nav).stream().limit(4).toList()){
+                if(here.distanceSquared(stand)<=.12)continue;
+                if(nav.approachTree(body,stand)){
+                    supplyStand=stand;supplyStandDeadline=Math.min(supplyDeadline,now+30000);
+                    state="walking to independent timber";nav.setWorkState(state);return true;
+                }
+            }
+            deferSupply(q);supplyTarget=null;supplyStand=null;
         }
         // Unreachable crowns stay in the world; release this supply plan so
         // another naturally rooted tree can be selected. Old logs/stairs remain intact.
         for(Pos q:supplyLogs.keySet())if(q.loaded())deferSupply(q);
         supplyUnavailable=true;
-        supplyLogs.clear();supplyTarget=null;dirty=true;save();nextSupplyScan=now+5000;
+        supplyLogs.clear();supplyTarget=null;supplyStand=null;dirty=true;save();nextSupplyScan=now+5000;
         state="independent timber inaccessible; trying another tree later";return false;
     }
     private List<Location> supplyStands(Pos q,Location here,WanderController nav){

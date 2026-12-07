@@ -263,6 +263,34 @@ final class WorldMemory {
         return false;
     }
 
+    // Aggregate the persisted wood observations into 16x16 forest sectors.
+    // Count distinct trunk columns, not each vertical log as a separate tree.
+    // Unknown unloaded observations guide exploration only, never block edits.
+    Location forestHeading(Location here,Location home,int radius,java.util.function.Predicate<Location> deferredSector){
+        World w=here.getWorld();
+        record Sector(int x,int z){}
+        record Column(int x,int z){}
+        Map<Sector,java.util.Set<Column>> trunks=new HashMap<>();
+        Map<Sector,Location> stands=new HashMap<>();
+        long now=System.currentTimeMillis();
+        for(Seen s:entries.values()){
+            Key k=s.key();
+            if(k.kind()!=Kind.WOOD||!k.world().equals(w.getUID())||!fresh(s,now)||!knownPresent(s,w))continue;
+            Location stand=s.stand(w);
+            if(stand.distanceSquared(home)>radius*radius||stand.distanceSquared(here)<64||deferredSector.test(stand)||dangerous(stand))continue;
+            Sector sector=new Sector(Math.floorDiv(k.x(),16),Math.floorDiv(k.z(),16));
+            trunks.computeIfAbsent(sector,key->new java.util.HashSet<>()).add(new Column(k.x(),k.z()));
+            Location old=stands.get(sector);
+            if(old==null||stand.distanceSquared(here)<old.distanceSquared(here))stands.put(sector,stand);
+        }
+        Location best=null;double score=Double.NEGATIVE_INFINITY;
+        for(var e:stands.entrySet()){
+            Location stand=e.getValue();
+            double value=Math.min(12,trunks.get(e.getKey()).size())*8-here.distance(stand)*.6;
+            if(value>score){best=stand;score=value;}
+        }
+        return best;
+    }
     // Recall a real, still-loaded log when the local resource search fails.
     boolean queueWood(Location here,WanderController nav,Woodwork woodwork){return queueWood(here,nav,woodwork,false);}
     boolean queueWood(Location here,WanderController nav,Woodwork woodwork,boolean supply){
