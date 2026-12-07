@@ -56,7 +56,9 @@ final class FarmingBrain {
         if (!home.getWorld().equals(here.getWorld())) return false;
         layoutHome=home;
         observe(home);
-        boolean urgent=needs.food()<=8||needs.recovering()&&SurvivalNeeds.wantsFood(bag.foodReserve());
+        // Injury is a reason to prioritize renewable food, not to prohibit
+        // planting forever. Only critical hunger suspends new crop work.
+        boolean urgent=needs.food()<=6;
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
@@ -75,7 +77,7 @@ final class FarmingBrain {
                 // Check actual loaded plots even after a restart. Travel to a
                 // real crop's accessible work position, not the house anchor.
                 if(!choose(home,here,nav,bag,urgent)){
-                    state="no eligible loaded garden task";cooldown=40;return false;
+                    cooldown=40;return false; // retain the specific result from choose()
                 }
             }
             if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
@@ -394,7 +396,7 @@ final class FarmingBrain {
                 }
             }
         }
-        if(crop==null) state=ripeObserved>0?"ripe crops observed; no eligible work position":(berries+carrots+wheat==0)?"waiting for seeds or suitable row soil":space?"waiting for growth, seeds or row space":"garden target reached; waiting for growth";
+        if(crop==null) state=ripeObserved>0?"ripe crops observed; no eligible work position":(berries+carrots+wheat==0)?"waiting for seeds or suitable row soil":space?(urgent?"critical hunger; planting deferred":"waiting for growth, seeds or row space"):"garden target reached; waiting for growth";
         return crop!=null;
     }
 

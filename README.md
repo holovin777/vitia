@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.40 — Renewable Food Recovery
+
+Separate injury from critical hunger in garden decisions: new planting remains available above six hunger points even while injured and without a food reserve. Harvest and bread crafting remain available at critical hunger. Preserve detailed garden selection failure messages. When an injured body has exhausted ordinary food job probes near an immature garden, allow a bounded 20-second recovery pause, no more often than every 90 seconds; immediate food jobs and danger retain priority. Avoid speculative terrain cuts and support construction during injury or critical hunger with insufficient food, while existing rescue and actual work paths remain unchanged. Reports include unavailable probes by goal and garden rest periods. No free food, forced crop growth, healing or additional chunk loading. Compile and live verification required.
+
 ## v1.2.39 — Open Water Recovery
 
 When a local mixed-terrain rescue cannot find a complete shore route, search toward the known home or arrival landmark with a bounded 192-node directed search. Follow verified adjacent surface segments (up to 12 steps when no shore was found), then replan from the new position. Penalize recently visited water cells using a bounded 512-cell session map; clear it when reaching dry land. Preserve valid rescue steps through small water-position corrections and clear residual velocity on wet moves. Reports show guide state, search and segment counts, and target coordinates. No new chunk loads, remote relocation, free resources or guaranteed escape from a closed/unloaded region. Build and live verification required.
@@ -279,7 +283,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.39.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.40.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

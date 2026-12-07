@@ -48,6 +48,9 @@ final class WanderController {
     private Cell surveyDestination;
     private long nextSurvey;
     private int surveysStarted,surveysCompleted;
+    private long nextGardenRest,gardenRestUntil;
+    private int gardenRestCount;
+    private final java.util.EnumMap<LifePlanner.Goal,Integer> unavailableByGoal=new java.util.EnumMap<>(LifePlanner.Goal.class);
     private String surveyState="idle";
     private void markSurveyed(Cell c){
         surveyedAreas.entrySet().removeIf(e->e.getValue()<=clock);
@@ -131,7 +134,7 @@ final class WanderController {
                 +" | Goal switches: "+goalSwitches+" | New cells: "+newCells
                 +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
-                +" | Unavailable probes: "+unavailableGoals;
+                +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -808,7 +811,7 @@ final class WanderController {
                 stepsRemaining=0;
                 return;
             }
-            unavailableGoals++;goalRetry.put(goal,clock+5);
+            unavailableGoals++;unavailableByGoal.merge(goal,1,Integer::sum);goalRetry.put(goal,clock+5);
             if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
         }
         dropFocus();clearRoute();
@@ -847,11 +850,23 @@ final class WanderController {
             explorationRoute.clear();
         }
         if(clock<nextExploreProbe){state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";return;}
+        // Ordinary food jobs were tried above. Before another speculative
+        // trip, an injured body may briefly conserve energy near its garden.
+        // This is a timed pause, not an indefinite wait for growth.
+        long recoveryNow=System.currentTimeMillis();
+        boolean restEligible=foodNeeded&&settled&&shelter!=null&&needs.health()<10&&needs.food()>6
+                &&current.distanceSquared(shelter)<=12*12&&farming.awaitingGrowth();
+        if(restEligible){
+            if(recoveryNow>=gardenRestUntil&&recoveryNow>=nextGardenRest){
+                gardenRestUntil=recoveryNow+20000;nextGardenRest=recoveryNow+90000;gardenRestCount++;
+            }
+            if(recoveryNow<gardenRestUntil){
+                state="conserving energy near growing garden";decision="bounded garden recovery pause";
+                planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
+        }else gardenRestUntil=0;
         // Search distinct areas before reusing a generic remembered path.
         if(foodNeeded&&startFoodSurvey(entity))return;
-        if(foodNeeded&&settled&&shelter!=null&&needs.food()>8&&current.distanceSquared(shelter)<=12*12&&farming.awaitingGrowth()){
-            nextExploreProbe=clock+30;state="conserving energy near growing garden";decision="waiting briefly for local work";return;
-        }
         if (restTicks > 0) {
             restTicks--;
             state = "resting";
@@ -895,10 +910,11 @@ final class WanderController {
             nextClimb=clock+80;
             if(findClimbExit(current,false)&&followClimb(entity))return;
         }
-        if((best==null||!unexplored(best,current.getWorld()))&&beginTrail(entity,null,false)){
+        boolean discretionaryWork=!foodNeeded||needs.health()>=10&&needs.food()>8;
+        if(discretionaryWork&&(best==null||!unexplored(best,current.getWorld()))&&beginTrail(entity,null,false)){
             return;
         }
-        if((best==null||!unexplored(best,current.getWorld()))&&buildSupport(entity,null,false))return;
+        if(discretionaryWork&&(best==null||!unexplored(best,current.getWorld()))&&buildSupport(entity,null,false))return;
         if(clock>=nextCrossing&&(best==null||!unexplored(best,current.getWorld()))){
             nextCrossing=clock+100;
             if(findCrossing(current,false)&&followCrossing(entity))return;
