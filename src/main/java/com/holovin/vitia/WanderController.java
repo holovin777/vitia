@@ -867,6 +867,14 @@ final class WanderController {
             }
             nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
         }
+        // Make inaccessible crops reachable before repeatedly surveying for food.
+        if(localWork&&backpack.count(Material.WHEAT)<3){
+            long before=backpack.revision();
+            if(farming.gradeAisle(entity,this,backpack,shelter)){
+                dropFocus();cancelSurvey("leveling garden access");explorationRoute.clear();
+                decision="leveling garden access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
         // A functional adapted shelter can still have a missing support under a
         // real wall. Repair only that bounded defect, not the surrounding crater.
         if(localWork&&repair!=null&&clock>=nextFoundationInspection){

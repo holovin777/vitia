@@ -249,7 +249,11 @@ final class MineBrain {
         if(nav.furnaceAvailable(bag)&&log!=null&&plank!=null){
             state="making charcoal for mine";return nav.smelt(body,bag,log,plank,Material.CHARCOAL);
         }
-        if(nav.furnaceAvailable(bag)&&island!=null&&island.gather(body.getLocation(),nav,bag,woodwork))return true;
+        if(nav.furnaceAvailable(bag)&&island!=null){
+            // Gather timber for charcoal rather than repeatedly probing the empty furnace.
+            if(log==null&&woodwork.tick(body,nav,bag)){state="gathering charcoal timber";return true;}
+            if(island.gather(body.getLocation(),nav,bag,woodwork))return true;
+        }
         return fail("need torches; build furnace or gather coal");
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){

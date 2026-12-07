@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.55 — Garden Grading & Mine Supplies
+
+Survey the dominant crop elevation and restrict new planting to it while preserving existing crops on other levels. Grade one-block dry aisles next to existing rows using real dirt or shovel drops, with protected terrain, visibility, occupancy, liquid and shared edit-budget checks. Retry farm positions after an actual terrain edit and report the dominant elevation, plant count at that level and aisle edits. Give the mine's charcoal supply task access to the existing timber worker. No bulk relocation of crops, filling irrigation water or guaranteed access to the current terrain. Compile and live verification required.
+
 ## v1.2.54 — Mining & Underground Life
 
 Short starter mining expeditions can begin during daylight with food >=16 and health >=16 even without carried food, limited to six cuts or two minutes before returning; stop below food 14. Prefer nearby staircase entrances and give starter mining a scheduling opportunity after priority farm work. Existing tool, fluid, gravity and occupancy checks remain. Night work requires an existing covered lit mine, food >=15, health >=16, at least eight carried nutrition, and a verified dry route with block light >=8 when departing from home. Danger and hunger override mining. Report starter trips and cuts. No guaranteed entrance or ore supply; compile and live verification required.
