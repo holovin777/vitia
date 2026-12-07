@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.52 — Settlement Engineering
+
+New EngineeringBrain records repeated water-entry banks near home in a bounded persistent engineering.yml journal, selects a verified straight one-to-three-block gap with dry banks at matching elevation, and builds it incrementally using real carried materials or sandstone crafted from sand. Projects survive restarts and are revalidated before edits; cultivated land, irrigation water, protected areas, occupied cells and unloaded chunks are excluded. Engineering shares the existing terrain edit budget. Near ripe crops, bounded recovery pauses are available at hunger 6–16 after other work fails. Ignore unloaded home inspection areas for emergency transitions and confirm unsafe loaded geometry for three checks; report safety transitions and unloaded checks. This is a first bridge-focused engineering module, not general road or terrain planning. Compile and live verification required.
+
 ## v1.2.51 — Survival and Route Stability
 
 Continue verified water transit before choosing the nearest shore and preserve legal routes after surface correction. Defer failed entries when returning to the departure bank. A garden approach without distance improvement for 12 seconds defers its stand for 60 seconds. Begin urgent empty-pantry food work at hunger 12 and release night curfew at hunger 10. Well-fed injured bodies can recover in secure shelter through existing regeneration. Allow small material-backed water bridges with lower supply thresholds, expand lighting to the larger garden, and prefer nearer new blast damage over distant nonessential records when the repair journal fills. Existing geometric, occupancy and material checks remain. No free food or healing; no guarantee of successful crossing or survival. Compile and live verification required.

@@ -38,6 +38,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Perception perception;
     private WorldMemory memory;
     private TerrainMemory terrain;
+    private EngineeringBrain engineering;
     private RepairBrain repair;
     private MineBrain mine;
     private int equipmentClock;
@@ -91,7 +92,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                .append(wander.decisionDescription()).append('\n').append(wander.physicsDescription(vitia)).append('\n')
                .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
                .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n')
-               .append(wander.surveyDescription()).append('\n')
+               .append(wander.surveyDescription()).append('\n').append(wander.engineeringDescription()).append('\n')
                .append(memory.describe(vitia.getLocation())).append('\n').append(gear.defenseDescription()).append('\n');
         }else out.append("Vitia inactive\n");
         if(island!=null)out.append(island.describe()).append('\n').append(island.repairSupplyDescription()).append('\n');
@@ -146,6 +147,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
         savedLife = lifeStore.load();
         terrain = new TerrainMemory(getDataFolder().toPath().resolve("terrain.yml"), getLogger());
+        engineering = new EngineeringBrain(getDataFolder().toPath().resolve("engineering.yml"),getLogger());
         memory = new WorldMemory(getDataFolder().toPath().resolve("memory.yml"), getLogger());
         repair = new RepairBrain(getDataFolder().toPath().resolve("repair.yml"), getLogger());
         mine = new MineBrain(getDataFolder().toPath().resolve("mine.yml"), getLogger());
@@ -209,11 +211,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) saveLife();
             else if (savedLife != null) restoreLife();
-            terrain.save();
+            terrain.save();engineering.save();
             memory.save();
             planner.save();repair.save();mine.save();sampleReport();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.46 — Active Daylight");
+        getLogger().info("Vitia "+getDescription().getVersion());
     }
 
     @Override
@@ -222,6 +224,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         else if (isActive()) saveLife();
         if (respawnDirty && savedLife != null) lifeStore.save(savedLife);
         if (terrain != null) terrain.save();
+        if(engineering!=null)engineering.save();
         if (memory != null) memory.save();
         if (planner != null) planner.save();
         if (repair != null) repair.save();
@@ -372,6 +375,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         });
         wander = new WanderController(home);
         wander.attachTerrain(terrain);
+        wander.attachEngineering(engineering);
         wander.attachRepair(repair);
         wander.attachMine(mine);
         wander.attachPen(pen);

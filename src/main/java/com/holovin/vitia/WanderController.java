@@ -196,6 +196,10 @@ final class WanderController {
         return List.of();
     }
     void attachTerrain(TerrainMemory memory){terrain=memory;}
+    private EngineeringBrain engineering;
+    void attachEngineering(EngineeringBrain brain){engineering=brain;}
+    boolean engineeringAllowed(Location p){return !protectedGround(p);}
+    String engineeringDescription(){return engineering==null?"Engineering: unavailable":engineering.describe();}
     private RepairBrain repair;
     void attachRepair(RepairBrain brain){repair=brain;}
     boolean repairStandSafe(Location stand,Block target){
@@ -892,6 +896,15 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
             }
         }
+        // Real engineering projects can progress even before the full pantry target.
+        if(localWork&&engineering!=null&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3){
+            long before=backpack.revision();
+            if(engineering.tick(entity,this,backpack,shelter)){
+                dropFocus();cancelSurvey("settlement engineering");explorationRoute.clear();
+                decision="working on persistent engineering project";
+                planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
         // Recover invested materials before cosmetic or speculative work.
         // Leave the urgent food and night routines above this decision.
         boolean cleanupProbe=woodwork.recoveringStairs()&&daylight
@@ -1059,11 +1072,11 @@ final class WanderController {
         }
         long recoveryNow=System.currentTimeMillis();
         boolean nearGarden=settled&&shelter!=null&&current.distanceSquared(shelter)<=12*12;
-        boolean restEligible=foodNeeded&&nearGarden&&needs.food()>4&&needs.food()<=8&&farming.awaitingGrowth()
+        boolean restEligible=foodNeeded&&nearGarden&&needs.food()>6&&needs.food()<=16&&farming.awaitingGrowth()
                 &&(farming.harvestSoon()||needs.health()<10);
         if(restEligible){
             if(recoveryNow>=gardenRestUntil&&recoveryNow>=nextGardenRest){
-                gardenRestUntil=recoveryNow+15000;nextGardenRest=recoveryNow+60000;gardenRestCount++;
+                gardenRestUntil=recoveryNow+20000;nextGardenRest=recoveryNow+45000;gardenRestCount++;
                 if(farming.harvestSoon())cropWaits++;
                 cancelSurvey("waiting near maturing crops");explorationRoute.clear();
             }
@@ -2336,11 +2349,20 @@ final class WanderController {
     private Cell lastCliffCell;
     private long stillSince,nextCliffSearch,nextEmergencyReturn;
     private int cliffAttempts;
-    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans;}
+    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks;}
+    private int homeSafetyChanges,unloadedHomeChecks,unsafeHomeChecks;
     private void updateHomeEmergency(IslandBuilder island,Location here){
         Location site=island==null?null:island.site();
+        if(site!=null&&site.getWorld().equals(here.getWorld())){
+            World world=site.getWorld();
+            for(int x=(site.getBlockX()-4)>>4;x<=(site.getBlockX()+5)>>4;x++)
+                for(int z=(site.getBlockZ()-4)>>4;z<=(site.getBlockZ()+7)>>4;z++)
+                    if(!world.isChunkLoaded(x,z)){unloadedHomeChecks++;return;}
+        }
         boolean required=site!=null&&site.getWorld().equals(here.getWorld())&&!island.secureShelter();
+        if(required){if(++unsafeHomeChecks<3&&!homeEmergency)return;}else unsafeHomeChecks=0;
         if(required!=homeEmergency){
+            homeSafetyChanges++;
             homeEmergency=required;dropFocus();clearRoute();cancelTrail();cancelSurvey("home safety changed");
             explorationRoute.clear();climbRoute.clear();crossing.clear();
             if(herd!=null)herd.interrupt(this);
@@ -2943,7 +2965,10 @@ final class WanderController {
         idleSince=0;
         travelEffort+=action.equals("running from danger")?.007:wet||grip||vertical?.006:.0035;
         swimming=wet;climbing=grip;entity.setGravity(!wet&&!grip);
-        if(!wasWet&&!wasGrip&&(wet||grip)&&canStand(from.at(w)))currentEntry=new Entry(from,to);
+        if(!wasWet&&!wasGrip&&(wet||grip)&&canStand(from.at(w))){
+            currentEntry=new Entry(from,to);
+            if(wet&&engineering!=null&&shelterSite!=null&&from.at(w).distanceSquared(shelterSite)<=18*18)engineering.record(from.at(w));
+        }
         else if(!wet&&!grip&&canStand(next)){
             if(currentEntry!=null&&to.equals(currentEntry.land())&&wasWet)deferFailedEntry();
             currentEntry=null;
