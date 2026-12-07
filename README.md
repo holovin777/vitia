@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.39 — Open Water Recovery
+
+When a local mixed-terrain rescue cannot find a complete shore route, search toward the known home or arrival landmark with a bounded 192-node directed search. Follow verified adjacent surface segments (up to 12 steps when no shore was found), then replan from the new position. Penalize recently visited water cells using a bounded 512-cell session map; clear it when reaching dry land. Preserve valid rescue steps through small water-position corrections and clear residual velocity on wet moves. Reports show guide state, search and segment counts, and target coordinates. No new chunk loads, remote relocation, free resources or guaranteed escape from a closed/unloaded region. Build and live verification required.
+
 ## v1.2.38 — Focus and Food Security
 
 Hold ordinary goals for up to 400 controller ticks without material progress; real inventory changes renew focus. Failed probes receive short retry delays, expired commitments are deferred longer, and danger/critical hunger/night safety retain priority. Count ordinary task switches separately from transient rescue activity. Mark interrupted food survey regions and prefer distinct areas; briefly conserve energy near immature crops. Latch emergency night food searches until food returns, instead of alternating between shelter and food routes. Permit safe daytime timber and shelter-supply work during moderate food shortage. Grow the garden target from 24 to 36 plants, plant above critical hunger, and make bread from three wheat whenever reserve is short. Improve existing real-fish hunting by screening shore positions and deferring timed-out fish. Discard unreachable unbuilt staircase plans without losing pending logs or removing existing supports. Allow safe fixed-slot chest supplies and lighting in an accepted alternate shelter, without cosmetic blueprint edits. Actual crops, fish, tools, crafting ingredients and blocks are required. No free food or forced growth. Build and live verification required.
@@ -275,7 +279,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.38.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.39.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

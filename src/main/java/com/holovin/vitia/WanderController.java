@@ -360,6 +360,75 @@ final class WanderController {
         return new ArrayList<>(path.subList(0,n));
     }
     private int rescueAttempts,rescueSuccesses,rescueFailures,mixedTransitions,safeDrops;
+    private final java.util.LinkedHashMap<Cell,Integer> waterGuideVisits=new java.util.LinkedHashMap<>();
+    private long nextWaterGuide;
+    private int waterGuidePlans,waterGuideSegments,waterGuideScanned;
+    private String waterGuideState="idle";
+    private Cell waterGuideTarget;
+    private void rememberWaterStep(Cell c){
+        waterGuideVisits.merge(c,1,(a,b)->Math.min(20,a+b));
+        while(waterGuideVisits.size()>512)waterGuideVisits.remove(waterGuideVisits.keySet().iterator().next());
+    }
+    private double waterGuideDistance(Cell c,Location anchor){
+        return Math.abs(c.x()+.5-anchor.getX())+Math.abs(c.z()+.5-anchor.getZ())
+                +Math.abs(c.y()-anchor.getBlockY())*.5;
+    }
+    // A wide body of water can exceed the radius/node budget of a circular
+    // shore search. Search toward a known home/arrival landmark, and commit
+    // a short reachable surface segment when land is beyond the current scan.
+    // The fallback still tests every edge and never loads a new chunk.
+    private boolean guideOpenWater(Mannequin body){
+        Location here=body.getLocation();World w=here.getWorld();Cell start=Cell.of(here);
+        if(!centered(here,start)||!canSwim(here)||clock<nextWaterGuide)return false;
+        nextWaterGuide=clock+30;waterGuidePlans++;waterGuideScanned=0;
+        Location anchor=shelterSite!=null&&w.equals(shelterSite.getWorld())?shelterSite:home;
+        if(!w.equals(anchor.getWorld()))return false;
+        rememberWaterStep(start);
+        double initial=waterGuideDistance(start,anchor);
+        PriorityQueue<Node> pending=new PriorityQueue<>(Comparator.comparingDouble(n->n.cost()+n.estimate()));
+        Map<Cell,Integer> costs=new HashMap<>();
+        Node root=new Node(start,null,0,initial),land=null,best=null,alternative=null;
+        pending.add(root);costs.put(start,0);
+        double bestScore=Double.NEGATIVE_INFINITY,alternativeScore=Double.NEGATIVE_INFINITY;
+        while(!pending.isEmpty()&&waterGuideScanned++<192){
+            Node n=pending.poll();Cell p=n.cell();
+            if(n.cost()!=costs.getOrDefault(p,Integer.MAX_VALUE))continue;
+            if(n.parent()!=null&&canStand(p.at(w))){land=n;break;}
+            if(n.parent()!=null&&canSwim(p.at(w))){
+                int displacement=Math.abs(p.x()-start.x())+Math.abs(p.z()-start.z());
+                int repeat=waterGuideVisits.getOrDefault(p,0);
+                double gain=initial-waterGuideDistance(p,anchor);
+                double score=gain*3.0-n.cost()*.15-repeat*8.0;
+                if(displacement>=3&&gain>0&&score>bestScore){best=n;bestScore=score;}
+                double novelty=displacement*.8-n.cost()*.2-repeat*12.0+gain*.25;
+                if(repeat<3&&novelty>alternativeScore){alternative=n;alternativeScore=novelty;}
+            }
+            if(n.cost()>=80)continue;
+            for(Cell to:shoreNeighbors(w,p)){
+                if(Math.abs(to.x()-start.x())>24||Math.abs(to.z()-start.z())>24||Math.abs(to.y()-start.y())>3)continue;
+                Location q=to.at(w);
+                if(!canStand(q)&&!canSwim(q))continue;
+                int cost=n.cost()+1+Math.min(12,waterGuideVisits.getOrDefault(to,0)*3);
+                if(cost>=costs.getOrDefault(to,Integer.MAX_VALUE))continue;
+                costs.put(to,cost);
+                pending.add(new Node(to,n,cost,waterGuideDistance(to,anchor)*1.6));
+            }
+        }
+        Node chosen=land!=null?land:best!=null&&bestScore>0?best:alternative;
+        if(chosen==null){waterGuideState="no safe advancing segment in loaded water";waterGuideTarget=null;return false;}
+        List<Cell> path=unwind(chosen);
+        if(path.isEmpty())return false;
+        // Limit speculative segments to twelve adjacent steps; a fully
+        // verified land route can be followed to its actual destination.
+        if(land==null&&path.size()>12)path=new ArrayList<>(path.subList(0,12));
+        rescueRoute.clear();rescueRoute.addAll(path);
+        crossing.clear();climbRoute.clear();explorationRoute.clear();clearRoute();
+        waterGuideTarget=path.getLast();waterGuideSegments++;
+        waterGuideState=land!=null?"verified shoreline route":"advancing through verified surface cells toward land";
+        rescueState=waterGuideState;
+        if(followRescue(body))return true;
+        waterGuideState="planned first step rejected";waterGuideTarget=null;return false;
+    }
     private String rescueState="not needed";
     String rescueDescription(Location p){
         return "Position: "+p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ()
@@ -370,7 +439,9 @@ final class WanderController {
                 +" | Target route: "+route.size()+" | Explore route: "+explorationRoute.size()
                 +" | Water/vine transitions: "+mixedTransitions+" | Safe drops: "+safeDrops
                 +" | "+localGeometry(p)+" | Trap: "+trapState+" | Attempts/exits: "+trapAttempts+"/"+trapEscapes
-                +" | Avoided dead ends: "+avoidedDeadEnds+" | Pathwork: "+trailState;
+                +" | Avoided dead ends: "+avoidedDeadEnds+" | Pathwork: "+trailState
+                +" | Open water guide: "+waterGuideState+" | Plans/segments/scanned: "+waterGuidePlans+"/"+waterGuideSegments+"/"+waterGuideScanned
+                +" | Water target: "+(waterGuideTarget==null?"none":waterGuideTarget.x()+","+waterGuideTarget.y()+","+waterGuideTarget.z());
     }
     private final java.util.LinkedHashMap<Cell,Integer> visits=new java.util.LinkedHashMap<>();
     private final java.util.LinkedHashMap<Cell,Long> blockedGoals=new java.util.LinkedHashMap<>();
@@ -468,11 +539,15 @@ final class WanderController {
         closeHomeDoor(entity);
         closeGardenGate(entity);
         if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
-            crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();clearRoute();
+            explorationRoute.clear();climbRoute.clear();cancelTrail();clearRoute();
             if(recoverSurface(entity)){
-                // A current can displace the body again before the next AI tick.
-                // Take a verified shore step now rather than recenter forever.
-                if(!followHomeward(entity)&&!leaveWater(entity)&&findMixedExit(entity.getLocation()))followRescue(entity);
+                // Preserve a previously validated rescue step across a small
+                // water-current correction, if the corrected cell still connects.
+                Cell corrected=Cell.of(entity.getLocation());
+                if(!rescueRoute.isEmpty()&&!legal(current.getWorld(),corrected,rescueRoute.peekFirst()))rescueRoute.clear();
+                if(!crossing.isEmpty()&&!legal(current.getWorld(),corrected,crossing.peekFirst()))crossing.clear();
+                if(!followRescue(entity)&&!followCrossing(entity)&&!followHomeward(entity)&&!leaveWater(entity)
+                        &&!(findMixedExit(entity.getLocation())&&followRescue(entity)))guideOpenWater(entity);
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);
                 return;
             }
@@ -599,14 +674,10 @@ final class WanderController {
                     planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
                 }
                 rescueFailures++;
-                // Keep the longer shore search as a second option, at its old
-                // bounded frequency, when the mixed local search cannot exit.
-                if(swimming&&clock>=nextCrossing){
-                    nextCrossing=clock+60;
-                    if(findCrossing(current,true)&&followCrossing(entity)){
-                        rescueState="following longer shore route";
-                        planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
-                    }
+                // A circular BFS cannot reach a distant bank within a small
+                // node budget. Advance a validated directed segment instead.
+                if(swimming&&guideOpenWater(entity)){
+                    planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
                 }
                 rescueState="no verified exit; retrying";
             }
@@ -1816,6 +1887,9 @@ final class WanderController {
                 }else{escapingPocket.clear();pocketState="returned to pocket";}
             }
             nextRescue=clock+30;nextCrossing=clock+900;nextClimb=clock+80;
+        }else if(rescueRoute.isEmpty()&&canSwim(body.getLocation())){
+            rescueState="surface segment complete; searching onward";
+            nextRescue=clock;nextWaterGuide=clock;
         }else rescueState="following verified exit";
         return true;
     }
@@ -2505,6 +2579,7 @@ final class WanderController {
         }
         if(wet||grip)entity.setGravity(false);
         if (!entity.teleport(next)){entity.setGravity(!wasWet&&!wasGrip);return false;}
+        if(wet||wasWet)entity.setVelocity(new Vector(0,0,0));
         finishMove(entity,from,to,action,false);return true;
     }
 
@@ -2555,8 +2630,11 @@ final class WanderController {
         if(from.y()-to.y()>=2&&safeDrop(w,from,to))safeDrops++;
         if(grip||vertical)climbSteps++;
         if(wasGrip&&!grip&&canStand(next))climbExits++;
-        if(wet){waterSteps++;waterState="swimming";}
+        if(wet){waterSteps++;waterState="swimming";rememberWaterStep(to);}
         else if(wasWet){shoreExits++;waterState="reached shore";}
+        if(!wet&&!grip&&canStand(next)&&!waterGuideVisits.isEmpty()){
+            waterGuideVisits.clear();waterGuideTarget=null;nextWaterGuide=0;waterGuideState="reached dry land";
+        }
         closeHomeDoor(entity);
         closeGardenGate(entity);
         if(unexplored(to,w)&&!wet)newCells++;

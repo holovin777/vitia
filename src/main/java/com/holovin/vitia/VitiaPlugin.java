@@ -81,7 +81,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void exportReport(CommandSender sender){
         if(reportWriting){sender.sendMessage("A report is already being written.");return;}
         sampleReport();
-        StringBuilder out=new StringBuilder("Vitia report v1.2.38\n").append(java.time.Instant.now()).append('\n');
+        StringBuilder out=new StringBuilder("Vitia report v1.2.39\n").append(java.time.Instant.now()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
         Location home=island==null?null:island.site();
@@ -211,7 +211,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();sampleReport();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.38 — Focus and Food Security");
+        getLogger().info("Vitia 1.2.39 — Open Water Recovery");
     }
 
     @Override
