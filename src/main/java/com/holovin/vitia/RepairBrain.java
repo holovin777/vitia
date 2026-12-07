@@ -40,6 +40,23 @@ final class RepairBrain {
     private int recorded,repaired,discarded;
     private String state="waiting for recorded damage";
     private Job job;
+    private final java.util.Set<Point> essential=new java.util.HashSet<>();
+    void beginHomeInspection(){essential.clear();}
+    String report(Location home,Backpack bag){
+        StringBuilder out=new StringBuilder(describe()).append("\nEssential targets: ").append(essential.size()).append("\n");
+        long now=System.currentTimeMillis();
+        for(var en:pending.entrySet()){
+            Point p=en.getKey();Material m=en.getValue(),available=supply(m,bag);
+            out.append(p.x()).append(',').append(p.y()).append(',').append(p.z())
+                .append(" expected=").append(m).append(" available=").append(available)
+                .append(" essential=").append(essential.contains(p))
+                .append(" retryMs=").append(Math.max(0,retry.getOrDefault(p,0L)-now));
+            if(home!=null&&loaded(home.getWorld(),p))out.append(" actual=").append(home.getWorld().getBlockAt(p.x(),p.y(),p.z()).getType());
+            else out.append(" actual=unloaded");
+            out.append('\n');
+        }
+        return out.toString();
+    }
 
     RepairBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
     boolean hasWork(){return !pending.isEmpty();}
@@ -48,7 +65,7 @@ final class RepairBrain {
         World w=home.getWorld();
         for(var en:pending.entrySet()){
             Point p=en.getKey();
-            if(inArea(p,home)&&loaded(w,p)&&Math.abs(p.x()-home.getBlockX())<=4&&Math.abs(p.z()-home.getBlockZ())<=4
+            if(essential.contains(p)&&inArea(p,home)&&loaded(w,p)
                     &&missing(w.getBlockAt(p.x(),p.y(),p.z()))&&supply(en.getValue(),bag)==null)return true;
         }
         return false;
@@ -88,10 +105,18 @@ final class RepairBrain {
     // missed by the event journal. Seed only missing cells over stable ground.
     void seedShell(List<Block> blocks){
         for(Block block:blocks){
-            if(pending.size()>=LIMIT)break;
             Point p=Point.of(block);
-            if(block.getType().isAir()&&!pending.containsKey(p)){pending.put(p,Material.OAK_PLANKS);dirty=true;recorded++;}
+            if(block.getType().isAir()){essential.add(p);seedEssential(p,Material.OAK_PLANKS);}
         }
+    }
+    private void seedEssential(Point p,Material m){
+        if(pending.containsKey(p))return;
+        if(pending.size()>=LIMIT){
+            // Preserve the bounded journal, but prefer essential missing home blocks.
+            var iter=pending.keySet().iterator();
+            while(iter.hasNext()){Point old=iter.next();if(!essential.contains(old)){iter.remove();retry.remove(old);if(job!=null&&job.point().equals(old))job=null;discarded++;break;}}
+        }
+        if(pending.size()<LIMIT){pending.put(p,m);dirty=true;recorded++;}
     }
     void seedHomeFoundation(Location home){
         if(home==null)return;
@@ -105,9 +130,8 @@ final class RepairBrain {
             if(bottom==y-1||bottom<y-3)continue;
             Material m=w.getBlockAt(x,bottom,b).getType();
             if(!m.isOccluding()||m.hasGravity()||!supported(m))continue;
-            for(int k=bottom+1;k<y&&pending.size()<LIMIT;k++){
-                Point p=new Point(w.getUID(),x,k,b);
-                if(!pending.containsKey(p)){pending.put(p,Material.COBBLESTONE);dirty=true;recorded++;}
+            for(int k=bottom+1;k<y;k++){
+                Point p=new Point(w.getUID(),x,k,b);essential.add(p);seedEssential(p,Material.COBBLESTONE);
             }
         }
     }
@@ -170,7 +194,7 @@ final class RepairBrain {
         Location here=body.getLocation();World w=here.getWorld();
         long now=System.currentTimeMillis();
         if(job!=null&&(!pending.containsKey(job.point())||!inArea(job.point(),home)
-                ||!loaded(w,job.point())||!nav.canStand(job.stand()))){job=null;}
+                ||!loaded(w,job.point())||!nav.canStand(job.stand())||nav.repairingHome()&&!essential.contains(job.point()))){job=null;}
         if(job==null){
             if(now<nextProbe)return false;
             nextProbe=now+2000;
@@ -180,9 +204,10 @@ final class RepairBrain {
             boolean needMaterial=false;
             while(iter.hasNext()){
                 var entry=iter.next();Point p=entry.getKey();
-                if(!inArea(p,home)||!loaded(w,p)||nav.repairingHome()&&Math.max(Math.abs(p.x()-home.getBlockX()),Math.abs(p.z()-home.getBlockZ()))>6)continue;
+                if(!inArea(p,home)||!loaded(w,p))continue;
                 Block block=w.getBlockAt(p.x(),p.y(),p.z());
                 if(!missing(block)||nav.preserveRoomOpening(block)){iter.remove();dirty=true;discarded++;continue;}
+                if(nav.repairingHome()&&!essential.contains(p))continue;
                 if(p.at(w).distanceSquared(here)>32*32||retry.getOrDefault(p,0L)>now)continue;
                 Material mat=supply(entry.getValue(),bag);
                 if(mat==null){needMaterial=true;continue;}
@@ -205,7 +230,7 @@ final class RepairBrain {
                 if(nav.scaffoldPlacement(body,bag,block,supply(option.original(),bag))){state="building temporary access to recorded damage";return true;}
                 defer(p,now);
             }
-            if(job==null){state=pending.isEmpty()?"no recorded damage":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
+            if(job==null){state=pending.isEmpty()?"no recorded damage":nav.repairingHome()&&essential.isEmpty()?"no missing planned home blocks":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
         }
         Point p=job.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
         Material mat=supply(job.original(),bag);

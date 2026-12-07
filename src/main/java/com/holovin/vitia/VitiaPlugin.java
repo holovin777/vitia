@@ -47,6 +47,75 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private final HerdBrain herd=new HerdBrain();
     private String lastDeath="none this session", lastDamage="unknown";
     private int sessionDeaths;
+    private final java.util.ArrayDeque<String> reportHistory=new java.util.ArrayDeque<>();
+    private boolean reportWriting;
+    private void sampleReport(){
+        if(!isActive()||wander==null||needs==null)return;
+        Location p=vitia.getLocation();
+        String line=java.time.Instant.now()+" pos="+p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ()
+                +" goal="+planner.active()+" | "+wander.state()+" | "+needs.describe()+" | "+repair.describe();
+        if(reportHistory.size()>=20)reportHistory.removeFirst();
+        reportHistory.addLast(line);
+    }
+    private void appendReportMap(StringBuilder out,Location home){
+        if(home==null)return;
+        World w=home.getWorld();int x=home.getBlockX(),y=home.getBlockY(),z=home.getBlockZ();
+        out.append("\nHOME MAP: material at x,y,z (loaded cells only)\n");
+        for(int dy=-3;dy<=3;dy++){
+            out.append("Y=").append(y+dy).append('\n');
+            if(y+dy<w.getMinHeight()||y+dy>=w.getMaxHeight())continue;
+            for(int dz=-4;dz<=5;dz++){
+                out.append("z=").append(z+dz).append(" x=").append(x-4).append("..").append(x+4).append(": ");
+                for(int dx=-4;dx<=4;dx++){
+                    if(!w.isChunkLoaded((x+dx)>>4,(z+dz)>>4)){out.append("UNLOADED ");continue;}
+                    Block block=w.getBlockAt(x+dx,y+dy,z+dz);
+                    out.append(block.getType());
+                    if(block.getBlockData() instanceof org.bukkit.block.data.type.Door d)
+                        out.append('(').append(d.getHalf()).append(',').append(d.getFacing()).append(',').append(d.isOpen()).append(')');
+                    out.append(' ');
+                }
+                out.append('\n');
+            }
+        }
+    }
+    private void exportReport(CommandSender sender){
+        if(reportWriting){sender.sendMessage("A report is already being written.");return;}
+        sampleReport();
+        StringBuilder out=new StringBuilder("Vitia report v1.2.36\n").append(java.time.Instant.now()).append('\n');
+        out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Last damage: ").append(lastDamage).append('\n');
+        out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
+        Location home=island==null?null:island.site();
+        if(isActive()){
+            out.append(needs.describe()).append(" | Food reserve: ").append(backpack.foodReserve()).append('\n')
+               .append("World time: ").append(vitia.getWorld().getTime()).append(" | Paused: ").append(wander.isPaused()).append('\n')
+               .append(wander.decisionDescription()).append('\n').append(wander.physicsDescription(vitia)).append('\n')
+               .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
+               .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n')
+               .append(memory.describe(vitia.getLocation())).append('\n').append(gear.defenseDescription()).append('\n');
+        }else out.append("Vitia inactive\n");
+        if(island!=null)out.append(island.describe()).append('\n').append(island.repairSupplyDescription()).append('\n');
+        out.append(woodwork.describe()).append('\n').append(mine.describe()).append('\n').append(repair.report(home,backpack));
+        appendReportMap(out,home);
+        out.append("\nRECENT SAMPLES (normally 30s apart, max 20)\n");
+        for(String line:reportHistory)out.append(line).append('\n');
+        String snapshot=out.toString();
+        java.nio.file.Path destination=getDataFolder().toPath().resolve("debug-report.txt").toAbsolutePath();
+        reportWriting=true;
+        getServer().getScheduler().runTaskAsynchronously(this,()->{
+            String result;
+            try{
+                java.nio.file.Files.createDirectories(destination.getParent());
+                java.nio.file.Path temp=java.nio.file.Files.createTempFile(destination.getParent(),"report-",".tmp");
+                try{
+                    java.nio.file.Files.writeString(temp,snapshot);
+                    java.nio.file.Files.move(temp,destination,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }finally{java.nio.file.Files.deleteIfExists(temp);}
+                result="Report saved: "+destination;
+            }catch(java.io.IOException ex){result="Cannot write report: "+ex.getMessage();}
+            String message=result;
+            getServer().getScheduler().runTask(this,()->{reportWriting=false;sender.sendMessage(message);});
+        });
+    }
     private LifePlanner planner;
     private SurvivalNeeds needs;
     private Backpack backpack;
@@ -137,9 +206,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             else if (savedLife != null) restoreLife();
             terrain.save();
             memory.save();
-            planner.save();repair.save();mine.save();
+            planner.save();repair.save();mine.save();sampleReport();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.35 — Functional Shelter");
+        getLogger().info("Vitia 1.2.36 — Repair Focus and Diagnostics");
     }
 
     @Override
@@ -543,6 +612,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(repair.describe());
             sender.sendMessage(needs.describe()+" | Food reserve: "+backpack.foodReserve()+"/"+SurvivalNeeds.FOOD_RESERVE);
             return true;
+        }
+        if(action.equals("report")){
+            if(!sender.hasPermission("vitia.manage"))return true;
+            exportReport(sender);return true;
         }
         if (action.equals("debug")) {
             if(!sender.hasPermission("vitia.manage"))return true;

@@ -132,6 +132,10 @@ final class IslandBuilder {
     private String expansionState="waiting for space demand";
     private int charcoalWork;
     private Location sandTarget;
+    private long nextRepairSupplySearch;
+    private boolean repairGather;
+    private String repairSupplyState="idle";
+    String repairSupplyDescription(){return "Repair supplies: "+repairSupplyState+(sandTarget==null?"":" | Target: "+sandTarget.getBlockX()+","+sandTarget.getBlockY()+","+sandTarget.getBlockZ());}
     private String renovation = "waiting for shelter";
     private String state = "searching for a home";
 
@@ -810,13 +814,17 @@ final class IslandBuilder {
     }
 
     boolean gatherRepairSand(Mannequin body,WanderController nav,Backpack bag){
-        return site!=null&&body.getLocation().distanceSquared(site)<=12*12&&bag.usedSlots()<26&&gatherSand(body,nav,bag);
+        if(site==null||body.getLocation().distanceSquared(site)>12*12||bag.usedSlots()>=26)return false;
+        if(System.currentTimeMillis()<nextRepairSupplySearch)return false;
+        repairGather=true;
+        try{boolean ok=gatherSand(body,nav,bag);repairSupplyState=renovation;if(!ok)nextRepairSupplySearch=System.currentTimeMillis()+3000;return ok;}finally{repairGather=false;}
     }
     private boolean gatherSand(Mannequin body,WanderController nav,Backpack bag){
         Location here=body.getLocation();World w=here.getWorld();
         if(sandTarget==null||!sandAllowed(sandTarget,here)||!nav.mineEditAllowed(sandTarget.getBlock())){
             sandTarget=null;double best=Double.POSITIVE_INFINITY;
-            for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
+            int radius=repairGather?10:5;
+            for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++){
                 int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
                 if(!w.isChunkLoaded(x>>4,z>>4))continue;
                 for(int h=-1;h<=1;h++){
@@ -856,11 +864,12 @@ final class IslandBuilder {
             if(e instanceof LivingEntity&&feet.getBlockX()==block.getX()&&feet.getBlockZ()==block.getZ()
                     &&Math.abs(feet.getY()-block.getY()-1)<.25){sandTarget=null;upgradeRetry=30;return false;}
         }
-        Material shovel=CraftingBrain.bestTool(bag,"SHOVEL");
+        Material shovel=CraftingBrain.bestTool(bag,block.getType()==Material.SAND?"SHOVEL":"PICKAXE");
+        if(block.getType()!=Material.SAND&&shovel==null){sandTarget=null;return false;}
         var drops=new ArrayList<>(shovel==null?block.getDrops():block.getDrops(bag.tool(shovel)));
         if(!drops.isEmpty()&&(shovel==null?bag.addAll(drops):bag.useToolAll(shovel,drops))){
             block.setType(Material.AIR,true);sandTarget=null;body.swingMainHand();nav.penTerrainChanged();
-            renovation="collected sand";nav.setWorkState(renovation);return true;
+            renovation="collected repair or glass material";nav.setWorkState(renovation);return true;
         }
         sandTarget=null;upgradeRetry=30;return false;
     }
@@ -871,7 +880,9 @@ final class IslandBuilder {
                 ||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
         if(Math.abs(x-site.getBlockX())<=4&&Math.abs(z-site.getBlockZ())<=4)return false;
         if(x==here.getBlockX()&&z==here.getBlockZ()&&y<=here.getBlockY())return false;
-        return p.getBlock().getType()==Material.SAND&&w.getBlockAt(x,y+1,z).getType().isAir();
+        Material m=p.getBlock().getType();
+        if(repairGather&&p.distanceSquared(site)>11*11)return false;
+        return (m==Material.SAND||repairGather&&(m==Material.STONE||m==Material.COBBLESTONE||m==Material.SANDSTONE))&&w.getBlockAt(x,y+1,z).getType().isAir();
     }
 
     private static Block findTree(Location here, WanderController wander, Woodwork woodwork) {

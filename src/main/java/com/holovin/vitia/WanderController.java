@@ -2053,7 +2053,7 @@ final class WanderController {
             emergencyState="installing carried door";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
         }
         if(repair!=null){
-            repair.seedHomeFoundation(site);repair.seedShell(island.missingShell());
+            repair.beginHomeInspection();repair.seedHomeFoundation(site);repair.seedShell(island.missingShell());
             if((!island.complete()||repair.needsLocalSupplies(site,bag))&&bag.count(Material.SAND)>=4&&bag.count(Material.SANDSTONE)==0&&IslandBuilder.plankCount(bag)==0
                     &&bag.craft(Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1))){
                 emergencyState="crafted sandstone for home repair";setWorkState(emergencyState);return true;
@@ -2089,7 +2089,7 @@ final class WanderController {
                 emergencyState="maintaining local food while repair blocked";planner.observe(LifePlanner.Goal.FOOD,true,bag.revision()-before);return true;
             }
         }
-        emergencyState="repair blocked; "+island.repairBlocker()+(repair==null?"":" | "+repair.describe());state=emergencyState;
+        emergencyState="repair blocked; "+island.repairSupplyDescription()+" | "+island.repairBlocker()+(repair==null?"":" | "+repair.describe());state=emergencyState;
         return true;
     }
     private boolean nightActive;
