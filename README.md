@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.43 — Settlement Food Security
+
+Use an actual registered home chest as a pantry with a target of 60 ready-to-eat nutrition points. While the pantry is below target, aim for 40 carried nutrition, deposit surplus above 24 when carrying at least 30, and refill below 12 (or when hungry). Take meals from the home chest at night from the interior work cell. Prioritize ripe crops and bread in the morning or when hungry, allow wheat in unused carrot/berry rows, and start emergency night food search at five hunger points. Permit useful local garden lighting before complete food security when healthy and adequately fed. Bridge only a one-cell water gap between visited dry land cells using real surplus stone, up to four placements per controller session, avoiding crops and protected ground. Reports include pantry contents, morning actions and local crossings. No free food, forced crop growth, large bridges or guaranteed survival. Compile and live verification required.
+
 ## v1.2.42 — Finish and Recover
 
 If the original approach to a partly constructed temporary staircase fails, preserve the unfinished logs and switch to recovery of recorded supports. Try the intended dismantling position or up to four alternate reachable side positions. Retain the journal when a block cannot be safely recovered, retry after ten seconds, and reconcile supports changed by the world. Prioritize active cleanup during adequately fed, healthy daytime work, after immediate danger and night routines. After 20 seconds of exhausted exploration away from a settled home, attempt a bounded 45-second return, with a 90-second retry interval. Reports show idle returns and stair recovery attempts. No remote removal, free resources or forced teleport; inaccessible blocks may remain until a safe route exists. Compile and live verification required.
@@ -291,7 +295,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.42.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.43.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

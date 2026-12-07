@@ -230,7 +230,7 @@ final class WanderController {
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
-    String storageDescription(){return storage.describe(shelterSite);}
+    String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Morning: "+morningState;}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
     boolean furnacePending(){return furnace.pending(shelterSite);}
@@ -287,7 +287,9 @@ final class WanderController {
     private int stepsBuilt,gapsBridged;
     private long nextPaving;
     private int pavedCells;
-    private long nextLighting;
+    private long nextLighting,nextMorningFarm,nextLocalBridge;
+    private int morningFarmActions,localBridges;
+    private String morningState="idle",localBridgeState="idle";
     private int placedLights;
     private long nextFence;
     private int fencesPlaced,gatesPlaced,gateUses;
@@ -457,7 +459,7 @@ final class WanderController {
     private boolean trackedWood;
     private int blockedCount;
     private long clock;
-    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Escape steps: "+escapeSteps+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState+" | Rescue: "+rescueState+" | Mixed exits: "+rescueSuccesses;}
+    String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Escape steps: "+escapeSteps+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Local water bridges: "+localBridges+" | Bridge: "+localBridgeState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState+" | Rescue: "+rescueState+" | Mixed exits: "+rescueSuccesses;}
     private Location homeDoor;
     private boolean openedHomeDoor;
     private boolean routeWood;
@@ -533,7 +535,7 @@ final class WanderController {
         homeDoor=island==null?null:island.doorway();
         long dayTime=current.getWorld().getTime();
         if(!nightHours(dayTime)||shelterSite==null||backpack.foodReserve()>0||needs.food()>=8)nightFoodTrip=false;
-        else if(needs.food()<=3)nightFoodTrip=true;
+        else if(needs.food()<=5)nightFoodTrip=true;
         boolean curfew=nightHours(dayTime)&&shelterSite!=null&&!nightFoodTrip;
         if(curfew&&!nightActive){
             nightActive=true;dropFocus();clearRoute();cancelTrail();cancelSurvey("dusk return");
@@ -764,6 +766,28 @@ final class WanderController {
         Location shelter=island==null?null:island.site();
         if(homeEmergency&&emergencyHome(entity,island,backpack,woodwork,needs,planner,saveSite,farming,foraging,cooking))return;
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
+        int foodTarget=settled?storage.foodTarget(shelter):SurvivalNeeds.FOOD_RESERVE;
+        farming.foodTarget(foodTarget);
+        boolean daylight=!nightHours(current.getWorld().getTime());
+        boolean morning=dayTime<3500||dayTime>=23000;
+        int carried=backpack.foodReserve();
+        if(settled&&daylight&&clock>=nextMorningFarm&&(morning||needs.food()<=10)
+                &&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)){
+            long before=backpack.revision();
+            if(farming.tick(entity,this,backpack,needs,shelter)){
+                morningFarmActions++;morningState="harvesting or making bread before other work";
+                dropFocus();cancelSurvey("priority harvest");explorationRoute.clear();idleSince=0;
+                planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
+            }
+            nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
+        }
+        if(settled&&daylight&&needs.food()>=15&&needs.health()>=12&&current.distanceSquared(shelter)<=100
+                &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()){
+            long before=backpack.revision();
+            if(lightGarden(entity,shelter,backpack)||bridgeLocalWater(entity,shelter,backpack)){
+                planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
         // Recover invested materials before cosmetic or speculative work.
         // Leave the urgent food and night routines above this decision.
         boolean cleanupProbe=woodwork.recoveringStairs()&&!nightHours(current.getWorld().getTime())
@@ -780,9 +804,10 @@ final class WanderController {
         for(org.bukkit.Material m:new org.bukkit.Material[]{org.bukkit.Material.COD,org.bukkit.Material.SALMON,
                 org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
             if(backpack.count(m)>0){rawFood=true;break;}
-        var ranked=planner.rank(needs.food(),needs.health(),reserve,settled,shelter!=null,
+        int planningReserve=Math.max(0,reserve-(foodTarget-SurvivalNeeds.FOOD_RESERVE));
+        var ranked=planner.rank(needs.food(),needs.health(),planningReserve,settled,shelter!=null,
                 woodwork.count()>0,woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
-        boolean foodNeeded=SurvivalNeeds.wantsFood(reserve);
+        boolean foodNeeded=reserve<foodTarget;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=lastOrdinaryGoal;
         boolean urgent=needs.food()<=8;
@@ -806,7 +831,7 @@ final class WanderController {
         // food-search commitment. A failed farm probe leaves other goals eligible.
         if(committedGoal==null&&foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
         if(committedGoal==null&&urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
-        if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=210))
+        if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=180))
             ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.STORAGE?0:1));
         if(ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.MINE&&c.score()>=240))
             ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.MINE?0:1));
@@ -1315,6 +1340,48 @@ final class WanderController {
 
     // Place real torches on known garden aisles, never on farmland or crops.
     // Only fallback work with a safe food reserve reaches this routine.
+    // Only bridge a one-cell water gap with dry land at both ends.
+    private boolean bridgeLocalWater(Mannequin body,Location site,Backpack bag){
+        if(clock<nextLocalBridge||localBridges>=4||moveCooldown>0)return false;
+        nextLocalBridge=clock+100;
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(!site.getWorld().equals(w)||!centered(here,from)||!canStand(here)||here.distanceSquared(site)>100)return false;
+        Material m=bag.count(Material.COBBLESTONE)>4?Material.COBBLESTONE:
+                bag.count(Material.COBBLED_DEEPSLATE)>4?Material.COBBLED_DEEPSLATE:
+                bag.count(Material.SANDSTONE)>4?Material.SANDSTONE:null;
+        if(m==null){localBridgeState="saving building materials";return false;}
+        if(!solidFooting(w.getBlockAt(from.x(),from.y()-1,from.z())))return false;
+        for(int[] d:DIRECTIONS){
+            Cell gap=new Cell(from.x()+d[0],from.y(),from.z()+d[1]);
+            Cell far=new Cell(from.x()+2*d[0],from.y(),from.z()+2*d[1]);
+            Location p=gap.at(w),q=far.at(w);
+            if(p.distanceSquared(site)>100||q.distanceSquared(site)>144||protectedGround(p)
+                    ||!w.getWorldBorder().isInside(p)||!canStand(q)||!clearColumn(w,gap.x(),gap.y(),gap.z()))continue;
+            if(visitWeight(from,w)<2||visitWeight(far,w)<2)continue;
+            Block block=w.getBlockAt(gap.x(),gap.y()-1,gap.z());
+            if(block.getType()!=Material.WATER||protectedGround(block.getLocation())
+                    ||!w.getBlockAt(gap.x(),gap.y(),gap.z()).getType().isAir()
+                    ||!w.getBlockAt(gap.x(),gap.y()+1,gap.z()).getType().isAir())continue;
+            boolean safe=true;
+            for(int[] side:DIRECTIONS){
+                int x=gap.x()+side[0],z=gap.z()+side[1];
+                if(!w.isChunkLoaded(x>>4,z>>4)){safe=false;break;}
+                Material floor=w.getBlockAt(x,gap.y()-1,z).getType();
+                Material feet=w.getBlockAt(x,gap.y(),z).getType();
+                if(floor==Material.FARMLAND||feet==Material.WHEAT||feet==Material.CARROTS||feet==Material.SWEET_BERRY_BUSH){safe=false;break;}
+            }
+            if(!safe)continue;
+            BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+1,block.getZ()+1);
+            if(body.getBoundingBox().overlaps(box))continue;
+            for(var entity:body.getNearbyEntities(3,3,3))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(box)){safe=false;break;}
+            if(!safe||!bag.consumePlain(m,1))continue;
+            block.setType(m,true);body.swingMainHand();localBridges++;gapsBridged++;
+            clearRoute();explorationRoute.clear();penTerrainChanged();
+            localBridgeState="bridged one-cell water gap at "+block.getX()+","+block.getY()+","+block.getZ();
+            state="building local bridge";moveCooldown=5;return true;
+        }
+        localBridgeState="no useful safe one-cell crossing";return false;
+    }
     private boolean lightGarden(Mannequin body,Location site,Backpack bag){
         if(clock<nextLighting||site==null||moveCooldown>0)return false;
         nextLighting=clock+80;
@@ -1335,7 +1402,7 @@ final class WanderController {
             Block block=w.getBlockAt(x,y,z),floor=w.getBlockAt(x,y-1,z);
             if(!block.getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir()
                     ||!floor.getType().isOccluding()||hazardous(floor)||floor.getType().hasGravity())continue;
-            if(block.getLightFromBlocks()>=8||visitWeight(Cell.of(p),w)<3)continue;
+            if(block.getLightFromBlocks()>=8)continue;
             boolean useful=dx==0&&dz<=-3;
             for(int sx:new int[]{-1,1})for(int sz=-1;sz<=1;sz++){
                 if(!w.isChunkLoaded((x+sx)>>4,(z+sz)>>4))continue;
@@ -2303,6 +2370,9 @@ final class WanderController {
             }
         }
         if(woodwork.onStair(here)&&woodwork.leaveStair(body,this)){nightState="descending temporary stairs";return true;}
+        if(island.secureShelter()&&island.inside(here)&&storage.takeHomeMeal(body,this,bag,home,needs)){
+            nightFoodTrip=false;nightState="refilling food from home chest";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
+        }
         if(nightFoodTrip){nightState="committed emergency food search";return false;}
         if(mine!=null&&mine.inMine(home,here)&&now>=nightMineRetry&&mine.nightReady(home,here,bag,needs,this)){
             long before=bag.revision();

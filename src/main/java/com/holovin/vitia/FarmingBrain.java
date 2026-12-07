@@ -20,6 +20,9 @@ final class FarmingBrain {
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
     private int loadedColumns;
+    private int foodTarget=SurvivalNeeds.FOOD_RESERVE;
+    void foodTarget(int target){foodTarget=Math.max(SurvivalNeeds.FOOD_RESERVE,target);}
+    boolean hasRipe(){return ripeObserved>0;}
     boolean needsSeeds(Backpack bag){
         return wheat+carrots+berries<GARDEN_TARGET&&bag.count(Material.WHEAT_SEEDS)<SEED_RESERVE;
     }
@@ -63,7 +66,7 @@ final class FarmingBrain {
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
         // Keep wheat for breeding unless the food shortage is urgent.
-        if(bag.count(Material.WHEAT)>=3&&SurvivalNeeds.wantsFood(bag.foodReserve())){
+        if(bag.count(Material.WHEAT)>=3&&bag.foodReserve()<foodTarget){
             int access=nav.workshopAccess(body,bag);
             if(access!=2)return access==1;
             if(bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
@@ -176,7 +179,7 @@ final class FarmingBrain {
         crop=null; stand=null; work=0; failures=0;
         // A successful harvest is evidence of a productive location. Continue
         // checking the garden without a forced exploration interval.
-        cooldown=SurvivalNeeds.wantsFood(bag.foodReserve())?0:10;
+        cooldown=bag.foodReserve()<foodTarget?0:10;
         return true;
     }
 
@@ -369,7 +372,7 @@ final class FarmingBrain {
         boolean plantCarrots=!urgent && space && carrots<SECONDARY_CROP_TARGET && bag.count(Material.CARROT)>0;
         boolean plantBerries=!urgent && space && berries<SECONDARY_CROP_TARGET && bag.count(Material.SWEET_BERRIES)>0;
         boolean plantWheat=!urgent && space && wheat<GARDEN_TARGET && bag.count(Material.WHEAT_SEEDS)>0;
-        boolean gather=bag.foodReserve()<32;
+        boolean gather=bag.foodReserve()<foodTarget;
         boolean hasHoe=CraftingBrain.bestTool(bag,"HOE")!=null;
         double best=Double.POSITIVE_INFINITY;
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
@@ -385,11 +388,12 @@ final class FarmingBrain {
                 if(target.equals(deferred)) continue;
                 Material current=block.getType();
                 if(((gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH))
-                        || (current==Material.WHEAT && bag.count(Material.WHEAT)<12))
+                        || (current==Material.WHEAT && gather && bag.count(Material.WHEAT)<12))
                         && valid(target,current,true)) {
                     best=consider(target,current,true,here,nav,best);
                 } else if(current.isAir()&&!nav.annexReserved(target)&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=4) {
                     Material planned=plannedCrop(x,hx);
+                    if((planned==Material.CARROTS&&bag.count(Material.CARROT)==0||planned==Material.SWEET_BERRY_BUSH&&bag.count(Material.SWEET_BERRIES)==0)&&plantWheat)planned=Material.WHEAT;
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
                     boolean canPlant=planned==Material.SWEET_BERRY_BUSH||hasHoe||block.getRelative(0,-1,0).getType()==Material.FARMLAND;
                     if(allowed&&canPlant&&(valid(target,planned,false)||(!urgent&&canPrepare(target,planned,bag))))best=consider(target,planned,false,here,nav,best);
@@ -428,7 +432,7 @@ final class FarmingBrain {
             default -> null;
         };
     }
-    private static boolean plannedRow(int x,int hx,Material m){return plannedCrop(x,hx)==m;}
+    private static boolean plannedRow(int x,int hx,Material m){return plannedCrop(x,hx)==m||m==Material.WHEAT&&Math.floorMod(x-hx,2)==1;}
     private static boolean isCrop(Material m){
         return m==Material.WHEAT||m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH;
     }

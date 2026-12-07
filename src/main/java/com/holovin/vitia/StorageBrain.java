@@ -17,7 +17,25 @@ import java.util.Map;
 /** One real, marked home chest. No virtual storage or free supplies. */
 final class StorageBrain {
     private static final NamespacedKey OWNER=new NamespacedKey("vitia","home_storage");
-    private static final int CARRY_FOOD=32, REFILL_FOOD=24;
+    private static final int CARRY_FOOD=24, REFILL_FOOD=24, REFILL_BELOW=12;
+    static final int PANTRY_TARGET=60;
+    private long nextPantryScan;
+    private int cachedPantry;
+    private boolean cachedRegistered;
+    private Location cachedHome;
+    int foodTarget(Location home){
+        if(home==null)return SurvivalNeeds.FOOD_RESERVE;
+        long now=System.currentTimeMillis();
+        if(cachedHome==null||!cachedHome.equals(home)||now>=nextPantryScan){
+            cachedHome=home.clone();nextPantryScan=now+1000;
+            Chest c=chest(home);cachedRegistered=owned(c);
+            cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
+        }
+        return cachedRegistered&&cachedPantry<PANTRY_TARGET?40:SurvivalNeeds.FOOD_RESERVE;
+    }
+    private static int readyNutrition(Inventory inv){
+        int n=0;for(Material m:FOODS)n+=amount(inv,m)*SurvivalNeeds.nutrition(m);return n;
+    }
     private static final Material[] FOODS={Material.COOKED_BEEF,Material.COOKED_PORKCHOP,
         Material.COOKED_CHICKEN,Material.COOKED_MUTTON,Material.COOKED_SALMON,
         Material.COOKED_COD,Material.BREAD,Material.BAKED_POTATO,Material.APPLE};
@@ -89,22 +107,21 @@ final class StorageBrain {
         int reserve=bag.foodReserve();
         // A stored meal beats a speculative search. Only durable ready-to-eat
         // foods are stored; raw food and planting carrots/berries stay in bag.
-        if(inv!=null&&reserve<REFILL_FOOD){
+        if(inv!=null&&(reserve<REFILL_BELOW||food<=12&&reserve<REFILL_FOOD)){
             for(Material m:FOODS){
                 int n=Math.min(amount(inv,m),Math.max(1,(REFILL_FOOD-reserve+SurvivalNeeds.nutrition(m)-1)/SurvivalNeeds.nutrition(m)));
                 if(n>0)return new Transfer(m,n,true,food<=12?250:210);
             }
         }
-        if(food>12&&inv!=null)for(Material m:STOCK){
-            // Even a full garden needs seed stock for chicken breeding.
-            int n=Math.min(amount(inv,m),low(m)-bag.count(m));
-            if(n>0)return new Transfer(m,n,true,82);
-        }
         if(food<14)return null;
-        for(Material m:FOODS){
+        if(inv!=null&&readyNutrition(inv)<PANTRY_TARGET&&reserve>=30)for(Material m:FOODS){
             int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD)/SurvivalNeeds.nutrition(m));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
-            if(excess>0)return new Transfer(m,Math.min(16,excess),false,86);
+            if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);
+        }
+        if(inv!=null)for(Material m:STOCK){
+            int n=Math.min(amount(inv,m),low(m)-bag.count(m));
+            if(n>0)return new Transfer(m,n,true,82);
         }
         for(Material m:STOCK){
             int limit=bag.usedSlots()>=26?Math.min(high(m),low(m)):bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
@@ -213,9 +230,24 @@ final class StorageBrain {
                 if(!bag.consumePlain(m,n))return fail("deposit materials changed");
                 inv.setItem(j,new ItemStack(m,existing+n));stored+=n;state="stored "+m.name()+" x"+n;
             }
-            nextTransfer=now+1000;nextProbe=0;body.swingMainHand();return work(nav);
+            nextTransfer=now+1000;nextProbe=0;nextPantryScan=0;body.swingMainHand();return work(nav);
         }
         return fail("no suitable chest slot");
+    }
+    boolean takeHomeMeal(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
+        if(home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>.12
+                ||needs.food()>16||bag.foodReserve()>=REFILL_BELOW||System.currentTimeMillis()<nextTransfer)return false;
+        Chest c=chest(home);if(!owned(c)||!visible(body,c.getBlock()))return false;
+        Inventory inv=c.getBlockInventory();
+        for(Material m:FOODS)for(int j=0;j<inv.getSize();j++){
+            ItemStack s=inv.getItem(j);if(!plain(s,m))continue;
+            int n=Math.min(s.getAmount(),Math.max(1,(REFILL_FOOD-bag.foodReserve()+SurvivalNeeds.nutrition(m)-1)/SurvivalNeeds.nutrition(m)));
+            ItemStack item=s.clone();item.setAmount(n);if(!bag.add(item))return false;
+            if(n==s.getAmount())inv.setItem(j,null);else{ItemStack left=s.clone();left.setAmount(s.getAmount()-n);inv.setItem(j,left);}
+            taken+=n;nextTransfer=System.currentTimeMillis()+1000;nextProbe=0;nextPantryScan=0;
+            state="withdrew night meal "+m.name()+" x"+n;body.swingMainHand();return work(nav);
+        }
+        return false;
     }
     private boolean work(WanderController nav){nav.setWorkState(state);return true;}
     String describe(Location home){
@@ -226,7 +258,7 @@ final class StorageBrain {
             used++;if(!s.hasItemMeta())food+=SurvivalNeeds.nutrition(s.getType())*s.getAmount();
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
-                " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+
+                " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
                 " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Deposited/withdrawn: "+stored+"/"+taken;
     }
 }
