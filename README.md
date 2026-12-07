@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.60 — Terrain Navigator
+
+Record up to 512 reversible dry footsteps during timber expeditions and retrace them before planning a new return route. Revalidate remembered persistent terrain links. Throttle failed daytime return probes, separate waiting ticks from route failures, and use the terrain editor during blocked daytime returns. Plan short straight links with up to three real floor blocks and an existing dry landing: flat bridges above water or raised steps on supported ground. Revalidate each step, share the terrain edit budget, preserve crops, planned mine access, shelter and scaffolds, and never replace water. Unreachable sites still require other routes; no arbitrary tunnel, vertical pillaring, long bridge or guaranteed rescue. Compile and live verification required.
+
 ## v1.2.59 — Forest Explorer
 
 Start timber expeditions after 25 seconds without supply progress or failed local projects, with a daylight-distance budget rather than a fixed morning cutoff. Reserve-based ceilings are 48/96/128 blocks; the actual radius can be smaller. Group persisted wood observations by 16-block sector and distinct trunk columns to guide search, including unloaded observations as hints only. Finish chosen route segments, retain daytime return routes, mark reached sectors, and use existing bounded local passage/support edits when dry exploration is blocked. Commit to one timber work stand for up to 30 seconds, with a 45-second per-log limit; report departure blockers, heading, route failures and access actions. No guaranteed forest discovery or new independent scaffolds. Compile and live verification required.

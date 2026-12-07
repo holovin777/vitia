@@ -133,6 +133,12 @@ final class MineBrain {
     }
     boolean inMine(Location home,Location here){return home!=null&&inside(here,home)>0;}
     Location entrance(Location home){return shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
+    boolean protectRoute(Location p){
+        if(shaft==null||!shaft.world().equals(p.getWorld().getUID()))return false;
+        int dx=p.getBlockX()-shaft.x(),dz=p.getBlockZ()-shaft.z();int n=dx*shaft.dx()+dz*shaft.dz();
+        if(n<0||n>Math.min(shaft.limit(p.getWorld()),Math.max(3,frontier+2))||dx!=n*shaft.dx()||dz!=n*shaft.dz())return false;
+        int y=shaft.y()-shaft.slope()*n;return p.getBlockY()>=y-1&&p.getBlockY()<=y+2;
+    }
     // Only an already opened, illuminated and covered mine is a night workplace.
     // Do not start a new surface excavation after sunset.
     boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
