@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.61 — Garden Terraces
+
+Grade local crop terraces rather than forcing every aisle to the global crop height. New fills require two same-height walkable neighbors; cuts must improve local connectivity. Prefer exposed isolated soil tops only when lowering improves access, with no crop above or vulnerable high neighboring crop, dry stable footing, protected house/mine/scaffold areas and real shovel drops. Keep lower crops and plant on existing connected soil, not new isolated raised plots. Commit to one terrace edit with a bounded approach and defer failed stands; prioritize access when food reserves permit. Retire only the exact edited cell from the old damage queue. Report pillar tops, cuts, fills, candidates and target. Existing pillars supporting crops or useful terrain are intentionally preserved. Compile and live verification required.
+
 ## v1.2.60 — Terrain Navigator
 
 Record up to 512 reversible dry footsteps during timber expeditions and retrace them before planning a new return route. Revalidate remembered persistent terrain links. Throttle failed daytime return probes, separate waiting ticks from route failures, and use the terrain editor during blocked daytime returns. Plan short straight links with up to three real floor blocks and an existing dry landing: flat bridges above water or raised steps on supported ground. Revalidate each step, share the terrain edit budget, preserve crops, planned mine access, shelter and scaffolds, and never replace water. Unreachable sites still require other routes; no arbitrary tunnel, vertical pillaring, long bridge or guaranteed rescue. Compile and live verification required.

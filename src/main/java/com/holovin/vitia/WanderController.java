@@ -383,6 +383,8 @@ final class WanderController {
     private EngineeringBrain engineering;
     void attachEngineering(EngineeringBrain brain){engineering=brain;}
     boolean engineeringAllowed(Location p){return !protectedGround(p);}
+    boolean gardenEditAllowed(Location p){return !protectedGround(p)&&(mine==null||!mine.protectRoute(p));}
+    void gardenEdited(Block b){if(repair!=null)repair.forget(b);}
     String engineeringDescription(){return engineering==null?"Engineering: unavailable":engineering.describe();}
     private RepairBrain repair;
     void attachRepair(RepairBrain brain){repair=brain;}
@@ -1076,6 +1078,14 @@ final class WanderController {
             homeward.clear();returnVisits.clear();nextHomeward=0;
             if(followHomeward(entity)){morningState="returning to known ripe crops";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
         }
+        // A well-fed resident can restore access before repeated timber and food probes.
+        if(settled&&daylight&&needs.food()>=15&&needs.health()>=14&&carried>=10&&current.distanceSquared(shelter)<=18*18){
+            long before=backpack.revision();
+            if(farming.gradeAisle(entity,this,backpack,shelter)){
+                dropFocus();cancelSurvey("restoring terrace access");explorationRoute.clear();
+                decision="restoring terrace access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
         if(settled&&daylight&&clock>=nextMorningFarm
                 &&carried<foodTarget&&(backpack.count(Material.WHEAT)>=3||farming.hasRipe()&&(needs.food()<16||backpack.count(Material.WHEAT)>=2||farming.ripeCount()>=2))){
             long before=backpack.revision();
@@ -1509,7 +1519,7 @@ final class WanderController {
         World w=block.getWorld();int x=block.getX(),y=block.getY(),z=block.getZ();
         int radius=Math.max(Math.abs(x-site.getBlockX()),Math.abs(z-site.getBlockZ()));
         int level=site.getBlockY();
-        if(!site.getWorld().equals(w)||radius<5||radius>10||protectedGround(block.getLocation())
+        if(!site.getWorld().equals(w)||radius<5||radius>10||!gardenEditAllowed(block.getLocation())
                 ||!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5))
                 ||y-2<w.getMinHeight()||y+2>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||block.getType()!=expected)return false;
