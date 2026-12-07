@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.58 — Forest Expeditions & Accessible Settlement
+
+When local timber supply fails, start a separate daylight wood expedition with an initial 48-block radius without reserve, or 96 with at least five carried nutrition. Search bounded reversible dry route segments through loaded terrain, rescan for trees, and return on six acquired logs, hunger, injury, danger, time or dusk. Avoid searched sectors for ten minutes and failed supply logs for three minutes; remembered timber must have a plausible standing position. Limit speculative harvest pauses to short intervals. Allow sandstone in the existing house annex, with real drops and tool wear for the connecting passage. No forced chunk loading, automatic long bridges, guaranteed forest discovery or full independent scaffolds. Compile and live verification required.
+
 ## v1.2.57 — Productive Economy
 
 Independent supply timber has its own persistent log queue; existing tree and scaffold records remain intact. Supply cuts use real loot and tool wear, with bounded approaches and no new scaffold. Prioritize a small torch stock through real charcoal smelting, timber, sandstone from carried sand and soil collection outside the crop radius when well fed. Revisit surveyed areas less often, keep failed garden stands deferred for longer, and invalidate only nearby failed stands after grading. Prefer local supplies and near-ripe crops over repeated speculative searches. Supply work is interrupted by urgent hunger and danger; unreachable crowns can remain. Compile and live verification required.

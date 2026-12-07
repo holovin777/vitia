@@ -275,7 +275,7 @@ final class WorldMemory {
             double d=distance(here,k);
             if(d>48*48||d>=score||retryAfter.containsKey(k)||!knownPresent(s,w))continue;
             var block=w.getBlockAt(k.x(),k.y(),k.z());
-            if(!nav.inWorkArea(block.getLocation())||woodwork.isDeferred(block)||supply&&woodwork.alreadyQueued(block))continue;
+            if(!nav.inWorkArea(block.getLocation())||woodwork.isDeferred(block)||supply&&!woodwork.supplyCandidate(block,here,nav))continue;
             if(k.x()==here.getBlockX()&&k.z()==here.getBlockZ()&&k.y()==here.getBlockY()-1)continue;
             best=s;score=d;
         }

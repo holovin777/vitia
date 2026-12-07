@@ -62,6 +62,11 @@ final class Woodwork {
     }
     private final Map<Pos,Material> logs=new LinkedHashMap<>(),supports=new LinkedHashMap<>(),supplyLogs=new LinkedHashMap<>();
     private int supplyHarvested,supplyProjects;
+    private boolean supplyUnavailable;
+    int supplyProjects(){return supplyProjects;}
+    boolean supplyUnavailable(){return supplyUnavailable;}
+    private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
+    private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
     private long nextSupplyScan,supplyDeadline;
     private Pos supplyTarget;
     private double supplyDistance=Double.POSITIVE_INFINITY;
@@ -95,11 +100,16 @@ final class Woodwork {
     }
     boolean mark(Block block,WanderController nav){return mark(block,nav,false);}
     boolean markSupply(Block block,WanderController nav){return mark(block,nav,true);}
+    boolean supplyCandidate(Block block,Location here,WanderController nav){
+        Pos p=Pos.of(block.getLocation());
+        return !alreadyQueued(block)&&!isDeferred(block)&&supplyDeferred.getOrDefault(p,0L)<=System.currentTimeMillis()
+                &&editable(p,nav)&&!supplyStands(p,here,nav).isEmpty();
+    }
     boolean alreadyQueued(Block block){Pos p=Pos.of(block.getLocation());return logs.containsKey(p)||supplyLogs.containsKey(p);}
     private boolean mark(Block block,WanderController nav,boolean supply){
         Pos seed=Pos.of(block.getLocation());Material species=block.getType();
         if(!readable||!log(species)||!editable(seed,nav)||isDeferred(block))return false;
-        if(supply&&logs.containsKey(seed)||!supply&&supplyLogs.containsKey(seed))return false;
+        if(supply&&(logs.containsKey(seed)||supplyDeferred.getOrDefault(seed,0L)>System.currentTimeMillis())||!supply&&supplyLogs.containsKey(seed))return false;
         Map<Pos,Material> target=supply?supplyLogs:logs;
         if(target.containsKey(seed))return true;
         if(supply&&!supplyLogs.isEmpty())return false;
@@ -134,7 +144,7 @@ final class Woodwork {
         if(!alternate&&!supply)started=false;
         state=supply?"independent supply tree queued":alternate?"alternate natural tree queued":"tree selected";dirty=true;
         if(!save()){for(Pos q:added)target.remove(q);return false;}
-        if(supply)supplyProjects++;return true;
+        if(supply){supplyProjects++;supplyUnavailable=false;}return true;
     }
     void forget(Block b){
         Pos p=Pos.of(b.getLocation());
@@ -145,7 +155,7 @@ final class Woodwork {
     }
     // Explicit cancellation only. A scaffold is still dismantled instead of forgotten.
     void clear(){
-        logs.clear();supplyLogs.clear();supplyTarget=null;deferred.clear();interrupt();retry=0;started=false;constructionMaterial=null;cleaning=stair!=null||!supports.isEmpty();dirty=true;save();
+        logs.clear();supplyLogs.clear();supplyTarget=null;supplyDeferred.clear();supplyUnavailable=false;deferred.clear();interrupt();retry=0;started=false;constructionMaterial=null;cleaning=stair!=null||!supports.isEmpty();dirty=true;save();
     }
     boolean localTo(Location home,int radius){
         if(home==null)return false;
@@ -473,40 +483,42 @@ final class Woodwork {
             if(q.loaded()&&q.block().getType()!=en.getValue()){it.remove();dirty=true;}
         }
         if(dirty)save();
+        supplyDeferred.values().removeIf(t->t<=now);
         if(supplyLogs.isEmpty()){
             if(now<nextSupplyScan)return false;
             nextSupplyScan=now+5000;
             Pos origin=Pos.of(here);List<Pos> seeds=new ArrayList<>();
             for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++)for(int dy=-2;dy<=3;dy++){
                 Pos q=origin.add(dx,dy,dz);
-                if(!editable(q,nav)||!log(q.block().getType())||alreadyQueued(q.block())||isDeferred(q.block()))continue;
-                if(!supplyStands(q,here,nav).isEmpty())seeds.add(q);
+                if(!editable(q,nav)||!log(q.block().getType())||!supplyCandidate(q.block(),here,nav))continue;
+                seeds.add(q);
             }
-            seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())));
+            seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*4));
             for(Pos q:seeds.stream().limit(4).toList())if(markSupply(q.block(),nav))break;
             if(supplyLogs.isEmpty())nav.queueSupplyWood(here,this);
-            if(supplyLogs.isEmpty()){state="no independent timber site";return false;}
+            if(supplyLogs.isEmpty()){supplyUnavailable=true;state="no independent timber site";return false;}
         }
         List<Pos> candidates=new ArrayList<>();
         for(Pos q:supplyLogs.keySet())if(q.loaded()&&q.world.equals(here.getWorld().getUID())&&!isDeferred(q.block())
-                &&q.center().distanceSquared(here)<=36*36)candidates.add(q);
+                &&supplyDeferred.getOrDefault(q,0L)<=now&&q.center().distanceSquared(here)<=48*48)candidates.add(q);
         candidates.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())));
         if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
         for(Pos q:candidates.stream().limit(12).toList()){
             double d=here.distanceSquared(q.center());
             if(!q.equals(supplyTarget)){supplyTarget=q;supplyDistance=d;supplyDeadline=now+20000;}
             else if(d+1<supplyDistance){supplyDistance=d;supplyDeadline=now+20000;}
-            if(now>=supplyDeadline){defer(q);supplyTarget=null;interrupt();continue;}
+            if(now>=supplyDeadline){deferSupply(q);supplyTarget=null;interrupt();continue;}
             if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
                 if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
             }
             for(Location stand:supplyStands(q,here,nav).stream().limit(4).toList())
                 if(nav.approachTree(body,stand)){state="walking to independent timber";nav.setWorkState(state);return true;}
-            defer(q);supplyTarget=null;
+            deferSupply(q);supplyTarget=null;
         }
         // Unreachable crowns stay in the world; release this supply plan so
         // another naturally rooted tree can be selected. Old logs/stairs remain intact.
-        for(Pos q:supplyLogs.keySet())if(q.loaded())defer(q);
+        for(Pos q:supplyLogs.keySet())if(q.loaded())deferSupply(q);
+        supplyUnavailable=true;
         supplyLogs.clear();supplyTarget=null;dirty=true;save();nextSupplyScan=now+5000;
         state="independent timber inaccessible; trying another tree later";return false;
     }

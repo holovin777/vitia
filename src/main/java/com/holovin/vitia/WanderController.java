@@ -74,13 +74,108 @@ final class WanderController {
     String surveyDescription(){
         return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
                 +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z())
-                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions;
+                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions+" | Forest: "+forestState+" | Forest trips: "+forestTrips+" | Forest sectors: "+forestSegments+" | Forest returns: "+forestReturns+" | Forest radius: "+forestRadius+" | Forest farthest: "+Math.round(forestFarthest);
     }
     private void cancelSurvey(String reason){
         if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
     }
     // A survey is a bounded trip to another six-block region. Known ground
     // remains useful because crops mature and animals change position.
+    private static int timberCount(Backpack bag){
+        int count=0;for(Material m:Material.values())if(m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_"))count+=bag.count(m);
+        return count;
+    }
+    private void beginForestReturn(String reason){
+        forestTrip=false;forestReturning=true;forestRoute.clear();clearRoute();
+        homeward.clear();returnVisits.clear();nextHomeward=0;forestReturnDeadline=System.currentTimeMillis()+180000;
+        forestState=reason;
+    }
+    private boolean forestExpedition(Mannequin body,Location site,Backpack bag,SurvivalNeeds needs,Woodwork woodwork,LifePlanner planner){
+        Location here=body.getLocation();World world=here.getWorld();
+        if(site==null||!site.getWorld().equals(world))return false;
+        long now=System.currentTimeMillis(),time=world.getTime();
+        double distance=here.distance(site);
+        int logs=timberCount(bag);
+        if(forestTrip&&(needs.food()<14||needs.health()<14||clock-lastDangerAt<80
+                ||time>=9000&&time<23000||now>=forestDeadline||distance>forestRadius+4
+                ||logs>=forestStartLogs+6||bag.usedSlots()>=25)){
+            beginForestReturn("returning from timber expedition");
+        }
+        if(forestReturning){
+            if(distance<=8||now>=forestReturnDeadline||needs.food()<=6){
+                forestReturning=false;forestRoute.clear();homeward.clear();clearRoute();
+                forestReturns+=distance<=8?1:0;nextForestTrip=clock+600;
+                forestState=distance<=8?"returned from timber expedition":"return deferred for survival";
+                return false;
+            }
+            if(followHomeward(body)||approach(body,site)){
+                decision="returning from timber expedition";planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
+            }
+            return false;
+        }
+        if(!forestTrip){
+            boolean needWood=logs==0&&(bag.count(Material.TORCH)<4||IslandBuilder.plankCount(bag)<16);
+            boolean failedLocal=woodwork.supplyProjects()>forestSupplyBaseline+1||woodwork.supplyUnavailable();
+            if(!needWood||!failedLocal||clock<nextForestTrip||distance>36||needs.food()<17||needs.health()<16
+                    ||clock-lastDangerAt<80||world.hasStorm()||time>=5500&&time<23000||bag.usedSlots()>=25)return false;
+            forestRadius=bag.foodReserve()>=5?96:48;
+            forestStartLogs=logs;forestSupplyBaseline=woodwork.supplyProjects();forestDeadline=now+(forestRadius==96?180000:90000);
+            forestTrip=true;forestTrips++;forestFarthest=distance;
+            forestRoute.clear();homeward.clear();clearRoute();dropFocus();cancelSurvey("timber expedition");explorationRoute.clear();
+            idleReturn=false;harvestReturn=false;forestState="searching farther for trees";
+        }
+        forestFarthest=Math.max(forestFarthest,distance);
+        long before=bag.revision();
+        if(woodwork.supplyTimber(body,this,bag)){
+            forestRoute.clear();forestState="collecting timber on expedition";decision=forestState;
+            planner.observe(LifePlanner.Goal.WOOD,true,bag.revision()-before);return true;
+        }
+        Cell from=Cell.of(here);
+        if(!centered(here,from)||!canStand(here))return false;
+        if(!forestRoute.isEmpty()){
+            Cell next=forestRoute.peekFirst();
+            if(legal(world,from,next)&&legal(world,next,from)&&canStand(next.at(world))&&progressEdge(world,from,next)
+                    &&next.at(world).distanceSquared(site)<=forestRadius*forestRadius&&move(body,from,next,"walking to find forest")){
+                forestRoute.removeFirst();forestState="walking to find forest";decision=forestState;
+                planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
+            }
+            forestRoute.clear();
+        }
+        if(clock<nextForestPlan){planner.observe(LifePlanner.Goal.WOOD,true,0);return true;}
+        nextForestPlan=clock+10;
+        forestSectors.entrySet().removeIf(e->e.getValue()<=clock);
+        markForestSector(from);
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(from,null,0,0));seen.add(from);
+        Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<640){
+            Node n=pending.removeFirst();Cell c=n.cell();
+            double d=c.at(world).distance(site);
+            if(n.cost()>=4&&!forestSectors.containsKey(SurveyArea.of(c))){
+                double value=(d-distance)*1.5+n.cost()*.15-Math.min(12,visitWeight(c,world))*.6;
+                if(unexplored(c,world))value+=8;
+                if(value>score){best=n;score=value;}
+            }
+            if(n.cost()>=20)continue;
+            for(Cell q:neighbors(world,c)){
+                Location pos=q.at(world);
+                // Reversible dry steps preserve a safe route home; no blind water crossing.
+                if(!canStand(pos)||!legal(world,q,c)||!progressEdge(world,c,q)
+                        ||pos.distanceSquared(site)>forestRadius*forestRadius||!seen.add(q))continue;
+                pending.addLast(new Node(q,n,n.cost()+1,0));
+            }
+        }
+        if(best!=null){
+            forestRoute.addAll(unwind(best));markForestSector(best.cell());forestSegments++;
+            forestState="new forest search sector";planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
+        }
+        beginForestReturn("no reversible forest route; returning");return false;
+    }
+    private void markForestSector(Cell c){
+        SurveyArea key=SurveyArea.of(c);forestSectors.remove(key);
+        if(forestSectors.size()>=256)forestSectors.remove(forestSectors.keySet().iterator().next());
+        forestSectors.put(key,clock+6000);
+    }
     private boolean startFoodSurvey(Mannequin body){
         if(clock<nextSurvey)return false;
         nextSurvey=clock+30;
@@ -489,6 +584,14 @@ final class WanderController {
     private boolean openedHomeDoor;
     private long nextGuestYield,guestYieldUntil;
     private long nextEconomyProbe,economyUntil;
+    private boolean forestTrip,forestReturning;
+    private long forestDeadline,nextForestTrip,nextForestPlan,forestReturnDeadline;
+    private int forestTrips,forestSegments,forestReturns,forestRadius,forestStartLogs,forestSupplyBaseline;
+    private double forestFarthest;
+    private String forestState="idle";
+    private final ArrayDeque<Cell> forestRoute=new ArrayDeque<>();
+    private final java.util.LinkedHashMap<SurveyArea,Long> forestSectors=new java.util.LinkedHashMap<>();
+    private long harvestPauseEnd,nextHarvestPause;
     private int economyActions,torchBatches,sandstoneBatches,soilSupplyActions;
     private String economyState="waiting for settlement";
     private int guestYields,guestDoorHolds;
@@ -579,6 +682,7 @@ final class WanderController {
             if(herd!=null)herd.interrupt(this);
             woodwork.interrupt();nightMineRetry=0;homeward.clear();returnVisits.clear();nextHomeward=0;
             repairSupplyTrip=false;homewardFailures=0;
+            if(forestTrip||forestReturning){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="dusk return";nextForestTrip=clock+300;}
         }
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
@@ -836,6 +940,7 @@ final class WanderController {
             }
         }
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
+        if(homeEmergency&&(forestTrip||forestReturning)){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="interrupted by home emergency";}
         int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
         boolean daylight=!nightActive&&!duskDue(current,needs);
@@ -843,6 +948,7 @@ final class WanderController {
         boolean productiveDay=settled&&daylight&&needs.food()>=16&&needs.health()>=14;
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
         boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
+        if(settled&&daylight&&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!settled||!daylight||needs.food()<=14||carried>surveyFoodReserve){
             wellFedSurveyBaseline=surveysStarted;surveyBreakUntil=0;
         }
@@ -952,7 +1058,7 @@ final class WanderController {
             }
         }
         if(localWork&&island.wantsExpansion(backpack)&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3
-                &&IslandBuilder.plankCount(backpack)>0){
+                &&(IslandBuilder.plankCount(backpack)>0||backpack.count(Material.SANDSTONE)>0)){
             long before=backpack.revision();
             if(island.expand(entity,this,backpack,woodwork)){
                 dropFocus();cancelSurvey("expanding living space");explorationRoute.clear();
@@ -1175,10 +1281,11 @@ final class WanderController {
         // This is a timed pause, not an indefinite wait for growth.
         // Search distinct areas before reusing a generic remembered path.
         if(settled&&daylight&&needs.food()>=14&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
-            // Avoid another speculative expedition while the local harvest is close.
-            if(clock>=economyUntil){economyUntil=clock+150;nextExploreProbe=clock+150;}
-            state="conserving energy for local harvest";decision="local crop supply before exploration";
-            planner.observe(LifePlanner.Goal.REST,true,0);return;
+            if(clock>=nextHarvestPause){harvestPauseEnd=clock+150;nextHarvestPause=clock+450;}
+            if(clock<harvestPauseEnd){
+                state="conserving energy for local harvest";decision="bounded local harvest pause";
+                planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
         }
         if(foodNeeded&&startFoodSurvey(entity))return;
         if (restTicks > 0) {
@@ -2376,7 +2483,7 @@ final class WanderController {
     private boolean followHomeward(Mannequin body,Location threat){
         Location here=body.getLocation();World w=here.getWorld();
         if(repairSupplyTrip||shelterSite==null||!w.equals(shelterSite.getWorld()))return false;
-        boolean exact=!homeEmergency&&(idleReturn||nightActive&&!nightFoodTrip);
+        boolean exact=!homeEmergency&&(forestReturning||idleReturn||nightActive&&!nightFoodTrip);
         if(here.distanceSquared(shelterSite)<=(exact?.12:12*12))return false;
         if(!homeEmergency&&!exact)return false;
         Cell from=Cell.of(here);
