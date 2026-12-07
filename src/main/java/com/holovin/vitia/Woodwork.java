@@ -71,6 +71,8 @@ final class Woodwork {
     private int constructionPlaced;
     private int progress,harvested,trees,placed,reclaimed,retry;
     private long nextEdit,cleanupRetry;
+    private int sideRecoveryAttempts,blockedStairRecoveries;
+    boolean recoveringStairs(){return readable&&cleaning&&stair!=null;}
     private String state="idle";
 
     Woodwork(Path file,Logger logger){this.file=file;this.logger=logger;load();}
@@ -135,6 +137,8 @@ final class Woodwork {
             " | Temporary blocks: "+supports.size()+" | Placed/recovered: "+placed+"/"+reclaimed+" | Cleaning: "+cleaning+
             " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
+            +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
+            +" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
@@ -311,6 +315,34 @@ final class Woodwork {
         if(nav.treeStep(body,stair.stand(at-1).cell()))return act(body,nav,"descending temporary stairs for safety");
         return false;
     }
+    // If an explosion or terrain change cuts off the original staircase,
+    // use a real reachable side position rather than abandoning its journal.
+    private boolean recoverFromSide(Mannequin body,WanderController nav,Backpack bag,Pos p){
+        if(p==null||!p.loaded()||!supports.containsKey(p))return false;
+        sideRecoveryAttempts++;
+        if(dismantle(body,nav,bag,p))return true;
+        Pos above=p.add(0,1,0);
+        if(!above.loaded()||!above.block().getType().isAir())return false;
+        Location here=body.getLocation();
+        List<Location> stands=new ArrayList<>();
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-2;dy<=1;dy++){
+            if(dx==0&&dz==0)continue;
+            Pos q=p.add(dx,dy,dz);
+            if(!q.loaded()||!nav.canStand(q.cell())||nav.targetDeferred(q.cell(),false)
+                    ||!near(p,q.cell().add(0,1.62,0),false))continue;
+            stands.add(q.cell());
+        }
+        stands.sort(Comparator.comparingDouble(here::distanceSquared));
+        for(Location stand:stands.stream().limit(4).toList()){
+            if(nav.approachTree(body,stand))return act(body,nav,"approaching temporary blocks from side");
+        }
+        return false;
+    }
+    private boolean cleanupBlocked(Mannequin body,WanderController nav){
+        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+10000;
+        state="temporary stairs retained; need reachable position, tool or backpack space";
+        return leaveStair(body,nav);
+    }
     private boolean finishStair(Mannequin body,WanderController nav,Backpack bag){
         if(stair==null)return false;
         if(!stair.base.world.equals(body.getWorld().getUID()))return false;
@@ -320,10 +352,6 @@ final class Woodwork {
         }
         if(System.currentTimeMillis()<nextEdit)return act(body,nav,"recovering temporary tree stairs");
         int top=highest(),at=position(body);
-        if(at<0){
-            if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"returning to recover stairs");
-            return false;
-        }
         // Descend one cell below the last built support, then dismantle from there.
         int last=0;
         for(int i=1;i<=stair.rise;i++)if(supports.containsKey(stair.upper(i))||supports.containsKey(stair.lower(i)))last=i;
@@ -332,17 +360,26 @@ final class Woodwork {
             state=logs.isEmpty()?"tree work complete; stairs recovered":"continuing tree";return false;
         }
         int workAt=last-1;
+        Pos up=stair.upper(last),lo=stair.lower(last);
+        Pos target=supports.containsKey(up)?up:lo;
+        if(at<0){
+            // Try the intended work position directly, including intact
+            // stairs reached from an alternate side of the terrain.
+            Pos stand=stair.stand(workAt);
+            if(stand.loaded()&&nav.canStand(stand.cell())&&nav.approachTree(body,stand.cell()))
+                return act(body,nav,"returning to recover stairs");
+            if(recoverFromSide(body,nav,bag,target))return true;
+            return cleanupBlocked(body,nav);
+        }
         if(at!=workAt){
             int next=at+Integer.signum(workAt-at);
-            if(next>top||!nav.treeStep(body,stair.stand(next).cell())){state="temporary stair recovery route blocked";return false;}
-            return act(body,nav,"descending or approaching temporary stairs");
+            if(next<=top&&nav.treeStep(body,stair.stand(next).cell()))return act(body,nav,"descending or approaching temporary stairs");
+            if(recoverFromSide(body,nav,bag,target))return true;
+            return cleanupBlocked(body,nav);
         }
-        Pos up=stair.upper(last),lo=stair.lower(last);
-        boolean ok=supports.containsKey(up)?dismantle(body,nav,bag,up):supports.containsKey(lo)&&dismantle(body,nav,bag,lo);
-        if(ok)return true;
-        cleanupRetry=System.currentTimeMillis()+10000;
-        state="temporary stairs retained; need space, tool or clear work position";
-        return leaveStair(body,nav);
+        if(dismantle(body,nav,bag,target))return true;
+        if(recoverFromSide(body,nav,bag,target))return true;
+        return cleanupBlocked(body,nav);
     }
     private void deferUnbuiltStair(){
         if(stair==null||!supports.isEmpty())return;
@@ -360,7 +397,14 @@ final class Woodwork {
             return false;
         }
         int top=highest(),at=position(body);
-        if(at<0){if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"walking to tree stairs");deferUnbuiltStair();return false;}
+        if(at<0){
+            if(nav.approachTree(body,stair.base.cell()))return act(body,nav,"walking to tree stairs");
+            if(supports.isEmpty()){deferUnbuiltStair();return false;}
+            // The original approach failed. Recover the installed material
+            // before selecting another route to the still-recorded tree.
+            cleaning=true;if(stairTarget!=null)defer(stairTarget);dirty=true;save();
+            return finishStair(body,nav,bag);
+        }
         if(System.currentTimeMillis()<nextEdit)return act(body,nav,"building temporary tree stairs");
         if(constructionMaterial!=null){
             if(bag.count(constructionMaterial)==0||!permanentAnchor(stairTarget)){cleaning=true;dirty=true;save();return finishStair(body,nav,bag);}
@@ -398,6 +442,12 @@ final class Woodwork {
         deferred.values().removeIf(t->t<=System.currentTimeMillis());
         if(retry>0){retry--;return false;}
         if(stair!=null){
+            boolean changed=false;
+            for(var it=supports.entrySet().iterator();it.hasNext();){
+                var en=it.next();Pos p=en.getKey();
+                if(p.loaded()&&p.block().getType()!=en.getValue()){it.remove();changed=true;}
+            }
+            if(changed){cleaning=true;dirty=true;save();}
             if(System.currentTimeMillis()<cleanupRetry)return leaveStair(body,nav);
             boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
             if(!ok&&stair!=null)retry=10;
