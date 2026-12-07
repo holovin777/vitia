@@ -47,7 +47,9 @@ final class WanderController {
     private final java.util.LinkedHashMap<SurveyArea,Long> surveyedAreas=new java.util.LinkedHashMap<>();
     private Cell surveyDestination;
     private long nextSurvey;
-    private int surveysStarted,surveysCompleted;
+    private int surveysStarted,surveysCompleted,wellFedSurveyBaseline,surveyBreaks;
+    private long surveyBreakUntil;
+    private int surveyFoodReserve;
     private long nextGardenRest,gardenRestUntil;
     private long idleSince,idleReturnUntil,nextIdleReturn;
     private int idleReturns;
@@ -70,7 +72,8 @@ final class WanderController {
     }
     String surveyDescription(){
         return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
-                +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z());
+                +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z())
+                +" | Survey breaks: "+surveyBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock);
     }
     private void cancelSurvey(String reason){
         if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
@@ -808,8 +811,16 @@ final class WanderController {
         int carried=backpack.foodReserve();
         boolean productiveDay=settled&&daylight&&needs.food()>=16&&needs.health()>=14;
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
-        boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=18);
-        daytimePolicy=productiveDay?"active settlement work":needs.food()<=4?"emergency food":needs.food()<=8?"conserve if no food job":"food first";
+        boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
+        if(!settled||!daylight||needs.food()<=14||carried>surveyFoodReserve){
+            wellFedSurveyBaseline=surveysStarted;surveyBreakUntil=0;
+        }
+        surveyFoodReserve=carried;
+        if(productiveDay&&surveyDestination==null&&clock>=surveyBreakUntil&&surveysStarted-wellFedSurveyBaseline>=3){
+            surveyBreakUntil=clock+600;wellFedSurveyBaseline=surveysStarted;surveyBreaks++;
+        }
+        boolean settlementBreak=settled&&daylight&&needs.food()>14&&needs.health()>=14&&clock<surveyBreakUntil;
+        daytimePolicy=settlementBreak?"local work after unproductive survey":productiveDay?"active settlement work":needs.food()<=4?"emergency food":needs.food()<=8?"conserve if no food job":"food first";
         long harvestNow=System.currentTimeMillis();
         if(settled&&daylight&&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)
                 &&current.distanceSquared(shelter)>18*18&&harvestNow>=nextHarvestReturn&&!idleReturn){
@@ -839,9 +850,19 @@ final class WanderController {
         if(localWork&&repair!=null&&repair.hasEssentialWork()&&clock>=nextFoundationWork
                 &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3){
             long before=backpack.revision();
-            if(repair.tick(entity,this,backpack,shelter,true)){
+            boolean fixed=repair.tick(entity,this,backpack,shelter,true);
+            if(!fixed&&repair.needsLocalSupplies(shelter,backpack)){
+                if(backpack.count(Material.SAND)>=4&&backpack.count(Material.SANDSTONE)==0){
+                    // Sandstone is a real 2x2 recipe; no furnace or free blocks.
+                    fixed=backpack.craft(java.util.Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1));
+                    if(fixed)setWorkState("crafted sandstone for foundation");
+                }else if(current.distanceSquared(shelter)<=12*12){
+                    fixed=island.gatherRepairSand(entity,this,backpack);
+                }
+            }
+            if(fixed){
                 dropFocus();cancelSurvey("repairing settlement foundation");explorationRoute.clear();idleSince=0;
-                decision="repairing supported wall foundation";foundationWorkActions++;
+                decision="repairing foundation or preparing materials";foundationWorkActions++;
                 planner.observe(LifePlanner.Goal.REPAIR,true,backpack.revision()-before);return;
             }
             nextFoundationWork=clock+50;
@@ -896,6 +917,15 @@ final class WanderController {
             }
         }
         var ordered=new ArrayList<>(ranked);
+        if(settlementBreak&&committedGoal==null){
+            // Give real farm, timber and settlement jobs a chance before a
+            // speculative remembered food trip. Harvest/cooking stay first.
+            ordered.sort(Comparator.comparingInt(c->switch(c.goal()){
+                case FARM,COOK,STORAGE -> 0;
+                case WOOD,BUILD,WORKSHOP,LANDSCAPE,REPAIR,RENEW -> 1;
+                default -> 2;
+            }));
+        }
         if(committedGoal!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==committedGoal?0:1));
         // When critically hungry, probe the real garden before a speculative
         // food-search commitment. A failed farm probe leaves other goals eligible.
@@ -990,6 +1020,18 @@ final class WanderController {
             surveyDestination=null;
         }
         if(!foodNeeded&&surveyDestination!=null){cancelSurvey("food reserve sufficient");explorationRoute.clear();}
+        if(settlementBreak){
+            cancelSurvey("bounded break from repeated food surveys");explorationRoute.clear();
+            if(current.distanceSquared(shelter)>12*12&&clock>=nextExploreProbe){
+                nextExploreProbe=clock+30;
+                if(followHomeward(entity)||approach(entity,shelter)){
+                    state="returning for settlement work";decision="food survey break";return;
+                }
+            }
+            // No safe local task was accepted; retry the ordinary scheduler
+            // rather than spending energy on an unproductive random walk.
+            state="rechecking local work";decision="bounded food survey break";return;
+        }
         long recoveryNow=System.currentTimeMillis();
         boolean nearGarden=settled&&shelter!=null&&current.distanceSquared(shelter)<=12*12;
         boolean restEligible=foodNeeded&&nearGarden&&needs.food()>4&&needs.food()<=8&&farming.awaitingGrowth()

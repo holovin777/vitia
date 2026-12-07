@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.49 — Productive Settlement Breaks
+
+After three new food survey starts without a carried nutrition increase, a healthy, well-fed settled body pauses speculative exploration for up to 600 controller ticks while continuing ordinary tasks. Prefer real harvest, cooking and storage, then available local construction, timber and workshop tasks; permit normal food jobs and end the break at hunger 14, new food, or night. If no task is available, attempt a bounded return toward home rather than wandering randomly. Permit local scaffold recovery down to hunger 16 with a healthy body and add actual sandstone crafting or nearby material gathering for essential foundation repairs. Report survey breaks and use the running plugin version in the report header. No free food, resource generation, guaranteed task completion or forced crop growth. Compile and live verification required.
+
 ## v1.2.48 — Adaptive Dusk Safety
 
 Begin the committed night return at tick 10500 only when over 40 blocks from home, 11500 beyond 24, 12500 beyond eight, and 13000 beside home. Rain/thunder or low health/food advance the threshold by 500 ticks (minimum 10500). Once started, the return stays committed until dawn at tick 23000; emergency food exceptions and immediate danger remain higher priority. Remove the competing fixed-time REST candidate from the utility planner. Hold a secure shelter against visible non-creeper threats outside; after a recent threat, wait briefly (80 controller ticks) if already safely inside and not critically hungry. Creeper avoidance and defense against attackers inside remain active. Reports show the dusk threshold, risk reasons, commitment and recent danger timer. These are heuristic time/distance rules, not a guarantee of monster-free routes or actual light measurement. Compile and live verification required.
