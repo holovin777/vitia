@@ -560,8 +560,8 @@ final class WanderController {
             nightActive=false;dropFocus();clearRoute();homeward.clear();nextHomeward=0;
         }
         boolean nightWindow=nightActive||duskDue(current,needs);
-        if(!nightWindow||shelterSite==null||backpack.foodReserve()>0||needs.food()>=8)nightFoodTrip=false;
-        else if(needs.food()<=5)nightFoodTrip=true;
+        if(!nightWindow||shelterSite==null||backpack.foodReserve()>0||needs.food()>=14)nightFoodTrip=false;
+        else if(needs.food()<=10)nightFoodTrip=true;
         boolean curfew=nightWindow&&shelterSite!=null&&!nightFoodTrip;
         if(curfew&&!nightActive){
             nightActive=true;dropFocus();clearRoute();cancelTrail();cancelSurvey("dusk return");
@@ -581,14 +581,17 @@ final class WanderController {
         closeHomeDoor(entity);
         closeGardenGate(entity);
         if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
-            explorationRoute.clear();climbRoute.clear();cancelTrail();clearRoute();
+            cancelTrail();
             if(recoverSurface(entity)){
                 // Preserve a previously validated rescue step across a small
                 // water-current correction, if the corrected cell still connects.
                 Cell corrected=Cell.of(entity.getLocation());
                 if(!rescueRoute.isEmpty()&&!legal(current.getWorld(),corrected,rescueRoute.peekFirst()))rescueRoute.clear();
                 if(!crossing.isEmpty()&&!legal(current.getWorld(),corrected,crossing.peekFirst()))crossing.clear();
-                if(!(curfew&&followHomeward(entity))&&!followRescue(entity)&&!followCrossing(entity)&&!followHomeward(entity)&&!leaveWater(entity)
+                if(!route.isEmpty()&&!legal(current.getWorld(),corrected,route.peekFirst()))route.clear();
+                if(!explorationRoute.isEmpty()&&!legal(current.getWorld(),corrected,explorationRoute.peekFirst()))explorationRoute.clear();
+                if(!(curfew&&followHomeward(entity))&&!followRescue(entity)&&!followCrossing(entity)&&!followHomeward(entity)
+                        &&!continueTransit(entity)&&!leaveWater(entity)
                         &&!(findMixedExit(entity.getLocation())&&followRescue(entity)))guideOpenWater(entity);
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);
                 return;
@@ -734,13 +737,13 @@ final class WanderController {
         // Search water and attached vines together, before ordinary jobs.
         // Do not repeatedly abandon a feasible exit to hunt a passing fish.
         if(swimming||climbing){
-            if(swimming&&leaveWater(entity)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
             LifePlanner.Goal transitGoal=committedGoal==null?LifePlanner.Goal.EXPLORE:committedGoal;
             if(continueTransit(entity)){
                 // Transit does not renew the entire work commitment forever.
                 planner.observe(transitGoal,true,0);return;
             }
             deferFailedEntry();
+            if(swimming&&leaveWater(entity)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
             if(routeTarget!=null){
                 Location failed=routeTarget.clone();boolean wood=routeWood;
                 rejectTarget(failed,wood);dropFocus();
@@ -805,6 +808,17 @@ final class WanderController {
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
         if(homeEmergency&&emergencyHome(entity,island,backpack,woodwork,needs,planner,saveSite,farming,foraging,cooking))return;
+        if(!homeEmergency&&settled&&needs.recovering()&&needs.food()>=18&&island.secureShelter()){
+            if(island.secureInterior(current)){
+                dropFocus();clearRoute();cancelSurvey("recovering after injury");explorationRoute.clear();
+                closeHomeDoor(entity);state="recovering health in shelter";decision="injury recovery";
+                planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
+            if(current.distanceSquared(shelter)<=144&&approach(entity,shelter)){
+                state="returning to recover health";decision="injury recovery";
+                planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
+        }
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
@@ -903,7 +917,7 @@ final class WanderController {
         boolean foodNeeded=reserve<foodTarget;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=lastOrdinaryGoal;
-        boolean urgent=needs.food()<=8;
+        boolean urgent=needs.food()<=12&&reserve==0||needs.food()<=8;
         // Ordinary work gets a substantial commitment window, renewed only by
         // real inventory progress. Danger, unsafe transit, and night safety
         // already run above this scheduler.
@@ -932,7 +946,11 @@ final class WanderController {
         // When critically hungry, probe the real garden before a speculative
         // food-search commitment. A failed farm probe leaves other goals eligible.
         if(committedGoal==null&&foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
-        if(committedGoal==null&&urgent&&foodNeeded&&shelter!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.FARM?0:1));
+        if(urgent&&foodNeeded)ordered.sort(Comparator.comparingInt(c->switch(c.goal()){
+            case FARM,COOK,STORAGE -> 0;
+            case FOOD,HUNT -> 1;
+            default -> 2;
+        }));
         if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=180))
             ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.STORAGE?0:1));
         if(ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.MINE&&c.score()>=240))
@@ -1477,9 +1495,10 @@ final class WanderController {
         nextLocalBridge=clock+100;
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
         if(!site.getWorld().equals(w)||!centered(here,from)||!canStand(here)||here.distanceSquared(site)>100)return false;
-        Material m=bag.count(Material.COBBLESTONE)>4?Material.COBBLESTONE:
-                bag.count(Material.COBBLED_DEEPSLATE)>4?Material.COBBLED_DEEPSLATE:
-                bag.count(Material.SANDSTONE)>4?Material.SANDSTONE:null;
+        Material m=bag.count(Material.COBBLESTONE)>2?Material.COBBLESTONE:
+                bag.count(Material.COBBLED_DEEPSLATE)>2?Material.COBBLED_DEEPSLATE:
+                bag.count(Material.SANDSTONE)>0?Material.SANDSTONE:
+                bag.count(Material.DIRT)>2?Material.DIRT:null;
         if(m==null){localBridgeState="saving building materials";return false;}
         if(!solidFooting(w.getBlockAt(from.x(),from.y()-1,from.z())))return false;
         for(int[] d:DIRECTIONS){
@@ -1518,14 +1537,14 @@ final class WanderController {
         nextLighting=clock+80;
         Location here=body.getLocation();World w=here.getWorld();
         if(!site.getWorld().equals(w)||!canStand(here)||!centered(here,Cell.of(here))
-                ||here.distanceSquared(site)>100)return false;
+                ||here.distanceSquared(site)>144)return false;
         if(w.getTime()>=13000&&w.getTime()<23000)return false;
         int hx=site.getBlockX(),hy=site.getBlockY(),hz=site.getBlockZ();
         Block best=null;double score=Double.POSITIVE_INFINITY;
         for(int[] d:DIRECTIONS){
             int x=here.getBlockX()+d[0],y=here.getBlockY(),z=here.getBlockZ()+d[1];
             int dx=x-hx,dz=z-hz,radius=Math.max(Math.abs(dx),Math.abs(dz));
-            if(radius<3||radius>7||Math.abs(y-hy)>1||Math.floorMod(dx,2)!=0
+            if(radius<3||radius>12||Math.abs(y-hy)>2||Math.floorMod(dx,2)!=0
                     ||y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))continue;
             Location p=new Location(w,x+.5,y,z+.5);
             if(!w.getWorldBorder().isInside(p)||!canStand(p)||!FarmingBrain.aisle(p,site))continue;
@@ -1562,10 +1581,10 @@ final class WanderController {
         }
         if(best==null){lightingState="waiting for a useful dark aisle";return false;}
         int existing=0;
-        for(int a=-7;a<=7;a++)for(int c=-7;c<=7;c++){
+        for(int a=-12;a<=12;a++)for(int c=-12;c<=12;c++){
             if(Math.max(Math.abs(a),Math.abs(c))<3)continue;
             int x=hx+a,z=hz+c;if(!w.isChunkLoaded(x>>4,z>>4))continue;
-            for(int dy=-1;dy<=1;dy++){
+            for(int dy=-2;dy<=2;dy++){
                 int y=hy+dy;if(y<w.getMinHeight()||y>=w.getMaxHeight())continue;
                 Material m=w.getBlockAt(x,y,z).getType();
                 if(m==Material.TORCH||m==Material.WALL_TORCH)existing++;
@@ -2925,7 +2944,10 @@ final class WanderController {
         travelEffort+=action.equals("running from danger")?.007:wet||grip||vertical?.006:.0035;
         swimming=wet;climbing=grip;entity.setGravity(!wet&&!grip);
         if(!wasWet&&!wasGrip&&(wet||grip)&&canStand(from.at(w)))currentEntry=new Entry(from,to);
-        else if(!wet&&!grip&&canStand(next))currentEntry=null;
+        else if(!wet&&!grip&&canStand(next)){
+            if(currentEntry!=null&&to.equals(currentEntry.land())&&wasWet)deferFailedEntry();
+            currentEntry=null;
+        }
         if((wasWet&&grip)||(wasGrip&&wet))mixedTransitions++;
         if(from.y()-to.y()>=2&&safeDrop(w,from,to))safeDrops++;
         if(grip||vertical)climbSteps++;

@@ -115,9 +115,20 @@ final class RepairBrain {
     void capture(List<Block> blocks,Location home){
         if(home==null)return;
         for(Block block:blocks){
-            if(pending.size()>=LIMIT)break;
             Point p=Point.of(block);
             if(!inArea(p,home)||!supported(block.getType())||pending.containsKey(p))continue;
+            if(pending.size()>=LIMIT){
+                Point worst=null;double far=p.at(home.getWorld()).distanceSquared(home);
+                for(Point old:pending.keySet()){
+                    if(essential.contains(old)||!old.world().equals(p.world()))continue;
+                    double d=old.at(home.getWorld()).distanceSquared(home);
+                    if(d>far){far=d;worst=old;}
+                }
+                if(worst==null)continue;
+                pending.remove(worst);retry.remove(worst);
+                if(job!=null&&job.point().equals(worst))job=null;
+                discarded++;
+            }
             pending.put(p,block.getType());recorded++;dirty=true;
         }
     }

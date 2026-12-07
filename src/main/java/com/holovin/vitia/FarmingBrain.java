@@ -29,7 +29,9 @@ final class FarmingBrain {
     }
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private Location crop, stand, deferred;
-    private long nextSelection,deferredUntil;
+    private long nextSelection,deferredUntil,approachDeadline;
+    private double bestApproachDistance=Double.POSITIVE_INFINITY;
+    private Location approachStand;
     private final java.util.LinkedHashMap<Location,Long> failedStands=new java.util.LinkedHashMap<>();
     private int failedGardenRoutes;
     private Material type;
@@ -68,7 +70,8 @@ final class FarmingBrain {
         observe(home);
         // Injury is a reason to prioritize renewable food, not to prohibit
         // planting forever. Only critical hunger suspends new crop work.
-        boolean urgent=needs.food()<=3||needs.food()<=6&&here.distanceSquared(home)>12*12;
+        boolean urgent=needs.food()<=8&&bag.foodReserve()==0||needs.food()<=3
+                ||needs.recovering()&&needs.food()<18&&bag.foodReserve()==0;
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
@@ -104,16 +107,24 @@ final class FarmingBrain {
         }
         if (here.distanceSquared(stand)>.12) {
             work=0; state="walking to garden";
-            if(nav.approach(body,stand)) { nav.setWorkState(state); failures=0; return true; }
-            if(++failures>=2){
+            double distance=here.distanceSquared(stand);
+            if(!stand.equals(approachStand)){
+                approachStand=stand.clone();bestApproachDistance=distance;approachDeadline=now+12000;
+            }else if(distance+1<bestApproachDistance){
+                bestApproachDistance=distance;approachDeadline=now+12000;
+            }
+            boolean timedOut=now>=approachDeadline;
+            if(!timedOut&&nav.approach(body,stand)) { nav.setWorkState(state); failures=0; return true; }
+            if(timedOut||++failures>=2){
                 // A failed approach is evidence against this stand, not the crop.
-                if(failedStands.size()>=32)failedStands.remove(failedStands.keySet().iterator().next());
-                failedStands.put(stand.clone(),now+20000);failedGardenRoutes++;
+                if(failedStands.size()>=64)failedStands.remove(failedStands.keySet().iterator().next());
+                failedStands.put(stand.clone(),now+60000);failedGardenRoutes++;approachStand=null;
                 crop=null;stand=null;work=0;failures=0;cooldown=0;nextSelection=now+1000;
                 state="garden stand unreachable; trying another position";
             }
             return false;
         }
+        approachStand=null;
         if (!harvest&&nav.annexReserved(crop)) { abandon(); return false; }
         if (!visible(body.getEyeLocation(),crop)) { abandon(); return false; }
         boolean preparing=!harvest&&!valid(crop,type,false);

@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.51 — Survival and Route Stability
+
+Continue verified water transit before choosing the nearest shore and preserve legal routes after surface correction. Defer failed entries when returning to the departure bank. A garden approach without distance improvement for 12 seconds defers its stand for 60 seconds. Begin urgent empty-pantry food work at hunger 12 and release night curfew at hunger 10. Well-fed injured bodies can recover in secure shelter through existing regeneration. Allow small material-backed water bridges with lower supply thresholds, expand lighting to the larger garden, and prefer nearer new blast damage over distant nonessential records when the repair journal fills. Existing geometric, occupancy and material checks remain. No free food or healing; no guarantee of successful crossing or survival. Compile and live verification required.
+
 ## v1.2.50 — Unblock Settlement Work
 
 Keep recorded temporary stairs and unfinished logs while allowing reachable timber work during a blocked cleanup retry, including bounded searches for additional nearby verified natural trees. Never start another scaffold during that retry. Expand the garden scan from nine to twelve blocks around home, with five height layers, and permit diagonal/two-step work positions in reserved aisles, retaining crop, hydration, reach and safety checks. Broaden repair stand candidates to include diagonal and lower positions with unchanged support, occupancy, reach and visibility requirements. End empty local-work breaks after 100 controller ticks rather than waiting the full minute when all tasks remain unavailable. Report newly planted crops, alternate logs actually harvested and empty work breaks. Existing persistent journals are retained. No guarantee that the current terrain permits a repair, new plot or tree harvest. Compile and live verification required.
