@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.47 — Adaptive Work Retries
+
+Space out repeated unsuccessful ordinary task probes using a per-goal failure streak (up to 8 seconds for food/farm/cooking, 30 seconds for ordinary optional jobs; urgent food retries at most 3 seconds). Successful handled work resets that goal's streak. When a settled body is healthy and well-fed near home, periodically inspect and attempt to repair one-block gaps directly beneath existing planned walls over solid, non-falling ground, using real supplies and existing placement safety checks. Prioritize actual essential repair targets; don't spend this optional repair pass on surrounding blast craters. Report failure streaks and foundation work actions (not completed repairs). No forced movement, free blocks, forced crop growth or changes to persistent file formats. Compile and live verification required.
+
 ## v1.2.46 — Active Daylight
 
 Restrict intentional garden recovery pauses to hunger above four and at most eight, for at most 15 seconds per minute. Healthy, well-fed daytime bodies may perform local paving, fencing, lighting and bounded cleanup near home even before the pantry reaches its target; ripe harvests and immediate safety retain priority. Allow garden work from a neighboring reserved aisle one block above or below the crop, subject to existing visibility and safe footing checks. Space out failed goal probes and stop clearing unrelated goal cooldowns after every inventory change. Report daytime policy and productive work probes (not completed jobs). Existing resource, terrain and protection requirements remain. No forced movement when no useful safe job exists. Compile and live verification required.

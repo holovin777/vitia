@@ -121,6 +121,17 @@ final class WanderController {
     private boolean committedUrgent,committedShortage;
     private LifePlanner.Goal lastOrdinaryGoal=LifePlanner.Goal.EXPLORE;
     private final java.util.EnumMap<LifePlanner.Goal,Long> goalRetry=new java.util.EnumMap<>(LifePlanner.Goal.class);
+    private final java.util.EnumMap<LifePlanner.Goal,Integer> failedGoalStreak=new java.util.EnumMap<>(LifePlanner.Goal.class);
+    private long nextFoundationInspection,nextFoundationWork;
+    private int foundationWorkActions;
+    private long failedProbeDelay(LifePlanner.Goal goal,boolean urgent){
+        int streak=failedGoalStreak.merge(goal,1,(a,b)->Math.min(6,a+b));
+        boolean foodGoal=goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK;
+        // Food remains responsive; repeated optional failures back off longer.
+        long base=foodGoal?30:50;
+        long cap=foodGoal?(urgent?30:80):300;
+        return Math.min(cap,base*(1L<<Math.min(3,streak-1)));
+    }
     private int focusTimeouts,unavailableGoals;
     private boolean nightFoodTrip;
     private static final long FOCUS_WINDOW=400;
@@ -142,7 +153,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Foundation work actions: "+foundationWorkActions;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -798,6 +809,23 @@ final class WanderController {
             }
             nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
         }
+        // A functional adapted shelter can still have a missing support under a
+        // real wall. Repair only that bounded defect, not the surrounding crater.
+        if(localWork&&repair!=null&&clock>=nextFoundationInspection){
+            nextFoundationInspection=clock+50;
+            repair.beginHomeInspection();
+            repair.seedSettledFoundation(shelter);
+        }
+        if(localWork&&repair!=null&&repair.hasEssentialWork()&&clock>=nextFoundationWork
+                &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3){
+            long before=backpack.revision();
+            if(repair.tick(entity,this,backpack,shelter,true)){
+                dropFocus();cancelSurvey("repairing settlement foundation");explorationRoute.clear();idleSince=0;
+                decision="repairing supported wall foundation";foundationWorkActions++;
+                planner.observe(LifePlanner.Goal.REPAIR,true,backpack.revision()-before);return;
+            }
+            nextFoundationWork=clock+50;
+        }
         if(settled&&daylight&&needs.food()>=15&&needs.health()>=12&&current.distanceSquared(shelter)<=100
                 &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()){
             long before=backpack.revision();
@@ -862,7 +890,13 @@ final class WanderController {
             LifePlanner.Goal goal=candidate.goal();
             if(!tried.add(goal))continue;
             boolean mandatory=goal==LifePlanner.Goal.STORAGE&&candidate.score()>=210||goal==LifePlanner.Goal.MINE&&candidate.score()>=240;
-            if(!mandatory&&goalRetry.getOrDefault(goal,0L)>clock)continue;
+            long retryAt=goalRetry.getOrDefault(goal,0L);
+            boolean urgentFood=urgent&&(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK);
+            if(!mandatory&&retryAt>clock&&(!urgentFood||retryAt-clock<=30))continue;
+            if(urgentFood&&retryAt-clock>30){
+                // Clamp an inherited nonurgent backoff once, then retry normally.
+                goalRetry.put(goal,clock+30);continue;
+            }
             long before=backpack.revision();
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
@@ -889,6 +923,7 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(handled){
+                failedGoalStreak.remove(goal);
                 idleSince=0;idleReturn=false;harvestReturn=false;
                 cancelSurvey("task selected: "+goal.name()+" (not necessarily completed)");explorationRoute.clear();
                 if(committedGoal!=goal){
@@ -905,7 +940,7 @@ final class WanderController {
                 return;
             }
             unavailableGoals++;unavailableByGoal.merge(goal,1,Integer::sum);
-            goalRetry.put(goal,clock+(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK?30:50));
+            goalRetry.put(goal,clock+failedProbeDelay(goal,urgent));
             if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
         }
         dropFocus();clearRoute();

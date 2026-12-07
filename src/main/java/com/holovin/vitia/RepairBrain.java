@@ -60,6 +60,26 @@ final class RepairBrain {
 
     RepairBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
     boolean hasWork(){return !pending.isEmpty();}
+    boolean hasEssentialWork(){return essential.stream().anyMatch(pending::containsKey);}
+    // In a secure, possibly adapted shelter, only restore a missing support
+    // directly beneath an existing planned wall, over solid non-falling ground.
+    // Do not fill interior space, entrances, deep holes, or surrounding terrain.
+    void seedSettledFoundation(Location home){
+        if(home==null)return;
+        World w=home.getWorld();int y=home.getBlockY(),x=home.getBlockX(),z=home.getBlockZ();
+        if(y-2<=w.getMinHeight()||y+1>=w.getMaxHeight())return;
+        for(int a=-1;a<=2;a++)for(int b=-1;b<=2;b++){
+            if(a!=-1&&a!=2&&b!=-1&&b!=2||a==0&&b==-1)continue;
+            int px=x+a,pz=z+b;
+            if(!w.isChunkLoaded(px>>4,pz>>4))continue;
+            Block gap=w.getBlockAt(px,y-1,pz),base=w.getBlockAt(px,y-2,pz);
+            Material wall=w.getBlockAt(px,y,pz).getType(),bottom=base.getType();
+            if(!gap.getType().isAir()||!supported(wall)||!wall.isOccluding()
+                    ||wall.hasGravity()||!bottom.isOccluding()||bottom.hasGravity()
+                    ||bottom==Material.MAGMA_BLOCK||!supported(bottom))continue;
+            Point point=Point.of(gap);essential.add(point);seedEssential(point,Material.COBBLESTONE);
+        }
+    }
     boolean needsLocalSupplies(Location home,Backpack bag){
         if(home==null)return false;
         World w=home.getWorld();
@@ -191,10 +211,14 @@ final class RepairBrain {
         retry.put(p,now+30_000L);job=null;
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home){
+        return tick(body,nav,bag,home,false);
+    }
+    boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,boolean essentialOnly){
+        boolean restrict=essentialOnly||nav.repairingHome();
         Location here=body.getLocation();World w=here.getWorld();
         long now=System.currentTimeMillis();
         if(job!=null&&(!pending.containsKey(job.point())||!inArea(job.point(),home)
-                ||!loaded(w,job.point())||!nav.canStand(job.stand())||nav.repairingHome()&&!essential.contains(job.point()))){job=null;}
+                ||!loaded(w,job.point())||!nav.canStand(job.stand())||restrict&&!essential.contains(job.point()))){job=null;}
         if(job==null){
             if(now<nextProbe)return false;
             nextProbe=now+2000;
@@ -207,7 +231,7 @@ final class RepairBrain {
                 if(!inArea(p,home)||!loaded(w,p))continue;
                 Block block=w.getBlockAt(p.x(),p.y(),p.z());
                 if(!missing(block)||nav.preserveRoomOpening(block)){iter.remove();dirty=true;discarded++;continue;}
-                if(nav.repairingHome()&&!essential.contains(p))continue;
+                if(restrict&&!essential.contains(p))continue;
                 if(p.at(w).distanceSquared(here)>32*32||retry.getOrDefault(p,0L)>now)continue;
                 Material mat=supply(entry.getValue(),bag);
                 if(mat==null){needMaterial=true;continue;}
@@ -215,7 +239,7 @@ final class RepairBrain {
                 options.add(new Job(p,entry.getValue(),null,p.at(w).distanceSquared(here)));
             }
             // Bottom-up first, then nearest within that layer. Limit geometry work.
-            options.sort(Comparator.comparingInt((Job j)->Math.max(Math.abs(j.point().x()-home.getBlockX()),Math.abs(j.point().z()-home.getBlockZ()))<=3?0:1).thenComparingInt(j->j.point().y()).thenComparingDouble(Job::distance));
+            options.sort(Comparator.comparingInt((Job j)->essential.contains(j.point())?0:1).thenComparingInt(j->Math.max(Math.abs(j.point().x()-home.getBlockX()),Math.abs(j.point().z()-home.getBlockZ()))<=3?0:1).thenComparingInt(j->j.point().y()).thenComparingDouble(Job::distance));
             for(Job option:options.stream().limit(16).toList()){
                 Point p=option.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
                 Location best=null;double score=Double.POSITIVE_INFINITY;
@@ -230,7 +254,7 @@ final class RepairBrain {
                 if(nav.scaffoldPlacement(body,bag,block,supply(option.original(),bag))){state="building temporary access to recorded damage";return true;}
                 defer(p,now);
             }
-            if(job==null){state=pending.isEmpty()?"no recorded damage":nav.repairingHome()&&essential.isEmpty()?"no missing planned home blocks":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
+            if(job==null){state=pending.isEmpty()?"no recorded damage":restrict&&essential.isEmpty()?"no missing planned home blocks":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
         }
         Point p=job.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
         Material mat=supply(job.original(),bag);
