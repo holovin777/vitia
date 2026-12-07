@@ -331,6 +331,9 @@ final class IslandBuilder {
     boolean secureShelter(){
         if(!complete||site==null)return false;
         Location d=doorway();World w=d.getWorld();
+        if(!loaded(w,site.getBlockX()-1,site.getBlockZ()-1,site.getBlockX()+2,site.getBlockZ()+2))return false;
+        List<Block> missing=new ArrayList<>();
+        if(!inspect(missing)||!missing.isEmpty())return false;
         if(!w.isChunkLoaded(d.getBlockX()>>4,d.getBlockZ()>>4))return false;
         Block bottom=d.getBlock(),top=bottom.getRelative(0,1,0);
         if(!validDoor(bottom,0)||!validDoor(top,1)||bottom.getType()!=top.getType())return false;

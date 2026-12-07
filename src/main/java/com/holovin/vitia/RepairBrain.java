@@ -74,6 +74,26 @@ final class RepairBrain {
             pending.put(p,block.getType());recorded++;dirty=true;
         }
     }
+    // The planned 4x4 house needs a real foundation even if the blast was
+    // missed by the event journal. Seed only missing cells over stable ground.
+    void seedHomeFoundation(Location home){
+        if(home==null)return;
+        World w=home.getWorld();int y=home.getBlockY();
+        for(int a=-1;a<=2;a++)for(int z=-2;z<=2;z++){
+            if(z==-2&&a!=0)continue;
+            int x=home.getBlockX()+a,b=home.getBlockZ()+z;
+            if(y-4<w.getMinHeight()||!w.isChunkLoaded(x>>4,b>>4))continue;
+            int bottom=y-1;
+            while(bottom>=y-3&&w.getBlockAt(x,bottom,b).getType().isAir())bottom--;
+            if(bottom==y-1||bottom<y-3)continue;
+            Material m=w.getBlockAt(x,bottom,b).getType();
+            if(!m.isOccluding()||m.hasGravity()||!supported(m))continue;
+            for(int k=bottom+1;k<y&&pending.size()<LIMIT;k++){
+                Point p=new Point(w.getUID(),x,k,b);
+                if(!pending.containsKey(p)){pending.put(p,Material.COBBLESTONE);dirty=true;recorded++;}
+            }
+        }
+    }
     void forget(Block block){
         Point p=Point.of(block);
         if(pending.remove(p)!=null){dirty=true;discarded++;}
@@ -94,6 +114,11 @@ final class RepairBrain {
         if(bag.count(original)>0)return original;
         // Grass can spread naturally from nearby grass; no free grass blocks.
         if(original==Material.GRASS_BLOCK&&bag.count(Material.DIRT)>0)return Material.DIRT;
+        if(original.name().endsWith("_PLANKS")){
+            for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0)return m;
+        }else if(supported(original)){
+            for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,Material.COARSE_DIRT,Material.SANDSTONE,Material.STONE})if(bag.count(m)>0)return m;
+        }
         return null;
     }
     private static boolean supportedPlacement(Block b,Material m,WanderController nav){
@@ -137,7 +162,7 @@ final class RepairBrain {
             boolean needMaterial=false;
             while(iter.hasNext()){
                 var entry=iter.next();Point p=entry.getKey();
-                if(!inArea(p,home)||!loaded(w,p))continue;
+                if(!inArea(p,home)||!loaded(w,p)||nav.repairingHome()&&Math.max(Math.abs(p.x()-home.getBlockX()),Math.abs(p.z()-home.getBlockZ()))>6)continue;
                 Block block=w.getBlockAt(p.x(),p.y(),p.z());
                 if(!missing(block)){iter.remove();dirty=true;discarded++;continue;}
                 if(p.at(w).distanceSquared(here)>32*32||retry.getOrDefault(p,0L)>now)continue;
@@ -147,7 +172,7 @@ final class RepairBrain {
                 options.add(new Job(p,entry.getValue(),null,p.at(w).distanceSquared(here)));
             }
             // Bottom-up first, then nearest within that layer. Limit geometry work.
-            options.sort(Comparator.comparingInt((Job j)->j.point().y()).thenComparingDouble(Job::distance));
+            options.sort(Comparator.comparingInt((Job j)->Math.max(Math.abs(j.point().x()-home.getBlockX()),Math.abs(j.point().z()-home.getBlockZ()))<=3?0:1).thenComparingInt(j->j.point().y()).thenComparingDouble(Job::distance));
             for(Job option:options.stream().limit(16).toList()){
                 Point p=option.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
                 Location best=null;double score=Double.POSITIVE_INFINITY;

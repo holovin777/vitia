@@ -169,6 +169,7 @@ final class WanderController {
         return false;
     }
     boolean queueRememberedWood(Location here,Woodwork woodwork){
+        if(homeEmergency)return false;
         return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork);
     }
     private boolean knownStep(Location a,Location b){
@@ -508,11 +509,12 @@ final class WanderController {
             stepsRemaining = 0;
             return;
         }
+        updateHomeEmergency(island,current);
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(woodwork.onStair(current)){
             long before=backpack.revision();
-            boolean unsafe=needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
+            boolean unsafe=homeEmergency||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
             if(unsafe?woodwork.leaveStair(entity,this):woodwork.tick(entity,this,backpack)){
                 planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
             }
@@ -598,6 +600,7 @@ final class WanderController {
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
         rescueState="on dry land";
+        if(cliffRecovery(entity,planner))return;
         // Small dry pockets can have legal neighboring cells but no usable
         // land route. Check connected land before choosing normal tasks.
         if(clock>=nextPocketProbe&&centered(current,Cell.of(current))&&canStand(current)){
@@ -630,7 +633,8 @@ final class WanderController {
         }
         boolean settled=island!=null && island.complete();
         Location shelter=island==null?null:island.site();
-        if(nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
+        if(homeEmergency&&emergencyHome(entity,island,backpack,woodwork,needs,planner,saveSite,farming,foraging,cooking))return;
+        if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         int reserve=backpack.foodReserve();
         boolean rawFood=false;
         for(org.bukkit.Material m:new org.bukkit.Material[]{org.bukkit.Material.COD,org.bukkit.Material.SALMON,
@@ -1862,6 +1866,136 @@ final class WanderController {
             woodwork.interrupt();
     }
 
+    private boolean homeEmergency;
+    boolean repairingHome(){return homeEmergency;}
+    private String emergencyState="none",cliffState="idle";
+    private Cell lastCliffCell;
+    private long stillSince,nextCliffSearch,nextEmergencyReturn;
+    private int cliffAttempts;
+    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts;}
+    private void updateHomeEmergency(IslandBuilder island,Location here){
+        Location site=island==null?null:island.site();
+        boolean required=site!=null&&site.getWorld().equals(here.getWorld())&&!island.secureShelter();
+        if(required!=homeEmergency){
+            homeEmergency=required;dropFocus();clearRoute();cancelTrail();cancelSurvey("home safety changed");
+            explorationRoute.clear();climbRoute.clear();crossing.clear();
+            if(herd!=null)herd.interrupt(this);
+            if(mine!=null)mine.interrupt();
+            if(repair!=null)repair.interrupt();
+            emergencyState=required?"shelter not secure":"shelter restored";
+            nextEmergencyReturn=0;emergencyDestination=null;
+        }
+    }
+    private boolean cliffRecovery(Mannequin body,LifePlanner planner){
+        Location here=body.getLocation();Cell start=Cell.of(here);World w=here.getWorld();
+        if(lastCliffCell==null||!lastCliffCell.equals(start)){lastCliffCell=start;stillSince=clock;}
+        if(!centered(here,start)||!canStand(here)||shelterSite==null||!shelterSite.getWorld().equals(w))return false;
+        int height=start.y()-shelterSite.getBlockY();
+        if(height<5||clock-stillSince<100||clock<nextCliffSearch)return false;
+        nextCliffSearch=clock+40;cliffAttempts++;
+        // Search connected legal cells, including verified short drops and
+        // attached vines. A first step uphill is allowed if the path leads down.
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(start,null,0,0));seen.add(start);
+        Node best=null;double score=0;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<640){
+            Node n=pending.removeFirst();Cell p=n.cell();
+            int descent=start.y()-p.y();
+            if(descent>=2&&canStand(p.at(w))&&!neighbors(w,p).isEmpty()){
+                double s=descent*5-n.cost()*.6+(heuristic(start,shelterSite)-heuristic(p,shelterSite))*.5-visitWeight(p,w)*.3;
+                if(s>score){best=n;score=s;}
+                if(descent>=8)break;
+            }
+            if(n.cost()>=32)continue;
+            List<Cell> adjacent=neighbors(w,p);
+            adjacent.sort(Comparator.comparingInt(Cell::y));
+            for(Cell to:adjacent){
+                if(Math.abs(to.x()-start.x())>16||Math.abs(to.z()-start.z())>16||to.y()>start.y()+3||to.y()<start.y()-20||!seen.add(to))continue;
+                pending.addLast(new Node(to,n,n.cost()+1,0));
+            }
+        }
+        dropFocus();cancelSurvey("cliff recovery");explorationRoute.clear();clearRoute();
+        if(best!=null){
+            rescueRoute.clear();rescueRoute.addAll(unwind(best));cliffState="verified downhill route";
+            if(followRescue(body)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return true;}
+        }
+        if(beginTrail(body,null,false,true)||buildSupport(body,null,false)){
+            cliffState="opening a physical escape passage";planner.observe(LifePlanner.Goal.EXPLORE,true,0);return true;
+        }
+        cliffState="no verified descent; retrying";return false;
+    }
+    private Location emergencyDestination;
+    private boolean approachDamagedHome(Mannequin body,Location site){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(emergencyDestination!=null&&w.equals(emergencyDestination.getWorld())&&canStand(emergencyDestination)
+                &&here.distanceSquared(emergencyDestination)>.12&&approach(body,emergencyDestination))return true;
+        emergencyDestination=null;
+        List<Location> stands=new ArrayList<>();
+        if(canStand(site))stands.add(site);
+        // Prefer the front and sides of the house; a missing interior floor
+        // must not prevent travel back to the settlement.
+        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
+            if(Math.max(Math.abs(dx),Math.abs(dz))<2)continue;
+            for(int dy=-2;dy<=1;dy++){
+                Location p=site.clone().add(dx,dy,dz);
+                if(canStand(p)&&!targetDeferred(p,false))stands.add(p);
+            }
+        }
+        stands.sort(Comparator.comparingDouble(p->p.distanceSquared(site)*2+here.distanceSquared(p)*.15));
+        for(Location p:stands.stream().limit(4).toList()){
+            if(here.distanceSquared(p)<=.12)continue;
+            if(approach(body,p)){emergencyDestination=p;return true;}
+        }
+        return false;
+    }
+    private boolean emergencyHome(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
+                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite,FarmingBrain farming,ForagingBrain foraging,CookingBrain cooking){
+        Location site=island.site(),here=body.getLocation();long before=bag.revision();
+        decision="HOME_EMERGENCY";
+        // Critical food needs may override repair, but normal survey and
+        // expeditions may not. Actual threats already ran before this method.
+        if(needs.food()<=8&&bag.foodReserve()==0){
+            if(farming.tick(body,this,bag,needs,site)||cooking.tick(body,this,bag,woodwork,needs,island.complete())||foraging.tick(body,this,bag,needs)){
+                emergencyState="critical food";planner.observe(LifePlanner.Goal.FOOD,true,bag.revision()-before);return true;
+            }
+        }
+        if(mine!=null&&mine.inMine(site,here)&&mine.leaveAtNight(body,this,site)){
+            emergencyState="leaving mine";planner.observe(LifePlanner.Goal.MINE,true,0);return true;
+        }
+        double distance=here.distanceSquared(site);
+        if(distance>12*12){
+            if(clock>=nextEmergencyReturn){
+                if(approachDamagedHome(body,site)){emergencyState="returning to damaged home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return true;}
+                nextEmergencyReturn=clock+30;
+            }
+            // Never send the stranded body on a new food survey. A failed
+            // home route is retried and the independent cliff rescue can run.
+            emergencyState="home route blocked; retrying";state=emergencyState;return true;
+        }
+        if(repair!=null){
+            repair.seedHomeFoundation(site);
+            if(repair.tick(body,this,bag,site)){emergencyState="repairing home foundation and damage";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;}
+        }
+        if(island.complete()?island.needsDoor()&&island.renovate(body,this,bag,woodwork):island.tick(body,this,bag,woodwork,saveSite)){
+            emergencyState="restoring house and door";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
+        }
+        if(woodwork.localTo(site,16)&&woodwork.count()>0&&woodwork.tick(body,this,bag)){
+            emergencyState="collecting local repair wood";planner.observe(LifePlanner.Goal.WOOD,true,bag.revision()-before);return true;
+        }
+        if(island.gather(here,this,bag,woodwork)){
+            emergencyState="preparing repair materials";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
+        }
+        // Try reachable cells near the home rather than wandering toward a
+        // distant resource. Bound the work to the damaged settlement.
+        if(clock>=nextEmergencyReturn){
+            if(distance>4&&approachDamagedHome(body,site)){
+                emergencyState="returning to repair site";return true;
+            }
+            nextEmergencyReturn=clock+20;
+        }
+        emergencyState="waiting for accessible repair materials or work position";state=emergencyState;
+        return true;
+    }
     private boolean nightActive;
     private long nightMineRetry;
     private String nightState="daytime";
@@ -1970,7 +2104,7 @@ final class WanderController {
     void setWorkState(String state) { this.state = state; }
 
     boolean inWorkArea(Location location) {
-        return contains(location) && location.getBlockY() >= location.getWorld().getMinHeight()
+        return contains(location) && (!homeEmergency||shelterSite==null||location.distanceSquared(shelterSite)<=16*16) && location.getBlockY() >= location.getWorld().getMinHeight()
                 && location.getBlockY() < location.getWorld().getMaxHeight();
     }
 

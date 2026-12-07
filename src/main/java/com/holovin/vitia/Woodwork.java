@@ -124,6 +124,11 @@ final class Woodwork {
     void clear(){
         logs.clear();deferred.clear();interrupt();retry=0;started=false;constructionMaterial=null;cleaning=stair!=null||!supports.isEmpty();dirty=true;save();
     }
+    boolean localTo(Location home,int radius){
+        if(home==null)return false;
+        for(Pos p:logs.keySet())if(!p.world.equals(home.getWorld().getUID())||p.cell().distanceSquared(home)>radius*radius)return false;
+        return stair==null||stair.base.world.equals(home.getWorld().getUID())&&stair.base.cell().distanceSquared(home)<=radius*radius;
+    }
     int count(){return logs.size()+supports.size()+(stair!=null?1:0);}
     boolean finishing(){return started||stair!=null||!supports.isEmpty();}
     String describe(){return "Wood: "+state+" | Remaining tree logs: "+logs.size()+" | Harvested: "+harvested+" | Trees completed: "+trees+

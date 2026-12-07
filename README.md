@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.32 — Home Emergency and Cliff Recovery
+
+An insecure planned home preempts ordinary work, including night mining, expeditions and food surveys (except critical hunger). Return and repair, prioritizing the house footprint and restoring missing shallow foundation cells with real stable materials. Use substitute planks/soil/stone when recorded materials are unavailable. Local tree work only during home emergency; unfinished distant work remains recorded. A stationary body five or more blocks above home triggers bounded downhill search after roughly ten controller seconds, including legal vine moves and short drops; existing safe passage cutting and support construction are fallbacks. No remote teleport or guaranteed rescue. Existing navigation support blocks are retained as usable paths. /vitia debug reports home emergency and cliff recovery. Compilation and live verification required.
+
 ## v1.2.31 — Night Safety
 
 From sunset (world time 12000) to dawn (23000), prefer a closed, intact shelter or an existing mine with at least three open illuminated cells and a solid roof at the third cell. Night mining requires hunger >=15, health >=16, food reserve >=24, lighting supplies and inventory space. Return from the mine when supplies or safety run low. No new night mine excavation from the surface. Suspend livestock expeditions and descend temporary stairs at night. Detect visible/pursuing creepers within ten blocks, flee rather than fight or lead them into the house, prefer escape steps away from the home. Prioritize recorded blast repairs when the house is damaged, refresh its condition immediately after explosions. Emergency hunger or lack of a reachable secure shelter still permits survival fallback. Mobs and explosions remain real; a shelter or mine is not guaranteed safe. /vitia debug reports night safety state. Build and live verification required.
@@ -247,7 +251,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.31.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.32.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
