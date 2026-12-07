@@ -45,7 +45,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private PenBrain pen;
     private EstateBrain estate;
     private final HerdBrain herd=new HerdBrain();
-    private String lastDeath="none this session", lastDamage="unknown";
+    private String lastDeath="none this session", lastDamage="unknown", lastAttackerType="unknown", deathAttackerType="unknown";
     private int sessionDeaths;
     private final java.util.ArrayDeque<String> reportHistory=new java.util.ArrayDeque<>();
     private boolean reportWriting;
@@ -81,8 +81,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void exportReport(CommandSender sender){
         if(reportWriting){sender.sendMessage("A report is already being written.");return;}
         sampleReport();
-        StringBuilder out=new StringBuilder("Vitia report v1.2.40\n").append(java.time.Instant.now()).append('\n');
-        out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Last damage: ").append(lastDamage).append('\n');
+        StringBuilder out=new StringBuilder("Vitia report v1.2.41\n").append(java.time.Instant.now()).append('\n');
+        out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
         Location home=island==null?null:island.site();
         if(isActive()){
@@ -211,7 +211,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();sampleReport();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.40 — Renewable Food Recovery");
+        getLogger().info("Vitia 1.2.41 — Dusk Shelter Priority");
     }
 
     @Override
@@ -311,7 +311,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         respawnDirty=!saved;
         respawnWait=100;
         sessionDeaths++;
-        lastDeath=lastDamage;
+        lastDeath=lastDamage;deathAttackerType=lastAttackerType;
         getLogger().info("Vitia died ("+lastDeath+"); respawn scheduled at the original arrival point.");
         terrain.save();
     }
@@ -375,7 +375,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachPen(pen);
         wander.attachEstate(estate);
         wander.attachHerd(herd);
-        lastDamage="unknown";
+        lastDamage="unknown";lastAttackerType="unknown";
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
         needs = new SurvivalNeeds(food, health);
@@ -783,11 +783,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onVitiaDamage(EntityDamageEvent event){
         if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
-        lastDamage=event.getCause().name();
+        lastDamage=event.getCause().name();lastAttackerType="none";
         // The backpack is authoritative. Approximate wear: one point per positive combat hit.
         if(!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit))return;
         Entity damager=hit.getDamager();
         if(damager instanceof org.bukkit.entity.Projectile projectile && projectile.getShooter() instanceof Entity shooter)damager=shooter;
+        lastAttackerType=damager.getType().name();
         if(damager instanceof org.bukkit.entity.LivingEntity attacker && !attacker.getUniqueId().equals(vitia.getUniqueId()))gear.recordAttack(attacker);
         for(Material m:IRON_ARMOR)if(backpack.has(m))backpack.useTool(m,null);
     }

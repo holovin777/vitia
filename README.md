@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.41 — Dusk Shelter Priority
+
+Begin the shelter return at world tick 10500 (before dusk). Preserve and prioritize a route to the actual home work cell through dry and water transit. Retreat toward shelter around non-creeper threats when the checked next steps do not approach danger inside four blocks; creeper avoidance and immediate defense remain higher priority. Prefer dry paths, defer blocked edges, and suppress ordinary work after failed night return rather than falling back to farming or resource combat. Only critical hunger (3/20 without food) releases the curfew, until food reaches 8 or reserves become available. Night mining continues only for a body already in the mine. Reports preserve the death attacker entity type through respawn. No guaranteed route, immunity or remote teleport. Compile and live verification required.
+
 ## v1.2.40 — Renewable Food Recovery
 
 Separate injury from critical hunger in garden decisions: new planting remains available above six hunger points even while injured and without a food reserve. Harvest and bread crafting remain available at critical hunger. Preserve detailed garden selection failure messages. When an injured body has exhausted ordinary food job probes near an immature garden, allow a bounded 20-second recovery pause, no more often than every 90 seconds; immediate food jobs and danger retain priority. Avoid speculative terrain cuts and support construction during injury or critical hunger with insufficient food, while existing rescue and actual work paths remain unchanged. Reports include unavailable probes by goal and garden rest periods. No free food, forced crop growth, healing or additional chunk loading. Compile and live verification required.
@@ -283,7 +287,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.40.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.41.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
