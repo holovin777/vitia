@@ -457,6 +457,9 @@ final class WanderController {
         if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();clearRoute();
             if(recoverSurface(entity)){
+                // A current can displace the body again before the next AI tick.
+                // Take a verified shore step now rather than recenter forever.
+                if(!followHomeward(entity)&&!leaveWater(entity)&&findMixedExit(entity.getLocation()))followRescue(entity);
                 planner.observe(LifePlanner.Goal.EXPLORE,true,0);
                 return;
             }
@@ -481,6 +484,7 @@ final class WanderController {
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered);
         if (threat != null && contains(threat)) {
             if(herd!=null)herd.interrupt(this);
+            homeward.clear();
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             if(creeper==null&&(gear.defend(entity,this,backpack,needs)||gear.spiderThreat(entity,this,backpack,needs))){
@@ -536,6 +540,10 @@ final class WanderController {
                 nextTrapProbe=clock+10;
             }
         }
+        // A return commitment owns navigation before generic transit/exploration.
+        if(homeEmergency&&shelterSite!=null&&current.distanceSquared(shelterSite)>8*8){
+            if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
+        }else if(!homeward.isEmpty()){homeward.clear();homewardState="near settlement";}
         // A verified rescue route is more important than food hunting in water.
         if(rescueRoute.isEmpty()&&!escapingPocket.isEmpty()){
             escapingPocket.clear();pocketState="exit interrupted";
@@ -560,6 +568,7 @@ final class WanderController {
         // Search water and attached vines together, before ordinary jobs.
         // Do not repeatedly abandon a feasible exit to hunt a passing fish.
         if(swimming||climbing){
+            if(swimming&&leaveWater(entity)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
             LifePlanner.Goal transitGoal=committedGoal==null?LifePlanner.Goal.EXPLORE:committedGoal;
             if(continueTransit(entity)){
                 if(committedGoal!=null)commitUntil=clock+100;
@@ -1867,12 +1876,65 @@ final class WanderController {
     }
 
     private boolean homeEmergency;
+    private final ArrayDeque<Cell> homeward=new ArrayDeque<>();
+    private final java.util.LinkedHashMap<Cell,Integer> returnVisits=new java.util.LinkedHashMap<>();
+    private long nextHomeward;
+    private String homewardState="idle";
+    private int homewardPlans;
+    private boolean followHomeward(Mannequin body){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)<=8*8)return false;
+        long time=w.getTime();
+        if(!homeEmergency&&!(time>=12000&&time<23000))return false;
+        Cell from=Cell.of(here);
+        if(!centered(here,from)||!canTravel(here))return false;
+        if(!homeward.isEmpty()){
+            Cell next=homeward.peekFirst();
+            if(legal(w,from,next)&&move(body,from,next,"escaping water or cliff")){
+                homeward.removeFirst();rememberReturn(from);homewardState="following verified home route";return true;
+            }
+            homeward.clear();
+        }
+        if(clock<nextHomeward)return false;
+        nextHomeward=clock+12;homewardPlans++;
+        // A larger bounded search can look around the cliff or shoreline,
+        // not just toward the next locally closest cell. No remote relocation.
+        PriorityQueue<Node> pending=new PriorityQueue<>(Comparator.comparingDouble(n->n.cost()+n.estimate()));
+        Map<Cell,Integer> costs=new HashMap<>();double startDistance=homeMetric(from);
+        Node root=new Node(from,null,0,startDistance),best=null;
+        pending.add(root);costs.put(from,0);double bestScore=0;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<900){
+            Node n=pending.poll();Cell p=n.cell();if(n.cost()!=costs.getOrDefault(p,Integer.MAX_VALUE))continue;
+            if(n.parent()!=null&&canStand(p.at(w))){
+                double d=homeMetric(p);
+                if(p.at(w).distanceSquared(shelterSite)<=8*8){best=n;break;}
+                double score=(startDistance-d)*3-n.cost()*.15-returnVisits.getOrDefault(p,0)*5;
+                if(score>bestScore&&d<startDistance-.5){best=n;bestScore=score;}
+            }
+            for(Cell to:neighbors(w,p)){
+                if(Math.abs(to.x()-from.x())>24||Math.abs(to.z()-from.z())>24||Math.abs(to.y()-from.y())>24)continue;
+                int cost=n.cost()+1+(canSwim(to.at(w))?2:0)+Math.min(12,returnVisits.getOrDefault(to,0)*3);
+                if(cost>=costs.getOrDefault(to,Integer.MAX_VALUE))continue;
+                costs.put(to,cost);pending.add(new Node(to,n,cost,homeMetric(to)));
+            }
+        }
+        if(best==null){homewardState="no improving home route; trying local rescue";return false;}
+        homeward.addAll(unwind(best));
+        clearRoute();rescueRoute.clear();crossing.clear();climbRoute.clear();explorationRoute.clear();cancelSurvey("committed home return");dropFocus();
+        Cell next=homeward.peekFirst();
+        if(next!=null&&move(body,from,next,"escaping water or cliff")){
+            homeward.removeFirst();rememberReturn(from);homewardState="planned homeward segment";return true;
+        }
+        homeward.clear();return false;
+    }
+    private double homeMetric(Cell c){return Math.abs(c.x()+.5-shelterSite.getX())+Math.abs(c.z()+.5-shelterSite.getZ())+Math.abs(c.y()-shelterSite.getBlockY())*1.4;}
+    private void rememberReturn(Cell c){returnVisits.merge(c,1,Integer::sum);while(returnVisits.size()>256)returnVisits.remove(returnVisits.keySet().iterator().next());}
     boolean repairingHome(){return homeEmergency;}
     private String emergencyState="none",cliffState="idle";
     private Cell lastCliffCell;
     private long stillSince,nextCliffSearch,nextEmergencyReturn;
     private int cliffAttempts;
-    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts;}
+    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans;}
     private void updateHomeEmergency(IslandBuilder island,Location here){
         Location site=island==null?null:island.site();
         boolean required=site!=null&&site.getWorld().equals(here.getWorld())&&!island.secureShelter();
@@ -1883,7 +1945,7 @@ final class WanderController {
             if(mine!=null)mine.interrupt();
             if(repair!=null)repair.interrupt();
             emergencyState=required?"shelter not secure":"shelter restored";
-            nextEmergencyReturn=0;emergencyDestination=null;
+            nextEmergencyReturn=0;emergencyDestination=null;homeward.clear();returnVisits.clear();nextHomeward=0;
         }
     }
     private boolean cliffRecovery(Mannequin body,LifePlanner planner){
@@ -1964,6 +2026,7 @@ final class WanderController {
         }
         double distance=here.distanceSquared(site);
         if(distance>12*12){
+            if(followHomeward(body)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return true;}
             if(clock>=nextEmergencyReturn){
                 if(approachDamagedHome(body,site)){emergencyState="returning to damaged home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return true;}
                 nextEmergencyReturn=clock+30;
@@ -2247,9 +2310,10 @@ final class WanderController {
         for(Cell to:shoreNeighbors(w,from)){
             if(!canStand(to.at(w)))continue;
             double s=Math.abs(to.y()-from.y())+Math.min(5,visits.getOrDefault(to,0))*.1;
+            if(shelterSite!=null&&w.equals(shelterSite.getWorld())&&(homeEmergency||w.getTime()>=12000&&w.getTime()<23000))s+=homeMetric(to)*.4;
             if(s<score){score=s;best=to;}
         }
-        if(best==null||!move(body,from,best,"leaving water"))return false;
+        if(best==null||!move(body,from,best,"escaping water or cliff"))return false;
         waterState="reached nearby shore";state="reached shore";nextCrossing=clock+900;
         return true;
     }
@@ -2510,6 +2574,7 @@ final class WanderController {
             // Keep the correction in the same column, with no new chunk loads.
             body.setGravity(false);
             if(!body.teleport(q)){body.setGravity(true);return false;}
+            body.setVelocity(new Vector(0,0,0));
             swimming=true;waterRecoveries++;waterState="surface recovered";
             state="recovering water position";moveCooldown=4;nextCrossing=clock;
             return true;

@@ -139,7 +139,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.32 — Home Emergency and Cliff Recovery");
+        getLogger().info("Vitia 1.2.33 — Committed Home Return");
     }
 
     @Override
@@ -551,6 +551,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage(wander.physicsDescription(vitia));
             sender.sendMessage(wander.nightDescription());
             sender.sendMessage(wander.emergencyDescription());
+            sender.sendMessage("Life: deaths this session="+sessionDeaths+" | Last death="+lastDeath+" | Last damage="+lastDamage);
             sender.sendMessage(wander.diagnostics()+" | Goal: "+planner.active());
             sender.sendMessage(terrain.describe());
             sender.sendMessage("Deaths this session: "+sessionDeaths+" | Last recorded death cause: "+lastDeath);

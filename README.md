@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.33 — Committed Home Return
+
+Prioritize a multi-step return path to within eight blocks of a damaged settlement, using a bounded search of up to 900 legal cells with visit penalties to reduce loops. Preserve this path through water and vines, with local rescue fallback if no improving segment exists. After recovering a fractional water position, immediately attempt a verified homeward or shore step rather than repeatedly recentering; clear residual velocity on correction. Debug includes homeward plan progress and session deaths, last death and damage. Respawn still uses the original arrival point. No remote emergency teleport. Build and live verification required.
+
 ## v1.2.32 — Home Emergency and Cliff Recovery
 
 An insecure planned home preempts ordinary work, including night mining, expeditions and food surveys (except critical hunger). Return and repair, prioritizing the house footprint and restoring missing shallow foundation cells with real stable materials. Use substitute planks/soil/stone when recorded materials are unavailable. Local tree work only during home emergency; unfinished distant work remains recorded. A stationary body five or more blocks above home triggers bounded downhill search after roughly ten controller seconds, including legal vine moves and short drops; existing safe passage cutting and support construction are fallbacks. No remote teleport or guaranteed rescue. Existing navigation support blocks are retained as usable paths. /vitia debug reports home emergency and cliff recovery. Compilation and live verification required.
@@ -251,7 +255,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.32.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.33.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
