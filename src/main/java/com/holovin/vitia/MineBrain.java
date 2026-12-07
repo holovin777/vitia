@@ -35,7 +35,9 @@ final class MineBrain {
     private final List<Shaft> retired=new ArrayList<>();
     private boolean readable=true,dirty,returning,replaceAfterExit;
     private int mined,lit,work,frontier,tripCuts,faceFailures,siteCursor;
-    private long nextRetry,nextEdit,nextSurvey;
+    private long nextRetry,nextEdit,nextSurvey,starterUntil;
+    private int starterTrips;
+    private boolean starterTrip;
     private Location workBlock,searchHome;
     private Material workType;
     private Shaft bestSite;
@@ -130,17 +132,23 @@ final class MineBrain {
                 &&here.getBlockY()==shaft.y()-shaft.slope()*n?n:0;
     }
     boolean inMine(Location home,Location here){return home!=null&&inside(here,home)>0;}
+    Location entrance(Location home){return shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
     // Only an already opened, illuminated and covered mine is a night workplace.
     // Do not start a new surface excavation after sunset.
     boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())
-                ||!lighting(bag)||needs.food()<15||needs.health()<16||bag.foodReserve()<24||bag.usedSlots()>=24
+                ||!lighting(bag)||needs.food()<15||needs.health()<16||bag.foodReserve()<8||bag.usedSlots()>=24
                 ||priority(home,here,bag,needs)==0||returning)return false;
         World w=home.getWorld();
         if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0)))return false;
-        for(int n=1;n<=3;n++)if(!readyStep(shaft,n,w,nav)||shaft.cell(w,n).getBlock().getLightFromBlocks()<8)return false;
-        Location covered=shaft.cell(w,3).add(0,shaft.slope()==0?2:3,0);
-        return solid(covered.getBlock());
+        int checked=Math.max(3,frontier);
+        if(checked>shaft.limit(w))return false;
+        for(int n=1;n<=checked;n++){
+            Location p=shaft.cell(w,n);
+            if(!readyStep(shaft,n,w,nav)||p.getBlock().getLightFromBlocks()<8
+                    ||!solid(p.clone().add(0,shaft.slope()==0?2:3,0).getBlock()))return false;
+        }
+        return true;
     }
     boolean leaveAtNight(Mannequin body,WanderController nav,Location home){
         if(!inMine(home,body.getLocation()))return false;
@@ -149,15 +157,19 @@ final class MineBrain {
     int priority(Location home,Location here,Backpack bag,SurvivalNeeds needs){
         if(home==null||!home.getWorld().equals(here.getWorld())){eligibility="no settlement";return 0;}
         if(!readable){eligibility="saved mine data invalid";return 0;}
-        boolean able=needs.food()>=12&&needs.health()>=12&&bag.foodReserve()>=8&&pick(bag,Material.STONE)!=null&&bag.usedSlots()<26&&demand(bag);
+        long time=here.getWorld().getTime(),now=System.currentTimeMillis();
+        boolean day=time<10500||time>=23000;
+        boolean starter=bag.foodReserve()<8&&day&&needs.health()>=16&&needs.food()>=(starterTrip?14:16)
+                &&(starterTrip?now<starterUntil&&tripCuts<6:here.distanceSquared(home)<=24*24);
+        boolean able=needs.food()>=12&&needs.health()>=12&&(bag.foodReserve()>=8||starter)&&pick(bag,Material.STONE)!=null&&bag.usedSlots()<26&&demand(bag);
         int n=inside(here,home);
         if(System.currentTimeMillis()<nextRetry&&returning){eligibility="exit retry cooldown";return 0;}
-        if(n>0&&(returning||!able||tripCuts>=12||(!lighting(bag)&&n>=2))){eligibility="returning safely";return 240;}
+        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?6:12)||(!lighting(bag)&&n>=2))){eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<12?"low hunger":needs.health()<12?"low health":bag.foodReserve()<8?"low food reserve":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
-        eligibility=lighting(bag)?"ready":"shallow work / preparing light";
-        return n>0?116:bag.count(Material.COBBLESTONE)<8?113:96;
+        eligibility=starter?"short daylight mining without pantry reserve":lighting(bag)?"ready":"shallow work / preparing light";
+        return starter?(starterTrip?165:152):n>0?116:bag.count(Material.COBBLESTONE)<8?113:96;
     }
     private boolean sameEntrance(Shaft s){
         for(Shaft old:retired)if(old.world().equals(s.world())&&Math.abs(old.x()-s.x())<=2&&Math.abs(old.z()-s.z())<=2)return true;
@@ -182,7 +194,7 @@ final class MineBrain {
                     if(sameEntrance(s)||!stepSafe(s,1,w,nav,bag,true)||!stepSafe(s,2,w,nav,bag,false))continue;
                     Location first=s.cell(w,1);
                     if(open(first.getBlock())&&open(first.clone().add(0,1,0).getBlock()))continue;
-                    double score=body.getLocation().distanceSquared(p)+Math.abs(dy)*5;
+                    double score=p.distanceSquared(home)*1.5+body.getLocation().distanceSquared(p)*.5+Math.abs(dy)*5;
                     if(score<bestScore){bestScore=score;bestSite=s;}
                 }
             }
@@ -203,10 +215,10 @@ final class MineBrain {
         }
         if(body.getLocation().distanceSquared(home)>9){
             if(nav.approach(body,home)){state="returning home with mining resources";nav.setWorkState(state);return true;}
-            returning=false;return fail("home route unavailable");
+            returning=false;starterTrip=false;starterUntil=0;return fail("home route unavailable");
         }
         if(replaceAfterExit&&shaft!=null){retired.add(shaft);if(retired.size()>24)retired.removeFirst();shaft=null;replaceAfterExit=false;dirty=true;save();}
-        returning=false;tripCuts=0;nextRetry=System.currentTimeMillis()+12000;state="home; restock and resume";return false;
+        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;state="home; restock and resume";return false;
     }
     private boolean blocked(Mannequin body,WanderController nav,Location home,String reason,boolean permanent){
         lastBlocker=reason;state=reason;interrupt();
@@ -247,6 +259,7 @@ final class MineBrain {
         if(priority>=240){returning=true;return retreat(body,nav,home);}
         if(priority==0)return false;
         long now=System.currentTimeMillis();World w=home.getWorld();
+        if(bag.foodReserve()<8&&!starterTrip){starterTrip=true;starterUntil=now+120000;starterTrips++;tripCuts=0;}
         if(shaft==null&&!choose(home,body,nav,bag))return false;
         Location entry=shaft.cell(w,0);
         if(!nav.canStand(entry)){
@@ -307,7 +320,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Blocks mined: "+mined+" | Torches placed: "+lit+
-                " | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");

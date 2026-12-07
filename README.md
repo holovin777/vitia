@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.54 — Mining & Underground Life
+
+Short starter mining expeditions can begin during daylight with food >=16 and health >=16 even without carried food, limited to six cuts or two minutes before returning; stop below food 14. Prefer nearby staircase entrances and give starter mining a scheduling opportunity after priority farm work. Existing tool, fluid, gravity and occupancy checks remain. Night work requires an existing covered lit mine, food >=15, health >=16, at least eight carried nutrition, and a verified dry route with block light >=8 when departing from home. Danger and hunger override mining. Report starter trips and cuts. No guaranteed entrance or ore supply; compile and live verification required.
+
 ## v1.2.53 — Social & Housing Update
 
 Give nearby guests room via validated dry steps during safe daytime; hold the door while a guest is near unless recent danger takes priority. Unconfirmed player attack attempts no longer trigger evasion alone, and a single confirmed player hit has a shorter retreat window; repeated-hit self-defense still respects PvP. Permit the existing annex project for a safely repaired original footprint, with daytime construction eligible even before the pantry is full. Recheck carried-door installation rather than relying on stale door status. Allow air decks near crops without replacing irrigation water. New guest diagnostics. The annex remains the existing incremental project, not a complete 5x5 house. Compile and live verification required.

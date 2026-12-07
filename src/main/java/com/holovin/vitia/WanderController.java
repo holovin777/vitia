@@ -709,7 +709,9 @@ final class WanderController {
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn)){homeward.clear();homewardState="return no longer required";}
-        if(curfew&&island.secureShelter()&&!island.inside(current)&&followHomeward(entity)){
+        boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
+                &&(mine.inMine(shelterSite,current)||nightMineShift);
+        if(curfew&&!safeNightMine&&island.secureShelter()&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(idleReturn){
@@ -916,6 +918,19 @@ final class WanderController {
                 dropFocus();cancelSurvey("settlement engineering");explorationRoute.clear();
                 decision="working on persistent engineering project";
                 planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
+        // Give the initial stone supply a chance after priority farm work.
+        if(settled&&daylight&&mine!=null&&current.distanceSquared(shelter)<=24*24
+                &&backpack.count(Material.WHEAT)<3&&clock>=nextStarterMine){
+            int priority=mine.priority(shelter,current,backpack,needs);
+            if(priority>=152){
+                long before=backpack.revision();
+                if(mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
+                    dropFocus();cancelSurvey("starter mining");explorationRoute.clear();
+                    decision="short mining expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+                }
+                nextStarterMine=clock+5;
             }
         }
         // Recover invested materials before cosmetic or speculative work.
@@ -2532,7 +2547,9 @@ final class WanderController {
     }
     private static boolean duskWindow(long time){return time>=10500&&time<23000;}
     private boolean nightActive;
-    private long nightMineRetry,lastDangerAt=-1000;
+    private long nightMineRetry,lastDangerAt=-1000,nextStarterMine;
+    private boolean nightMineShift;
+    private final ArrayDeque<Cell> litMineRoute=new ArrayDeque<>();
     private int duskReturnTick=13000;
     private String nightState="daytime",duskReason="no shelter";
     private boolean duskDue(Location here,SurvivalNeeds needs){
@@ -2556,7 +2573,7 @@ final class WanderController {
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite){
         boolean night=nightActive||duskDue(body.getLocation(),needs);
-        if(!night){if(nightActive){nightActive=false;dropFocus();clearRoute();}nightState="daytime";return false;}
+        if(!night){nightMineShift=false;litMineRoute.clear();if(nightActive){nightActive=false;dropFocus();clearRoute();}nightState="daytime";return false;}
         Location home=island==null?null:island.site();
         if(home==null||!home.getWorld().equals(body.getWorld())){nightState="no home yet";return false;}
         if(!nightActive){
@@ -2575,13 +2592,24 @@ final class WanderController {
         if(island.secureShelter()&&island.inside(here)&&storage.takeHomeMeal(body,this,bag,home,needs)){
             nightFoodTrip=false;nightState="refilling food from home chest";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
         }
-        if(nightFoodTrip){nightState="committed emergency food search";return false;}
-        if(mine!=null&&mine.inMine(home,here)&&now>=nightMineRetry&&mine.nightReady(home,here,bag,needs,this)){
+        if(nightFoodTrip){nightMineShift=false;litMineRoute.clear();nightState="committed emergency food search";return false;}
+        boolean ready=mine!=null&&mine.nightReady(home,here,bag,needs,this)&&clock-lastDangerAt>=80;
+        if(!ready){nightMineShift=false;litMineRoute.clear();}
+        if(ready&&now>=nightMineRetry&&(nightMineShift||island.inside(here)||mine.inMine(home,here))){
+            Location entrance=mine.entrance(home);
+            if(!mine.inMine(home,here)&&entrance!=null&&here.distanceSquared(entrance)>.12){
+                if(followLitMineRoute(body,entrance)){
+                    nightMineShift=true;nightState="following lit route to mine";planner.observe(LifePlanner.Goal.MINE,true,0);return true;
+                }
+                nightMineShift=false;litMineRoute.clear();nightMineRetry=now+30000;
+            }else{
+                nightMineShift=true;
             long before=bag.revision();
             if(mine.tick(body,this,bag,home,needs,island,woodwork)){
                 nightState="night mining";planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return true;
             }
-            nightMineRetry=now+30000;
+            nightMineRetry=now+30000;nightMineShift=false;litMineRoute.clear();
+            }
         }
         if(island.secureShelter()){
             if(island.inside(here)){
@@ -2611,6 +2639,31 @@ final class WanderController {
         nightState="shelter route blocked; retrying under curfew";
         state=nightState;decision="night safety";planner.observe(LifePlanner.Goal.REST,true,0);
         return true;
+    }
+    // Never initiate a night commute across unlit land or water.
+    private boolean followLitMineRoute(Mannequin body,Location entrance){
+        Location here=body.getLocation();World world=here.getWorld();Cell from=Cell.of(here),target=Cell.of(entrance);
+        if(!centered(here,from)||!canStand(here)||here.distanceSquared(entrance)>24*24)return false;
+        if(litMineRoute.isEmpty()){
+            ArrayDeque<Node> pending=new ArrayDeque<>();java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+            pending.add(new Node(from,null,0,0));seen.add(from);int scanned=0;
+            while(!pending.isEmpty()&&scanned++<512){
+                Node n=pending.removeFirst();
+                if(n.cell().equals(target)){litMineRoute.addAll(unwind(n));break;}
+                if(n.cost()>=48)continue;
+                for(Cell q:neighbors(world,n.cell())){
+                    Location pos=q.at(world);
+                    if(!canStand(pos)||pos.getBlock().getLightFromBlocks()<8||!progressEdge(world,n.cell(),q)||!seen.add(q))continue;
+                    pending.addLast(new Node(q,n,n.cost()+1,0));
+                }
+            }
+        }
+        Cell next=litMineRoute.peekFirst();
+        if(next==null||!canStand(next.at(world))||next.at(world).getBlock().getLightFromBlocks()<8
+                ||!legal(world,from,next)||!move(body,from,next,"walking to lit mine")){
+            litMineRoute.clear();return false;
+        }
+        litMineRoute.removeFirst();return true;
     }
     private boolean restAtHome(Mannequin entity,Location shelter,LifePlanner planner){
         if(shelter==null||!entity.getWorld().equals(shelter.getWorld()))return false;
