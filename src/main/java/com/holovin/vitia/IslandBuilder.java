@@ -854,9 +854,9 @@ final class IslandBuilder {
             }
         }
         if(!reach){
-            renovation="walking to sand";
+            renovation="walking to repair or glass material";
             if(nav.approachWood(body,center)){nav.setWorkState(renovation);return true;}
-            sandTarget=null;upgradeRetry=40;return false;
+            renovation="material route unavailable";sandTarget=null;upgradeRetry=40;return false;
         }
         Block block=sandTarget.getBlock();
         for(var e:body.getNearbyEntities(4,4,4)){
@@ -864,8 +864,9 @@ final class IslandBuilder {
             if(e instanceof LivingEntity&&feet.getBlockX()==block.getX()&&feet.getBlockZ()==block.getZ()
                     &&Math.abs(feet.getY()-block.getY()-1)<.25){sandTarget=null;upgradeRetry=30;return false;}
         }
-        Material shovel=CraftingBrain.bestTool(bag,block.getType()==Material.SAND?"SHOVEL":"PICKAXE");
-        if(block.getType()!=Material.SAND&&shovel==null){sandTarget=null;return false;}
+        boolean soft=block.getType()==Material.SAND||block.getType()==Material.DIRT||block.getType()==Material.GRASS_BLOCK;
+        Material shovel=CraftingBrain.bestTool(bag,soft?"SHOVEL":"PICKAXE");
+        if(!soft&&shovel==null){sandTarget=null;return false;}
         var drops=new ArrayList<>(shovel==null?block.getDrops():block.getDrops(bag.tool(shovel)));
         if(!drops.isEmpty()&&(shovel==null?bag.addAll(drops):bag.useToolAll(shovel,drops))){
             block.setType(Material.AIR,true);sandTarget=null;body.swingMainHand();nav.penTerrainChanged();
@@ -882,7 +883,7 @@ final class IslandBuilder {
         if(x==here.getBlockX()&&z==here.getBlockZ()&&y<=here.getBlockY())return false;
         Material m=p.getBlock().getType();
         if(repairGather&&p.distanceSquared(site)>11*11)return false;
-        return (m==Material.SAND||repairGather&&(m==Material.STONE||m==Material.COBBLESTONE||m==Material.SANDSTONE))&&w.getBlockAt(x,y+1,z).getType().isAir();
+        return (m==Material.SAND||repairGather&&(m==Material.STONE||m==Material.COBBLESTONE||m==Material.SANDSTONE||m==Material.DIRT||m==Material.GRASS_BLOCK))&&w.getBlockAt(x,y+1,z).getType().isAir();
     }
 
     private static Block findTree(Location here, WanderController wander, Woodwork woodwork) {

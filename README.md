@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.37 — Recovery Before Repair
+
+Fix the injury/repair deadlock: an injured body eats healthy food up to 19 hunger rather than stopping at 16, prioritizes recovery food while home repair is blocked, and may consume actual rotten flesh only in an emergency without normal food. Each flesh gives four simulated hunger points and a deterministic 30-second extra hunger drain (0.04/s); this is a custom simulation, not exact vanilla saturation or random effects. Local repair supply trips are permitted after threat checks at health >=4 and food >6 even at night; distant timber expeditions retain their health and daylight requirements. Collect exposed dirt as well as sand/stone outside protected ground, use dirt as a supported emergency wall substitute. Avoid the conflicting eight-block return threshold during local work. Reports include farm/foraging state, injury and hunger penalty, and the actual emergency goal instead of stale EXPLORE. No free food, healing, teleport or world reset. Compile and live verification required.
+
 ## v1.2.36 — Repair Focus and Diagnostics
 
 During home emergency, prioritize missing planned shell and shallow foundation cells, not every blast crater. Keep other recorded damage for later (bounded journal may evict nonessential entries when full). Extend local sand/stone supply searches within the protected settlement boundary and retry failed searches at a three-second interval. /vitia report (vitia.manage) exports debug-report.txt in the plugin data folder: needs, inventory, task state, repair entries and available materials, loaded local block map and up to 20 lightweight snapshots at 30-second intervals. No periodic debug disk writes; manual export overwrites a single file asynchronously. No player list or server credentials collected. Compile and live verification required.
@@ -267,7 +271,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.36.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.37.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

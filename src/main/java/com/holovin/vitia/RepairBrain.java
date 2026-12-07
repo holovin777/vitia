@@ -157,7 +157,7 @@ final class RepairBrain {
         if(original==Material.GRASS_BLOCK&&bag.count(Material.DIRT)>0)return Material.DIRT;
         if(original.name().endsWith("_PLANKS")){
             for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0)return m;
-            for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.RED_SANDSTONE,Material.STONE})if(bag.count(m)>0)return m;
+            for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.RED_SANDSTONE,Material.STONE,Material.DIRT,Material.COARSE_DIRT})if(bag.count(m)>0)return m;
         }else if(supported(original)){
             for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,Material.COARSE_DIRT,Material.SANDSTONE,Material.STONE})if(bag.count(m)>0)return m;
         }

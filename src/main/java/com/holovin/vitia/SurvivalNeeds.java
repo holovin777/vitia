@@ -11,7 +11,10 @@ final class SurvivalNeeds {
     static boolean wantsFood(int reserve){return reserve<FOOD_RESERVE;}
     private double hunger = 20.0;
     private double health = 20.0;
-    private int recoverySeconds;
+    private int recoverySeconds, spoiledFoodSeconds;
+    boolean recovering(){return health<14.0;}
+    boolean needsRecoveryFood(){return health<20.0&&hunger<19.0;}
+    void eatEmergencyFlesh(){eat(4);spoiledFoodSeconds=30;}
 
     SurvivalNeeds(double food, double health) {
         this.hunger = Math.max(0.0, Math.min(20.0, food));
@@ -26,6 +29,7 @@ final class SurvivalNeeds {
     // activity string that can persist while waiting for an inaccessible target.
     void tick(double travelEffort,boolean working) {
         lastDrain=.004+Math.min(.10,Math.max(0,travelEffort))+(working?.004:0);
+        if(spoiledFoodSeconds>0){spoiledFoodSeconds--;lastDrain+=.04;}
         hunger = Math.max(0.0, hunger - lastDrain);
         if (++recoverySeconds >= 10) {
             recoverySeconds = 0;
@@ -38,7 +42,7 @@ final class SurvivalNeeds {
     }
 
     boolean shouldEat() {
-        return hunger <= 16.0;
+        return hunger <= 16.0 || needsRecoveryFood();
     }
 
     boolean needsRest() {
@@ -83,6 +87,6 @@ final class SurvivalNeeds {
     String describe() {
         return String.format(Locale.ROOT, "Health: %.1f/20 | Food: %.1f/20%s",
                 health, hunger, needsRest() ? " | Hungry: prioritizing food" : "")
-                +String.format(Locale.ROOT," | Hunger drain: %.3f/s",lastDrain);
+                +String.format(Locale.ROOT," | Hunger drain: %.3f/s",lastDrain)+" | Spoiled food penalty: "+spoiledFoodSeconds+"s";
     }
 }

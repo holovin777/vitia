@@ -55,7 +55,7 @@ final class FarmingBrain {
         if (!home.getWorld().equals(here.getWorld())) return false;
         layoutHome=home;
         observe(home);
-        boolean urgent=needs.food()<=12;
+        boolean urgent=needs.food()<=12||needs.recovering()&&SurvivalNeeds.wantsFood(bag.foodReserve());
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.

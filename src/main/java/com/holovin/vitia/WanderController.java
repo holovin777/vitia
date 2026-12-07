@@ -540,7 +540,7 @@ final class WanderController {
             }
         }
         // A return commitment owns navigation before generic transit/exploration.
-        if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>8*8){
+        if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()){homeward.clear();homewardState="near settlement";}
         // A verified rescue route is more important than food hunting in water.
@@ -1885,7 +1885,7 @@ final class WanderController {
     private int homewardPlans;
     private boolean followHomeward(Mannequin body){
         Location here=body.getLocation();World w=here.getWorld();
-        if(repairSupplyTrip||shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)<=8*8)return false;
+        if(repairSupplyTrip||shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)<=(homeEmergency?12*12:8*8))return false;
         long time=w.getTime();
         if(!homeEmergency&&!(time>=12000&&time<23000))return false;
         Cell from=Cell.of(here);
@@ -2017,11 +2017,13 @@ final class WanderController {
                                   LifePlanner planner,java.util.function.Predicate<Location> saveSite,FarmingBrain farming,ForagingBrain foraging,CookingBrain cooking){
         Location site=island.site(),here=body.getLocation();long before=bag.revision();
         decision="HOME_EMERGENCY";
-        // Critical food needs may override repair, but normal survey and
-        // expeditions may not. Actual threats already ran before this method.
-        if(needs.food()<=8&&bag.foodReserve()==0){
+        long worldTime=here.getWorld().getTime();
+        nightState=worldTime>=12000&&worldTime<23000?"home emergency overrides night routine":"daytime";
+        // Critical hunger or injury must not be held hostage by a damaged roof.
+        // On this path threat handling has already run. Prefer nearby food.
+        if((needs.food()<=8||needs.recovering()&&needs.food()<18&&here.distanceSquared(site)<=12*12)&&bag.foodReserve()==0){
             if(farming.tick(body,this,bag,needs,site)||cooking.tick(body,this,bag,woodwork,needs,island.complete())||foraging.tick(body,this,bag,needs)){
-                emergencyState="critical food";planner.observe(LifePlanner.Goal.FOOD,true,bag.revision()-before);return true;
+                emergencyState=needs.recovering()?"recovery food for injured body":"critical food";planner.observe(LifePlanner.Goal.FOOD,true,bag.revision()-before);return true;
             }
         }
         if(mine!=null&&mine.inMine(site,here)&&mine.leaveAtNight(body,this,site)){
@@ -2081,15 +2083,16 @@ final class WanderController {
             }
             nextEmergencyReturn=clock+20;
         }
-        if(daylight&&distance<=12*12&&needs.food()>=10&&needs.health()>=10){
+        if(distance<=12*12&&needs.food()>6&&needs.health()>=4){
             if((!island.missingShell().isEmpty()||repair!=null&&repair.needsLocalSupplies(site,bag))&&IslandBuilder.plankCount(bag)==0&&bag.count(Material.SANDSTONE)==0&&island.gatherRepairSand(body,this,bag)){
                 emergencyState="collecting sand for shelter repair";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
             }
-            if(farming.tick(body,this,bag,needs,site)||cooking.tick(body,this,bag,woodwork,needs,island.complete())){
+            if((daylight||needs.recovering())&&(farming.tick(body,this,bag,needs,site)||cooking.tick(body,this,bag,woodwork,needs,island.complete()))){
                 emergencyState="maintaining local food while repair blocked";planner.observe(LifePlanner.Goal.FOOD,true,bag.revision()-before);return true;
             }
         }
-        emergencyState="repair blocked; "+island.repairSupplyDescription()+" | "+island.repairBlocker()+(repair==null?"":" | "+repair.describe());state=emergencyState;
+        emergencyState="repair blocked; "+island.repairSupplyDescription()+" | "+island.repairBlocker()+(repair==null?"":" | "+repair.describe())+" | "+needs.describe();state=emergencyState;
+        planner.observe(LifePlanner.Goal.REPAIR,true,0);
         return true;
     }
     private boolean nightActive;
