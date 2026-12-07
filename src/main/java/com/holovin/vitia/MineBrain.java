@@ -129,6 +129,23 @@ final class MineBrain {
         return n>0&&n<=shaft.limit(here.getWorld())&&x==n*shaft.dx()&&z==n*shaft.dz()
                 &&here.getBlockY()==shaft.y()-shaft.slope()*n?n:0;
     }
+    boolean inMine(Location home,Location here){return home!=null&&inside(here,home)>0;}
+    // Only an already opened, illuminated and covered mine is a night workplace.
+    // Do not start a new surface excavation after sunset.
+    boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
+        if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())
+                ||!lighting(bag)||needs.food()<15||needs.health()<16||bag.foodReserve()<24||bag.usedSlots()>=24
+                ||priority(home,here,bag,needs)==0||returning)return false;
+        World w=home.getWorld();
+        if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0)))return false;
+        for(int n=1;n<=3;n++)if(!readyStep(shaft,n,w,nav)||shaft.cell(w,n).getBlock().getLightFromBlocks()<8)return false;
+        Location covered=shaft.cell(w,3).add(0,shaft.slope()==0?2:3,0);
+        return solid(covered.getBlock());
+    }
+    boolean leaveAtNight(Mannequin body,WanderController nav,Location home){
+        if(!inMine(home,body.getLocation()))return false;
+        returning=true;return retreat(body,nav,home);
+    }
     int priority(Location home,Location here,Backpack bag,SurvivalNeeds needs){
         if(home==null||!home.getWorld().equals(here.getWorld())){eligibility="no settlement";return 0;}
         if(!readable){eligibility="saved mine data invalid";return 0;}

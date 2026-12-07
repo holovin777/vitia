@@ -316,6 +316,7 @@ final class IslandBuilder {
         if(complete&&floors==4&&windows==2&&lit&&workbench&&chest&&door)renovation="upgrades complete";
     }
 
+    void damageDetected(){inspectionClock=0;cooldown=0;upgradeRetry=0;}
     boolean needsDoor(){return complete&&site!=null&&!door;}
     boolean annexReserved(Location p){
         if(site==null||!site.getWorld().equals(p.getWorld()))return false;

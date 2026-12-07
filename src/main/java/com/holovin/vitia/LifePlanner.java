@@ -43,7 +43,7 @@ final class LifePlanner {
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
                          boolean queuedWood,boolean finishingTree,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority,int estatePriority){
         if(restRetry>0)restRetry--;
-        boolean night=time>=13000 && time<23000;
+        boolean night=time>=12000 && time<23000;
         phase=night?"night":"day";
         boolean shortage=SurvivalNeeds.wantsFood(reserve);
         boolean urgent=food<=12;
@@ -72,14 +72,14 @@ final class LifePlanner {
             if(queuedWood)add(list,Goal.WOOD,finishingTree?132:90);
             if(!settled&&!shortage)add(list,Goal.MEMORY,36);
             if(night&&settled&&site&&restRetry==0&&food>=16&&!shortage)
-                add(list,Goal.REST,health<18?118:45);
+                add(list,Goal.REST,health<18?158:150);
         }
         if(needsDoor&&food>8&&health>=8){list.removeIf(c->c.goal()==Goal.BUILD);add(list,Goal.BUILD,shortage?110:145);}
         if(expansion&&!shortage&&!night&&food>=14&&health>=14)add(list,Goal.EXPAND,84);
         if(pen&&!shortage&&!night)add(list,Goal.PEN,74);
-        if(herdPriority>0&&!shortage&&food>13&&health>=12)add(list,Goal.HERD,herdPriority);
+        if(herdPriority>0&&!night&&!shortage&&food>13&&health>=12)add(list,Goal.HERD,herdPriority);
         if(estatePriority>0&&!night&&!shortage)add(list,Goal.ESTATE,estatePriority);
-        if(repairPending&&food>=14&&health>=12)add(list,Goal.REPAIR,85);
+        if(repairPending&&food>=12&&health>=12)add(list,Goal.REPAIR,!settled&&site?138:85);
         if(settled&&site&&food>8&&health>=10&&workshopPending)add(list,Goal.WORKSHOP,urgent?75:shortage?105:126);
         if(settled&&site&&!night&&food>=14&&health>=12)add(list,Goal.LANDSCAPE,shortage?25:76);
         if(settled&&site&&storagePriority>0)add(list,Goal.STORAGE,storagePriority);

@@ -139,7 +139,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             memory.save();
             planner.save();repair.save();mine.save();
         }, 600L, 600L);
-        getLogger().info("Vitia 1.2.30 — Gravity Recovery");
+        getLogger().info("Vitia 1.2.31 — Night Safety");
     }
 
     @Override
@@ -549,6 +549,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if(!isActive()){sender.sendMessage("Vitia is not loaded.");return true;}
             sender.sendMessage(wander.decisionDescription());
             sender.sendMessage(wander.physicsDescription(vitia));
+            sender.sendMessage(wander.nightDescription());
             sender.sendMessage(wander.diagnostics()+" | Goal: "+planner.active());
             sender.sendMessage(terrain.describe());
             sender.sendMessage("Deaths this session: "+sessionDeaths+" | Last recorded death cause: "+lastDeath);
@@ -646,6 +647,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(repair==null||savedLife==null||!(event.getEntity() instanceof org.bukkit.entity.Creeper))return;
         Location home=savedLife.site()!=null?savedLife.site().resolve(getServer()):savedLife.home().resolve(getServer());
         repair.capture(event.blockList().stream().filter(b->!woodwork.ownsSupport(b.getLocation())).toList(),home);
+        if(island!=null)island.damageDetected();
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

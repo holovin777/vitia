@@ -84,6 +84,25 @@ final class GearBrain {
             if(body.equals(m.getTarget()))mobTargets++;
         }
     }
+    // Detect a visible/actively pursuing creeper before it reaches fuse distance.
+    private long creeperScanAt;
+    private Creeper nearbyCreeper;
+    Location creeperThreat(Mannequin body,boolean sheltered){
+        long now=System.currentTimeMillis();
+        if(now<creeperScanAt){
+            Creeper c=nearbyCreeper;
+            return c!=null&&valid(body,c)&&c.getLocation().distanceSquared(body.getLocation())<100&&(body.hasLineOfSight(c)||!sheltered&&body.equals(c.getTarget()))?c.getLocation():null;
+        }
+        creeperScanAt=now+200;nearbyCreeper=null;
+        Location result=null;double best=100;
+        for(var e:body.getNearbyEntities(10,6,10)){
+            if(!(e instanceof Creeper c)||!c.isValid()||c.isDead())continue;
+            double d=body.getLocation().distanceSquared(c.getLocation());
+            boolean visible=body.hasLineOfSight(c);
+            if(d<best&&(visible||!sheltered&&body.equals(c.getTarget()))){best=d;result=c.getLocation();nearbyCreeper=c;}
+        }
+        return result;
+    }
     Location threat(Mannequin body,boolean sheltered){
         LivingEntity attacker=recentAttacker(body);
         if(attacker!=null&&attacker.getLocation().distanceSquared(body.getLocation())<=144&&(!sheltered||body.hasLineOfSight(attacker)))return attacker.getLocation();

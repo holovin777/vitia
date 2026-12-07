@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.31 — Night Safety
+
+From sunset (world time 12000) to dawn (23000), prefer a closed, intact shelter or an existing mine with at least three open illuminated cells and a solid roof at the third cell. Night mining requires hunger >=15, health >=16, food reserve >=24, lighting supplies and inventory space. Return from the mine when supplies or safety run low. No new night mine excavation from the surface. Suspend livestock expeditions and descend temporary stairs at night. Detect visible/pursuing creepers within ten blocks, flee rather than fight or lead them into the house, prefer escape steps away from the home. Prioritize recorded blast repairs when the house is damaged, refresh its condition immediately after explosions. Emergency hunger or lack of a reachable secure shelter still permits survival fallback. Mobs and explosions remain real; a shelter or mine is not guaranteed safe. /vitia debug reports night safety state. Build and live verification required.
+
 ## v1.2.30 — Gravity Recovery
 
 Disable mannequin immovability and check actual support independently of task scheduling on every server tick, including while paused. Restore gravity outside water and verified climbing grips. If unsupported and airborne, cancel movement and routes, suspend task navigation until landing and then replan. Native Minecraft physics handles falls and damage; no artificial immunity or teleport to safety. /vitia debug reports gravity, immovability, ground state, falling and support-loss count. Build and live explosion/fall verification required.
@@ -243,7 +247,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.30.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.31.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
