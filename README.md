@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.56 — Autonomous Settlement Development
+
+Return to the remembered shelter even when its chunks are not loaded, cancel repair supply travel at curfew, and use bounded unvisited detours or checked local passage/support edits after failed return plans. Survey shelter safety less frequently. Grade dry garden aisles from neighboring heights in up to two stages using carried dirt or shovel drops; keep crop columns protected. Retire a mature lower wheat plot only in a full garden with at least 48 main-level plants and adequate food. Replant at the preferred level through normal farming. Prefer reachable alternate timber without discarding the old scaffold journal; extend failed recovery cooldowns. Extend visited-route paving toward the mine, retaining stone reserves. Observe existing mine geometry independently of mining eligibility and report incomplete surveys. No chunk forcing, wholesale crop relocation, separate scaffold projects or guaranteed complete roads. Compile and live verification required.
+
 ## v1.2.55 — Garden Grading & Mine Supplies
 
 Survey the dominant crop elevation and restrict new planting to it while preserving existing crops on other levels. Grade one-block dry aisles next to existing rows using real dirt or shovel drops, with protected terrain, visibility, occupancy, liquid and shared edit-budget checks. Retry farm positions after an actual terrain edit and report the dominant elevation, plant count at that level and aisle edits. Give the mine's charcoal supply task access to the existing timber worker. No bulk relocation of crops, filling irrigation water or guaranteed access to the current terrain. Compile and live verification required.

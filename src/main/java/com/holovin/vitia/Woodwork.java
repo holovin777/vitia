@@ -93,7 +93,7 @@ final class Woodwork {
         Pos seed=Pos.of(block.getLocation());Material species=block.getType();
         if(!readable||!log(species)||!editable(seed,nav)||isDeferred(block))return false;
         if(logs.containsKey(seed))return true;
-        boolean alternate=cleaning&&stair!=null&&constructionMaterial==null&&System.currentTimeMillis()<cleanupRetry&&logs.size()<32;
+        boolean alternate=cleaning&&stair!=null&&constructionMaterial==null&&logs.size()<32;
         if(!alternate&&(!logs.isEmpty()||!supports.isEmpty()||stair!=null))return false;
         // Follow actual connected same-species logs, including diagonal branches.
         // Require natural leaves or a soil-rooted trunk, not an arbitrary wooden wall.
@@ -349,7 +349,7 @@ final class Woodwork {
         return false;
     }
     private boolean cleanupBlocked(Mannequin body,WanderController nav){
-        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+Math.min(120000L,10000L*(1+blockedStairRecoveries/3));
+        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+Math.min(300000L,60000L*(1+blockedStairRecoveries/3));
         state="temporary stairs retained; need reachable position, tool or backpack space";
         return leaveStair(body,nav);
     }
@@ -476,7 +476,7 @@ final class Woodwork {
         // Nearby new trunks only; use mark's normal natural-tree validation.
         var trunks=new ArrayList<Pos>();
         Pos origin=Pos.of(here);
-        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++)for(int dy=-1;dy<=2;dy++){
+        for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++)for(int dy=-2;dy<=2;dy++){
             Pos q=origin.add(dx,dy,dz);
             if(!q.loaded()||logs.containsKey(q)||!log(q.block().getType())||isDeferred(q.block())||!editable(q,nav))continue;
             boolean reachable=false;
@@ -502,6 +502,8 @@ final class Woodwork {
             }
             if(changed){cleaning=true;dirty=true;save();}
             if(System.currentTimeMillis()<cleanupRetry)return leaveStair(body,nav)||cleaning&&alternateTimber(body,nav,bag);
+            // Prefer useful nearby logs even when the old scaffold cooldown expires.
+            if(cleaning&&constructionMaterial==null&&!onStair(body.getLocation())&&alternateTimber(body,nav,bag))return true;
             boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
             if(!ok&&stair!=null)retry=10;
             return ok;

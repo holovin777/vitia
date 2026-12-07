@@ -320,10 +320,24 @@ final class MineBrain {
         lastBlocker="none";nav.penTerrainChanged();interrupt();nextEdit=now+700;nextSurvey=0;
         state="mined "+type.name();nav.setWorkState(state);return true;
     }
+    private boolean geometryKnown;
+    private long nextGeometryCheck;
+    void observeGeometry(Location home,WanderController nav){
+        if(home==null||nav==null||shaft==null||!shaft.matches(home))return;
+        long now=System.currentTimeMillis();if(now<nextGeometryCheck)return;nextGeometryCheck=now+10000;
+        World w=home.getWorld();int n=0;
+        if(!loaded(w,shaft.x(),shaft.y(),shaft.z())){geometryKnown=false;return;}
+        while(n<shaft.limit(w)){
+            Location q=shaft.cell(w,n+1);
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){frontier=n;geometryKnown=false;return;}
+            if(!readyStep(shaft,n+1,w,nav))break;n++;
+        }
+        frontier=n;geometryKnown=true;
+    }
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Blocks mined: "+mined+" | Torches placed: "+lit+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+
                 " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){

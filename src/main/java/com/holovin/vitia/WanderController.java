@@ -574,6 +574,7 @@ final class WanderController {
             explorationRoute.clear();crossing.clear();climbRoute.clear();rescueRoute.clear();
             if(herd!=null)herd.interrupt(this);
             woodwork.interrupt();nightMineRetry=0;homeward.clear();returnVisits.clear();nextHomeward=0;
+            repairSupplyTrip=false;homewardFailures=0;
         }
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
@@ -711,7 +712,7 @@ final class WanderController {
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn)){homeward.clear();homewardState="return no longer required";}
         boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
                 &&(mine.inMine(shelterSite,current)||nightMineShift);
-        if(curfew&&!safeNightMine&&island.secureShelter()&&!island.inside(current)&&followHomeward(entity)){
+        if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(idleReturn){
@@ -1682,13 +1683,15 @@ final class WanderController {
         int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
         int dx=x-site.getBlockX(),dz=z-site.getBlockZ();
         int radius=Math.max(Math.abs(dx),Math.abs(dz));
-        if(radius<3||radius>7||Math.abs(y-site.getBlockY())>1)return false;
+        if(radius<5||radius>18||Math.abs(y-site.getBlockY())>3||protectedGround(here))return false;
         if(home.getWorld().equals(w)&&Math.abs(x-home.getBlockX())<=1&&Math.abs(z-home.getBlockZ())<=1)return false;
         if(!FarmingBrain.aisle(here,site))return false;
         // A path is useful only after actual repeated travel, not merely because
         // the location happens to be empty. Prefer the actual garden and door.
         if(visitWeight(Cell.of(here),w)<4)return false;
+        Location mineEntry=mine==null?null:mine.entrance(site);
         boolean relevant=dx==0&&dz<=-3;
+        if(mineEntry!=null&&mineEntry.getWorld().equals(w)&&here.distance(site)+here.distance(mineEntry)<=site.distance(mineEntry)+8)relevant=true;
         for(int sx:new int[]{-1,1})for(int sz=-1;sz<=1;sz++){
             if(!w.isChunkLoaded((x+sx)>>4,(z+sz)>>4))continue;
             Material crop=w.getBlockAt(x+sx,y,z+sz).getType();
@@ -1706,11 +1709,11 @@ final class WanderController {
         // Count actual blocks so the limit cannot be bypassed by death/restart.
         // Conservatively include any existing cobble in the eligible aisles.
         int existing=0;
-        for(int a=-7;a<=7;a++)for(int c=-7;c<=7;c++){
-            if(Math.max(Math.abs(a),Math.abs(c))<3||Math.floorMod(a,2)!=0)continue;
+        for(int a=-18;a<=18;a++)for(int c=-18;c<=18;c++){
+            if(Math.max(Math.abs(a),Math.abs(c))<5||Math.floorMod(a,2)!=0)continue;
             int px=site.getBlockX()+a,pz=site.getBlockZ()+c;
             if(!w.isChunkLoaded(px>>4,pz>>4))continue;
-            for(int h=-1;h<=1;h++){
+            for(int h=-3;h<=3;h++){
                 int py=site.getBlockY()+h;
                 if(py<=w.getMinHeight()||py+1>=w.getMaxHeight())continue;
                 Material m=w.getBlockAt(px,py-1,pz).getType();
@@ -1727,7 +1730,7 @@ final class WanderController {
         if(!bag.craft(Map.of(stone,1),new ItemStack(recovered,1))){pavingState="material or storage unavailable";return false;}
         floor.setType(stone,false);
         body.swingMainHand();pavedCells++;
-        pavingState="paved used garden aisle";state="paving garden path";moveCooldown=10;
+        pavingState="paved used settlement route";state="paving settlement path";moveCooldown=10;
         return true;
     }
 
@@ -2322,7 +2325,8 @@ final class WanderController {
     private final java.util.LinkedHashMap<Cell,Integer> returnVisits=new java.util.LinkedHashMap<>();
     private long nextHomeward;
     private String homewardState="idle";
-    private int homewardPlans;
+    private int homewardPlans,homewardFailures,homewardDetours,homewardEdits;
+    private long nextHomewardEdit,nextHomeSafetyCheck;
     private boolean followHomeward(Mannequin body){return followHomeward(body,null);}
     private boolean followHomeward(Mannequin body,Location threat){
         Location here=body.getLocation();World w=here.getWorld();
@@ -2331,7 +2335,7 @@ final class WanderController {
         if(here.distanceSquared(shelterSite)<=(exact?.12:12*12))return false;
         if(!homeEmergency&&!exact)return false;
         Cell from=Cell.of(here);
-        if(!centered(here,from)||!canTravel(here))return false;
+        if(moveCooldown>0||!centered(here,from)||!canTravel(here))return false;
         if(!homeward.isEmpty()){
             Cell next=homeward.peekFirst();
             if(legal(w,from,next)&&safeHomewardStep(w,from,next,threat)&&move(body,from,next,"escaping water or cliff")){
@@ -2345,8 +2349,8 @@ final class WanderController {
         // not just toward the next locally closest cell. No remote relocation.
         PriorityQueue<Node> pending=new PriorityQueue<>(Comparator.comparingDouble(n->n.cost()+n.estimate()));
         Map<Cell,Integer> costs=new HashMap<>();double startDistance=homeMetric(from);
-        Node root=new Node(from,null,0,startDistance),best=null;
-        pending.add(root);costs.put(from,0);double bestScore=0;int scanned=0;
+        Node root=new Node(from,null,0,startDistance),best=null,detour=null;
+        pending.add(root);costs.put(from,0);double bestScore=0,detourScore=Double.NEGATIVE_INFINITY;int scanned=0;
         while(!pending.isEmpty()&&scanned++<900){
             Node n=pending.poll();Cell p=n.cell();if(n.cost()!=costs.getOrDefault(p,Integer.MAX_VALUE))continue;
             if(n.parent()!=null&&canStand(p.at(w))){
@@ -2354,6 +2358,9 @@ final class WanderController {
                 if(exact?p.equals(Cell.of(shelterSite)):p.at(w).distanceSquared(shelterSite)<=12*12){best=n;break;}
                 double score=(startDistance-d)*3-n.cost()*.15-returnVisits.getOrDefault(p,0)*5;
                 if(score>bestScore&&d<startDistance-.5){best=n;bestScore=score;}
+                int seen=returnVisits.getOrDefault(p,0);
+                double alternate=(startDistance-d)*.5-n.cost()*.15-seen*12;
+                if(threat==null&&seen==0&&n.cost()>=3&&n.cost()<=20&&d<=startDistance+8&&alternate>detourScore){detour=n;detourScore=alternate;}
             }
             for(Cell to:neighbors(w,p)){
                 if(Math.abs(to.x()-from.x())>24||Math.abs(to.z()-from.z())>24||Math.abs(to.y()-from.y())>24)continue;
@@ -2363,7 +2370,11 @@ final class WanderController {
                 costs.put(to,cost);pending.add(new Node(to,n,cost,homeMetric(to)));
             }
         }
-        if(best==null){homewardState="no improving home route; trying local rescue";return false;}
+        if(best==null){
+            homewardFailures++;
+            if(detour==null||homewardFailures<2){homewardState="no improving home route; checking alternate routes";return false;}
+            best=detour;homewardDetours++;
+        }else homewardFailures=0;
         homeward.addAll(unwind(best));
         clearRoute();rescueRoute.clear();crossing.clear();climbRoute.clear();explorationRoute.clear();cancelSurvey("committed home return");dropFocus();
         Cell next=homeward.peekFirst();
@@ -2385,9 +2396,11 @@ final class WanderController {
     private Cell lastCliffCell;
     private long stillSince,nextCliffSearch,nextEmergencyReturn;
     private int cliffAttempts;
-    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks+" | Guest yields: "+guestYields+" | Guest door holds: "+guestDoorHolds;}
+    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Failed plans: "+homewardFailures+" | Detours: "+homewardDetours+" | Return edits: "+homewardEdits+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks+" | Guest yields: "+guestYields+" | Guest door holds: "+guestDoorHolds;}
     private int homeSafetyChanges,unloadedHomeChecks,unsafeHomeChecks;
     private void updateHomeEmergency(IslandBuilder island,Location here){
+        if(clock<nextHomeSafetyCheck)return;
+        nextHomeSafetyCheck=clock+10;
         Location site=island==null?null:island.site();
         if(site!=null&&site.getWorld().equals(here.getWorld())){
             World world=site.getWorld();
@@ -2640,6 +2653,20 @@ final class WanderController {
             if(!fixed&&IslandBuilder.plankCount(bag)>0)
                 fixed=island.complete()?island.needsDoor()&&island.renovate(body,this,bag,woodwork):island.tick(body,this,bag,woodwork,saveSite);
             if(fixed){nightState="repairing damaged shelter";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;}
+        }
+        // A blocked return may justify a bounded, material-backed local edit.
+        if(!island.inside(here)&&homewardFailures>=2&&clock>=nextHomewardEdit&&clock-lastDangerAt>=80&&canStand(here)){
+            nextHomewardEdit=clock+100;
+            Location nearby=home;
+            if(here.distanceSquared(home)>144){
+                // Project the direction only; the edit still validates every local block.
+                Vector d=home.toVector().subtract(here.toVector());
+                if(d.lengthSquared()>1)nearby=here.clone().add(d.normalize().multiply(8));
+            }
+            if(beginTrail(body,nearby,false,true)||buildSupport(body,nearby,false)){
+                homewardEdits++;homeward.clear();nextHomeward=0;
+                nightState="opening a safe return passage";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            }
         }
         // A failed home route is not permission to start ordinary outdoor work.
         // Retry on the next bounded probe; immediate threats and geometric rescue

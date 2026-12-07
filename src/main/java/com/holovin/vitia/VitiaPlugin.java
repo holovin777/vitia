@@ -182,6 +182,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 perception = Perception.scan(vitia);
                 memory.observe(vitia, perception, island == null ? null : island.site());
                 farming.observe(island == null ? null : island.site());
+                mine.observeGeometry(island==null?null:island.site(),wander);
             }
         }, 20L, 40L);
         getServer().getScheduler().runTaskTimer(this, () -> {
