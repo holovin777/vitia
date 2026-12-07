@@ -440,8 +440,8 @@ final class WanderController {
         trailBag=backpack;activeWoodwork=woodwork;
         resourceMemory=memory;
         shelterSite=island==null?null:island.site();workshopIsland=island;
-        homeDoor=island==null?null:island.doorway();
         if(island!=null)island.refresh();
+        homeDoor=island==null?null:island.doorway();
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
         // A vine immediately above water is a grip, not a submerged body.
@@ -1455,6 +1455,7 @@ final class WanderController {
 
     private Woodwork activeWoodwork;
     boolean scaffoldPlacement(Mannequin body,Backpack bag,Block target,Material material){return activeWoodwork!=null&&activeWoodwork.requestPlacement(body,this,bag,target,material);}
+    boolean preserveRoomOpening(Block block){return workshopIsland!=null&&workshopIsland.preserveRoomOpening(block);}
     boolean scaffoldBlock(Location p){return activeWoodwork!=null&&activeWoodwork.ownsSupport(p);}
     void scaffoldPlacementDone(Block block,Material material){if(repair!=null)repair.scaffoldPlaced(block,material);}
     private boolean treeApproach;
@@ -2053,7 +2054,7 @@ final class WanderController {
         }
         if(repair!=null){
             repair.seedHomeFoundation(site);repair.seedShell(island.missingShell());
-            if(!island.complete()&&bag.count(Material.SAND)>=4&&bag.count(Material.SANDSTONE)==0&&IslandBuilder.plankCount(bag)==0
+            if((!island.complete()||repair.needsLocalSupplies(site,bag))&&bag.count(Material.SAND)>=4&&bag.count(Material.SANDSTONE)==0&&IslandBuilder.plankCount(bag)==0
                     &&bag.craft(Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1))){
                 emergencyState="crafted sandstone for home repair";setWorkState(emergencyState);return true;
             }
@@ -2080,7 +2081,15 @@ final class WanderController {
             }
             nextEmergencyReturn=clock+20;
         }
-        emergencyState="waiting for accessible repair materials or work position";state=emergencyState;
+        if(daylight&&distance<=12*12&&needs.food()>=10&&needs.health()>=10){
+            if((!island.missingShell().isEmpty()||repair!=null&&repair.needsLocalSupplies(site,bag))&&IslandBuilder.plankCount(bag)==0&&bag.count(Material.SANDSTONE)==0&&island.gatherRepairSand(body,this,bag)){
+                emergencyState="collecting sand for shelter repair";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
+            }
+            if(farming.tick(body,this,bag,needs,site)||cooking.tick(body,this,bag,woodwork,needs,island.complete())){
+                emergencyState="maintaining local food while repair blocked";planner.observe(LifePlanner.Goal.FOOD,true,bag.revision()-before);return true;
+            }
+        }
+        emergencyState="repair blocked; "+island.repairBlocker()+(repair==null?"":" | "+repair.describe());state=emergencyState;
         return true;
     }
     private boolean nightActive;

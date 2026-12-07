@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.35 — Functional Shelter
+
+Separate the planned house from the actual enclosure. A bounded same-level room inspection checks solid floor, roof and walls, a paired wooden door, and walkable access from the original work cell, permitting known furniture and alternate wall layouts. A verified functional room can end home emergency despite blueprint mismatches. Disable template renovation and expansion for adopted layouts; other fixed workshop/storage positions remain unchanged. Reject unsealed, unloaded, multi-door or unsupported rooms. If repair stalls during daylight, try protected local sand collection for sandstone or food maintenance rather than only waiting. Debug and house reports include geometry and repair blockers. No arbitrary building adoption or guaranteed recovery; compile and live verification required.
+
 ## v1.2.34 — Adaptive Home Repair
 
 Inspect the complete original house footprint even when a cell is obstructed; show the actual block count and the first obstruction material and coordinates. Accept compatible solid stone and mixed plank repairs; keep unrelated blocks intact. Restore missing shell cells through the repair journal, craft sandstone from actual sand, and install a carried door before the entire shell is finished when a safe work position exists. Permit bounded daylight timber supply trips for emergency repair to remembered trees within 32 blocks, with a 40-block job extent, health/food checks and a 90-second limit; then return. Arbitrarily redesigned houses are not automatically adopted and obstructed interiors may still need a different approach. Build and live verification required.
@@ -259,7 +263,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.34.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.35.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

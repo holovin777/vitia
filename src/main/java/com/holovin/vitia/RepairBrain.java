@@ -43,6 +43,16 @@ final class RepairBrain {
 
     RepairBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
     boolean hasWork(){return !pending.isEmpty();}
+    boolean needsLocalSupplies(Location home,Backpack bag){
+        if(home==null)return false;
+        World w=home.getWorld();
+        for(var en:pending.entrySet()){
+            Point p=en.getKey();
+            if(inArea(p,home)&&loaded(w,p)&&Math.abs(p.x()-home.getBlockX())<=4&&Math.abs(p.z()-home.getBlockZ())<=4
+                    &&missing(w.getBlockAt(p.x(),p.y(),p.z()))&&supply(en.getValue(),bag)==null)return true;
+        }
+        return false;
+    }
     String describe(){
         return "Repair: "+state+" | Pending: "+pending.size()+"/"+LIMIT+
                 " | Recorded/repaired/skipped: "+recorded+"/"+repaired+"/"+discarded+
@@ -172,7 +182,7 @@ final class RepairBrain {
                 var entry=iter.next();Point p=entry.getKey();
                 if(!inArea(p,home)||!loaded(w,p)||nav.repairingHome()&&Math.max(Math.abs(p.x()-home.getBlockX()),Math.abs(p.z()-home.getBlockZ()))>6)continue;
                 Block block=w.getBlockAt(p.x(),p.y(),p.z());
-                if(!missing(block)){iter.remove();dirty=true;discarded++;continue;}
+                if(!missing(block)||nav.preserveRoomOpening(block)){iter.remove();dirty=true;discarded++;continue;}
                 if(p.at(w).distanceSquared(here)>32*32||retry.getOrDefault(p,0L)>now)continue;
                 Material mat=supply(entry.getValue(),bag);
                 if(mat==null){needMaterial=true;continue;}
@@ -199,7 +209,7 @@ final class RepairBrain {
         }
         Point p=job.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
         Material mat=supply(job.original(),bag);
-        if(!missing(block)){forget(block);return false;}
+        if(!missing(block)||nav.preserveRoomOpening(block)){forget(block);return false;}
         if(mat==null||!supportedPlacement(block,mat,nav)||!nav.repairStandSafe(job.stand(),block)){
             defer(p,now);state="repair site or supplies changed";return false;
         }

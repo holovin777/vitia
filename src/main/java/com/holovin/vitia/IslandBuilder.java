@@ -38,7 +38,90 @@ final class IslandBuilder {
     private Location site;
     private int cooldown;
     private int built;
-    private String inspectionIssue="not inspected";
+    private String inspectionIssue="not inspected", roomIssue="not checked";
+    private record RoomCell(int x,int z){}
+    private record Room(java.util.Set<RoomCell> cells,Location door){}
+    private Room room;
+    private boolean adaptedRoom;
+    private static final int[][] ROOM_SIDES={{1,0},{-1,0},{0,1},{0,-1}};
+    private static boolean roomSolid(Block b){
+        return b.getType().isOccluding()&&!b.getType().hasGravity()&&!b.isLiquid()&&b.getType()!=Material.MAGMA_BLOCK
+                ||b.getType()==Material.GLASS||b.getType().name().endsWith("_STAINED_GLASS");
+    }
+    private static boolean roomFloor(Block b){
+        if(!b.getType().isOccluding()||b.getType()==Material.MAGMA_BLOCK||b.isLiquid())return false;
+        // A natural sand floor is valid if the gravity block has real support.
+        if(!b.getType().hasGravity())return true;
+        for(int n=1;n<=4&&b.getY()-n>=b.getWorld().getMinHeight();n++){
+            Block under=b.getRelative(0,-n,0);
+            if(!under.getType().isOccluding()||under.getType()==Material.MAGMA_BLOCK)return false;
+            if(!under.getType().hasGravity())return true;
+        }
+        return false;
+    }
+    private static boolean roomAir(Block b){
+        return b.getType().isAir()||b.getType()==Material.TORCH||b.getType()==Material.WALL_TORCH
+                ||b.getType()==Material.SOUL_TORCH||b.getType()==Material.SOUL_WALL_TORCH;
+    }
+    private static boolean roomFurniture(Block b){
+        return switch(b.getType()){
+            case CRAFTING_TABLE,CHEST,TRAPPED_CHEST,BARREL,FURNACE,BLAST_FURNACE,SMOKER->true;
+            default->false;
+        };
+    }
+    private static boolean pairedDoor(Block low,Block high){
+        return validDoor(low,0)&&validDoor(high,1)&&low.getType()==high.getType()
+                &&((Door)low.getBlockData()).getFacing()==((Door)high.getBlockData()).getFacing()
+                &&((Door)low.getBlockData()).getHinge()==((Door)high.getBlockData()).getHinge();
+    }
+    private Room rejectRoom(String reason){roomIssue=reason;return null;}
+    // Recognize a small actual enclosure around the original work cell.
+    // Roof and floor must be full blocks. Furniture is allowed inside; a
+    // separate walking flood verifies access to the one managed door.
+    private Room inspectRoom(){
+        if(site==null)return rejectRoom("no home");
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-4,z-4,x+5,z+7))return rejectRoom("room area not loaded");
+        RoomCell start=new RoomCell(x,z);
+        if(!roomAir(w.getBlockAt(x,y,z))||!roomAir(w.getBlockAt(x,y+1,z)))return rejectRoom("home work cell obstructed");
+        java.util.Set<RoomCell> seen=new java.util.HashSet<>(),walkable=new java.util.HashSet<>();
+        java.util.ArrayDeque<RoomCell> queue=new java.util.ArrayDeque<>();
+        java.util.Map<RoomCell,Location> entrances=new java.util.HashMap<>();
+        seen.add(start);queue.add(start);
+        Location entrance=null;
+        while(!queue.isEmpty()){
+            RoomCell p=queue.removeFirst();
+            if(Math.abs(p.x-x)>3||p.z<z-3||p.z>z+6||seen.size()>48)return rejectRoom("room open beyond survey");
+            Block low=w.getBlockAt(p.x,y,p.z),high=w.getBlockAt(p.x,y+1,p.z);
+            if(!roomFloor(w.getBlockAt(p.x,y-1,p.z)))return rejectRoom("floor gap at "+p.x+","+(y-1)+","+p.z);
+            if(!roomSolid(w.getBlockAt(p.x,y+2,p.z)))return rejectRoom("roof gap at "+p.x+","+(y+2)+","+p.z);
+            if(roomAir(low)&&roomAir(high))walkable.add(p);
+            else if(!(roomFurniture(low)&&roomAir(high)))return rejectRoom("interior obstruction at "+p.x+","+y+","+p.z);
+            for(int[] d:ROOM_SIDES){
+                RoomCell q=new RoomCell(p.x+d[0],p.z+d[1]);
+                Block a=w.getBlockAt(q.x,y,q.z),b=w.getBlockAt(q.x,y+1,q.z);
+                if(pairedDoor(a,b)){
+                    Location doorPos=new Location(w,q.x+.5,y,q.z+.5);
+                    if(entrance!=null&&!entrance.equals(doorPos))return rejectRoom("multiple doors; use original plan");
+                    if(!roomFloor(w.getBlockAt(q.x,y-1,q.z))||!roomSolid(w.getBlockAt(q.x,y+2,q.z)))return rejectRoom("door foundation or lintel missing");
+                    entrance=doorPos;entrances.put(p,doorPos);continue;
+                }
+                if(roomSolid(a)&&roomSolid(b))continue;
+                if(seen.add(q))queue.addLast(q);
+            }
+        }
+        if(entrance==null)return rejectRoom("no complete wooden door");
+        java.util.Set<RoomCell> reachable=new java.util.HashSet<>();queue.add(start);reachable.add(start);
+        boolean access=false;
+        while(!queue.isEmpty()){
+            RoomCell p=queue.removeFirst();
+            if(entrances.containsKey(p))access=true;
+            for(int[] d:ROOM_SIDES){RoomCell q=new RoomCell(p.x+d[0],p.z+d[1]);if(walkable.contains(q)&&reachable.add(q))queue.addLast(q);}
+        }
+        if(!access)return rejectRoom("door inaccessible from home work cell");
+        roomIssue="enclosed room; "+seen.size()+" interior cells";
+        return new Room(java.util.Set.copyOf(seen),entrance);
+    }
     private boolean complete;
     private int inspectionClock, upgradeRetry, glassWork;
     private int floors, windows;
@@ -78,7 +161,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Inspection: "+inspectionIssue;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -285,6 +368,7 @@ final class IslandBuilder {
         built=valid;inspectionIssue=issue==null?"missing shell blocks="+missing.size():issue;
         return issue==null;
     }
+    String repairBlocker(){return inspectionIssue+" | "+roomIssue;}
     List<Block> missingShell(){
         List<Block> missing=new ArrayList<>();
         if(site!=null)inspect(missing);
@@ -314,8 +398,11 @@ final class IslandBuilder {
         List<Block> missing=new ArrayList<>();
         boolean wasComplete=complete;
         boolean compatible=inspect(missing);
-        complete=compatible&&missing.isEmpty();
-        if(!compatible)renovation="shelter obstructed; "+inspectionIssue;
+        room=inspectRoom();
+        adaptedRoom=room!=null&&(!compatible||!missing.isEmpty());
+        complete=compatible&&missing.isEmpty()||room!=null;
+        if(adaptedRoom)renovation="functional shelter accepted";
+        else if(!compatible)renovation="shelter obstructed; "+inspectionIssue;
         if(wasComplete&&!complete){
             state="damage detected; repairing shelter";cooldown=0;
         }else if(complete)state="shelter complete";
@@ -323,7 +410,7 @@ final class IslandBuilder {
         for(int a=0;a<2;a++)for(int c=0;c<2;c++)
             if(shellMaterial(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
         for(int a:new int[]{-1,2})if(w.getBlockAt(x+a,y+1,z+(a==-1?0:1)).getType()==Material.GLASS)windows++;
-        door=validDoor(w.getBlockAt(x,y,z-1),0) && validDoor(w.getBlockAt(x,y+1,z-1),1)
+        door=room!=null||validDoor(w.getBlockAt(x,y,z-1),0) && validDoor(w.getBlockAt(x,y+1,z-1),1)
                 && w.getBlockAt(x,y,z-1).getType()==w.getBlockAt(x,y+1,z-1).getType();
         lit=w.getBlockAt(x,y,z+1).getType()==Material.TORCH;
         workbench=w.getBlockAt(x+1,y,z).getType()==Material.CRAFTING_TABLE;
@@ -340,24 +427,30 @@ final class IslandBuilder {
     }
     boolean inside(Location p){
         if(site==null||!site.getWorld().equals(p.getWorld())||p.getBlockY()!=site.getBlockY())return false;
+        if(room!=null)return room.cells.contains(new RoomCell(p.getBlockX(),p.getBlockZ()));
         int a=p.getBlockX()-site.getBlockX(),b=p.getBlockZ()-site.getBlockZ();
         return a>=0&&a<=1&&(b>=0&&b<=1||annexBlocks==ANNEX_TOTAL&&b>=2&&b<=4);
     }
     boolean secureShelter(){
-        if(!complete||site==null)return false;
-        Location d=doorway();World w=d.getWorld();
-        if(!loaded(w,site.getBlockX()-1,site.getBlockZ()-1,site.getBlockX()+2,site.getBlockZ()+2))return false;
-        List<Block> missing=new ArrayList<>();
-        if(!inspect(missing)||!missing.isEmpty())return false;
-        if(!w.isChunkLoaded(d.getBlockX()>>4,d.getBlockZ()>>4))return false;
-        Block bottom=d.getBlock(),top=bottom.getRelative(0,1,0);
-        if(!validDoor(bottom,0)||!validDoor(top,1)||bottom.getType()!=top.getType())return false;
-        if(!w.isChunkLoaded(site.getBlockX()>>4,(site.getBlockZ()+2)>>4))return false;
-        for(int h=0;h<2;h++)if(site.clone().add(0,h,2).getBlock().getType().isAir()&&annexBlocks!=ANNEX_TOTAL)return false;
-        return true;
+        room=inspectRoom();
+        if(room!=null){
+            List<Block> missing=new ArrayList<>();
+            adaptedRoom=!inspect(missing)||!missing.isEmpty();
+            complete=true;door=true;
+        }
+        return room!=null;
     }
     boolean secureInterior(Location p){
-        return inside(p)&&secureShelter()&&!((Door)doorway().getBlock().getBlockData()).isOpen();
+        return secureShelter()&&inside(p)&&!((Door)doorway().getBlock().getBlockData()).isOpen()
+                &&!((Door)doorway().getBlock().getRelative(0,1,0).getBlockData()).isOpen();
+    }
+    boolean preserveRoomOpening(Block block){
+        if(!adaptedRoom||room==null||site==null||!site.getWorld().equals(block.getWorld())
+                ||block.getY()<site.getBlockY()||block.getY()>site.getBlockY()+1)return false;
+        if(room.cells.contains(new RoomCell(block.getX(),block.getZ())))return true;
+        // Do not fill the newly accepted entrance or the adjacent access cell.
+        Location d=room.door;
+        return Math.abs(block.getX()-d.getBlockX())+Math.abs(block.getZ()-d.getBlockZ())<=1;
     }
     private static boolean annexWall(int a,int b){return a==-1||a==2||b==5;}
     private int countAnnex(){
@@ -370,7 +463,7 @@ final class IslandBuilder {
         return n;
     }
     boolean wantsExpansion(Backpack bag){
-        if(!complete||site==null||!door||System.currentTimeMillis()<Math.max(nextExpansion,nextExpansionEdit))return false;
+        if(adaptedRoom||!complete||site==null||!door||System.currentTimeMillis()<Math.max(nextExpansion,nextExpansionEdit))return false;
         if(annexBlocks==ANNEX_TOTAL&&loaded(site.getWorld(),site.getBlockX(),site.getBlockZ()+2,site.getBlockX(),site.getBlockZ()+2)
                 &&site.clone().add(0,0,2).getBlock().getType().isAir()&&site.clone().add(0,1,2).getBlock().getType().isAir())return false;
         // The original 2x2 room loses half its floor to furniture; expand when
@@ -484,7 +577,7 @@ final class IslandBuilder {
     }
 
     boolean wantsRenovation(Backpack bag) {
-        return complete && site!=null && upgradeRetry==0 &&
+        return !adaptedRoom && complete && site!=null && upgradeRetry==0 &&
                 (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))
                 || !door || floors<4 || !workbench || !chest
                 || (windows<2 && (bag.count(Material.GLASS)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))));
@@ -606,7 +699,7 @@ final class IslandBuilder {
     }
 
     Location doorway(){
-        return site==null?null:site.clone().add(0,0,-1);
+        return site==null?null:room!=null?room.door.clone():site.clone().add(0,0,-1);
     }
 
     boolean emergencyDoor(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
@@ -716,16 +809,19 @@ final class IslandBuilder {
         return true;
     }
 
+    boolean gatherRepairSand(Mannequin body,WanderController nav,Backpack bag){
+        return site!=null&&body.getLocation().distanceSquared(site)<=12*12&&bag.usedSlots()<26&&gatherSand(body,nav,bag);
+    }
     private boolean gatherSand(Mannequin body,WanderController nav,Backpack bag){
         Location here=body.getLocation();World w=here.getWorld();
-        if(sandTarget==null||!sandAllowed(sandTarget,here)){
+        if(sandTarget==null||!sandAllowed(sandTarget,here)||!nav.mineEditAllowed(sandTarget.getBlock())){
             sandTarget=null;double best=Double.POSITIVE_INFINITY;
             for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
                 int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
                 if(!w.isChunkLoaded(x>>4,z>>4))continue;
                 for(int h=-1;h<=1;h++){
                     Location candidate=new Location(w,x,here.getBlockY()+h,z);
-                    if(!sandAllowed(candidate,here))continue;
+                    if(!sandAllowed(candidate,here)||!nav.mineEditAllowed(candidate.getBlock())||nav.targetDeferred(candidate.clone().add(.5,.5,.5),true))continue;
                     double d=here.distanceSquared(candidate.clone().add(.5,.5,.5));
                     if(d<best){best=d;sandTarget=candidate;}
                 }
@@ -760,8 +856,10 @@ final class IslandBuilder {
             if(e instanceof LivingEntity&&feet.getBlockX()==block.getX()&&feet.getBlockZ()==block.getZ()
                     &&Math.abs(feet.getY()-block.getY()-1)<.25){sandTarget=null;upgradeRetry=30;return false;}
         }
-        if(bag.add(new ItemStack(Material.SAND,1))){
-            block.setType(Material.AIR,true);sandTarget=null;
+        Material shovel=CraftingBrain.bestTool(bag,"SHOVEL");
+        var drops=new ArrayList<>(shovel==null?block.getDrops():block.getDrops(bag.tool(shovel)));
+        if(!drops.isEmpty()&&(shovel==null?bag.addAll(drops):bag.useToolAll(shovel,drops))){
+            block.setType(Material.AIR,true);sandTarget=null;body.swingMainHand();nav.penTerrainChanged();
             renovation="collected sand";nav.setWorkState(renovation);return true;
         }
         sandTarget=null;upgradeRetry=30;return false;
