@@ -66,7 +66,8 @@ final class EngineeringBrain {
         if(!floor.getType().isAir()&&floor.getType()!=Material.WATER)return false;
         if(!w.getBlockAt(p.x,p.y,p.z).getType().isAir()||!w.getBlockAt(p.x,p.y+1,p.z).getType().isAir())return false;
         // Never remove a water source that may be irrigating an existing crop.
-        for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++){
+        int radius=floor.getType()==Material.WATER?4:1;
+        for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++){
             int x=p.x+dx,z=p.z+dz;
             if(!w.isChunkLoaded(x>>4,z>>4))return false;
             for(int dy=-2;dy<=0;dy++){

@@ -81,7 +81,7 @@ final class LifePlanner {
             if(settled&&renovation)add(list,Goal.BUILD,143);
         }
         if(needsDoor&&food>8&&health>=8){list.removeIf(c->c.goal()==Goal.BUILD);add(list,Goal.BUILD,shortage?110:145);}
-        if(expansion&&!shortage&&!night&&food>=14&&health>=14)add(list,Goal.EXPAND,84);
+        if(expansion&&!night&&food>=16&&health>=14)add(list,Goal.EXPAND,shortage?138:110);
         if(pen&&!shortage&&!night)add(list,Goal.PEN,74);
         if(herdPriority>0&&!night&&!shortage&&food>13&&health>=12)add(list,Goal.HERD,herdPriority);
         if(estatePriority>0&&!night&&!shortage)add(list,Goal.ESTATE,estatePriority);

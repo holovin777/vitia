@@ -467,7 +467,16 @@ final class IslandBuilder {
         return n;
     }
     boolean wantsExpansion(Backpack bag){
-        if(adaptedRoom||!complete||site==null||!door||System.currentTimeMillis()<Math.max(nextExpansion,nextExpansionEdit))return false;
+        if(!complete||site==null||!door||System.currentTimeMillis()<Math.max(nextExpansion,nextExpansionEdit))return false;
+        if(adaptedRoom){
+            if(room==null||!room.door.equals(site.clone().add(0,0,-1)))return false;
+            for(RoomCell cell:room.cells)if(cell.x<site.getBlockX()||cell.x>site.getBlockX()+1
+                    ||cell.z<site.getBlockZ()||cell.z>site.getBlockZ()+4)return false;
+            World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+            if(!loaded(w,x-1,z+2,x+2,z+5))return false;
+            for(int h=0;h<2;h++)if(!plank(w.getBlockAt(x,y+h,z+2).getType())
+                    &&!(annexBlocks==ANNEX_TOTAL&&w.getBlockAt(x,y+h,z+2).getType().isAir()))return false;
+        }
         if(annexBlocks==ANNEX_TOTAL&&loaded(site.getWorld(),site.getBlockX(),site.getBlockZ()+2,site.getBlockX(),site.getBlockZ()+2)
                 &&site.clone().add(0,0,2).getBlock().getType().isAir()&&site.clone().add(0,1,2).getBlock().getType().isAir())return false;
         // The original 2x2 room loses half its floor to furniture; expand when
@@ -739,7 +748,11 @@ final class IslandBuilder {
     }
 
     boolean emergencyDoor(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
-        if(site==null||upgradeRetry>0||door)return false;
+        if(site==null||upgradeRetry>0)return false;
+        Location planned=site.clone().add(0,0,-1);
+        if(!loaded(site.getWorld(),planned.getBlockX(),planned.getBlockZ(),planned.getBlockX(),planned.getBlockZ()))return false;
+        if(door&&pairedDoor(planned.getBlock(),planned.getBlock().getRelative(0,1,0)))return false;
+        if(room!=null&&pairedDoor(room.door.getBlock(),room.door.getBlock().getRelative(0,1,0)))return false;
         boolean ready=false;for(Material m:DOORS)if(bag.count(m)>0){ready=true;break;}
         return ready&&installDoor(body,nav,bag,woodwork);
     }

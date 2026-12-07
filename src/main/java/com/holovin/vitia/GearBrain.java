@@ -76,6 +76,7 @@ final class GearBrain {
                 playerHits=0;
             }
             confirmedPlayer=p.getUniqueId();lastPlayerHit=now;playerHits++;playerRetaliated=false;
+            if(playerHits==1)attackerUntil=now+3000L;
         }
         defenseState="attacked by "+attacker.getType().name();
     }
@@ -127,8 +128,7 @@ final class GearBrain {
     Location threat(Mannequin body,boolean sheltered){
         LivingEntity attacker=recentAttacker(body);
         if(attacker!=null&&attacker.getLocation().distanceSquared(body.getLocation())<=144&&(!sheltered||body.hasLineOfSight(attacker)))return attacker.getLocation();
-        Player attempt=recentAttempt(body);
-        if(attempt!=null&&attempt.getLocation().distanceSquared(body.getLocation())<=64&&(!sheltered||body.hasLineOfSight(attempt)))return attempt.getLocation();
+        // Unconfirmed hits remain diagnostic only.
         long now=System.currentTimeMillis();
         if(now>=threatScanAt){
             threatScanAt=now+400L;nearbyThreat=null;double best=36;

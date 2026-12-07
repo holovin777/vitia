@@ -486,6 +486,8 @@ final class WanderController {
     String diagnostics(){return "Navigation: "+state+" | Route: "+route.size()+" steps | Recent cells: "+visits.size()+" | Rejected loops: "+blockedCount+" | Escape steps: "+escapeSteps+" | Climbing: "+climbing+" | Climb steps: "+climbSteps+" | Climb exits: "+climbExits+" | Climb route: "+climbRoute.size()+" | Swimming: "+swimming+" | Water recovery: "+waterState+" | Recoveries: "+waterRecoveries+" | Shore exits: "+shoreExits+" | Water steps: "+waterSteps+" | Crossings: "+crossings+" | Shore route: "+crossing.size()+" | Pathwork: "+trailState+" | Cleared: "+clearedBlocks+" | Passages: "+trailPassages+" | Steps built: "+stepsBuilt+" | Gaps bridged: "+gapsBridged+" | Support: "+supportState+" | Paved cells: "+pavedCells+" | Paths: "+pavingState+" | Outdoor lights: "+placedLights+" | Lighting: "+lightingState+" | Local water bridges: "+localBridges+" | Bridge: "+localBridgeState+" | Fences placed: "+fencesPlaced+" | Gates placed: "+gatesPlaced+" | Gate uses: "+gateUses+" | Garden fence: "+fenceState+" | Rescue: "+rescueState+" | Mixed exits: "+rescueSuccesses;}
     private Location homeDoor;
     private boolean openedHomeDoor;
+    private long nextGuestYield,guestYieldUntil;
+    private int guestYields,guestDoorHolds;
     private boolean routeWood;
     private int direction;
     private int stepsRemaining;
@@ -675,6 +677,9 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        if(!homeEmergency&&!curfew&&clock-lastDangerAt>=80&&yieldToGuest(entity,island)){
+            planner.observe(LifePlanner.Goal.REST,true,0);return;
+        }
         if(woodwork.onStair(current)){
             long before=backpack.revision();
             boolean unsafe=homeEmergency&&!repairSupplyTrip||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
@@ -894,6 +899,14 @@ final class WanderController {
                     ||productiveDay&&(paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
                 if(productiveDay)productiveDayActions++;
                 planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
+        if(localWork&&island.wantsExpansion(backpack)&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3
+                &&IslandBuilder.plankCount(backpack)>0){
+            long before=backpack.revision();
+            if(island.expand(entity,this,backpack,woodwork)){
+                dropFocus();cancelSurvey("expanding living space");explorationRoute.clear();
+                decision="expanding living space";planner.observe(LifePlanner.Goal.EXPAND,true,backpack.revision()-before);return;
             }
         }
         // Real engineering projects can progress even before the full pantry target.
@@ -2349,7 +2362,7 @@ final class WanderController {
     private Cell lastCliffCell;
     private long stillSince,nextCliffSearch,nextEmergencyReturn;
     private int cliffAttempts;
-    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks;}
+    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks+" | Guest yields: "+guestYields+" | Guest door holds: "+guestDoorHolds;}
     private int homeSafetyChanges,unloadedHomeChecks,unsafeHomeChecks;
     private void updateHomeEmergency(IslandBuilder island,Location here){
         Location site=island==null?null:island.site();
@@ -3150,6 +3163,43 @@ final class WanderController {
         openedHomeDoor=true;return true;
     }
 
+    private boolean yieldToGuest(Mannequin body,IslandBuilder island){
+        if(island==null||shelterSite==null||!island.secureShelter()||!doorPair())return false;
+        Location here=body.getLocation();World world=here.getWorld();
+        if(here.distanceSquared(homeDoor)>16||!canStand(here))return false;
+        org.bukkit.entity.Player guest=null;double nearest=4;
+        for(var e:body.getNearbyEntities(3,2,3)){
+            if(!(e instanceof org.bukkit.entity.Player player)||player.getGameMode()==org.bukkit.GameMode.SPECTATOR)continue;
+            double d=player.getLocation().distanceSquared(here);
+            if(d<nearest&&(island.inside(player.getLocation())||player.getLocation().distanceSquared(homeDoor)<=4)){nearest=d;guest=player;}
+        }
+        if(guest==null)return false;
+        if(clock<guestYieldUntil){state="giving guest room";return true;}
+        if(clock<nextGuestYield)return false;
+        nextGuestYield=clock+30;
+        Cell from=Cell.of(here);if(!centered(here,from))return false;
+        Cell best=null;double score=0;Location player=guest.getLocation();
+        for(Cell to:neighbors(world,from)){
+            Location q=to.at(world);
+            if(!canStand(q)||!progressEdge(world,from,to))continue;
+            if(isHomeDoorCell(q)&&(!island.inside(here)||!((Door)homeDoor.getBlock().getBlockData()).isOpen()))continue;
+            if(q.distanceSquared(shelterSite)>16||q.distanceSquared(player)<1.44)continue;
+            double improvement=q.distanceSquared(player)-nearest;
+            if(improvement<.5)continue;
+            BoundingBox box=new BoundingBox(q.getX()-.31,q.getY(),q.getZ()-.31,q.getX()+.31,q.getY()+1.8,q.getZ()+.31);
+            boolean occupied=false;
+            for(var entity:world.getNearbyEntities(q.clone().add(0,.9,0),1,1.2,1))
+                if(entity instanceof LivingEntity&&entity!=body&&entity.getBoundingBox().overlaps(box)){occupied=true;break;}
+            if(occupied)continue;
+            double value=improvement+(island.inside(q)?1:0);
+            if(value>score){score=value;best=to;}
+        }
+        if(best==null)return false;
+        clearRoute();homeward.clear();explorationRoute.clear();cancelSurvey("yielding to guest");dropFocus();
+        if(!move(body,from,best,"giving guest room"))return false;
+        guestYieldUntil=clock+12;guestYields++;decision="giving guest room";return true;
+    }
+
     private void closeHomeDoor(Mannequin body){
         if(!openedHomeDoor){
             if(workshopIsland==null||!workshopIsland.inside(body.getLocation())||!doorPair()
@@ -3160,8 +3210,11 @@ final class WanderController {
         BoundingBox box=new BoundingBox(x,y,z,x+1,y+2,z+1);
         if(body.getBoundingBox().overlaps(box))return;
         World w=homeDoor.getWorld();
-        for(var e:w.getNearbyEntities(homeDoor.clone().add(0,.5,0),2,2,2))
+        for(var e:w.getNearbyEntities(homeDoor.clone().add(0,.5,0),2,2,2)){
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return;
+            if(clock-lastDangerAt>=80&&e instanceof org.bukkit.entity.Player player
+                    &&player.getGameMode()!=org.bukkit.GameMode.SPECTATOR&&player.getLocation().distanceSquared(homeDoor)<=4){guestDoorHolds++;return;}
+        }
         Block lower=homeDoor.getBlock(),upper=lower.getRelative(0,1,0);
         Door a=(Door)lower.getBlockData(),b=(Door)upper.getBlockData();
         if(a.isPowered()||b.isPowered()){openedHomeDoor=false;return;}

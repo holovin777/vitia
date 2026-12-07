@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.53 — Social & Housing Update
+
+Give nearby guests room via validated dry steps during safe daytime; hold the door while a guest is near unless recent danger takes priority. Unconfirmed player attack attempts no longer trigger evasion alone, and a single confirmed player hit has a shorter retreat window; repeated-hit self-defense still respects PvP. Permit the existing annex project for a safely repaired original footprint, with daytime construction eligible even before the pantry is full. Recheck carried-door installation rather than relying on stale door status. Allow air decks near crops without replacing irrigation water. New guest diagnostics. The annex remains the existing incremental project, not a complete 5x5 house. Compile and live verification required.
+
 ## v1.2.52 — Settlement Engineering
 
 New EngineeringBrain records repeated water-entry banks near home in a bounded persistent engineering.yml journal, selects a verified straight one-to-three-block gap with dry banks at matching elevation, and builds it incrementally using real carried materials or sandstone crafted from sand. Projects survive restarts and are revalidated before edits; cultivated land, irrigation water, protected areas, occupied cells and unloaded chunks are excluded. Engineering shares the existing terrain edit budget. Near ripe crops, bounded recovery pauses are available at hunger 6–16 after other work fails. Ignore unloaded home inspection areas for emergency transitions and confirm unsafe loaded geometry for three checks; report safety transitions and unloaded checks. This is a first bridge-focused engineering module, not general road or terrain planning. Compile and live verification required.
