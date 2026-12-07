@@ -38,6 +38,7 @@ final class IslandBuilder {
     private Location site;
     private int cooldown;
     private int built;
+    private String inspectionIssue="not inspected";
     private boolean complete;
     private int inspectionClock, upgradeRetry, glassWork;
     private int floors, windows;
@@ -77,7 +78,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Inspection: "+inspectionIssue;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -200,7 +201,7 @@ final class IslandBuilder {
     }
 
     private static boolean floor(Material m) {
-        if (plank(m)) return true;
+        if (shellMaterial(m)) return true;
         return switch (m.name()) {
             case "GRASS_BLOCK", "DIRT", "COARSE_DIRT", "PODZOL", "SAND", "RED_SAND",
                  "STONE", "ANDESITE", "GRANITE", "DIORITE", "GRAVEL", "MOSS_BLOCK", "COBBLESTONE", "COBBLED_DEEPSLATE", "DEEPSLATE", "TUFF", "SANDSTONE", "RED_SANDSTONE", "ROOTED_DIRT" -> true;
@@ -251,27 +252,43 @@ final class IslandBuilder {
         return null;
     }
 
+    private static boolean shellMaterial(Material m){
+        return plank(m)||switch(m){
+            case COBBLESTONE,COBBLED_DEEPSLATE,STONE,ANDESITE,DIORITE,GRANITE,DEEPSLATE,TUFF,SANDSTONE,RED_SANDSTONE,STONE_BRICKS,BRICKS->true;
+            default->false;
+        };
+    }
     private boolean inspect(List<Block> missing) {
-        World w = site.getWorld();
-        int x = site.getBlockX(), y = site.getBlockY(), z = site.getBlockZ();
-        if (y <= w.getMinHeight() || y + 2 >= w.getMaxHeight()) return false;
-        for (int h = 0; h <= 2; h++)
-            for (int a = -1; a <= 2; a++)
-                for (int b = -1; b <= 2; b++) {
-                    Block block = w.getBlockAt(x+a,y+h,z+b);
-                    if (!floor(w.getBlockAt(x+a,y-1,z+b).getType())) return false;
-                    boolean wall = a == -1 || a == 2 || b == -1 || b == 2;
-                    boolean doorway = a == 0 && b == -1;
-                    boolean annexPassage=a==0&&b==2&&h<2&&annexBlocks>0&&block.getType().isAir();
-                    boolean planned = h == 2 || (wall && !doorway&&!annexPassage);
-                    if (!planned) {
-                        if (!block.getType().isAir() && !furnishing(a,b,h,block.getType())
-                                && !(doorway && h<2 && validDoor(block,h))) return false;
-                    } else if (block.getType().isAir()) {
-                        missing.add(block);
-                    } else if (!plank(block.getType()) && !(window(a,b,h) && block.getType()==Material.GLASS)) return false;
-                }
-        return true;
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-1,z-1,x+2,z+2))return false;
+        int valid=0;String issue=null;
+        for(int a=-1;a<=2;a++)for(int b=-1;b<=2;b++){
+            Block foundation=w.getBlockAt(x+a,y-1,z+b);
+            if(!floor(foundation.getType())&& !shellMaterial(foundation.getType())&&issue==null)
+                issue="foundation "+foundation.getType()+" at "+foundation.getX()+","+foundation.getY()+","+foundation.getZ();
+            for(int h=0;h<=2;h++){
+                Block block=w.getBlockAt(x+a,y+h,z+b);
+                boolean wall=a==-1||a==2||b==-1||b==2,doorway=a==0&&b==-1;
+                boolean annexPassage=a==0&&b==2&&h<2&&annexBlocks>0&&block.getType().isAir();
+                boolean planned=h==2||wall&&!doorway&&!annexPassage;
+                Material m=block.getType();
+                if(annexPassage)valid++;
+                if(planned){
+                    if(m.isAir())missing.add(block);
+                    else if(shellMaterial(m)||(window(a,b,h)&&m==Material.GLASS))valid++;
+                    else if(issue==null)issue="shell obstruction "+m+" at "+block.getX()+","+block.getY()+","+block.getZ();
+                }else if(!m.isAir()&&!furnishing(a,b,h,m)&&!(doorway&&h<2&&validDoor(block,h))&&issue==null)
+                    issue="interior obstruction "+m+" at "+block.getX()+","+block.getY()+","+block.getZ();
+            }
+        }
+        // Count actual blocks even when a different cell is obstructed.
+        built=valid;inspectionIssue=issue==null?"missing shell blocks="+missing.size():issue;
+        return issue==null;
+    }
+    List<Block> missingShell(){
+        List<Block> missing=new ArrayList<>();
+        if(site!=null)inspect(missing);
+        return missing;
     }
 
     // Windows are restricted to two known wall cells, preserving the doorway.
@@ -296,17 +313,15 @@ final class IslandBuilder {
         annexBlocks=countAnnex();
         List<Block> missing=new ArrayList<>();
         boolean wasComplete=complete;
-        if(!inspect(missing)){
-            complete=false;renovation="shelter obstructed; inspect site";
-            return;
-        }
-        built=TOTAL-missing.size();complete=missing.isEmpty();
+        boolean compatible=inspect(missing);
+        complete=compatible&&missing.isEmpty();
+        if(!compatible)renovation="shelter obstructed; "+inspectionIssue;
         if(wasComplete&&!complete){
             state="damage detected; repairing shelter";cooldown=0;
         }else if(complete)state="shelter complete";
         floors=0;windows=0;
         for(int a=0;a<2;a++)for(int c=0;c<2;c++)
-            if(plank(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
+            if(shellMaterial(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
         for(int a:new int[]{-1,2})if(w.getBlockAt(x+a,y+1,z+(a==-1?0:1)).getType()==Material.GLASS)windows++;
         door=validDoor(w.getBlockAt(x,y,z-1),0) && validDoor(w.getBlockAt(x,y+1,z-1),1)
                 && w.getBlockAt(x,y,z-1).getType()==w.getBlockAt(x,y+1,z-1).getType();
@@ -594,6 +609,11 @@ final class IslandBuilder {
         return site==null?null:site.clone().add(0,0,-1);
     }
 
+    boolean emergencyDoor(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
+        if(site==null||upgradeRetry>0||door)return false;
+        boolean ready=false;for(Material m:DOORS)if(bag.count(m)>0){ready=true;break;}
+        return ready&&installDoor(body,nav,bag,woodwork);
+    }
     private boolean installDoor(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
         Location here=body.getLocation();
         Material material=null;
@@ -606,11 +626,7 @@ final class IslandBuilder {
             return furnishSupplies(here,nav,bag,woodwork);
         }
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
-        if(!loaded(w,x-2,z-2,x+3,z+3)||here.distanceSquared(site)>.12){
-            renovation="returning to install door";
-            if(nav.approach(body,site)){nav.setWorkState(renovation);return true;}
-            upgradeRetry=30;return false;
-        }
+        if(!loaded(w,x-2,z-2,x+3,z+3)){upgradeRetry=30;return false;}
         Block bottom=w.getBlockAt(x,y,z-1),top=w.getBlockAt(x,y+1,z-1);
         // Repair only a mismatched surviving wooden half, never overwrite another block.
         if((!bottom.getType().isAir()&&!validDoor(bottom,0))||
@@ -622,7 +638,17 @@ final class IslandBuilder {
             door=true;return false;
         }
         BoundingBox box=new BoundingBox(x,y,z-1,x+1,y+2,z);
-        if(body.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
+        if(body.getBoundingBox().overlaps(box)||!annexVisible(body.getEyeLocation(),bottom,false)){
+            List<Location> stands=new ArrayList<>();
+            for(int a=-2;a<=2;a++)for(int zoff=-3;zoff<=1;zoff++){
+                Location stand=site.clone().add(a,0,zoff);
+                if(a==0&&zoff==-1||!nav.canStand(stand)||!annexVisible(stand.clone().add(0,1.62,0),bottom,false))continue;
+                stands.add(stand);
+            }
+            stands.sort(java.util.Comparator.comparingDouble(here::distanceSquared));
+            for(Location stand:stands)if(nav.approach(body,stand)){renovation="walking to clear door placement";nav.setWorkState(renovation);return true;}
+            renovation="door work position blocked";upgradeRetry=20;return false;
+        }
         for(var e:body.getNearbyEntities(4,4,4))
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
         if(!bag.consumePlain(material,1)){upgradeRetry=30;return false;}
@@ -631,7 +657,7 @@ final class IslandBuilder {
         lower.setHinge(Door.Hinge.LEFT);lower.setOpen(false);lower.setPowered(false);
         Door upper=(Door)lower.clone();upper.setHalf(Bisected.Half.TOP);
         bottom.setBlockData(lower,false);top.setBlockData(upper,false);
-        door=true;renovation="installed wooden door";nav.setWorkState(renovation);upgradeRetry=10;
+        door=true;inspectionClock=0;renovation="installed wooden door";nav.setWorkState(renovation);upgradeRetry=10;
         return true;
     }
 

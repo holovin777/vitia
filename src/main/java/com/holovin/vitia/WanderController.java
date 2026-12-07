@@ -169,7 +169,6 @@ final class WanderController {
         return false;
     }
     boolean queueRememberedWood(Location here,Woodwork woodwork){
-        if(homeEmergency)return false;
         return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork);
     }
     private boolean knownStep(Location a,Location b){
@@ -518,7 +517,7 @@ final class WanderController {
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(woodwork.onStair(current)){
             long before=backpack.revision();
-            boolean unsafe=homeEmergency||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
+            boolean unsafe=homeEmergency&&!repairSupplyTrip||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
             if(unsafe?woodwork.leaveStair(entity,this):woodwork.tick(entity,this,backpack)){
                 planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
             }
@@ -541,7 +540,7 @@ final class WanderController {
             }
         }
         // A return commitment owns navigation before generic transit/exploration.
-        if(homeEmergency&&shelterSite!=null&&current.distanceSquared(shelterSite)>8*8){
+        if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>8*8){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()){homeward.clear();homewardState="near settlement";}
         // A verified rescue route is more important than food hunting in water.
@@ -1876,6 +1875,8 @@ final class WanderController {
     }
 
     private boolean homeEmergency;
+    private boolean repairSupplyTrip;
+    private long supplyUntil,supplyRetry;
     private final ArrayDeque<Cell> homeward=new ArrayDeque<>();
     private final java.util.LinkedHashMap<Cell,Integer> returnVisits=new java.util.LinkedHashMap<>();
     private long nextHomeward;
@@ -1883,7 +1884,7 @@ final class WanderController {
     private int homewardPlans;
     private boolean followHomeward(Mannequin body){
         Location here=body.getLocation();World w=here.getWorld();
-        if(shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)<=8*8)return false;
+        if(repairSupplyTrip||shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)<=8*8)return false;
         long time=w.getTime();
         if(!homeEmergency&&!(time>=12000&&time<23000))return false;
         Cell from=Cell.of(here);
@@ -1945,6 +1946,7 @@ final class WanderController {
             if(mine!=null)mine.interrupt();
             if(repair!=null)repair.interrupt();
             emergencyState=required?"shelter not secure":"shelter restored";
+            repairSupplyTrip=false;supplyRetry=0;
             nextEmergencyReturn=0;emergencyDestination=null;homeward.clear();returnVisits.clear();nextHomeward=0;
         }
     }
@@ -2025,6 +2027,17 @@ final class WanderController {
             emergencyState="leaving mine";planner.observe(LifePlanner.Goal.MINE,true,0);return true;
         }
         double distance=here.distanceSquared(site);
+        long now=System.currentTimeMillis();boolean daylight=here.getWorld().getTime()<12000||here.getWorld().getTime()>=23000;
+        if(repairSupplyTrip){
+            if(!daylight||now>=supplyUntil||needs.food()<10||needs.health()<10||distance>40*40||bag.usedSlots()>=26||IslandBuilder.plankCount(bag)>=8||woodwork.count()==0||!woodwork.localTo(site,40)){
+                repairSupplyTrip=false;supplyRetry=now+10000;homeward.clear();nextHomeward=0;clearRoute();woodwork.interrupt();
+            }else{
+                if(island.gather(here,this,bag,woodwork)||woodwork.tick(body,this,bag)){
+                    emergencyState="daylight repair timber expedition";planner.observe(LifePlanner.Goal.WOOD,true,bag.revision()-before);return true;
+                }
+                emergencyState="retrying timber access";state=emergencyState;return true;
+            }
+        }
         if(distance>12*12){
             if(followHomeward(body)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return true;}
             if(clock>=nextEmergencyReturn){
@@ -2035,8 +2048,15 @@ final class WanderController {
             // home route is retried and the independent cliff rescue can run.
             emergencyState="home route blocked; retrying";state=emergencyState;return true;
         }
+        if(island.emergencyDoor(body,this,bag,woodwork)){
+            emergencyState="installing carried door";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
+        }
         if(repair!=null){
-            repair.seedHomeFoundation(site);
+            repair.seedHomeFoundation(site);repair.seedShell(island.missingShell());
+            if(!island.complete()&&bag.count(Material.SAND)>=4&&bag.count(Material.SANDSTONE)==0&&IslandBuilder.plankCount(bag)==0
+                    &&bag.craft(Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1))){
+                emergencyState="crafted sandstone for home repair";setWorkState(emergencyState);return true;
+            }
             if(repair.tick(body,this,bag,site)){emergencyState="repairing home foundation and damage";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;}
         }
         if(island.complete()?island.needsDoor()&&island.renovate(body,this,bag,woodwork):island.tick(body,this,bag,woodwork,saveSite)){
@@ -2047,6 +2067,10 @@ final class WanderController {
         }
         if(island.gather(here,this,bag,woodwork)){
             emergencyState="preparing repair materials";planner.observe(LifePlanner.Goal.REPAIR,true,bag.revision()-before);return true;
+        }
+        if(daylight&&now>=supplyRetry&&needs.food()>=10&&needs.health()>=10&&woodwork.count()>0&&woodwork.localTo(site,40)){
+            repairSupplyTrip=true;supplyUntil=now+90000;homeward.clear();clearRoute();
+            emergencyState="starting bounded repair timber expedition";return true;
         }
         // Try reachable cells near the home rather than wandering toward a
         // distant resource. Bound the work to the damaged settlement.
@@ -2167,7 +2191,7 @@ final class WanderController {
     void setWorkState(String state) { this.state = state; }
 
     boolean inWorkArea(Location location) {
-        return contains(location) && (!homeEmergency||shelterSite==null||location.distanceSquared(shelterSite)<=16*16) && location.getBlockY() >= location.getWorld().getMinHeight()
+        return contains(location) && (!homeEmergency||shelterSite==null||location.distanceSquared(shelterSite)<=32*32) && location.getBlockY() >= location.getWorld().getMinHeight()
                 && location.getBlockY() < location.getWorld().getMaxHeight();
     }
 

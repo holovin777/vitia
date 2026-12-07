@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.34 — Adaptive Home Repair
+
+Inspect the complete original house footprint even when a cell is obstructed; show the actual block count and the first obstruction material and coordinates. Accept compatible solid stone and mixed plank repairs; keep unrelated blocks intact. Restore missing shell cells through the repair journal, craft sandstone from actual sand, and install a carried door before the entire shell is finished when a safe work position exists. Permit bounded daylight timber supply trips for emergency repair to remembered trees within 32 blocks, with a 40-block job extent, health/food checks and a 90-second limit; then return. Arbitrarily redesigned houses are not automatically adopted and obstructed interiors may still need a different approach. Build and live verification required.
+
 ## v1.2.33 — Committed Home Return
 
 Prioritize a multi-step return path to within eight blocks of a damaged settlement, using a bounded search of up to 900 legal cells with visit penalties to reduce loops. Preserve this path through water and vines, with local rescue fallback if no improving segment exists. After recovering a fractional water position, immediately attempt a verified homeward or shore step rather than repeatedly recentering; clear residual velocity on correction. Debug includes homeward plan progress and session deaths, last death and damage. Respawn still uses the original arrival point. No remote emergency teleport. Build and live verification required.
@@ -255,7 +259,7 @@ Requires JDK 25 and Maven 3.9+. Targets Paper 26.1.2 build 66.
 mvn clean verify
 ```
 
-Copy `target/vitia-1.2.33.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
+Copy `target/vitia-1.2.34.jar` into the Paper server's plugins directory and restart the server. Test in a separate world or back up your server first.
 
 ### Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).

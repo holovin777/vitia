@@ -76,6 +76,13 @@ final class RepairBrain {
     }
     // The planned 4x4 house needs a real foundation even if the blast was
     // missed by the event journal. Seed only missing cells over stable ground.
+    void seedShell(List<Block> blocks){
+        for(Block block:blocks){
+            if(pending.size()>=LIMIT)break;
+            Point p=Point.of(block);
+            if(block.getType().isAir()&&!pending.containsKey(p)){pending.put(p,Material.OAK_PLANKS);dirty=true;recorded++;}
+        }
+    }
     void seedHomeFoundation(Location home){
         if(home==null)return;
         World w=home.getWorld();int y=home.getBlockY();
@@ -116,6 +123,7 @@ final class RepairBrain {
         if(original==Material.GRASS_BLOCK&&bag.count(Material.DIRT)>0)return Material.DIRT;
         if(original.name().endsWith("_PLANKS")){
             for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0)return m;
+            for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.RED_SANDSTONE,Material.STONE})if(bag.count(m)>0)return m;
         }else if(supported(original)){
             for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,Material.COARSE_DIRT,Material.SANDSTONE,Material.STONE})if(bag.count(m)>0)return m;
         }
@@ -129,9 +137,9 @@ final class RepairBrain {
         Block bottom=w.getBlockAt(x,y-1,z);
         if(bottom.getType().isOccluding()&&!bottom.getType().hasGravity()&&bottom.getType()!=Material.MAGMA_BLOCK&&!nav.scaffoldBlock(bottom.getLocation()))return true;
         // Recorded wooden roof/wall blocks may attach sideways to permanent wood.
-        if(!m.name().endsWith("_PLANKS"))return false;
+        if(m.hasGravity()||!m.isOccluding()||m==Material.DIRT||m==Material.GRASS_BLOCK||m==Material.COARSE_DIRT)return false;
         for(int[] d:SIDES){Block side=b.getRelative(d[0],0,d[1]);
-            if(w.isChunkLoaded(side.getX()>>4,side.getZ()>>4)&&side.getType().name().endsWith("_PLANKS")&&!nav.scaffoldBlock(side.getLocation()))return true;}
+            if(w.isChunkLoaded(side.getX()>>4,side.getZ()>>4)&&supported(side.getType())&&side.getType().isOccluding()&&!side.getType().hasGravity()&&!nav.scaffoldBlock(side.getLocation()))return true;}
         return false;
     }
     private static boolean visible(Location eye,Block b){
