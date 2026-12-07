@@ -60,7 +60,11 @@ final class Woodwork {
             return new Stair(Pos.parse(String.join(",",a[0],a[1],a[2],a[3])),dx,dz,rise);
         }
     }
-    private final Map<Pos,Material> logs=new LinkedHashMap<>(),supports=new LinkedHashMap<>();
+    private final Map<Pos,Material> logs=new LinkedHashMap<>(),supports=new LinkedHashMap<>(),supplyLogs=new LinkedHashMap<>();
+    private int supplyHarvested,supplyProjects;
+    private long nextSupplyScan,supplyDeadline;
+    private Pos supplyTarget;
+    private double supplyDistance=Double.POSITIVE_INFINITY;
     private final Map<Pos,Long> deferred=new LinkedHashMap<>();
     private final Path file;
     private final Logger logger;
@@ -89,12 +93,18 @@ final class Woodwork {
     private static boolean editable(Pos p,WanderController nav){
         return p.loaded()&&p.w().getWorldBorder().isInside(p.center())&&nav.mineEditAllowed(p.block());
     }
-    boolean mark(Block block,WanderController nav){
+    boolean mark(Block block,WanderController nav){return mark(block,nav,false);}
+    boolean markSupply(Block block,WanderController nav){return mark(block,nav,true);}
+    boolean alreadyQueued(Block block){Pos p=Pos.of(block.getLocation());return logs.containsKey(p)||supplyLogs.containsKey(p);}
+    private boolean mark(Block block,WanderController nav,boolean supply){
         Pos seed=Pos.of(block.getLocation());Material species=block.getType();
         if(!readable||!log(species)||!editable(seed,nav)||isDeferred(block))return false;
-        if(logs.containsKey(seed))return true;
+        if(supply&&logs.containsKey(seed)||!supply&&supplyLogs.containsKey(seed))return false;
+        Map<Pos,Material> target=supply?supplyLogs:logs;
+        if(target.containsKey(seed))return true;
+        if(supply&&!supplyLogs.isEmpty())return false;
         boolean alternate=cleaning&&stair!=null&&constructionMaterial==null&&logs.size()<32;
-        if(!alternate&&(!logs.isEmpty()||!supports.isEmpty()||stair!=null))return false;
+        if(!supply&&!alternate&&(!logs.isEmpty()||!supports.isEmpty()||stair!=null))return false;
         // Follow actual connected same-species logs, including diagonal branches.
         // Require natural leaves or a soil-rooted trunk, not an arbitrary wooden wall.
         ArrayDeque<Pos> queue=new ArrayDeque<>();Set<Pos> seen=new HashSet<>();
@@ -117,24 +127,25 @@ final class Woodwork {
         if(found.isEmpty()||!natural){defer(seed);state="not a verified natural tree";return false;}
         var added=new ArrayList<Pos>();
         for(var en:found.entrySet()){
-            if(logs.size()>=LIMIT)break;
-            if(!logs.containsKey(en.getKey())){logs.put(en.getKey(),en.getValue());added.add(en.getKey());}
+            if(target.size()>=(supply?64:LIMIT))break;
+            if(!target.containsKey(en.getKey())&&!(supply?logs:supplyLogs).containsKey(en.getKey())){target.put(en.getKey(),en.getValue());added.add(en.getKey());}
         }
         if(added.isEmpty())return false;
-        if(!alternate)started=false;
-        state=alternate?"alternate natural tree queued":"tree selected";dirty=true;
-        if(!save()){for(Pos q:added)logs.remove(q);return false;}return true;
+        if(!alternate&&!supply)started=false;
+        state=supply?"independent supply tree queued":alternate?"alternate natural tree queued":"tree selected";dirty=true;
+        if(!save()){for(Pos q:added)target.remove(q);return false;}
+        if(supply)supplyProjects++;return true;
     }
     void forget(Block b){
         Pos p=Pos.of(b.getLocation());
-        if(logs.remove(p)!=null){dirty=true;if(p.equals(working))interrupt();}
+        if(logs.remove(p)!=null||supplyLogs.remove(p)!=null){dirty=true;if(p.equals(working))interrupt();}
         if(supports.remove(p)!=null){dirty=true;cleaning=true;}
         if(constructionMaterial!=null&&p.equals(stairTarget)){cleaning=true;dirty=true;}
         if(dirty)save();
     }
     // Explicit cancellation only. A scaffold is still dismantled instead of forgotten.
     void clear(){
-        logs.clear();deferred.clear();interrupt();retry=0;started=false;constructionMaterial=null;cleaning=stair!=null||!supports.isEmpty();dirty=true;save();
+        logs.clear();supplyLogs.clear();supplyTarget=null;deferred.clear();interrupt();retry=0;started=false;constructionMaterial=null;cleaning=stair!=null||!supports.isEmpty();dirty=true;save();
     }
     boolean localTo(Location home,int radius){
         if(home==null)return false;
@@ -148,7 +159,7 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
-            +" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
+            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
@@ -175,8 +186,10 @@ final class Woodwork {
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return true;
         return false;
     }
-    private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p){
-        if(!editable(p,nav)||p.block().getType()!=logs.get(p)||!near(p,body.getEyeLocation(),false))return false;
+    private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p){return cutLog(body,nav,bag,p,false);}
+    private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p,boolean supply){
+        Map<Pos,Material> target=supply?supplyLogs:logs;
+        if(!editable(p,nav)||p.block().getType()!=target.get(p)||!near(p,body.getEyeLocation(),false))return false;
         if(occupied(body,p)){defer(p);interrupt();return false;}
         Material axe=CraftingBrain.bestTool(bag,"AXE");
         if(!p.equals(working)||axe!=activeAxe){working=p;progress=0;activeAxe=axe;}
@@ -189,9 +202,9 @@ final class Woodwork {
         if(drops.isEmpty()||!(axe==null?bag.addAll(drops):bag.useToolAll(axe,drops))){
             interrupt();retry=20;state="need backpack space or axe";return false;
         }
-        p.block().setType(Material.AIR,true);logs.remove(p);started=true;harvested++;dirty=true;save();
+        p.block().setType(Material.AIR,true);target.remove(p);if(supply)supplyHarvested++;else started=true;harvested++;dirty=true;save();
         body.swingMainHand();nav.penTerrainChanged();interrupt();nav.setWorkState("collected wood");
-        if(logs.isEmpty()){trees++;cleaning=stair!=null||!supports.isEmpty();started=false;dirty=true;save();}
+        if(!supply&&logs.isEmpty()){trees++;cleaning=stair!=null||!supports.isEmpty();started=false;dirty=true;save();}
         return true;
     }
     private boolean spare(Backpack bag,Material m){return bag.count(m)>(m==constructionMaterial?1:0);}
@@ -449,6 +462,62 @@ final class Woodwork {
     }
     // A blocked scaffold must not monopolize all timber work. Keep its
     // persistent journal and harvest only from verified dry positions.
+    // Independent ground-accessible timber task. Never borrows or replaces the old scaffold.
+    boolean supplyTimber(Mannequin body,WanderController nav,Backpack bag){
+        if(!readable||onStair(body.getLocation())||bag.usedSlots()>=26)return false;
+        long now=System.currentTimeMillis();Location here=body.getLocation();
+        if(!nav.canStand(here))return false;
+        deferred.values().removeIf(t->t<=now);
+        for(var it=supplyLogs.entrySet().iterator();it.hasNext();){
+            var en=it.next();Pos q=en.getKey();
+            if(q.loaded()&&q.block().getType()!=en.getValue()){it.remove();dirty=true;}
+        }
+        if(dirty)save();
+        if(supplyLogs.isEmpty()){
+            if(now<nextSupplyScan)return false;
+            nextSupplyScan=now+5000;
+            Pos origin=Pos.of(here);List<Pos> seeds=new ArrayList<>();
+            for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++)for(int dy=-2;dy<=3;dy++){
+                Pos q=origin.add(dx,dy,dz);
+                if(!editable(q,nav)||!log(q.block().getType())||alreadyQueued(q.block())||isDeferred(q.block()))continue;
+                if(!supplyStands(q,here,nav).isEmpty())seeds.add(q);
+            }
+            seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())));
+            for(Pos q:seeds.stream().limit(4).toList())if(markSupply(q.block(),nav))break;
+            if(supplyLogs.isEmpty())nav.queueSupplyWood(here,this);
+            if(supplyLogs.isEmpty()){state="no independent timber site";return false;}
+        }
+        List<Pos> candidates=new ArrayList<>();
+        for(Pos q:supplyLogs.keySet())if(q.loaded()&&q.world.equals(here.getWorld().getUID())&&!isDeferred(q.block())
+                &&q.center().distanceSquared(here)<=36*36)candidates.add(q);
+        candidates.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())));
+        if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
+        for(Pos q:candidates.stream().limit(12).toList()){
+            double d=here.distanceSquared(q.center());
+            if(!q.equals(supplyTarget)){supplyTarget=q;supplyDistance=d;supplyDeadline=now+20000;}
+            else if(d+1<supplyDistance){supplyDistance=d;supplyDeadline=now+20000;}
+            if(now>=supplyDeadline){defer(q);supplyTarget=null;interrupt();continue;}
+            if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
+                if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
+            }
+            for(Location stand:supplyStands(q,here,nav).stream().limit(4).toList())
+                if(nav.approachTree(body,stand)){state="walking to independent timber";nav.setWorkState(state);return true;}
+            defer(q);supplyTarget=null;
+        }
+        // Unreachable crowns stay in the world; release this supply plan so
+        // another naturally rooted tree can be selected. Old logs/stairs remain intact.
+        for(Pos q:supplyLogs.keySet())if(q.loaded())defer(q);
+        supplyLogs.clear();supplyTarget=null;dirty=true;save();nextSupplyScan=now+5000;
+        state="independent timber inaccessible; trying another tree later";return false;
+    }
+    private List<Location> supplyStands(Pos q,Location here,WanderController nav){
+        List<Location> stands=new ArrayList<>();
+        for(int[] d:SIDES)for(int radius=1;radius<=2;radius++)for(int dy=-2;dy<=1;dy++){
+            Pos s=q.add(d[0]*radius,dy,d[1]*radius);
+            if(s.loaded()&&nav.canStand(s.cell())&&!nav.targetDeferred(s.cell(),false)&&near(q,s.cell().add(0,1.62,0),false))stands.add(s.cell());
+        }
+        stands.sort(Comparator.comparingDouble(here::distanceSquared));return stands;
+    }
     private boolean alternateTimber(Mannequin body,WanderController nav,Backpack bag){
         if(constructionMaterial!=null||onStair(body.getLocation())||bag.usedSlots()>=26)return false;
         Location here=body.getLocation();World w=here.getWorld();
@@ -563,6 +632,7 @@ final class Woodwork {
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());if(y.getInt("format",-1)!=1)throw new IllegalArgumentException("wood format");
             readMap(y.getStringList("logs"),logs,false);readMap(y.getStringList("supports"),supports,true);
+            readMap(y.getStringList("supplyLogs"),supplyLogs,false);if(supplyLogs.size()>64)throw new IllegalArgumentException("supply journal size");
             String s=y.getString("stair");if(s!=null)stair=Stair.parse(s);
             String t=y.getString("target");if(t!=null)stairTarget=Pos.parse(t);
             String mat=y.getString("construction");if(mat!=null){constructionMaterial=Material.valueOf(mat);if(!supportMaterial(constructionMaterial)||stair==null||stairTarget==null)throw new IllegalArgumentException("construction journal");}
@@ -572,7 +642,7 @@ final class Woodwork {
                 if(!match)throw new IllegalArgumentException("foreign support");
             }
             cleaning=y.getBoolean("cleaning");started=y.getBoolean("started");
-        }catch(Exception e){logs.clear();supports.clear();stair=null;readable=false;logger.warning("Cannot read wood journal; original preserved: "+e);}
+        }catch(Exception e){logs.clear();supports.clear();supplyLogs.clear();stair=null;readable=false;logger.warning("Cannot read wood journal; original preserved: "+e);}
     }
     boolean save(){
         if(!readable)return false;if(!dirty)return true;
@@ -581,6 +651,7 @@ final class Woodwork {
             YamlConfiguration y=new YamlConfiguration();y.set("format",1);y.set("cleaning",cleaning);y.set("started",started);
             y.set("logs",logs.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
             y.set("supports",supports.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
+            y.set("supplyLogs",supplyLogs.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
             if(stair!=null)y.set("stair",stair.encode());if(stairTarget!=null)y.set("target",stairTarget.encode());if(constructionMaterial!=null)y.set("construction",constructionMaterial.name());
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"wood-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;return true;

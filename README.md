@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.57 — Productive Economy
+
+Independent supply timber has its own persistent log queue; existing tree and scaffold records remain intact. Supply cuts use real loot and tool wear, with bounded approaches and no new scaffold. Prioritize a small torch stock through real charcoal smelting, timber, sandstone from carried sand and soil collection outside the crop radius when well fed. Revisit surveyed areas less often, keep failed garden stands deferred for longer, and invalidate only nearby failed stands after grading. Prefer local supplies and near-ripe crops over repeated speculative searches. Supply work is interrupted by urgent hunger and danger; unreachable crowns can remain. Compile and live verification required.
+
 ## v1.2.56 — Autonomous Settlement Development
 
 Return to the remembered shelter even when its chunks are not loaded, cancel repair supply travel at curfew, and use bounded unvisited detours or checked local passage/support edits after failed return plans. Survey shelter safety less frequently. Grade dry garden aisles from neighboring heights in up to two stages using carried dirt or shovel drops; keep crop columns protected. Retire a mature lower wheat plot only in a full garden with at least 48 main-level plants and adequate food. Replant at the preferred level through normal farming. Prefer reachable alternate timber without discarding the old scaffold journal; extend failed recovery cooldowns. Extend visited-route paving toward the mine, retaining stone reserves. Observe existing mine geometry independently of mining eligibility and report incomplete surveys. No chunk forcing, wholesale crop relocation, separate scaffold projects or guaranteed complete roads. Compile and live verification required.

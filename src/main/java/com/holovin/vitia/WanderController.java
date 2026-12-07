@@ -65,8 +65,8 @@ final class WanderController {
         surveyedAreas.entrySet().removeIf(e->e.getValue()<=clock);
         SurveyArea key=SurveyArea.of(c);
         surveyedAreas.remove(key);
-        if(surveyedAreas.size()>=64)surveyedAreas.remove(surveyedAreas.keySet().iterator().next());
-        surveyedAreas.put(key,clock+1800);
+        if(surveyedAreas.size()>=128)surveyedAreas.remove(surveyedAreas.keySet().iterator().next());
+        surveyedAreas.put(key,clock+6000);
     }
     private boolean recentlySurveyed(Cell c){
         return surveyedAreas.getOrDefault(SurveyArea.of(c),0L)>clock;
@@ -74,7 +74,7 @@ final class WanderController {
     String surveyDescription(){
         return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
                 +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z())
-                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock);
+                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions;
     }
     private void cancelSurvey(String reason){
         if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
@@ -209,6 +209,7 @@ final class WanderController {
         for(Cell to:neighbors(w,from))if(canStand(to.at(w))&&(to.x()!=target.getX()||to.z()!=target.getZ()))return true;
         return false;
     }
+    boolean queueSupplyWood(Location here,Woodwork woodwork){return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork,true);}
     boolean queueRememberedWood(Location here,Woodwork woodwork){
         return resourceMemory!=null&&resourceMemory.queueWood(here,this,woodwork);
     }
@@ -487,6 +488,9 @@ final class WanderController {
     private Location homeDoor;
     private boolean openedHomeDoor;
     private long nextGuestYield,guestYieldUntil;
+    private long nextEconomyProbe,economyUntil;
+    private int economyActions,torchBatches,sandstoneBatches,soilSupplyActions;
+    private String economyState="waiting for settlement";
     private int guestYields,guestDoorHolds;
     private boolean routeWood;
     private int direction;
@@ -859,7 +863,7 @@ final class WanderController {
             if(followHomeward(entity)){morningState="returning to known ripe crops";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
         }
         if(settled&&daylight&&clock>=nextMorningFarm
-                &&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)){
+                &&carried<foodTarget&&(backpack.count(Material.WHEAT)>=3||farming.hasRipe()&&(needs.food()<16||backpack.count(Material.WHEAT)>=2||farming.ripeCount()>=2))){
             long before=backpack.revision();
             if(farming.tick(entity,this,backpack,needs,shelter)){
                 morningFarmActions++;morningState="harvesting or making bread before other work";
@@ -867,6 +871,41 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
             }
             nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
+        }
+        // Complete resource dependencies before speculative exploration.
+        if(settled&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=36*36
+                &&clock>=nextEconomyProbe&&backpack.usedSlots()<26){
+            long before=backpack.revision();
+            boolean work=false;
+            if(backpack.count(Material.TORCH)<4&&mine!=null&&mine.entrance(shelter)!=null){
+                int old=backpack.count(Material.TORCH);
+                work=mine.prepareTorches(entity,this,backpack,island,woodwork);
+                if(work){economyState="mine light supply";if(backpack.count(Material.TORCH)>old)torchBatches++;}
+            }
+            if(!work&&IslandBuilder.plankCount(backpack)<16){
+                // Retain a log for charcoal until the torch reserve is ready.
+                for(Material log:Material.values()){
+                    if(!log.name().endsWith("_LOG")||backpack.count(log)<(backpack.count(Material.TORCH)<4?2:1))continue;
+                    Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
+                    if(boards!=null&&backpack.craft(java.util.Map.of(log,1),new ItemStack(boards,4))){
+                        work=true;economyState="crafting building planks";setWorkState(economyState);break;
+                    }
+                }
+                if(!work){work=woodwork.supplyTimber(entity,this,backpack);if(work)economyState="independent timber supply";}
+            }
+            if(!work&&localWork&&backpack.count(Material.SAND)>=8&&backpack.count(Material.SANDSTONE)<8){
+                work=backpack.craft(java.util.Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1));
+                if(work){sandstoneBatches++;economyState="crafting structural sandstone";setWorkState(economyState);}
+            }
+            if(!work&&localWork&&backpack.count(Material.DIRT)<8){
+                work=island.gatherGardenSoil(entity,this,backpack);
+                if(work){economyState="garden soil supply";if(backpack.revision()!=before)soilSupplyActions++;}
+            }
+            if(work){
+                economyActions++;economyUntil=clock+200;dropFocus();cancelSurvey(economyState);explorationRoute.clear();
+                decision=economyState;planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
+            }
+            nextEconomyProbe=clock+30;economyState="resource supply deferred";
         }
         // Make inaccessible crops reachable before repeatedly surveying for food.
         if(localWork&&backpack.count(Material.WHEAT)<3){
@@ -1135,6 +1174,12 @@ final class WanderController {
         // trip, an injured body may briefly conserve energy near its garden.
         // This is a timed pause, not an indefinite wait for growth.
         // Search distinct areas before reusing a generic remembered path.
+        if(settled&&daylight&&needs.food()>=14&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
+            // Avoid another speculative expedition while the local harvest is close.
+            if(clock>=economyUntil){economyUntil=clock+150;nextExploreProbe=clock+150;}
+            state="conserving energy for local harvest";decision="local crop supply before exploration";
+            planner.observe(LifePlanner.Goal.REST,true,0);return;
+        }
         if(foodNeeded&&startFoodSurvey(entity))return;
         if (restTicks > 0) {
             restTicks--;
@@ -1790,7 +1835,7 @@ final class WanderController {
     // Require a useful onward landing, support/attachment, headroom and loaded chunks.
     private Material supportMaterial(){
         if(trailBag==null)return null;
-        for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,
+        for(Material m:new Material[]{Material.SANDSTONE,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,
                 Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE,Material.TUFF,
                 Material.COARSE_DIRT,Material.ROOTED_DIRT})
             if(trailBag.count(m)>0)return m;

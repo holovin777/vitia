@@ -234,6 +234,14 @@ final class MineBrain {
         if(!p.getBlock().getType().isAir()||!solid(p.clone().add(0,-1,0).getBlock())||!bag.consumePlain(Material.TORCH,1))return false;
         p.getBlock().setType(Material.TORCH,true);lit++;body.swingMainHand();state="lit mine passage";nav.setWorkState(state);return true;
     }
+    boolean prepareTorches(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
+        if(bag.count(Material.TORCH)>=4)return false;
+        Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
+        if(bag.count(fuel)>0&&bag.count(Material.STICK)>0&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))){
+            state="crafted torch supply";nav.setWorkState(state);return true;
+        }
+        return makeLight(body,nav,bag,island,woodwork);
+    }
     private boolean makeLight(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
         if(bag.count(Material.STICK)==0&&IslandBuilder.plankCount(bag)>=2){
             for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>=2&&bag.craft(Map.of(m,2),new ItemStack(Material.STICK,4))){
@@ -249,9 +257,14 @@ final class MineBrain {
         if(nav.furnaceAvailable(bag)&&log!=null&&plank!=null){
             state="making charcoal for mine";return nav.smelt(body,bag,log,plank,Material.CHARCOAL);
         }
+        if(nav.furnaceAvailable(bag)&&log!=null&&plank==null){
+            Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
+            if(bag.count(log)>=2&&boards!=null&&bag.craft(Map.of(log,1),new ItemStack(boards,4))){state="made charcoal fuel";return true;}
+            return woodwork.supplyTimber(body,nav,bag);
+        }
         if(nav.furnaceAvailable(bag)&&island!=null){
             // Gather timber for charcoal rather than repeatedly probing the empty furnace.
-            if(log==null&&woodwork.tick(body,nav,bag)){state="gathering charcoal timber";return true;}
+            if(log==null&&woodwork.supplyTimber(body,nav,bag)){state="gathering independent charcoal timber";return true;}
             if(island.gather(body.getLocation(),nav,bag,woodwork))return true;
         }
         return fail("need torches; build furnace or gather coal");

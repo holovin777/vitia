@@ -27,6 +27,8 @@ final class FarmingBrain {
     private int foodTarget=SurvivalNeeds.FOOD_RESERVE;
     void foodTarget(int target){foodTarget=Math.max(SurvivalNeeds.FOOD_RESERVE,target);}
     boolean hasRipe(){return ripeObserved>0;}
+    int ripeCount(){return ripeObserved;}
+    int nearRipeCount(){return nearlyRipe;}
     boolean needsSeeds(Backpack bag){
         return wheat+carrots+berries<GARDEN_TARGET&&bag.count(Material.WHEAT_SEEDS)<SEED_RESERVE;
     }
@@ -122,7 +124,7 @@ final class FarmingBrain {
             if(timedOut||++failures>=2){
                 // A failed approach is evidence against this stand, not the crop.
                 if(failedStands.size()>=64)failedStands.remove(failedStands.keySet().iterator().next());
-                failedStands.put(stand.clone(),now+60000);failedGardenRoutes++;approachStand=null;
+                failedStands.put(stand.clone(),now+180000);failedGardenRoutes++;approachStand=null;
                 crop=null;stand=null;work=0;failures=0;cooldown=0;nextSelection=now+1000;
                 state="garden stand unreachable; trying another position";
             }
@@ -484,7 +486,8 @@ final class FarmingBrain {
             target.setType(Material.AIR,true);
         }
         body.swingMainHand();aislesGraded++;nav.countMineEdit();nav.penTerrainChanged();
-        failedStands.clear();nextSelection=0;crop=null;stand=null;work=0;nextCensus=0;
+        Location edited=target.getLocation();failedStands.keySet().removeIf(q->q.getWorld().equals(edited.getWorld())&&q.distanceSquared(edited)<=9);
+        nextSelection=0;crop=null;stand=null;work=0;nextCensus=0;
         gradeState=filling?"raised garden aisle":"lowered garden aisle";nav.setWorkState(gradeState);return true;
     }
 

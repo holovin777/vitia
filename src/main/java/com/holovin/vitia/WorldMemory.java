@@ -264,7 +264,8 @@ final class WorldMemory {
     }
 
     // Recall a real, still-loaded log when the local resource search fails.
-    boolean queueWood(Location here,WanderController nav,Woodwork woodwork){
+    boolean queueWood(Location here,WanderController nav,Woodwork woodwork){return queueWood(here,nav,woodwork,false);}
+    boolean queueWood(Location here,WanderController nav,Woodwork woodwork,boolean supply){
         World w=here.getWorld();
         Seen best=null;double score=Double.POSITIVE_INFINITY;
         for(Seen s:entries.values()){
@@ -274,13 +275,13 @@ final class WorldMemory {
             double d=distance(here,k);
             if(d>48*48||d>=score||retryAfter.containsKey(k)||!knownPresent(s,w))continue;
             var block=w.getBlockAt(k.x(),k.y(),k.z());
-            if(!nav.inWorkArea(block.getLocation())||woodwork.isDeferred(block))continue;
+            if(!nav.inWorkArea(block.getLocation())||woodwork.isDeferred(block)||supply&&woodwork.alreadyQueued(block))continue;
             if(k.x()==here.getBlockX()&&k.z()==here.getBlockZ()&&k.y()==here.getBlockY()-1)continue;
             best=s;score=d;
         }
         if(best==null)return false;
         Key k=best.key();
-        boolean ok=woodwork.mark(w.getBlockAt(k.x(),k.y(),k.z()),nav);
+        boolean ok=supply?woodwork.markSupply(w.getBlockAt(k.x(),k.y(),k.z()),nav):woodwork.mark(w.getBlockAt(k.x(),k.y(),k.z()),nav);
         if(ok)state="remembered wood queued at "+k.x()+","+k.y()+","+k.z();
         return ok;
     }
