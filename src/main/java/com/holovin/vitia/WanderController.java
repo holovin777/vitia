@@ -230,7 +230,7 @@ final class WanderController {
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
-    String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Morning: "+morningState;}
+    String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Harvest returns: "+harvestReturns+" | Morning: "+morningState;}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
     boolean furnacePending(){return furnace.pending(shelterSite);}
@@ -287,7 +287,8 @@ final class WanderController {
     private int stepsBuilt,gapsBridged;
     private long nextPaving;
     private int pavedCells;
-    private long nextLighting,nextMorningFarm,nextLocalBridge;
+    private long nextLighting,nextMorningFarm,nextLocalBridge,nextHarvestReturn;
+    private int harvestReturns;
     private int morningFarmActions,localBridges;
     private String morningState="idle",localBridgeState="idle";
     private int placedLights;
@@ -769,9 +770,17 @@ final class WanderController {
         int foodTarget=settled?storage.foodTarget(shelter):SurvivalNeeds.FOOD_RESERVE;
         farming.foodTarget(foodTarget);
         boolean daylight=!nightHours(current.getWorld().getTime());
-        boolean morning=dayTime<3500||dayTime>=23000;
         int carried=backpack.foodReserve();
-        if(settled&&daylight&&clock>=nextMorningFarm&&(morning||needs.food()<=10)
+        long harvestNow=System.currentTimeMillis();
+        if(settled&&daylight&&carried<foodTarget&&farming.hasRipe()&&needs.food()>6
+                &&current.distanceSquared(shelter)>18*18&&harvestNow>=nextHarvestReturn&&!idleReturn){
+            // Return in bounded segments to the known garden instead of
+            // repeatedly trying a distant crop with the local path planner.
+            idleReturn=true;idleReturnUntil=harvestNow+90000;nextHarvestReturn=harvestNow+120000;harvestReturns++;
+            homeward.clear();returnVisits.clear();nextHomeward=0;
+            if(followHomeward(entity)){morningState="returning to known ripe crops";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
+        }
+        if(settled&&daylight&&clock>=nextMorningFarm
                 &&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)){
             long before=backpack.revision();
             if(farming.tick(entity,this,backpack,needs,shelter)){
@@ -791,7 +800,7 @@ final class WanderController {
         // Recover invested materials before cosmetic or speculative work.
         // Leave the urgent food and night routines above this decision.
         boolean cleanupProbe=woodwork.recoveringStairs()&&!nightHours(current.getWorld().getTime())
-                &&needs.food()>=12&&needs.health()>=10&&backpack.usedSlots()<26;
+                &&carried>=12&&needs.food()>=14&&needs.health()>=10&&backpack.usedSlots()<26;
         if(cleanupProbe){
             long before=backpack.revision();
             if(woodwork.tick(entity,this,backpack)){
@@ -806,7 +815,7 @@ final class WanderController {
             if(backpack.count(m)>0){rawFood=true;break;}
         int planningReserve=Math.max(0,reserve-(foodTarget-SurvivalNeeds.FOOD_RESERVE));
         var ranked=planner.rank(needs.food(),needs.health(),planningReserve,settled,shelter!=null,
-                woodwork.count()>0,woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork(),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
+                woodwork.count()>0&&(!woodwork.recoveringStairs()||carried>=12),woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork()&&(!settled||carried>=24),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
         boolean foodNeeded=reserve<foodTarget;
         boolean woodNeeded=needs.food()>6 && !settled;
         LifePlanner.Goal previous=lastOrdinaryGoal;
@@ -854,7 +863,7 @@ final class WanderController {
                 case FARM -> farming.tick(entity,this,backpack,needs,shelter);
                 case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
                         : (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding()));
-                case WOOD -> !cleanupProbe&&woodwork.tick(entity,this,backpack);
+                case WOOD -> !cleanupProbe&&(!woodwork.recoveringStairs()||carried>=12)&&woodwork.tick(entity,this,backpack);
                 case RENEW -> renewal.tick(entity,this,backpack,shelter,foodNeeded);
                 case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
                 case REST -> restAtHome(entity,shelter,planner);
@@ -881,7 +890,8 @@ final class WanderController {
                 stepsRemaining=0;
                 return;
             }
-            unavailableGoals++;unavailableByGoal.merge(goal,1,Integer::sum);goalRetry.put(goal,clock+5);
+            unavailableGoals++;unavailableByGoal.merge(goal,1,Integer::sum);
+            goalRetry.put(goal,clock+(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK?10:25));
             if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
         }
         dropFocus();clearRoute();

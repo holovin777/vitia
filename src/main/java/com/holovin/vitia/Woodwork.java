@@ -339,7 +339,7 @@ final class Woodwork {
         return false;
     }
     private boolean cleanupBlocked(Mannequin body,WanderController nav){
-        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+10000;
+        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+Math.min(120000L,10000L*(1+blockedStairRecoveries/3));
         state="temporary stairs retained; need reachable position, tool or backpack space";
         return leaveStair(body,nav);
     }

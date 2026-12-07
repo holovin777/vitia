@@ -28,6 +28,9 @@ final class FarmingBrain {
     }
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private Location crop, stand, deferred;
+    private long nextSelection,deferredUntil;
+    private final java.util.LinkedHashMap<Location,Long> failedStands=new java.util.LinkedHashMap<>();
+    private int failedGardenRoutes;
     private Material type;
     private boolean harvest;
     private int cooldown, work, failures, deferTicks;
@@ -40,11 +43,12 @@ final class FarmingBrain {
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
         crop=null; stand=null; deferred=null; type=null; cooldown=0; work=0;
+        nextSelection=0;deferredUntil=0;failedStands.clear();failedGardenRoutes=0;
         basin=null;basinStand=null;sourceWater=null;sourceStand=null;irrigationRetry=0;irrigatedCells=0;irrigationState="idle";
         failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;tilled=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
     }
@@ -53,7 +57,9 @@ final class FarmingBrain {
     boolean awaitingGrowth(){return wheat+carrots+berries>0&&ripeObserved==0;}
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,Location home) {
-        if (deferTicks>0 && --deferTicks==0) deferred=null;
+        long now=System.currentTimeMillis();
+        if(now>=deferredUntil)deferred=null;
+        failedStands.values().removeIf(t->t<=now);
         if (home==null) { state="waiting for home site"; return false; }
         Location here=body.getLocation();
         if (!home.getWorld().equals(here.getWorld())) return false;
@@ -76,11 +82,12 @@ final class FarmingBrain {
         if((urgent||berries+carrots+wheat>=GARDEN_TARGET)&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
         if (cooldown>0) { cooldown--; if(crop!=null){nav.setWorkState("waiting for next garden action");return true;} return false; }
         if (crop==null) {
+            if(now<nextSelection)return false;
             if (here.distanceSquared(home)>18*18) {
                 // Check actual loaded plots even after a restart. Travel to a
                 // real crop's accessible work position, not the house anchor.
                 if(!choose(home,here,nav,bag,urgent)){
-                    cooldown=40;return false; // retain the specific result from choose()
+                    nextSelection=now+3000;return false; // retain the specific result from choose()
                 }
             }
             if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
@@ -88,7 +95,7 @@ final class FarmingBrain {
             if (crop==null&&!choose(home,here,nav,bag,urgent)) {
                 if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&irrigationRetry==0
                         &&irrigate(body,nav,bag,home))return true;
-                cooldown=40;return false;
+                nextSelection=now+3000;return false;
             }
         }
         if ((!valid(crop,type,harvest)&&!(!harvest&&!urgent&&canPrepare(crop,type,bag))) || !nav.canStand(stand) || (!harvest&&!aisle(stand,home))) {
@@ -97,7 +104,13 @@ final class FarmingBrain {
         if (here.distanceSquared(stand)>.12) {
             work=0; state="walking to garden";
             if(nav.approach(body,stand)) { nav.setWorkState(state); failures=0; return true; }
-            if(++failures>=2) abandon();
+            if(++failures>=2){
+                // A failed approach is evidence against this stand, not the crop.
+                if(failedStands.size()>=32)failedStands.remove(failedStands.keySet().iterator().next());
+                failedStands.put(stand.clone(),now+20000);failedGardenRoutes++;
+                crop=null;stand=null;work=0;failures=0;cooldown=0;nextSelection=now+1000;
+                state="garden stand unreachable; trying another position";
+            }
             return false;
         }
         if (!harvest&&nav.annexReserved(crop)) { abandon(); return false; }
@@ -329,8 +342,8 @@ final class FarmingBrain {
     }
 
     private void abandon() {
-        deferred=crop; deferTicks=200;
-        crop=null; stand=null; work=0; failures=0; cooldown=20;
+        deferred=crop;deferredUntil=System.currentTimeMillis()+15000;
+        crop=null; stand=null; work=0; failures=0; cooldown=0;nextSelection=System.currentTimeMillis()+1000;
         state="looking for accessible garden plot";
     }
 
@@ -414,8 +427,8 @@ final class FarmingBrain {
             Location next=target.clone().add(dx+.5,h,dz+.5);
             // Plant from a neighboring reserved aisle, not from another crop row.
             if(!harvesting&&(dx==0||h!=0||!aisle(next,layoutHome)))continue;
-            double score=(harvesting?-1000:20-rowBonus)+here.distanceSquared(next);
-            if(score>=best || !nav.canStand(next) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
+            double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next);
+            if(score>=best || failedStands.containsKey(next) || !nav.canStand(next) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;
         }
         return best;
