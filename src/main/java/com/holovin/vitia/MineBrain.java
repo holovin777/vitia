@@ -33,6 +33,9 @@ final class MineBrain {
     private final Logger logger;
     private Shaft shaft;
     private final List<Shaft> retired=new ArrayList<>();
+    private final Map<Shaft,Long> blockedShafts=new java.util.HashMap<>();
+    private static final long BLOCKED_SHAFT_RETRY=30*60_000L;
+    private int shaftSwitches;
     private boolean readable=true,dirty,returning,replaceAfterExit;
     private static final int MIN_LIGHT=8;
     private int mined,lit,work,frontier,tripCuts,faceFailures,siteCursor;
@@ -42,7 +45,7 @@ final class MineBrain {
     private int cachedLightFrontier=-1;
     private long nextRetry,nextEdit,nextSurvey,starterUntil,nextRetiredScan;
     private int restoredShafts,maxVerifiedFrontier;
-    private boolean preserveBlockedShaft;
+    private boolean deferAfterExit;
     private int starterTrips;
     private boolean starterTrip;
     private Location workBlock,searchHome;
@@ -109,19 +112,25 @@ final class MineBrain {
         return true;
     }
     private boolean stepSafe(Shaft s,int n,World w,WanderController nav,Backpack bag,boolean requireTools){
+        return stepBlocker(s,n,w,nav,bag,requireTools)==null;
+    }
+    private String stepBlocker(Shaft s,int n,World w,WanderController nav,Backpack bag,boolean requireTools){
         Location p=s.cell(w,n);int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
-        if(!loaded(w,x,y,z)||!w.getWorldBorder().isInside(p)||!solid(w.getBlockAt(x,y-1,z)))return false;
+        if(!loaded(w,x,y,z)||!w.getWorldBorder().isInside(p))return "outside loaded mine area";
+        Block floor=w.getBlockAt(x,y-1,z);
+        if(!solid(floor))return "unstable floor "+floor.getType();
         int height=s.slope()==0?2:3;
         for(int h=0;h<height;h++){
             Block b=w.getBlockAt(x,y+h,z);Material m=b.getType();
             if(open(b))continue;
-            if((!soil(m)&&!rock(m))||!nav.mineEditAllowed(b))return false;
-            if(requireTools&&rock(m)&&pick(bag,m)==null)return false;
-            if(!dry(b.getRelative(0,1,0))||!dry(b.getRelative(0,-1,0)))return false;
-            for(int[] d:SIDES){Block side=b.getRelative(d[0],0,d[1]);if(!w.isChunkLoaded(side.getX()>>4,side.getZ()>>4)||!dry(side))return false;}
+            if(!soil(m)&&!rock(m))return "non-natural face "+m;
+            if(!nav.mineEditAllowed(b))return "protected face "+m;
+            if(requireTools&&rock(m)&&pick(bag,m)==null)return "tool unavailable for "+m;
+            if(!dry(b.getRelative(0,1,0))||!dry(b.getRelative(0,-1,0)))return "fluid above or below face";
+            for(int[] d:SIDES){Block side=b.getRelative(d[0],0,d[1]);if(!w.isChunkLoaded(side.getX()>>4,side.getZ()>>4))return "unloaded neighboring column";if(!dry(side))return "fluid beside face";}
         }
         Block roof=w.getBlockAt(x,y+height,z);
-        return !roof.getType().hasGravity()&&dry(roof);
+        return roof.getType().hasGravity()?"falling roof "+roof.getType():!dry(roof)?"fluid above roof":null;
     }
     private boolean readyStep(Shaft s,int n,World w,WanderController nav){
         Location p=s.cell(w,n);
@@ -233,17 +242,17 @@ final class MineBrain {
                 for(int[] d:SIDES){
                     if(dx*d[0]+dz*d[1]<=0)continue;
                     Shaft s=new Shaft(w.getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),x,y,z,d[0],d[1],1);
-                    if(sameEntrance(s)||!stepSafe(s,1,w,nav,bag,true)||!stepSafe(s,2,w,nav,bag,false))continue;
+                    if(sameEntrance(s)||!stepSafe(s,1,w,nav,bag,true)||!stepSafe(s,2,w,nav,bag,true)||!stepSafe(s,3,w,nav,bag,true))continue;
                     Location first=s.cell(w,1);
                     if(open(first.getBlock())&&open(first.clone().add(0,1,0).getBlock()))continue;
                     double score=p.distanceSquared(home)*1.5+body.getLocation().distanceSquared(p)*.5+Math.abs(dy)*5;
-                    if(score<bestScore){bestScore=score;bestSite=s;}
+                    if(score<bestScore&&nav.timberDistance(body.getLocation(),p)!=Integer.MAX_VALUE){bestScore=score;bestSite=s;}
                 }
             }
         }
         if(siteCursor<total){state="surveying staircase entrances "+siteCursor+"/"+total;nextRetry=System.currentTimeMillis()+150;return false;}
         Shaft s=bestSite;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
-        if(s==null){state="no suitable loaded staircase entrance";nextRetry=System.currentTimeMillis()+10000;return false;}
+        if(s==null||nav.timberDistance(body.getLocation(),s.cell(w,0))==Integer.MAX_VALUE){state="no suitable reachable staircase entrance";nextRetry=System.currentTimeMillis()+30000;return false;}
         shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;maxVerifiedFrontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
     }
     private boolean fail(String reason){interrupt();lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
@@ -259,13 +268,21 @@ final class MineBrain {
             if(nav.approach(body,home)){state="returning home with mining resources";nav.setWorkState(state);return true;}
             returning=false;starterTrip=false;starterUntil=0;return fail("home route unavailable");
         }
-        if(replaceAfterExit&&shaft!=null){retired.add(shaft);if(retired.size()>24)retired.removeFirst();shaft=null;replaceAfterExit=false;dirty=true;save();}
-        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+(preserveBlockedShaft?120000:12000);state=preserveBlockedShaft?"existing mine preserved; blocked face deferred":"home; restock and resume";preserveBlockedShaft=false;return false;
+        if(replaceAfterExit&&shaft!=null){
+            if(deferAfterExit){blockedShafts.put(shaft,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY);shaftSwitches++;}
+            if(!retired.contains(shaft))retired.add(shaft);
+            if(retired.size()>24)blockedShafts.remove(retired.removeFirst());
+            shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
+            nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
+        }
+        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;
+        state=deferAfterExit?"blocked mine preserved; seeking alternate entrance":"home; restock and resume";
+        deferAfterExit=false;return false;
     }
     private boolean blocked(Mannequin body,WanderController nav,Location home,String reason,boolean permanent){
         lastBlocker=reason;state=reason;interrupt();
         if(permanent){faceFailures++;
-            if(faceFailures>=3){if(Math.max(frontier,maxVerifiedFrontier)>=3){preserveBlockedShaft=true;replaceAfterExit=false;}else replaceAfterExit=true;}
+            if(faceFailures>=3){deferAfterExit=true;replaceAfterExit=true;}
         }
         returning=true;return retreat(body,nav,home);
     }
@@ -365,7 +382,7 @@ final class MineBrain {
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){
         if(home==null||!home.getWorld().equals(body.getWorld())||!readable)return false;
-        if(shaft!=null&&!shaft.matches(home)){shaft=null;returning=false;replaceAfterExit=false;frontier=0;nextSurvey=0;nextLightCheck=0;dirty=true;}
+        if(shaft!=null&&!shaft.matches(home)){shaft=null;returning=false;replaceAfterExit=false;deferAfterExit=false;frontier=0;nextSurvey=0;nextLightCheck=0;dirty=true;}
         int priority=priority(home,body.getLocation(),bag,needs);
         if(priority>=240){returning=true;return retreat(body,nav,home);}
         if(priority==0)return false;
@@ -418,7 +435,8 @@ final class MineBrain {
         if(block==null){
         Location face=shaft.cell(w,frontier+1);
         if(!w.isChunkLoaded(face.getBlockX()>>4,face.getBlockZ()>>4))return blocked(body,nav,home,"next mine chunk unloaded",false);
-        if(!stepSafe(shaft,frontier+1,w,nav,bag,false))return blocked(body,nav,home,"unsafe face; retry or new staircase",true);
+        String obstruction=stepBlocker(shaft,frontier+1,w,nav,bag,false);
+        if(obstruction!=null)return blocked(body,nav,home,"unsafe face: "+obstruction,true);
         for(int h=(shaft.slope()==0?1:2);h>=0;h--){
             Block b=face.clone().add(0,h,0).getBlock();if(!open(b)){block=b;break;}
         }
@@ -457,17 +475,17 @@ final class MineBrain {
     private boolean geometryKnown;
     private long nextGeometryCheck;
     private boolean restoreRetired(Location home,WanderController nav){
-        if(!readable||shaft!=null||home==null||nav==null||System.currentTimeMillis()<nextRetiredScan)return false;
+        if(!readable||shaft!=null||siteCursor>0||home==null||nav==null||System.currentTimeMillis()<nextRetiredScan)return false;
         nextRetiredScan=System.currentTimeMillis()+10000;
         World w=home.getWorld();Shaft best=null;int length=2;
         for(Shaft old:retired){
-            if(!old.matches(home)||!loaded(w,old.x(),old.y(),old.z())||!nav.canStand(old.cell(w,0)))continue;
+            if(blockedShafts.getOrDefault(old,0L)>System.currentTimeMillis()||!old.matches(home)||!loaded(w,old.x(),old.y(),old.z())||!nav.canStand(old.cell(w,0)))continue;
             int n=0;
             while(n<old.limit(w)&&readyStep(old,n+1,w,nav))n++;
             if(n>length){best=old;length=n;}
         }
         if(best==null)return false;
-        shaft=best;retired.remove(best);frontier=length;maxVerifiedFrontier=length;faceFailures=0;replaceAfterExit=false;
+        shaft=best;retired.remove(best);blockedShafts.remove(best);frontier=length;maxVerifiedFrontier=length;faceFailures=0;replaceAfterExit=false;
         returning=false;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;nextSurvey=0;nextLightCheck=0;
         restoredShafts++;dirty=true;save();state="restored verified old mine";return true;
     }
@@ -489,7 +507,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");
@@ -507,6 +525,11 @@ final class MineBrain {
             if(format!=1&&format!=2)throw new IllegalArgumentException("mine format");
             String row=y.getString("shaft");if(row!=null&&!row.isEmpty())shaft=parse(row,format);
             if(format==2)for(String old:y.getStringList("retired")){if(retired.size()>=24)break;retired.add(parse(old,2));}
+            if(format==2)for(String rowBlocked:y.getStringList("blockedShafts")){
+                int sep=rowBlocked.lastIndexOf('|');if(sep<0)continue;
+                Shaft old=parse(rowBlocked.substring(0,sep),2);long until=Long.parseLong(rowBlocked.substring(sep+1));
+                if(retired.contains(old)&&until>System.currentTimeMillis())blockedShafts.put(old,until);
+            }
             if(format==1)dirty=true; // Legacy stopped flag is deliberately ignored.
         }catch(Exception e){shaft=null;readable=false;logger.warning("Cannot load mine memory; original preserved: "+e);}
     }
@@ -517,6 +540,7 @@ final class MineBrain {
             YamlConfiguration y=new YamlConfiguration();y.set("format",2);
             if(shaft!=null)y.set("shaft",shaft.encode());
             y.set("retired",retired.stream().map(Shaft::encode).toList());
+            y.set("blockedShafts",blockedShafts.entrySet().stream().filter(e->retired.contains(e.getKey())&&e.getValue()>System.currentTimeMillis()).map(e->e.getKey().encode()+"|"+e.getValue()).toList());
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"mine-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;
         }catch(Exception e){logger.warning("Cannot save mine memory: "+e);}

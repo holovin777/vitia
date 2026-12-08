@@ -1377,7 +1377,7 @@ final class WanderController {
         }
         // Recover invested materials before cosmetic or speculative work.
         // Leave the urgent food and night routines above this decision.
-        boolean cleanupProbe=woodwork.recoveringStairs()&&daylight
+        boolean cleanupProbe=woodwork.recoveringStairs()&&!woodwork.cleanupDeferred()&&daylight
                 &&(carried>=12||recoverLocal)&&needs.food()>=14&&needs.health()>=10&&backpack.usedSlots()<26
                 &&clock>=goalRetry.getOrDefault(LifePlanner.Goal.WOOD,0L);
         if(cleanupProbe){
@@ -2032,6 +2032,15 @@ final class WanderController {
         }
         localBridgeState="no useful safe one-cell crossing";return false;
     }
+    private boolean stableSandSupport(Block floor){
+        if(floor.getType()!=Material.SAND&&floor.getType()!=Material.RED_SAND)return false;
+        for(int i=1;i<=4;i++){
+            Block b=floor.getRelative(0,-i,0);
+            if(b.getY()<=b.getWorld().getMinHeight()||hazardous(b)||b.isLiquid()||!b.getType().isOccluding())return false;
+            if(!b.getType().hasGravity())return true;
+        }
+        return false;
+    }
     private boolean lightGarden(Mannequin body,Location site,Backpack bag){
         if(clock<nextLighting||site==null||moveCooldown>0)return false;
         nextLighting=clock+80;
@@ -2055,7 +2064,7 @@ final class WanderController {
             if(home.getWorld().equals(w)&&Math.abs(x-home.getBlockX())<=1&&Math.abs(z-home.getBlockZ())<=1)continue;
             Block block=w.getBlockAt(x,y,z),floor=w.getBlockAt(x,y-1,z);
             if(!block.getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir()
-                    ||!floor.getType().isOccluding()||hazardous(floor)||floor.getType().hasGravity())continue;
+                    ||!floor.getType().isOccluding()||hazardous(floor)||floor.getType().hasGravity()&&!stableSandSupport(floor))continue;
             if(block.getLightFromBlocks()>=8)continue;
             boolean useful=dx==0&&dz<=-3;
             for(int sx:new int[]{-1,1})for(int sz=-1;sz<=1;sz++){
@@ -2132,14 +2141,8 @@ final class WanderController {
         state="lighting garden path";moveCooldown=10;return true;
     }
 
-    // Improve a well-used aisle in place. Keep full-height blocks so the
-    // integer-height navigation and old terrain memory remain valid.
-    private boolean paveUsedPath(Mannequin body,Location site,Backpack bag){
-        if(clock<nextPaving||site==null||moveCooldown>0)return false;
-        nextPaving=clock+100;
-        Location here=body.getLocation();World w=here.getWorld();
-        if(!site.getWorld().equals(w)||!centered(here,Cell.of(here))||!canStand(here))return false;
-        if(w.getTime()>=13000&&w.getTime()<23000)return false;
+    private boolean pavingCandidate(Location here,Location site){
+        World w=here.getWorld();
         int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
         int dx=x-site.getBlockX(),dz=z-site.getBlockZ();
         int radius=Math.max(Math.abs(dx),Math.abs(dz));
@@ -2160,9 +2163,36 @@ final class WanderController {
         if(!relevant)return false;
         Block floor=w.getBlockAt(x,y-1,z);
         if(floor.getType()!=Material.GRASS_BLOCK&&floor.getType()!=Material.DIRT
-                &&floor.getType()!=Material.COARSE_DIRT)return false;
+                &&floor.getType()!=Material.COARSE_DIRT&&!stableSandSupport(floor))return false;
         // Leave the soil below all plants, even grass and flowers, intact.
-        if(!w.getBlockAt(x,y,z).getType().isAir())return false;
+        if(!w.getBlockAt(x,y,z).getType().isAir()||mine!=null&&mine.protectRoute(here))return false;
+        return true;
+    }
+
+    // Improve a well-used aisle in place. Keep full-height blocks so the
+    // integer-height navigation and old terrain memory remain valid.
+    private boolean paveUsedPath(Mannequin body,Location site,Backpack bag){
+        if(clock<nextPaving||site==null||moveCooldown>0)return false;
+        nextPaving=clock+100;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(!site.getWorld().equals(w)||!centered(here,Cell.of(here))||!canStand(here))return false;
+        if(w.getTime()>=13000&&w.getTime()<23000)return false;
+        if(!pavingCandidate(here,site)){
+            // After sustained idle time, walk to a useful already traveled aisle.
+            if(idleSince==0||System.currentTimeMillis()-idleSince<30000||bag.count(Material.COBBLESTONE)<=8&&bag.count(Material.COBBLED_DEEPSLATE)<=8)return false;
+            Location best=null;double score=Double.POSITIVE_INFINITY;
+            for(Location q:gardenReachable(here)){
+                if(q.distanceSquared(here)<.12||!pavingCandidate(q,site))continue;
+                double n=here.distanceSquared(q);
+                if(n<score){score=n;best=q;}
+            }
+            if(best!=null&&approachSupply(body,best)){
+                nextPaving=clock+5;pavingState="walking to used settlement aisle";setWorkState(pavingState);return true;
+            }
+            pavingState="no reachable useful paving stand";return false;
+        }
+        int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
+        Block floor=w.getBlockAt(x,y-1,z);
         Material stone=bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:
                 bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:null;
         if(stone==null){pavingState="saving stone for tools and furnace";return false;}
@@ -2186,9 +2216,9 @@ final class WanderController {
         for(var e:body.getNearbyEntities(3,3,3))
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(occupied))return false;
         // Replace a full support with a full support, with no intermediate hole.
-        Material recovered=floor.getType()==Material.COARSE_DIRT?Material.COARSE_DIRT:Material.DIRT;
+        Material recovered=floor.getType()==Material.GRASS_BLOCK?Material.DIRT:floor.getType();
         if(!bag.craft(Map.of(stone,1),new ItemStack(recovered,1))){pavingState="material or storage unavailable";return false;}
-        floor.setType(stone,false);
+        floor.setType(stone,false);gardenEdited(floor);penTerrainChanged();
         body.swingMainHand();pavedCells++;
         pavingState="paved used settlement route";state="paving settlement path";moveCooldown=10;
         return true;

@@ -103,6 +103,7 @@ final class Woodwork {
     private int sideRecoveryAttempts,blockedStairRecoveries,alternateLogs;
     private long nextAlternateTree;
     boolean recoveringStairs(){return readable&&cleaning&&stair!=null;}
+    boolean cleanupDeferred(){return recoveringStairs()&&System.currentTimeMillis()<cleanupRetry;}
     private String state="idle";
 
     Woodwork(Path file,Logger logger){this.file=file;this.logger=logger;load();}
@@ -392,7 +393,7 @@ final class Woodwork {
         return false;
     }
     private boolean cleanupBlocked(Mannequin body,WanderController nav){
-        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+Math.min(300000L,60000L*(1+blockedStairRecoveries/3));
+        blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+Math.min(900000L,120000L*(1L<<Math.min(3,blockedStairRecoveries-1)));
         state="temporary stairs retained; need reachable position, tool or backpack space";
         return leaveStair(body,nav);
     }
@@ -614,7 +615,12 @@ final class Woodwork {
                 if(p.loaded()&&p.block().getType()!=en.getValue()){it.remove();changed=true;}
             }
             if(changed){cleaning=true;dirty=true;save();}
-            if(System.currentTimeMillis()<cleanupRetry)return leaveStair(body,nav)||cleaning&&alternateTimber(body,nav,bag);
+            if(System.currentTimeMillis()<cleanupRetry){
+                if(leaveStair(body,nav))return true;
+                if(onStair(body.getLocation()))return false;
+                if(cleaning&&IslandBuilder.plankCount(bag)<16)return supplyTimber(body,nav,bag);
+                return false;
+            }
             // Prefer useful nearby logs even when the old scaffold cooldown expires.
             if(cleaning&&constructionMaterial==null&&!onStair(body.getLocation())&&alternateTimber(body,nav,bag))return true;
             boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
