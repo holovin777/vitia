@@ -61,6 +61,8 @@ final class StorageBrain {
     void attachEstate(EstateBrain e){estate=e;}
     private int priority,stored,taken,spareToolsStored,pressureDeposits;
     private String state="waiting for home";
+    private boolean reserveExpedition;
+    void reserveExpedition(boolean active){if(active!=reserveExpedition){reserveExpedition=active;nextProbe=0;planned=null;}}
     private static Location position(Location home){return home.clone().add(1,0,1);}
     private static Chest chest(Location home){
         if(home==null)return null;
@@ -170,6 +172,8 @@ final class StorageBrain {
                 if(n>0)return new Transfer(m,n,true,food<=12?250:210);
             }
         }
+        // Dedicated expedition packing owns non-emergency transfers until ready.
+        if(reserveExpedition)return null;
         Transfer surplus=unload(bag,inv);
         if(surplus!=null&&(food>=14||bag.usedSlots()>=25&&food>8))return surplus;
         if(food<14)return null;
@@ -314,10 +318,10 @@ final class StorageBrain {
         }
         return fail("no suitable chest slot");
     }
-    boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability){
+    boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){
         if(home==null||!home.getWorld().equals(body.getWorld()))return false;
         java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));
-        if(estate!=null)locations.addAll(estate.storageSlots(home));
+        if(!indoorOnly&&estate!=null)locations.addAll(estate.storageSlots(home));
         long now=System.currentTimeMillis();
         for(Location location:locations){
             Chest c=chestAt(location);if(!owned(c))continue;
@@ -335,6 +339,16 @@ final class StorageBrain {
             if(deposit==null&&withdraw<0&&bag.count(Material.TORCH)<torches){
                 for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(!plain(item,Material.TORCH))continue;withdraw=j;qty=Math.min(item.getAmount(),torches-bag.count(Material.TORCH));break;}
             }
+            if(deposit==null&&withdraw<0&&bag.count(Material.TORCH)<torches){
+                for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(!plain(item,Material.COAL)&&!plain(item,Material.CHARCOAL))continue;
+                    if(bag.count(Material.COAL)+bag.count(Material.CHARCOAL)>=(torches-bag.count(Material.TORCH)+3)/4)break;
+                    withdraw=j;qty=Math.min(item.getAmount(),(torches-bag.count(Material.TORCH)+3)/4-bag.count(Material.COAL)-bag.count(Material.CHARCOAL));break;}
+            }
+            if(deposit==null&&withdraw<0&&bag.count(Material.TORCH)<torches&&bag.count(Material.COAL)+bag.count(Material.CHARCOAL)==0){
+                boolean hasLog=bag.snapshot().stream().anyMatch(i->i.getType().name().endsWith("_LOG")&&!i.getType().name().startsWith("STRIPPED_"));
+                if(!hasLog)for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(empty(item)||item.hasItemMeta()||!item.getType().name().endsWith("_LOG")||item.getType().name().startsWith("STRIPPED_"))continue;
+                    withdraw=j;qty=Math.min(item.getAmount(),2);break;}
+            }
             if(deposit==null&&withdraw<0&&MineBrain.pickLife(bag)<durability){
                 int best=0;
                 for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(empty(item))continue;Material t=item.getType();
@@ -349,7 +363,7 @@ final class StorageBrain {
             Location stand=location.equals(position(home))?home:estate==null?null:estate.workStand(location,body.getLocation(),nav,true);
             if(stand!=null&&nav.timberDistance(body.getLocation(),stand)==Integer.MAX_VALUE&&estate!=null)stand=estate.workStand(location,body.getLocation(),nav,true);
             if(stand==null||!nav.canStand(stand))continue;
-            if(body.getLocation().distanceSquared(stand)>.12){if(nav.approachSupply(body,stand)){state="walking to expedition storage";return work(nav);}continue;}
+            if(body.getLocation().distanceSquared(stand)>.12){if(!indoorOnly&&nav.approachSupply(body,stand)){state="walking to expedition storage";return work(nav);}continue;}
             if(!visible(body,c.getBlock()))continue;
             if(now<nextTransfer){state="waiting for expedition storage transfer";return work(nav);}
             if(deposit!=null){

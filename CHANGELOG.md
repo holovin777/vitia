@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.77 — Coordinated Provisioning
+
+Coordinate deep expedition supplies with the farm target (40 nutrition preferred), require 30 nutrition and eight torches when the entire verified staircase is illuminated, otherwise twelve torches. Preserve eight free slots, 72 useful pickaxe durability and support material requirements. Reserve expedition materials against routine storage, retrieve fuel or logs from owned storage, prepare indoors at night, keep departure in the early daylight window, and give the packing phase priority over optional housekeeping. Reset the packing timeout on actual inventory progress; keep failed preparation near home rather than generic roaming when food is sufficient. Add packing diagnostics. Compile and live verification required.
+
 ## v1.2.76 — Prepared Expedition
 
 Require a dedicated deep-mining loadout: 35 carried nutrition, 12 torches, eight free slots, 72 combined useful pickaxe durability and 16 support blocks, with health/satiety checks. Use owned storage, real inventory transactions, spare tools and existing charcoal production. Restrict new deep departures to the early daylight window; dispatch a ready loadout directly, recheck changed equipment, and keep emergency and dusk returns. Record the return reason separately from navigation messages. Revisit saved passages once for a bounded extension to 24 cells, and avoid repeat descents when all deep objectives are complete. Compile and live verification required.

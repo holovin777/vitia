@@ -504,7 +504,7 @@ final class WanderController {
     boolean mineBudgetAvailable(int edits){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return edits>0&&trailBudget+edits<=6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
     String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Harvest returns: "+harvestReturns+" | Morning: "+morningState;}
-    boolean packMineStorage(Mannequin body,Backpack bag,Location home,int food,int torches,int free,int durability){return storage.packMine(body,this,bag,home,food,torches,free,durability);}
+    boolean packMineStorage(Mannequin body,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){return storage.packMine(body,this,bag,home,food,torches,free,durability,indoorOnly);}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
     boolean furnacePending(){return furnace.pending(shelterSite);}
@@ -1143,6 +1143,7 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
         }
+        storage.reserveExpedition(settled&&mine!=null&&mine.wantsPreparation(shelter));
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
@@ -1155,6 +1156,7 @@ final class WanderController {
         if(homeEmergency&&(forestTrip||forestReturning)){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="interrupted by home emergency";forestBlocker="home emergency";}
         boolean development=settled&&estate!=null&&(estate.needsCache(shelter,backpack)||island.expansionPending(backpack));
         int foodTarget=settled?Math.max(development?30:storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
+        if(settled&&mine!=null)foodTarget=Math.max(foodTarget,mine.foodTarget(shelter));
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
         boolean daylight=!nightActive&&!duskDue(current,needs);
         int carried=backpack.foodReserve();
@@ -1216,6 +1218,16 @@ final class WanderController {
                 decision=settlementStage;planner.observe(project,true,backpack.revision()-before);return;
             }
         }
+        // A deep miner prepares a dedicated loadout before any entry commitment.
+        if(settled&&daylight&&needs.food()>=12&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
+            long before=backpack.revision();
+            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
+                dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+            if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
+                dropFocus();cancelSurvey("packing deep expedition");explorationRoute.clear();decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
         // A stocked resident reserves a bounded daylight shift for its grounds.
         if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!foodShort&&carried>=foodTarget&&clock-lastDangerAt>=80){
             long now=System.currentTimeMillis();
@@ -1231,16 +1243,6 @@ final class WanderController {
                     housekeepingActions++;dropFocus();cancelSurvey(housekeepingState);explorationRoute.clear();decision=housekeepingState;
                     planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
                 }
-            }
-        }
-        // A deep miner prepares a dedicated loadout before any entry commitment.
-        if(localWork&&mine!=null&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
-            long before=backpack.revision();
-            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
-                dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-            if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
-                decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
         }
         // Give the future night workplace a bounded daylight preparation shift.
@@ -1610,6 +1612,14 @@ final class WanderController {
                 survivalPolicy="conserving energy near renewable food";state=survivalPolicy;
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
+        }
+        // Failed preparation is not a reason to roam away from known supplies.
+        if(settled&&mine!=null&&mine.wantsPreparation(shelter)&&reserve>=20&&needs.food()>10&&!homeEmergency){
+            cancelSurvey("expedition supplies pending");explorationRoute.clear();
+            if(current.distanceSquared(shelter)>12*12){
+                if(followHomeward(entity)||approach(entity,shelter)){state="returning to prepare expedition";decision=state;planner.observe(LifePlanner.Goal.MINE,true,0);return;}
+            }
+            state="local expedition preparation pause";decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
@@ -3551,7 +3561,11 @@ final class WanderController {
         nextNightWork=clock+10;
         Location here=body.getLocation(),site=island.site();
         long before=bag.revision();
-        if(bag.count(Material.TORCH)>2){
+        if(mine!=null&&mine.wantsPreparation(site)){
+            if(here.distanceSquared(site)>.12&&indoorStep(body,island,site)){nightWorkState="returning to prepare expedition indoors";planner.observe(LifePlanner.Goal.MINE,true,0);return true;}
+            if(mine.prepareNightExpedition(body,this,bag,site,needs)){nightWorkState="preparing expedition indoors";nightState=nightWorkState;planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return true;}
+        }
+        if(bag.count(Material.TORCH)>2&&(mine==null||!mine.wantsPreparation(site))){
             for(int dx=0;dx<=1;dx++)for(int dz=3;dz<=4;dz++){
                 Location target=site.clone().add(dx,0,dz);
                 if(!island.inside(target)||!canStand(target)||!torchPosition(target.getBlock()))continue;
