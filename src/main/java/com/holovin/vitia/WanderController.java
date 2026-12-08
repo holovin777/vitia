@@ -383,7 +383,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Housekeeping: "+housekeepingState+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Housekeeping: "+housekeepingState+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -426,6 +426,8 @@ final class WanderController {
     void attachEngineering(EngineeringBrain brain){engineering=brain;}
     boolean engineeringAllowed(Location p){return !protectedGround(p);}
     boolean gardenEditAllowed(Location p){return !protectedGround(p)&&(mine==null||!mine.protectRoute(p));}
+    boolean pastureEditAllowed(Location p){return !protectedExceptPen(p)&&(mine==null||!mine.protectRoute(p));}
+    boolean roofPlacementVisible(Location eye,Block block){return block.getType().isAir()&&torchVisible(eye,block); }
     void gardenEdited(Block b){if(repair!=null)repair.forget(b);}
     String engineeringDescription(){return engineering==null?"Engineering: unavailable":engineering.describe();}
     private RepairBrain repair;
@@ -551,6 +553,8 @@ final class WanderController {
     private int landscapeWork,landCuts,landFills,landPlants,shovelCuts,toolPathCuts;
     private long nextHousekeeping,housekeepingUntil,nextTopsoil;
     private int housekeepingActions,topsoilPlaced;
+    private boolean pastureShift;
+    private int pastureWorkActions;
     private Location topsoilTarget;
     private String housekeepingState="idle";
     private Material landscapeTool;
@@ -1208,10 +1212,11 @@ final class WanderController {
         // A stocked resident reserves a bounded daylight shift for its grounds.
         if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!foodShort&&carried>=foodTarget&&clock-lastDangerAt>=80){
             long now=System.currentTimeMillis();
-            if(now>=nextHousekeeping){housekeepingUntil=now+35000;nextHousekeeping=now+180000;}
+            if(now>=nextHousekeeping){housekeepingUntil=now+50000;nextHousekeeping=now+150000;pastureShift=!pastureShift;}
             if(now<housekeepingUntil){
                 long before=backpack.revision();
-                if(mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter))housekeepingState="reclaiming abandoned mine entrance";
+                if(pastureShift&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter)){housekeepingState="working on persistent pasture project";pastureWorkActions++;}
+                else if(mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter))housekeepingState="reclaiming abandoned mine entrance";
                 else if(landscape(entity,shelter,backpack))housekeepingState="clearing and grading settlement grounds";
                 else if(spreadTopsoil(entity,shelter,backpack))housekeepingState="preparing dirt for garden or pasture";
                 else housekeepingState="no safe ground work found";
@@ -1228,6 +1233,9 @@ final class WanderController {
             if(now>=nextMinePreparation){minePreparationUntil=now+60000;nextMinePreparation=now+180000;}
             if(now<minePreparationUntil){
                 long before=backpack.revision();
+                if(mine.prepareEntranceRoof(entity,this,backpack,shelter)){
+                    decision="covering existing mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+                }
                 if(prepareMineCommute(entity,shelter,backpack)){
                     decision="preparing illuminated mine access";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
                 }
@@ -2651,6 +2659,11 @@ final class WanderController {
         if(activeWoodwork!=null&&activeWoodwork.ownsSupport(p))return true;
         if(annexReserved(p))return true;
         if(pen!=null&&pen.protects(p,shelterSite))return true;
+        return protectedExceptPen(p);
+    }
+    private boolean protectedExceptPen(Location p){
+        if(activeWoodwork!=null&&activeWoodwork.ownsSupport(p))return true;
+        if(annexReserved(p))return true;
         if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
                 &&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return true;
         return shelterSite!=null&&p.getWorld().equals(shelterSite.getWorld())
@@ -3512,19 +3525,44 @@ final class WanderController {
         boolean torch=bag.count(Material.TORCH)<16&&bag.count(fuel)>0&&bag.count(Material.STICK)>0;
         boolean bread=bag.count(Material.WHEAT)>=3&&bag.foodReserve()<40;
         boolean storageWork=storage.hasNightHomeWork(site,bag,needs);
-        if(!torch&&!bread&&!storageWork)return false;
+        boolean prep=craftingNightSupplies(bag,site);
+        if(!torch&&!bread&&!storageWork&&!prep)return false;
         if(here.distanceSquared(site)>.12){
             if(indoorStep(body,island,site)){nightWorkState="returning to indoor workshop";nightState=nightWorkState;planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
             return false;
         }
         if(island.installedWorkbench()&&(bread&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))
-                ||torch&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4)))){
+                ||torch&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))
+                ||prep&&makeNightSupplies(bag,site))){
             nightCrafts++;body.swingMainHand();nightWorkState="crafting night supplies";nightState=nightWorkState;setWorkState(nightState);
             planner.observe(LifePlanner.Goal.WORKSHOP,true,bag.revision()-before);return true;
         }
         if(storageWork&&storage.nightHomeWork(body,this,bag,island,needs)){
             nightStorageActions++;nightWorkState="organizing home storage";nightState=nightWorkState;
             planner.observe(LifePlanner.Goal.STORAGE,true,bag.revision()-before);return true;
+        }
+        return false;
+    }
+    private boolean craftingNightSupplies(Backpack bag,Location site){
+        if(bag.count(Material.STICK)<8&&IslandBuilder.plankCount(bag)>=6)return true;
+        if(bag.count(Material.STICK)>=2&&bag.count(Material.COBBLESTONE)>=3&&CraftingBrain.bestTool(bag,"PICKAXE")==null)return true;
+        if(bag.count(Material.STICK)>=2&&bag.count(Material.COBBLESTONE)>=1&&CraftingBrain.bestTool(bag,"SHOVEL")==null)return true;
+        if(pen!=null&&pen.completedCenter(site)==null&&bag.count(Material.STICK)>=2&&IslandBuilder.plankCount(bag)>=12&&nightFenceCount(bag)<15)return true;
+        if(IslandBuilder.plankCount(bag)<12)for(String wood:FENCE_WOODS)if(bag.count(Material.valueOf(wood+"_LOG"))>1)return true;
+        return false;
+    }
+    private int nightFenceCount(Backpack bag){int count=0;for(String wood:FENCE_WOODS)count+=bag.count(Material.valueOf(wood+"_FENCE"));return count;}
+    private boolean makeNightSupplies(Backpack bag,Location site){
+        if(bag.count(Material.STICK)>=2&&bag.count(Material.COBBLESTONE)>=3&&CraftingBrain.bestTool(bag,"PICKAXE")==null
+                &&bag.craft(Map.of(Material.COBBLESTONE,3,Material.STICK,2),new ItemStack(Material.STONE_PICKAXE)))return true;
+        if(bag.count(Material.STICK)>=2&&bag.count(Material.COBBLESTONE)>=1&&CraftingBrain.bestTool(bag,"SHOVEL")==null
+                &&bag.craft(Map.of(Material.COBBLESTONE,1,Material.STICK,2),new ItemStack(Material.STONE_SHOVEL)))return true;
+        for(String wood:FENCE_WOODS){
+            Material planks=Material.valueOf(wood+"_PLANKS"),logs=Material.valueOf(wood+"_LOG");
+            if(bag.count(Material.STICK)<8&&bag.count(planks)>=6&&bag.craft(Map.of(planks,2),new ItemStack(Material.STICK,4)))return true;
+            if(pen!=null&&pen.completedCenter(site)==null&&nightFenceCount(bag)<15&&bag.count(planks)>=12&&bag.count(Material.STICK)>=2
+                    &&bag.craft(Map.of(planks,4,Material.STICK,2),new ItemStack(Material.valueOf(wood+"_FENCE"),3)))return true;
+            if(IslandBuilder.plankCount(bag)<12&&bag.count(logs)>1&&bag.craft(Map.of(logs,1),new ItemStack(planks,4)))return true;
         }
         return false;
     }

@@ -37,7 +37,9 @@ final class MineBrain {
     private static final long BLOCKED_SHAFT_RETRY=5*60_000L;
     private static final int MAX_OPEN_ENTRANCES=5;
     private final java.util.Set<Shaft> sealed=new java.util.HashSet<>();
-    private int sealedEntrances,filledEntranceBlocks,reinforcedRoofs;
+    private int sealedEntrances,filledEntranceBlocks,reinforcedRoofs,entranceRoofBlocks;
+    private long nextEntranceRoof;
+    private String entranceRoofState="idle";
     private long nextClosure,closureDeadline;
     private Shaft closureTarget;
     private String closureState="idle";
@@ -181,10 +183,51 @@ final class MineBrain {
         if(checked>shaft.limit(w)){nightBlocker="shaft too short";return false;}
         for(int n=1;n<=checked;n++){
             Location p=shaft.cell(w,n);
-            if(!readyStep(shaft,n,w,nav)||p.getBlock().getLightFromBlocks()<MIN_LIGHT
-                    ||!solid(p.clone().add(0,shaft.slope()==0?2:3,0).getBlock())){nightBlocker="shaft step "+n+" not open, covered and lit";return false;}
+            if(!readyStep(shaft,n,w,nav)){nightBlocker="shaft step "+n+" not traversable";return false;}
+            if(p.getBlock().getLightFromBlocks()<MIN_LIGHT){nightBlocker="shaft step "+n+" too dark";return false;}
+            Block roof=p.clone().add(0,shaft.slope()==0?2:3,0).getBlock();
+            if(!solid(roof)){nightBlocker="shaft step "+n+" roof "+roof.getType();return false;}
         }
         nightBlocker="ready; commute checked separately";return true;
+    }
+    // Cover open cells of the existing entrance without changing the walking envelope.
+    boolean prepareEntranceRoof(Mannequin body,WanderController nav,Backpack bag,Location home){
+        long now=System.currentTimeMillis();
+        if(now<nextEntranceRoof||shaft==null||!shaft.matches(home)||frontier<3||inMine(home,body.getLocation()))return false;
+        nextEntranceRoof=now+1200;
+        World world=home.getWorld();Location here=body.getLocation();
+        if(bag.count(Material.COBBLESTONE)<=8){entranceRoofState="reserve stone for tools";return false;}
+        for(int n=1;n<=Math.min(frontier,8);n++){
+            Location p=shaft.cell(world,n);
+            if(!readyStep(shaft,n,world,nav))return false;
+            Block roof=p.clone().add(0,shaft.slope()==0?2:3,0).getBlock();
+            if(solid(roof))continue;
+            if(!roof.getType().isAir()||!nav.mineEditAllowed(roof)||!world.getWorldBorder().isInside(roof.getLocation().add(.5,.5,.5))){entranceRoofState="roof obstruction "+roof.getType();return false;}
+            boolean support=false;
+            for(int sign:new int[]{-1,1}){
+                Block side=roof.getRelative(-shaft.dz()*sign,0,shaft.dx()*sign);
+                if(loaded(world,side.getX(),side.getY(),side.getZ())&&solid(side))support=true;
+            }
+            if(!support){entranceRoofState="no solid roof-side support";return false;}
+            for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,roof.getLocation(),old.limit(world))){entranceRoofState="overlapping remembered shaft";return false;}
+            Location best=null;double score=Double.POSITIVE_INFINITY;
+            for(Location stand:nav.gardenReachable(here)){
+                if(routeOf(shaft,stand,frontier)||!nav.repairStandSafe(stand,roof)||!nav.roofPlacementVisible(stand.clone().add(0,1.62,0),roof))continue;
+                double d=stand.distanceSquared(here);if(d<score){score=d;best=stand;}
+            }
+            if(best==null){entranceRoofState="no reachable roof work stand";return false;}
+            if(here.distanceSquared(best)>.12){
+                if(nav.approachSupply(body,best)){nextEntranceRoof=now+100;entranceRoofState="approaching entrance roof";nav.setWorkState(entranceRoofState);return true;}
+                return false;
+            }
+            if(!nav.roofPlacementVisible(body.getEyeLocation(),roof))return false;
+            BoundingBox area=new BoundingBox(roof.getX(),roof.getY(),roof.getZ(),roof.getX()+1,roof.getY()+1,roof.getZ()+1);
+            if(body.getBoundingBox().overlaps(area))return false;
+            for(var entity:body.getNearbyEntities(4,4,4))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(area))return false;
+            if(!nav.mineBudgetAvailable()||!bag.consumePlain(Material.COBBLESTONE,1))return false;
+            roof.setType(Material.COBBLESTONE,false);nav.countMineEdit();nav.gardenEdited(roof);nav.penTerrainChanged();body.swingMainHand();entranceRoofBlocks++;entranceRoofState="covered existing entrance step "+n;nav.setWorkState(entranceRoofState);return true;
+        }
+        entranceRoofState="first eight steps covered";return false;
     }
     boolean leaveAtNight(Mannequin body,WanderController nav,Location home){
         if(!inMine(home,body.getLocation()))return false;
@@ -610,7 +653,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");

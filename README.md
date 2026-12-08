@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version: 1.2.71 — Homestead Stewardship.** Source changes require compilation and in-game verification before deployment.
+**Current experimental version: 1.2.72 — Settlement Architect.** Source changes require compilation and in-game verification before deployment.
 
 ## Features
 
@@ -27,7 +27,7 @@ Vitia is a player-shaped mannequin with an independent life planner. He attempts
 mvn clean verify
 ```
 
-Back up the server and plugin data, stop the server, replace the previous Vitia JAR in the plugins directory with `target/vitia-1.2.71.jar`, and restart. Test on a separate world before using on a valued world. Do not delete the plugin data directory during an ordinary upgrade.
+Back up the server and plugin data, stop the server, replace the previous Vitia JAR in the plugins directory with `target/vitia-1.2.72.jar`, and restart. Test on a separate world before using on a valued world. Do not delete the plugin data directory during an ordinary upgrade.
 
 ## Commands
 - `/vitia spawn` — set an arrival point on first spawn, or restore an existing one (operator).
