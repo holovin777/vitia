@@ -114,7 +114,7 @@ final class EstateBrain {
         for(int n=0;n<12;n++){
             Block q=b.getRelative(0,-n,0);
             if(q.getY()<=q.getWorld().getMinHeight()||!q.getType().isOccluding())return false;
-            if(!q.getType().hasGravity())return floor(q.getType());
+            if(!q.getType().hasGravity())return floor(q);
         }
         return false;
     }
