@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.73 — Mine Surveyor
+
+Route surface miners to the precise recorded entrance before approaching underground work. Center and use reversible adjacent stair moves in both directions. Inspect existing verified shaft cells in order, harvest safely reachable visible ores from the staircase before expanding the face, and persist the inspection cursor per known shaft. Newly opened steps are inspected too. Report inspection progress, ore cuts and entrance alignment failures. Does not explore arbitrary connected cave networks, loot structures or guarantee all ores are visible/accessible. Compile and live verification required.
+
 ## v1.2.72 — Settlement Architect
 
 Alternate bounded daylight housekeeping shifts with work on the persistent 7x7 pasture grading plan and 5x5 enclosure. Select reachable sites, reject protected mine and settlement cells, avoid flat-floor borrowing and prepare the nine inner soil cells before fencing. Use real dirt, drops and supported floor checks. Prepare accessible open roof cells in the first eight steps of the existing mine using cobblestone; distinguish missing roof, light and traversal in night diagnostics. Craft bounded sticks, planks, missing tools and pasture fences at the secure indoor workbench at night. Exterior furnace remains a daylight workplace. No guaranteed plot, complete mine entrance building, guaranteed night mine or automated new crop plot. Compile and live verification required.

@@ -53,6 +53,9 @@ final class MineBrain {
     private int cachedLightFrontier=-1;
     private long nextRetry,nextEdit,nextSurvey,starterUntil,nextRetiredScan;
     private int restoredShafts,maxVerifiedFrontier;
+    private final Map<Shaft,Integer> inspectedThrough=new java.util.HashMap<>();
+    private int inspectedSteps,reviewOreCuts,reviewVisits,entryFailures;
+    private String inspectionState="waiting for verified shaft";
     private boolean deferAfterExit;
     private int starterTrips;
     private boolean starterTrip;
@@ -321,7 +324,7 @@ final class MineBrain {
         if(n>0){
             Location p=shaft.cell(body.getWorld(),n-1);
             state="leaving mine";
-            if(nav.canStand(p)&&nav.treeStep(body,p)){nav.setWorkState(state);return true;}
+            if(nav.canStand(p)&&nav.mineStep(body,p)){nav.setWorkState(state);return true;}
             return fail("mine exit obstructed; ordinary navigation needed");
         }
         if(body.getLocation().distanceSquared(home)>9){
@@ -331,7 +334,7 @@ final class MineBrain {
         if(replaceAfterExit&&shaft!=null){
             if(deferAfterExit){blockedShafts.put(shaft,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY);shaftSwitches++;}
             if(!retired.contains(shaft))retired.add(shaft);
-            if(retired.size()>24){Shaft removed=retired.removeFirst();blockedShafts.remove(removed);sealed.remove(removed);}
+            if(retired.size()>24){Shaft removed=retired.removeFirst();blockedShafts.remove(removed);sealed.remove(removed);inspectedThrough.remove(removed);}
             shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
             nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
         }
@@ -423,7 +426,7 @@ final class MineBrain {
             if(!paid)continue;
             blocks.sort(java.util.Comparator.comparingInt(Block::getY));
             for(Block b:blocks){b.setType(Material.DIRT,false);nav.gardenEdited(b);}
-            sealed.add(old);blockedShafts.remove(old);sealedEntrances++;filledEntranceBlocks+=blocks.size();dirty=true;save();
+            sealed.add(old);blockedShafts.remove(old);inspectedThrough.remove(old);sealedEntrances++;filledEntranceBlocks+=blocks.size();dirty=true;save();
             closureTarget=null;for(int i=0;i<blocks.size();i++)nav.countMineEdit();nav.penTerrainChanged();body.swingMainHand();closureState="backfilled isolated shallow shaft with dirt";nav.setWorkState(closureState);return true;
         }
         closureTarget=null;closureState="no verified isolated shallow entrance to close";return false;
@@ -451,6 +454,27 @@ final class MineBrain {
             if(cachedLightAt<0)cachedLightAt=n;
         }
         return cachedLightAt;
+    }
+    // Inspect from the verified staircase, including visible ores through
+    // side openings. Never walk into an unmapped cave or cut a route floor.
+    private Block reviewVisibleOre(Mannequin body,WanderController nav,Backpack bag,int n){
+        Location p=shaft.cell(body.getWorld(),n),eye=body.getEyeLocation();World w=body.getWorld();
+        Block best=null;double score=Double.POSITIVE_INFINITY;
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=2;h++){
+            if(dx==0&&dz==0)continue;
+            Block b=p.clone().add(dx,h,dz).getBlock();
+            if(!loaded(w,b.getX(),b.getY(),b.getZ())||!ore(b.getType())||pick(bag,b.getType())==null)continue;
+            // Do not change any active or remembered stair's roof or support.
+            if(protectRoute(b.getLocation())||!safeCut(b,nav,bag))continue;
+            double distance=eye.distanceSquared(b.getLocation().add(.5,.5,.5));
+            if(distance>9||distance>=score||!visible(eye,b))continue;
+            BoundingBox area=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+2,b.getZ()+1);
+            if(body.getBoundingBox().overlaps(area))continue;
+            boolean occupied=false;
+            for(var entity:body.getNearbyEntities(4,4,4))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(area)){occupied=true;break;}
+            if(!occupied){best=b;score=distance;}
+        }
+        return best;
     }
     private Block accessibleWallOre(Mannequin body,WanderController nav,Backpack bag,int n){
         if(n<3)return null;
@@ -542,8 +566,16 @@ final class MineBrain {
             while(last<shaft.limit(w)&&readyStep(shaft,last+1,w,nav))last++;
             frontier=last;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,last);nextSurvey=now+800;
         }
-        if(frontier>=shaft.limit(w)){replaceAfterExit=true;returning=true;return retreat(body,nav,home);}
         int currentStep=inside(body.getLocation(),home);
+        Location here=body.getLocation();
+        // Surface navigation always ends at the exact entrance, never the deep face.
+        if(currentStep==0&&here.distanceSquared(entry)>.0001){
+            boolean same=here.getBlock().equals(entry.getBlock());
+            boolean moved=same?nav.treeStep(body,entry):nav.approachSupply(body,entry);
+            if(!moved&&!same&&here.distanceSquared(entry)>18*18)moved=nav.approach(body,entry);
+            if(moved){state="aligning with verified mine entrance";nav.setWorkState(state);return true;}
+            entryFailures++;return fail("exact mine entrance route unavailable");
+        }
         int lightAt=lightNeeded(w,now);
         if(lightAt>=0&&!lighting(bag)){
             if(frontier>=2){
@@ -552,21 +584,39 @@ final class MineBrain {
             }
             lightAt=-1; // shallow initial opening remains possible
         }
-        Block side=null;boolean prospect=false;
-        if(lightAt<0&&currentStep>0&&needs.food()>15){
+        Block side=null;boolean prospect=false,review=false;
+        int checked=inspectedThrough.getOrDefault(shaft,0);
+        int reviewAt=checked<frontier?checked+1:-1;
+        if(lightAt<0&&reviewAt>0){
+            inspectionState="checking existing shaft step "+reviewAt+"/"+frontier;
+            if(currentStep==reviewAt&&body.getLocation().distanceSquared(shaft.cell(w,currentStep))>.0001){
+                if(nav.treeStep(body,shaft.cell(w,currentStep))){nav.setWorkState("centering for mine inspection");return true;}
+                return fail("inspection cell alignment unavailable");
+            }
+            if(currentStep==reviewAt){
+                side=reviewVisibleOre(body,nav,bag,currentStep);review=side!=null;
+                if(side==null){
+                    inspectedThrough.put(shaft,reviewAt);inspectedSteps++;dirty=true;
+                    if(reviewAt==frontier||reviewAt%8==0)save();
+                    inspectionState=reviewAt==frontier?"verified stair review complete":"checked existing stair step "+reviewAt;
+                    nav.setWorkState(inspectionState);return true;
+                }
+            }
+        }else if(lightAt<0&&currentStep>0&&needs.food()>15){
             side=accessibleWallOre(body,nav,bag,currentStep);
             if(side==null){side=prospectBay(body,nav,bag,currentStep);prospect=side!=null;}
         }
-        int workAt=lightAt>=0?lightAt:side!=null?currentStep:frontier;
+        if(lightAt<0&&reviewAt<0&&side==null&&frontier>=shaft.limit(w)){replaceAfterExit=true;returning=true;return retreat(body,nav,home);}
+        int workAt=lightAt>=0?lightAt:reviewAt>0?reviewAt:side!=null?currentStep:frontier;
         if((currentStep>0||body.getLocation().distanceSquared(entry)<=.12)&&currentStep!=workAt){
             Location next=shaft.cell(w,currentStep+Integer.signum(workAt-currentStep));
-            if(nav.canStand(next)&&nav.treeStep(body,next)){state="walking along verified mine staircase";nav.setWorkState(state);return true;}
+            if(nav.canStand(next)&&nav.mineStep(body,next)){state=reviewAt>0&&lightAt<0?"walking to inspect existing staircase":"walking along verified mine staircase";nav.setWorkState(state);return true;}
             return blocked(body,nav,home,"shaft step obstructed",false);
         }
         Location stand=shaft.cell(w,workAt);
         if(body.getLocation().distanceSquared(stand)>.12){
-            if(nav.approach(body,stand)){state="walking to mine work position";nav.setWorkState(state);return true;}
-            return fail("mine route unavailable");
+            if(body.getLocation().getBlock().equals(stand.getBlock())&&nav.treeStep(body,stand)){state="centering on mine work cell";nav.setWorkState(state);return true;}
+            return fail("verified mine work cell not reached");
         }
         if(lightAt>=0){
             if(now<nextEdit){nav.setWorkState("waiting for light update");return true;}
@@ -607,7 +657,7 @@ final class MineBrain {
         if(!ok){returning=true;return retreat(body,nav,home);}
         block.setType(Material.AIR,true);body.swingMainHand();mined++;tripCuts++;faceFailures=0;
         if(side!=null){
-            if(ore(type))wallOres++;
+            if(ore(type)){wallOres++;if(review)reviewOreCuts++;}
             if(prospect){
                 prospectCuts++;int sign=(currentStep/8)%2==0?1:-1;
                 Location p=shaft.cell(w,currentStep).add(-shaft.dz()*sign,0,shaft.dx()*sign);
@@ -652,7 +702,7 @@ final class MineBrain {
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Entry alignment failures: "+entryFailures+" | Mine inspection: "+inspectionState+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
@@ -677,6 +727,11 @@ final class MineBrain {
                 if(retired.contains(old)&&until>System.currentTimeMillis())blockedShafts.put(old,Math.min(until,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY));
             }
             if(format==2)for(String rowSealed:y.getStringList("sealed")){Shaft old=parse(rowSealed,2);if(retired.contains(old))sealed.add(old);}
+            if(format==2)for(String rowReview:y.getStringList("inspectedThrough")){
+                int sep=rowReview.lastIndexOf('|');if(sep<0)continue;
+                Shaft old=parse(rowReview.substring(0,sep),2);int count=Integer.parseInt(rowReview.substring(sep+1));
+                if(count>=0&&count<=4096&&(old.equals(shaft)||retired.contains(old))&&!sealed.contains(old))inspectedThrough.put(old,count);
+            }
             if(format==1)dirty=true; // Legacy stopped flag is deliberately ignored.
         }catch(Exception e){shaft=null;readable=false;logger.warning("Cannot load mine memory; original preserved: "+e);}
     }
@@ -688,6 +743,7 @@ final class MineBrain {
             if(shaft!=null)y.set("shaft",shaft.encode());
             y.set("retired",retired.stream().map(Shaft::encode).toList());
             y.set("sealed",sealed.stream().filter(retired::contains).map(Shaft::encode).toList());
+            y.set("inspectedThrough",inspectedThrough.entrySet().stream().filter(e->e.getKey().equals(shaft)||retired.contains(e.getKey())).map(e->e.getKey().encode()+"|"+e.getValue()).toList());
             y.set("blockedShafts",blockedShafts.entrySet().stream().filter(e->retired.contains(e.getKey())&&e.getValue()>System.currentTimeMillis()).map(e->e.getKey().encode()+"|"+e.getValue()).toList());
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"mine-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;

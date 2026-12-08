@@ -2647,6 +2647,16 @@ final class WanderController {
     boolean approachTree(Mannequin body,Location target){
         treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}
     }
+    boolean mineStep(Mannequin body,Location target){
+        Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
+        if(moveCooldown>0)return true;
+        Cell from=Cell.of(here),to=Cell.of(target);World world=here.getWorld();
+        if(!centered(here,from))return center(body,from);
+        if(from.equals(to))return true;
+        if(Math.abs(to.x()-from.x())+Math.abs(to.z()-from.z())!=1||Math.abs(to.y()-from.y())>1
+                ||!canStand(here)||!canStand(target)||!legal(world,from,to)||!legal(world,to,from))return false;
+        clearRoute();return move(body,from,to,"walking verified mine stair");
+    }
     boolean treeStep(Mannequin body,Location target){
         Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
         if(moveCooldown>0)return true;
