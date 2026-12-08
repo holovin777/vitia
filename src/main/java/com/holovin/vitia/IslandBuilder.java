@@ -52,7 +52,7 @@ final class IslandBuilder {
         if(!b.getType().isOccluding()||b.getType()==Material.MAGMA_BLOCK||b.isLiquid())return false;
         // A natural sand floor is valid if the gravity block has real support.
         if(!b.getType().hasGravity())return true;
-        for(int n=1;n<=4&&b.getY()-n>=b.getWorld().getMinHeight();n++){
+        for(int n=1;n<12&&b.getY()-n>=b.getWorld().getMinHeight();n++){
             Block under=b.getRelative(0,-n,0);
             if(!under.getType().isOccluding()||under.getType()==Material.MAGMA_BLOCK)return false;
             if(!under.getType().hasGravity())return true;
@@ -78,7 +78,10 @@ final class IslandBuilder {
     // Recognize a small actual enclosure around the original work cell.
     // Roof and floor must be full blocks. Furniture is allowed inside; a
     // separate walking flood verifies access to the one managed door.
-    private Room inspectRoom(){
+    private Room inspectRoom(){return inspectRoom(false);}
+    // A read-only simulation of removing exactly the two planned passage blocks.
+    // Never use the simulated room as proof of actual shelter safety.
+    private Room inspectRoom(boolean plannedPassage){
         if(site==null)return rejectRoom("no home");
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
         if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-4,z-4,x+5,z+7))return rejectRoom("room area not loaded");
@@ -95,7 +98,7 @@ final class IslandBuilder {
             Block low=w.getBlockAt(p.x,y,p.z),high=w.getBlockAt(p.x,y+1,p.z);
             if(!roomFloor(w.getBlockAt(p.x,y-1,p.z)))return rejectRoom("floor gap at "+p.x+","+(y-1)+","+p.z);
             if(!roomSolid(w.getBlockAt(p.x,y+2,p.z)))return rejectRoom("roof gap at "+p.x+","+(y+2)+","+p.z);
-            if(roomAir(low)&&roomAir(high))walkable.add(p);
+            if(plannedPassage&&p.x==x&&p.z==z+2||roomAir(low)&&roomAir(high))walkable.add(p);
             else if(!(roomFurniture(low)&&roomAir(high)))return rejectRoom("interior obstruction at "+p.x+","+y+","+p.z);
             for(int[] d:ROOM_SIDES){
                 RoomCell q=new RoomCell(p.x+d[0],p.z+d[1]);
@@ -106,7 +109,7 @@ final class IslandBuilder {
                     if(!roomFloor(w.getBlockAt(q.x,y-1,q.z))||!roomSolid(w.getBlockAt(q.x,y+2,q.z)))return rejectRoom("door foundation or lintel missing");
                     entrance=doorPos;entrances.put(p,doorPos);continue;
                 }
-                if(roomSolid(a)&&roomSolid(b))continue;
+                if(!(plannedPassage&&q.x==x&&q.z==z+2)&&roomSolid(a)&&roomSolid(b))continue;
                 if(seen.add(q))queue.addLast(q);
             }
         }
@@ -127,7 +130,9 @@ final class IslandBuilder {
     private int floors, windows;
     private boolean lit, workbench, chest, door;
     private long nextExpansion,nextExpansionEdit;
-    private int annexBlocks;
+    private int annexBlocks,passagesCompleted;
+    private long nextPassageRetry;
+    private String passageState="not started";
     private static final int ANNEX_TOTAL=28;
     private String expansionState="waiting for space demand";
     private int charcoalWork;
@@ -165,7 +170,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Passage: "+passageState+" | Passages completed: "+passagesCompleted+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -403,6 +408,7 @@ final class IslandBuilder {
         boolean wasComplete=complete;
         boolean compatible=inspect(missing);
         room=inspectRoom();
+        if(room!=null&&annexBlocks==ANNEX_TOTAL&&passageLoaded()&&site.clone().add(0,0,2).getBlock().getType().isAir()&&site.clone().add(0,1,2).getBlock().getType().isAir())passageState="complete";
         adaptedRoom=room!=null&&(!compatible||!missing.isEmpty());
         complete=compatible&&missing.isEmpty()||room!=null;
         if(adaptedRoom)renovation="functional shelter accepted";
@@ -449,6 +455,8 @@ final class IslandBuilder {
                 &&!((Door)doorway().getBlock().getRelative(0,1,0).getBlockData()).isOpen();
     }
     boolean preserveRoomOpening(Block block){
+        if(site!=null&&site.getWorld().equals(block.getWorld())&&block.getX()==site.getBlockX()&&block.getZ()==site.getBlockZ()+2
+                &&block.getY()>=site.getBlockY()&&block.getY()<=site.getBlockY()+1&&block.getType().isAir()&&halfOpenPassage()&&verifiedPassage())return true;
         if(!adaptedRoom||room==null||site==null||!site.getWorld().equals(block.getWorld())
                 ||block.getY()<site.getBlockY()||block.getY()>site.getBlockY()+1)return false;
         if(room.cells.contains(new RoomCell(block.getX(),block.getZ())))return true;
@@ -465,6 +473,49 @@ final class IslandBuilder {
         for(int a=-1;a<=2;a++)for(int b=3;b<=5;b++)for(int h=0;h<=2;h++)
             if((h==2||annexWall(a,b))&&shellMaterial(w.getBlockAt(x+a,y+h,z+b).getType()))n++;
         return n;
+    }
+    // Recover a half-open planned doorway from actual blocks, including
+    // after a restart. No journal or old in-memory completion flag required.
+    private boolean halfOpenPassage(){
+        if(!passageLoaded()||countAnnex()!=ANNEX_TOTAL)return false;
+        Block a=site.clone().add(0,0,2).getBlock(),b=a.getRelative(0,1,0);
+        return a.getType().isAir()&&shellMaterial(b.getType())||b.getType().isAir()&&shellMaterial(a.getType());
+    }
+    private boolean passageLoaded(){
+        return site!=null&&loaded(site.getWorld(),site.getBlockX()-1,site.getBlockZ()+2,site.getBlockX()+2,site.getBlockZ()+5);
+    }
+    private boolean verifiedPassage(){
+        if(!passageLoaded()||countAnnex()!=ANNEX_TOTAL)return false;
+        Block a=site.clone().add(0,0,2).getBlock(),b=a.getRelative(0,1,0);
+        if(!(a.getType().isAir()||shellMaterial(a.getType()))||!(b.getType().isAir()||shellMaterial(b.getType())))return false;
+        String actualIssue=roomIssue;
+        Room proposed=inspectRoom(true);
+        String simulatedIssue=roomIssue;roomIssue=actualIssue;
+        if(proposed==null||!proposed.door.equals(site.clone().add(0,0,-1))){
+            passageState="unsafe planned passage: "+simulatedIssue;return false;
+        }
+        // Confirm both rooms and connecting cell belong to the enclosed room.
+        for(int dx=0;dx<=1;dx++)for(int dz=3;dz<=4;dz++)
+            if(!proposed.cells.contains(new RoomCell(site.getBlockX()+dx,site.getBlockZ()+dz)))return false;
+        return proposed.cells.contains(new RoomCell(site.getBlockX(),site.getBlockZ()+2));
+    }
+    boolean pendingPassageRecovery(){return halfOpenPassage()&&verifiedPassage();}
+    boolean finishPassage(Mannequin body,WanderController nav,Backpack bag){
+        if(site==null||!body.getWorld().equals(site.getWorld())||!verifiedPassage())return false;
+        Block lower=site.clone().add(0,0,2).getBlock(),upper=lower.getRelative(0,1,0);
+        if(lower.getType().isAir()&&upper.getType().isAir()){passageState="complete";return false;}
+        long now=System.currentTimeMillis();
+        if(now<nextPassageRetry||now<nextExpansionEdit)return false;
+        Block target=upper.getType().isAir()?lower:upper;
+        if(!annexPlace(body,nav,bag,target,true,false)){
+            passageState="waiting for reachable passage stand, tool or free slot";nextPassageRetry=now+1200;return false;
+        }
+        if(lower.getType().isAir()&&upper.getType().isAir()){
+            nav.gardenEdited(lower);nav.gardenEdited(upper);
+            passagesCompleted++;passageState="complete";expansionState="annex complete";
+            secureShelter();
+        }else passageState="finishing planned internal passage";
+        return true;
     }
     boolean wantsExpansion(Backpack bag){return System.currentTimeMillis()>=Math.max(nextExpansion,nextExpansionEdit)&&expansionPending(bag);}
     boolean expansionPending(Backpack bag){
@@ -498,7 +549,8 @@ final class IslandBuilder {
         World w=site.getWorld();Location here=body.getLocation();
         List<Location> stands=new ArrayList<>();
         if(opening){
-            stands.add(site.clone().add(0,0,1));stands.add(site.clone().add(0,0,3));
+            stands.add(site.clone().add(0,0,1));stands.add(site.clone().add(0,0,3));stands.add(site.clone());
+            // A half-open doorway may be reached from the old room only.
         }else{
             int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
             for(int a=-2;a<=3;a++)for(int b=3;b<=6;b++)for(int dy=-2;dy<=1;dy++){
@@ -527,7 +579,7 @@ final class IslandBuilder {
                 if(!plank(block.getType())&&tool==null)return false;
                 var drops=new ArrayList<>(tool==null?block.getDrops():block.getDrops(bag.tool(tool)));
                 if(drops.isEmpty()||!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops)))return false;
-                block.setType(Material.AIR,true);expansionState="opening internal passage";
+                block.setType(Material.AIR,true);nav.gardenEdited(block);expansionState="opening internal passage";
             }else{
                 if(!block.getType().isAir())return false;
                 Material m=null;for(Material p:PLANKS)if(bag.count(p)>0){m=p;break;}
@@ -587,13 +639,11 @@ final class IslandBuilder {
             expansionState="no reachable annex work cell";nextExpansion=now+3000;return false;
         }
         annexBlocks=countAnnex();
-        for(int h=1;h>=0;h--){
-            Block b=w.getBlockAt(x,y+h,z+2);
-            if(b.getType().isAir())continue;
-            if(annexPlace(body,nav,bag,b,true,false))return true;
-            expansionState="internal passage blocked or inventory full";nextExpansion=now+3000;return false;
+        if(finishPassage(body,nav,bag))return true;
+        if(w.getBlockAt(x,y,z+2).getType().isAir()&&w.getBlockAt(x,y+1,z+2).getType().isAir()){
+            expansionState="annex complete";passageState="complete";return false;
         }
-        expansionState="annex complete";return false;
+        expansionState="internal passage awaiting verified completion";nextExpansion=now+1200;return false;
     }
 
     private boolean adaptedFurnishingSlot(int a,int b){

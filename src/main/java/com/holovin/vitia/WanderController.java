@@ -3120,6 +3120,27 @@ final class WanderController {
         }
         double distance=here.distanceSquared(site);
         long now=System.currentTimeMillis();boolean daylight=here.getWorld().getTime()<12000||here.getWorld().getTime()>=23000;
+        // A verified, half-built interior passage is a construction task,
+        // not missing timber. Resume it even when complete=false.
+        if(island.pendingPassageRecovery()){
+            repairSupplyTrip=false;
+            if(distance>12*12){
+                if(followHomeward(body)||approachDamagedHome(body,site)){
+                    emergencyState="returning to finish annex passage";planner.observe(LifePlanner.Goal.EXPAND,true,0);return true;
+                }
+            }else if(island.finishPassage(body,this,bag)){
+                emergencyState="finishing verified annex passage";planner.observe(LifePlanner.Goal.EXPAND,true,bag.revision()-before);return true;
+            }
+            // If inventory pressure is the blocker, permit a real storage
+            // transfer when the original chest can still be reached.
+            if(distance<=12*12&&bag.usedSlots()>=24&&storage.tick(body,this,bag,island,needs,farming.needsSeeds(bag))){
+                emergencyState="making room for passage drops";planner.observe(LifePlanner.Goal.STORAGE,true,bag.revision()-before);return true;
+            }
+            if(distance<=12*12&&daylight&&needs.food()>8&&bag.foodReserve()<20&&farming.tick(body,this,bag,needs,site)){
+                emergencyState="local food while passage access blocked";planner.observe(LifePlanner.Goal.FARM,true,bag.revision()-before);return true;
+            }
+            emergencyState="verified annex passage pending; retrying access";state=emergencyState;return true;
+        }
         if(repairSupplyTrip){
             if(!daylight||now>=supplyUntil||needs.food()<10||needs.health()<10||distance>40*40||bag.usedSlots()>=26||IslandBuilder.plankCount(bag)>=8||woodwork.count()==0||!woodwork.localTo(site,40)){
                 repairSupplyTrip=false;supplyRetry=now+10000;homeward.clear();nextHomeward=0;clearRoute();woodwork.interrupt();
