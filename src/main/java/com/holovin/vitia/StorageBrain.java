@@ -314,6 +314,16 @@ final class StorageBrain {
         }
         return fail("no suitable chest slot");
     }
+    boolean hasNightHomeWork(Location home,Backpack bag,SurvivalNeeds needs){
+        Chest c=chest(home);
+        return owned(c)&&choose(bag,c.getBlockInventory(),needs.food(),false)!=null;
+    }
+    boolean nightHomeWork(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,SurvivalNeeds needs){
+        Location home=island.site();
+        if(home==null||body.getLocation().distanceSquared(home)>.12||!hasNightHomeWork(home,bag,needs))return false;
+        if(priority(home,bag,needs.food(),false)==0||selected==null||!selected.equals(position(home)))return false;
+        return tick(body,nav,bag,island,needs,false);
+    }
     boolean takeHomeMeal(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
         if(home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>.12
                 ||needs.food()>16||bag.foodReserve()>=REFILL_BELOW||System.currentTimeMillis()<nextTransfer)return false;

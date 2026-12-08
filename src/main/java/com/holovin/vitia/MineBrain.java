@@ -139,7 +139,8 @@ final class MineBrain {
                 &&here.getBlockY()==shaft.y()-shaft.slope()*n?n:0;
     }
     boolean inMine(Location home,Location here){return home!=null&&inside(here,home)>0;}
-    Location entrance(Location home){return shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
+    Location entrance(Location home){return home!=null&&shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
+    boolean surveyingEntrance(){return shaft==null&&siteCursor>0;}
     boolean protectRoute(Location p){
         if(shaft==null||!shaft.world().equals(p.getWorld().getUID()))return false;
         int dx=p.getBlockX()-shaft.x(),dz=p.getBlockZ()-shaft.z();int n=dx*shaft.dx()+dz*shaft.dz();
@@ -148,20 +149,22 @@ final class MineBrain {
     }
     // Only an already opened, illuminated and covered mine is a night workplace.
     // Do not start a new surface excavation after sunset.
+    private String nightBlocker="not checked";
     boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
-        if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())
-                ||!lighting(bag)||needs.food()<16||needs.health()<16||bag.foodReserve()<20||bag.usedSlots()>=24
-                ||priority(home,here,bag,needs)==0||returning)return false;
+        if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())){nightBlocker="no verified mine entrance";return false;}
+        if(!lighting(bag)||needs.food()<16||needs.health()<16||bag.foodReserve()<20||bag.usedSlots()>=24){nightBlocker="need food, health, light or backpack space";return false;}
+        int workPriority=priority(home,here,bag,needs);
+        if(workPriority==0||workPriority>=240||returning){nightBlocker="mine not eligible: "+eligibility;return false;}
         World w=home.getWorld();
-        if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0)))return false;
+        if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0))){nightBlocker="entrance blocked";return false;}
         int checked=Math.max(3,frontier);
-        if(checked>shaft.limit(w))return false;
+        if(checked>shaft.limit(w)){nightBlocker="shaft too short";return false;}
         for(int n=1;n<=checked;n++){
             Location p=shaft.cell(w,n);
             if(!readyStep(shaft,n,w,nav)||p.getBlock().getLightFromBlocks()<MIN_LIGHT
-                    ||!solid(p.clone().add(0,shaft.slope()==0?2:3,0).getBlock()))return false;
+                    ||!solid(p.clone().add(0,shaft.slope()==0?2:3,0).getBlock())){nightBlocker="shaft step "+n+" not open, covered and lit";return false;}
         }
-        return true;
+        nightBlocker="ready; commute checked separately";return true;
     }
     boolean leaveAtNight(Mannequin body,WanderController nav,Location home){
         if(!inMine(home,body.getLocation()))return false;
@@ -395,7 +398,7 @@ final class MineBrain {
             if(side==null){side=prospectBay(body,nav,bag,currentStep);prospect=side!=null;}
         }
         int workAt=lightAt>=0?lightAt:side!=null?currentStep:frontier;
-        if(currentStep>0&&currentStep!=workAt){
+        if((currentStep>0||body.getLocation().distanceSquared(entry)<=.12)&&currentStep!=workAt){
             Location next=shaft.cell(w,currentStep+Integer.signum(workAt-currentStep));
             if(nav.canStand(next)&&nav.treeStep(body,next)){state="walking along verified mine staircase";nav.setWorkState(state);return true;}
             return blocked(body,nav,home,"shaft step obstructed",false);
@@ -486,7 +489,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");
