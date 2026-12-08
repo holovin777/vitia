@@ -149,7 +149,7 @@ final class PenBrain {
             for(int h=2;h>=0;h--){
                 Block block=feet.getRelative(0,h,0);
                 if(block.getType().isAir()||h==0&&furnished)continue;
-                if(!cuttable(block.getType()))return null;
+                if(block.getType()==Material.FARMLAND||!cuttable(block.getType()))return null;
                 Block above=block.getRelative(0,1,0);
                 if(h==2&&!above.getType().isAir()&&!plant(above.getType()))return null;
                 cuts.add(new Earth(block,false,false));
@@ -161,7 +161,7 @@ final class PenBrain {
             int depth=1;
             while(depth<=DEPTH&&vacant(feet.getRelative(0,-depth,0)))depth++;
             if(depth>DEPTH+1||!stable(feet.getRelative(0,-depth,0)))return null;
-            for(int h=depth-1;h>=1;h--)fills.add(new Earth(feet.getRelative(0,-h,0),true,false));
+            for(int h=depth-1;h>=1;h--){Block target=feet.getRelative(0,-h,0);if(!nav.pastureEditAllowed(target.getLocation()))return null;fills.add(new Earth(target,true,false));}
         }
         cuts.addAll(fills);return cuts;
     }
@@ -213,7 +213,7 @@ final class PenBrain {
         return hit==null||!fill&&b.equals(hit.getHitBlock());
     }
     private static boolean safeCut(Block b){
-        if(!loadedBlock(b)||!cuttable(b.getType()))return false;
+        if(!loadedBlock(b)||b.getType()==Material.FARMLAND||!cuttable(b.getType()))return false;
         Block above=b.getRelative(0,1,0);
         if(!above.getType().isAir()&&!plant(above.getType()))return false;
         for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
@@ -305,7 +305,7 @@ final class PenBrain {
                 if(nav.approachSupply(body,candidate.stand())){activeEarth=candidate;state="walking to terrain work";nav.setWorkState(state);return true;}
                 continue;
             }
-            if(!visible(body.getEyeLocation(),b,j.fill())||!annexEarthMode&&!nav.pastureEditAllowed(b.getLocation()))continue;
+            if(!visible(body.getEyeLocation(),b,j.fill())||j.borrow()&&!nav.gardenEditAllowed(b.getLocation())||!annexEarthMode&&!nav.pastureEditAllowed(b.getLocation()))continue;
             if(j.fill()?fill==null||!vacant(b)||!supportedFloor(b.getRelative(0,-1,0)):!safeCut(b))continue;
             BoundingBox box=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+2,b.getZ()+1);
             if(body.getBoundingBox().overlaps(box))continue;

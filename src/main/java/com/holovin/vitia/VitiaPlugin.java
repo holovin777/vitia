@@ -98,7 +98,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(island!=null)out.append(island.describe()).append('\n').append(island.repairSupplyDescription()).append('\n');
         if(wander!=null)out.append(wander.storageDescription()).append('\n');
         out.append(gear.describe()).append('\n');
-        out.append(farming.describe()).append('\n').append(foraging.describe()).append('\n').append(woodwork.describe()).append('\n').append(mine.describe()).append('\n').append(repair.report(home,backpack));
+        out.append(farming.describe()).append('\n').append(foraging.describe()).append('\n').append(woodwork.describe()).append('\n').append(mine.describe()).append('\n');
+        out.append(pen.describe(island==null?null:island.site())).append('\n').append(herd.describe()).append('\n').append(wander.landscapeDescription()).append('\n').append(wander.furnaceDescription()).append('\n').append(crafting.equipmentDescription(backpack)).append('\n').append(repair.report(home,backpack));
         appendReportMap(out,home);
         out.append("\nRECENT SAMPLES (normally 30s apart, max 20)\n");
         for(String line:reportHistory)out.append(line).append('\n');
