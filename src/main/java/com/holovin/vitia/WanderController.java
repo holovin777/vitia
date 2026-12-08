@@ -1236,6 +1236,9 @@ final class WanderController {
         // A deep miner prepares a dedicated loadout before any entry commitment.
         if(localWork&&mine!=null&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
             long before=backpack.revision();
+            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
+                dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
             if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
                 decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }

@@ -77,7 +77,7 @@ final class MineBrain {
     private static final int EXTENDED_RANGE=24;
     private final java.util.Set<Portal> extendedPassages=new java.util.HashSet<>();
     private boolean expeditionPacked;
-    private long nextPack,packUntil;
+    private long nextPack,packUntil,nextLateCount;
     private int packedTrips,packActions,lateDeparturesPrevented,extendedTrips;
     private String packState="waiting",returnReason="none";
     static int pickLife(Backpack bag){
@@ -107,7 +107,7 @@ final class MineBrain {
     boolean prepareExpedition(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){
         long now=System.currentTimeMillis();
         if(home==null||!deep()||!deepWork()||returning||inMine(home,body.getLocation())||entryCommitUntil>now||expeditionPacked||now<nextPack)return false;
-        if(!enoughDay(home.getWorld())){packState="waiting for morning departure window";return false;}
+        if(!enoughDay(home.getWorld())){packState="waiting for morning departure window";if(now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}return false;}
         if(needs.health()<16||needs.food()<12)return false;
         if(packUntil==0)packUntil=now+120000;
         if(now>=packUntil){packUntil=0;nextPack=now+30000;packState="packing timeout; other settlement work";return false;}
@@ -128,6 +128,11 @@ final class MineBrain {
             packState="need torch materials";nextPack=now+5000;return false;
         }
         packState="waiting for health, food or support blocks";nextPack=now+5000;return false;
+    }
+    boolean readyDeparture(Location home,Location here,Backpack bag,SurvivalNeeds needs){
+        if(!expeditionPacked||home==null||!deep()||returning||inMine(home,here)||entryCommitUntil>System.currentTimeMillis())return false;
+        if(!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";return false;}
+        return enoughDay(home.getWorld())&&deepWork()&&System.currentTimeMillis()>=nextRetry;
     }
     private Portal nextExtension(){
         if(shaft==null)return null;
@@ -404,9 +409,10 @@ final class MineBrain {
             if(!returning)returnReason=!able?needs.health()<14?"health":bag.usedSlots()>=26?"backpack full":pick(bag,Material.STONE)==null?"pickaxe depleted":!stocked&&!starter?"nutrition reserve":"resource goal complete":!lighting(bag)&&here.getBlock().getLightFromBlocks()<MIN_LIGHT?"no safe light":"shift block quota";
             eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
+        if(n>0&&deep()&&!deepWork()&&!returning){returnReason="all deep survey objectives completed";eligibility="returning safely";return 240;}
         if(n==0&&deep()&&!deepWork()&&!returning){eligibility="deep survey complete; no new work planned";return 0;}
         if(n==0&&deep()&&!returning&&!expeditionPacked){eligibility="deep expedition must be packed first";return 0;}
-        if(n==0&&deep()&&!returning&&!enoughDay(here.getWorld())){eligibility="too late for deep departure";return 0;}
+        if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!enoughDay(here.getWorld())){eligibility="too late for deep departure";return 0;}
         if(now<floorRetryUntil&&n==0&&!pendingSideSurvey()&&nextExtension()==null&&cavePortal==null){eligibility="unsupported mine face deferred";return 0;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=(n>0?10:15)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
@@ -955,7 +961,10 @@ final class MineBrain {
         if(body.getLocation().distanceSquared(here)>.0001)return nav.treeStep(body,here);
         if(index<cavePath.size()-1){
             Location next=cavePath.get(index+1).at(w);
-            if(caveStand(next,nav)&&next.getBlock().getLightFromBlocks()>=MIN_LIGHT&&nav.mineStep(body,next)){caveMessage(nav,"following saved side passage");return true;}
+            if(caveStand(next,nav)&&nav.mineEdge(here,next)){
+                if(next.getBlock().getLightFromBlocks()<MIN_LIGHT){if(System.currentTimeMillis()<nextEdit)return true;if(caveLight(body,nav,bag,next))return true;}
+                else if(nav.mineStep(body,next)){caveMessage(nav,"following saved side passage");return true;}
+            }
             caveReturning=true;return true;
         }
         if(index>0){

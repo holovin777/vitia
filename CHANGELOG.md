@@ -4,7 +4,7 @@ Historical release notes describe the behavior at the time of each version; late
 
 ## v1.2.76 — Prepared Expedition
 
-Require a dedicated deep-mining loadout: 35 carried nutrition, 12 torches, eight free slots, 72 combined useful pickaxe durability and 16 support blocks, with health/satiety checks. Use owned storage, real inventory transactions, spare tools and existing charcoal production. Restrict new deep departures to the early daylight window; keep emergency and dusk returns. Record the return reason separately from navigation messages. Revisit saved passages once for a bounded extension to 24 cells, and avoid repeat descents when all deep objectives are complete. Compile and live verification required.
+Require a dedicated deep-mining loadout: 35 carried nutrition, 12 torches, eight free slots, 72 combined useful pickaxe durability and 16 support blocks, with health/satiety checks. Use owned storage, real inventory transactions, spare tools and existing charcoal production. Restrict new deep departures to the early daylight window; dispatch a ready loadout directly, recheck changed equipment, and keep emergency and dusk returns. Record the return reason separately from navigation messages. Revisit saved passages once for a bounded extension to 24 cells, and avoid repeat descents when all deep objectives are complete. Compile and live verification required.
 
 ## v1.2.75 — Underground Explorer
 
