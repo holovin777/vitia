@@ -498,7 +498,8 @@ final class WanderController {
     void penTerrainChanged(){clearRoute();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();}
     int prepareAnnexTerrain(Mannequin body,Backpack bag,Location site){return pen==null?-1:pen.prepareAnnex(body,this,bag,site);}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
-    boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
+    boolean mineBudgetAvailable(){return mineBudgetAvailable(1);}
+    boolean mineBudgetAvailable(int edits){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return edits>0&&trailBudget+edits<=6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
     String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Harvest returns: "+harvestReturns+" | Morning: "+morningState;}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
