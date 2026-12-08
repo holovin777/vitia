@@ -4,7 +4,7 @@ Historical release notes describe the behavior at the time of each version; late
 
 ## v1.2.73 — Mine Surveyor
 
-Route surface miners to the precise recorded entrance before approaching underground work. Center and use reversible adjacent stair moves in both directions. Inspect existing verified shaft cells in order, harvest safely reachable visible ores from the staircase before expanding the face, and persist the inspection cursor per known shaft. Newly opened steps are inspected too. Report inspection progress, ore cuts and entrance alignment failures. Does not explore arbitrary connected cave networks, loot structures or guarantee all ores are visible/accessible. Compile and live verification required.
+Route surface miners to the precise recorded entrance before approaching underground work. Center and use reversible adjacent stair moves in both directions. Inspect existing verified shaft cells in order, harvest safely reachable visible ores from the staircase before expanding the face, and persist the inspection cursor per known shaft. Newly opened steps are inspected too. At the start of a daylight trip, a longer reachable remembered shaft with an unfinished review is preferred after its deferral expires. Report inspection progress, ore cuts and entrance alignment failures. Does not explore arbitrary connected cave networks, loot structures or guarantee all ores are visible/accessible. Compile and live verification required.
 
 ## v1.2.72 — Settlement Architect
 

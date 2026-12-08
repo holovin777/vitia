@@ -55,6 +55,7 @@ final class MineBrain {
     private int restoredShafts,maxVerifiedFrontier;
     private final Map<Shaft,Integer> inspectedThrough=new java.util.HashMap<>();
     private int inspectedSteps,reviewOreCuts,reviewVisits,entryFailures;
+    private long nextReviewSelection;
     private String inspectionState="waiting for verified shaft";
     private boolean deferAfterExit;
     private int starterTrips;
@@ -566,6 +567,7 @@ final class MineBrain {
             while(last<shaft.limit(w)&&readyStep(shaft,last+1,w,nav))last++;
             frontier=last;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,last);nextSurvey=now+800;
         }
+        if(preferUninspectedOld(home,body,nav))return true;
         int currentStep=inside(body.getLocation(),home);
         Location here=body.getLocation();
         // Surface navigation always ends at the exact entrance, never the deep face.
@@ -668,6 +670,31 @@ final class MineBrain {
         lastBlocker="none";nav.penTerrainChanged();interrupt();nextEdit=now+700;nextSurvey=0;
         state=(side==null?"mined ":prospect?"excavated prospecting bay ":"mined wall ore ")+type.name();nav.setWorkState(state);return true;
     }
+    // At the start of a daylight trip, recover a longer remembered mine
+    // with an unfinished review. Do not disturb an active underground shift.
+    private boolean preferUninspectedOld(Location home,Mannequin body,WanderController nav){
+        long now=System.currentTimeMillis();Location here=body.getLocation();World w=home.getWorld();
+        if(now<nextReviewSelection||shaft==null||returning||starterTrip||tripCuts!=0||inside(here,home)>0
+                ||here.distanceSquared(home)>24*24||w.getTime()>=10500&&w.getTime()<23000)return false;
+        nextReviewSelection=now+30000;
+        Shaft best=null;int length=Math.max(2,frontier);
+        for(Shaft old:retired){
+            if(sealed.contains(old)||!old.matches(home)||blockedShafts.getOrDefault(old,0L)>now
+                    ||!loaded(w,old.x(),old.y(),old.z())||!nav.canStand(old.cell(w,0)))continue;
+            int n=0;
+            while(n<old.limit(w)&&readyStep(old,n+1,w,nav))n++;
+            if(n<=length||inspectedThrough.getOrDefault(old,0)>=n
+                    ||nav.timberDistance(here,old.cell(w,0))==Integer.MAX_VALUE)continue;
+            best=old;length=n;
+        }
+        if(best==null)return false;
+        Shaft previous=shaft;
+        retired.remove(best);blockedShafts.remove(best);
+        if(!retired.contains(previous))retired.add(previous);
+        shaft=best;frontier=length;maxVerifiedFrontier=length;faceFailures=0;replaceAfterExit=false;deferAfterExit=false;
+        nextSurvey=0;nextLightCheck=0;interrupt();reviewVisits++;restoredShafts++;dirty=true;save();
+        state="selected longer remembered shaft for first review";inspectionState=state;nav.setWorkState(state);return true;
+    }
     private boolean geometryKnown;
     private long nextGeometryCheck;
     private boolean restoreRetired(Location home,WanderController nav){
@@ -702,7 +729,7 @@ final class MineBrain {
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Entry alignment failures: "+entryFailures+" | Mine inspection: "+inspectionState+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Mine inspection: "+inspectionState+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
