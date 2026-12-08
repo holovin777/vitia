@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.62 — Food Independence
+
+Prioritize renewable food and food reserves after the settlement is established. Require 20 carried nutrition for a new ordinary mine trip, estimate exit cost from depth and distance, and retreat early on low reserve; the small starter exception is restricted to shallow early stone acquisition. Keep 30 nutrition as carried pantry target. Probe fishing equipment before speculative exploration, return toward known food, conserve energy during bounded pauses after empty surveys, and grow toward 100 crops on eligible connected ground. Improve selective dirt-spike lowering and allow adjacent-height crop work positions. No free food, forced animal spawning or guaranteed crop space. Compile and live verification required.
+
 ## v1.2.61 — Garden Terraces
 
 Grade local crop terraces rather than forcing every aisle to the global crop height. New fills require two same-height walkable neighbors; cuts must improve local connectivity. Prefer exposed isolated soil tops only when lowering improves access, with no crop above or vulnerable high neighboring crop, dry stable footing, protected house/mine/scaffold areas and real shovel drops. Keep lower crops and plant on existing connected soil, not new isolated raised plots. Commit to one terrace edit with a bounded approach and defer failed stands; prioritize access when food reserves permit. Retire only the exact edited cell from the old damage queue. Report pillar tops, cuts, fills, candidates and target. Existing pillars supporting crops or useful terrain are intentionally preserved. Compile and live verification required.

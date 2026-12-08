@@ -17,7 +17,7 @@ import java.util.Map;
 /** One real, marked home chest. No virtual storage or free supplies. */
 final class StorageBrain {
     private static final NamespacedKey OWNER=new NamespacedKey("vitia","home_storage");
-    private static final int CARRY_FOOD=24, REFILL_FOOD=24, REFILL_BELOW=12;
+    private static final int CARRY_FOOD=30, REFILL_FOOD=30, REFILL_BELOW=20;
     static final int PANTRY_TARGET=60;
     private long nextPantryScan;
     private int cachedPantry;
@@ -31,7 +31,7 @@ final class StorageBrain {
             Chest c=chest(home);cachedRegistered=owned(c);
             cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
         }
-        return cachedRegistered&&cachedPantry<PANTRY_TARGET?40:SurvivalNeeds.FOOD_RESERVE;
+        return cachedRegistered&&cachedPantry<PANTRY_TARGET?45:30;
     }
     private static int readyNutrition(Inventory inv){
         int n=0;for(Material m:FOODS)n+=amount(inv,m)*SurvivalNeeds.nutrition(m);return n;
@@ -114,7 +114,7 @@ final class StorageBrain {
             }
         }
         if(food<14)return null;
-        if(inv!=null&&readyNutrition(inv)<PANTRY_TARGET&&reserve>=30)for(Material m:FOODS){
+        if(inv!=null&&readyNutrition(inv)<PANTRY_TARGET&&reserve>=40)for(Material m:FOODS){
             int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD)/SurvivalNeeds.nutrition(m));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);

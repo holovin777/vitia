@@ -16,7 +16,7 @@ import org.bukkit.util.Vector;
 /** Small garden near the self-selected shelter. Crops persist as ordinary world blocks. */
 final class FarmingBrain {
     private static final int RADIUS=12;
-    static final int GARDEN_TARGET=64, SEED_RESERVE=6;
+    static final int GARDEN_TARGET=100, SEED_RESERVE=6;
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
     private int loadedColumns, nearlyRipe;
@@ -501,7 +501,7 @@ final class FarmingBrain {
         }
         if(!besideCrop||!fill&&highCrop)return false;
         if(pillar)return !fill&&solidSides==0&&(flat>=1&&connected>=2&&connected>oldConnections
-                ||oldConnections==0&&lowerNeighbors>=2);
+                ||oldConnections==0&&lowerNeighbors>=1&&terraceSoil(base.getType()));
         if(connected<2)return false;
         // Only fill a genuine hollow between at least two same-level stands.
         // Cuts and fills must improve connectivity, not turn a path into a tower.
@@ -615,7 +615,7 @@ final class FarmingBrain {
                     if((planned==Material.CARROTS&&bag.count(Material.CARROT)==0||planned==Material.SWEET_BERRY_BUSH&&bag.count(Material.SWEET_BERRIES)==0)&&plantWheat)planned=Material.WHEAT;
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
                     boolean canPlant=planned==Material.SWEET_BERRY_BUSH||hasHoe||block.getRelative(0,-1,0).getType()==Material.FARMLAND;
-                    if(allowed&&canPlant&&valid(target,planned,false)&&plantTerrace(target,home,nav))best=consider(target,planned,false,here,nav,best);
+                    if(allowed&&canPlant&&plantTerrace(target,home,nav)&&(valid(target,planned,false)||(!urgent&&canPrepare(target,planned,bag))))best=consider(target,planned,false,here,nav,best);
                 }
             }
         }
@@ -631,8 +631,10 @@ final class FarmingBrain {
             int a=x+d[0],c=z+d[1];if(!w.isChunkLoaded(a>>4,c>>4))return false;
             Material soil=w.getBlockAt(a,y-1,c).getType();
             if(soil==Material.FARMLAND||terraceSoil(soil)||terraceBase(w.getBlockAt(a,y-1,c)))neighbors++;
-            Location q=new Location(w,a+.5,y,c+.5);
-            if(aisle(q,home)&&nav.canStand(q)&&nav.repairStandSafe(q,target.getBlock()))access=true;
+            for(int dy=-1;dy<=1;dy++){
+                Location q=new Location(w,a+.5,y+dy,c+.5);
+                if(aisle(q,home)&&nav.canStand(q)&&nav.repairStandSafe(q,target.getBlock())&&visible(q.clone().add(0,1.62,0),target))access=true;
+            }
         }
         return neighbors>=2&&access;
     }

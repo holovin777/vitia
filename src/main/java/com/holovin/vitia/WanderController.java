@@ -52,6 +52,9 @@ final class WanderController {
     private int emptyWorkBreaks;
     private int surveyFoodReserve;
     private long nextGardenRest,gardenRestUntil;
+    private long nextFoodReturn,nextFoodRest,foodRestUntil,nextRodProbe;
+    private int foodSurveyBaseline,foodSurveyReserve=-1,foodSurveyPauses,foodHomeReturns,rodProbes;
+    private String survivalPolicy="normal";
     private long idleSince,idleReturnUntil,nextIdleReturn;
     private int idleReturns;
     private boolean idleReturn,harvestReturn;
@@ -341,7 +344,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Foundation work actions: "+foundationWorkActions;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Foundation work actions: "+foundationWorkActions+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -928,6 +931,11 @@ final class WanderController {
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
         boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
                 &&(mine.inMine(shelterSite,current)||nightMineShift);
+        if(mine!=null&&mine.mustExit(shelterSite,current,backpack,needs)&&moveCooldown<=0){
+            if(mine.exitForFood(entity,this,shelterSite)){
+                survivalPolicy="leaving mine for food";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
+        }
         if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
@@ -1049,6 +1057,14 @@ final class WanderController {
             }
         }
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
+        // Finish a mining shift or its exit before any farm/gear/forest goal
+        // can send a miner back and forth along the same staircase.
+        if(!homeEmergency&&!curfew&&settled&&mine!=null&&mine.inMine(shelter,current)){
+            long before=backpack.revision();
+            if(mine.tick(entity,this,backpack,shelter,needs,island,woodwork)||mine.exitForFood(entity,this,shelter)){
+                decision="committed mine shift or exit";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
         if(homeEmergency&&(forestTrip||forestReturning)){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="interrupted by home emergency";forestBlocker="home emergency";}
         int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
@@ -1056,8 +1072,28 @@ final class WanderController {
         int carried=backpack.foodReserve();
         boolean productiveDay=settled&&daylight&&needs.food()>=16&&needs.health()>=14;
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
+        if(carried>foodSurveyReserve){foodSurveyBaseline=surveysStarted;foodRestUntil=0;}
+        foodSurveyReserve=carried;
+        boolean foodShort=settled&&carried<20;
+        survivalPolicy=foodShort?"rebuilding food reserve":"normal";
+        if(foodShort&&daylight&&!idleReturn&&clock>=nextFoodReturn&&current.distanceSquared(shelter)>12*12
+                &&(farming.hasRipe()||farming.harvestSoon()||backpack.count(Material.WHEAT)>=3||storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=210)){
+            nextFoodReturn=clock+300;idleReturn=true;harvestReturn=true;idleReturnUntil=System.currentTimeMillis()+90000;
+            homeward.clear();returnVisits.clear();nextHomeward=0;foodHomeReturns++;
+            dropFocus();cancelSurvey("returning to known food");explorationRoute.clear();
+            if(followHomeward(entity)){survivalPolicy="return to known food";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
+        }
+        if(foodShort&&daylight&&needs.food()>10&&needs.health()>=14&&!backpack.has(Material.FISHING_ROD)
+                &&clock>=nextRodProbe&&(!farming.hasRipe()||gear.rodReady(backpack))){
+            nextRodProbe=clock+20;rodProbes++;
+            long before=backpack.revision();
+            if(gear.tick(entity,this,backpack,woodwork,settled,needs)){
+                dropFocus();cancelSurvey("renewable fishing supply");explorationRoute.clear();
+                survivalPolicy="preparing fishing supplies";planner.observe(LifePlanner.Goal.SUPPLY,true,backpack.revision()-before);return;
+            }
+        }
         boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
-        if(!homeEmergency&&daylight&&shelter!=null&&(settled||forestTrip||forestReturning)
+        if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort)
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!settled||!daylight||needs.food()<=14||carried>surveyFoodReserve){
             wellFedSurveyBaseline=surveysStarted;surveyBreakUntil=0;
@@ -1079,7 +1115,7 @@ final class WanderController {
             if(followHomeward(entity)){morningState="returning to known ripe crops";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
         }
         // A well-fed resident can restore access before repeated timber and food probes.
-        if(settled&&daylight&&needs.food()>=15&&needs.health()>=14&&carried>=10&&current.distanceSquared(shelter)<=18*18){
+        if(settled&&daylight&&needs.food()>=15&&needs.health()>=14&&carried>=10&&backpack.count(Material.WHEAT)<3&&current.distanceSquared(shelter)<=18*18){
             long before=backpack.revision();
             if(farming.gradeAisle(entity,this,backpack,shelter)){
                 dropFocus();cancelSurvey("restoring terrace access");explorationRoute.clear();
@@ -1087,7 +1123,7 @@ final class WanderController {
             }
         }
         if(settled&&daylight&&clock>=nextMorningFarm
-                &&carried<foodTarget&&(backpack.count(Material.WHEAT)>=3||farming.hasRipe()&&(needs.food()<16||backpack.count(Material.WHEAT)>=2||farming.ripeCount()>=2))){
+                &&carried<foodTarget&&(foodShort||backpack.count(Material.WHEAT)>=3||farming.hasRipe()&&(needs.food()<16||backpack.count(Material.WHEAT)>=2||farming.ripeCount()>=2))){
             long before=backpack.revision();
             if(farming.tick(entity,this,backpack,needs,shelter)){
                 morningFarmActions++;morningState="harvesting or making bread before other work";
@@ -1097,7 +1133,7 @@ final class WanderController {
             nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
         }
         // Complete resource dependencies before speculative exploration.
-        if(settled&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=36*36
+        if(settled&&!foodShort&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=36*36
                 &&clock>=nextEconomyProbe&&backpack.usedSlots()<26){
             long before=backpack.revision();
             boolean work=false;
@@ -1272,6 +1308,7 @@ final class WanderController {
         for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
             if(!tried.add(goal))continue;
+            if(foodShort&&!survivalGoal(goal)&&!(goal==LifePlanner.Goal.MINE&&candidate.score()>=240)&&goal!=LifePlanner.Goal.RENEW)continue;
             boolean mandatory=goal==LifePlanner.Goal.STORAGE&&candidate.score()>=210||goal==LifePlanner.Goal.MINE&&candidate.score()>=240;
             long retryAt=goalRetry.getOrDefault(goal,0L);
             boolean urgentFood=urgent&&(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK);
@@ -1385,6 +1422,15 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
         }else gardenRestUntil=0;
+        if(foodNeeded&&settled&&reserve==0&&needs.food()>4&&farming.awaitingGrowth()
+                &&nearGarden&&surveysStarted-foodSurveyBaseline>=3){
+            if(clock>=nextFoodRest){foodRestUntil=clock+450;nextFoodRest=clock+650;foodSurveyPauses++;}
+            if(clock<foodRestUntil){
+                cancelSurvey("conserving food after empty surveys");explorationRoute.clear();
+                survivalPolicy="conserving energy near renewable food";state=survivalPolicy;
+                planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
+        }
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
             if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,surveyDestination!=null?"surveying for food":"exploring remembered path")){

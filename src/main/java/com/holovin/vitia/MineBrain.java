@@ -143,7 +143,7 @@ final class MineBrain {
     // Do not start a new surface excavation after sunset.
     boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())
-                ||!lighting(bag)||needs.food()<15||needs.health()<16||bag.foodReserve()<8||bag.usedSlots()>=24
+                ||!lighting(bag)||needs.food()<16||needs.health()<16||bag.foodReserve()<20||bag.usedSlots()>=24
                 ||priority(home,here,bag,needs)==0||returning)return false;
         World w=home.getWorld();
         if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0)))return false;
@@ -160,20 +160,46 @@ final class MineBrain {
         if(!inMine(home,body.getLocation()))return false;
         returning=true;return retreat(body,nav,home);
     }
+    private int foodRetreats;
+    private double exitBudget;
+    private boolean starterAllowed(Backpack bag){
+        return frontier<3&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)<8
+                &&!bag.has(Material.STONE_AXE)&&!bag.has(Material.STONE_SHOVEL);
+    }
+    private double returnBudget(int depth,Location home,Location here){
+        double surface=shaft==null?here.distance(home):shaft.cell(home.getWorld(),0).distance(home);
+        return 2.0+Math.max(0,depth)*.12+surface*.06;
+    }
+    boolean mustExit(Location home,Location here,Backpack bag,SurvivalNeeds needs){
+        if(home==null||!home.getWorld().equals(here.getWorld()))return false;
+        int n=inside(here,home);
+        exitBudget=returnBudget(n,home,here);
+        boolean low=needs.food()<=Math.max(14,exitBudget+6)
+                ||needs.food()+bag.foodReserve()<exitBudget+12
+                ||(!starterTrip&&bag.foodReserve()<10);
+        if(n>0&&low&&!returning){foodRetreats++;returning=true;}
+        return n>0&&(returning||low||needs.health()<12);
+    }
+    boolean exitForFood(Mannequin body,WanderController nav,Location home){
+        returning=true;return retreat(body,nav,home);
+    }
     int priority(Location home,Location here,Backpack bag,SurvivalNeeds needs){
         if(home==null||!home.getWorld().equals(here.getWorld())){eligibility="no settlement";return 0;}
         if(!readable){eligibility="saved mine data invalid";return 0;}
         long time=here.getWorld().getTime(),now=System.currentTimeMillis();
         boolean day=time<10500||time>=23000;
-        boolean starter=bag.foodReserve()<8&&day&&needs.health()>=16&&needs.food()>=(starterTrip?14:16)
-                &&(starterTrip?now<starterUntil&&tripCuts<6:here.distanceSquared(home)<=24*24);
-        boolean able=needs.food()>=12&&needs.health()>=12&&(bag.foodReserve()>=8||starter)&&pick(bag,Material.STONE)!=null&&bag.usedSlots()<26&&demand(bag);
         int n=inside(here,home);
-        if(System.currentTimeMillis()<nextRetry&&returning){eligibility="exit retry cooldown";return 0;}
-        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?6:12)||(!lighting(bag)&&n>=2))){eligibility="returning safely";return 240;}
+        boolean starter=bag.foodReserve()<20&&starterAllowed(bag)&&day&&needs.health()>=16&&needs.food()>=(starterTrip?16:18)
+                &&(starterTrip?now<starterUntil&&tripCuts<3:here.distanceSquared(home)<=24*24);
+        exitBudget=returnBudget(Math.max(n,frontier+1),home,here);
+        boolean stocked=bag.foodReserve()>=(n>0?10:20)&&needs.food()>Math.max(15,exitBudget+6)
+                &&needs.food()+bag.foodReserve()>=exitBudget*2+12;
+        boolean able=needs.health()>=14&&(stocked||starter)&&pick(bag,Material.STONE)!=null&&bag.usedSlots()<26&&demand(bag);
+        if(System.currentTimeMillis()<nextRetry&&returning&&n==0){eligibility="exit retry cooldown";return 0;}
+        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?3:12)||(!lighting(bag)&&n>=2))){eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
-        if(!able){eligibility=needs.food()<12?"low hunger":needs.health()<12?"low health":bag.foodReserve()<8?"low food reserve":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
+        if(!able){eligibility=needs.food()<=Math.max(15,exitBudget+6)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
         eligibility=starter?"short daylight mining without pantry reserve":lighting(bag)?"ready":"shallow work / preparing light";
         return starter?(starterTrip?165:152):n>0?116:bag.count(Material.COBBLESTONE)<8?113:96;
     }
@@ -216,7 +242,7 @@ final class MineBrain {
         if(n>0){
             Location p=shaft.cell(body.getWorld(),n-1);
             state="leaving mine";
-            if(nav.canStand(p)&&nav.approach(body,p)){nav.setWorkState(state);return true;}
+            if(nav.canStand(p)&&nav.treeStep(body,p)){nav.setWorkState(state);return true;}
             return fail("mine exit obstructed; ordinary navigation needed");
         }
         if(body.getLocation().distanceSquared(home)>9){
@@ -282,7 +308,7 @@ final class MineBrain {
         if(priority>=240){returning=true;return retreat(body,nav,home);}
         if(priority==0)return false;
         long now=System.currentTimeMillis();World w=home.getWorld();
-        if(bag.foodReserve()<8&&!starterTrip){starterTrip=true;starterUntil=now+120000;starterTrips++;tripCuts=0;}
+        if(bag.foodReserve()<20&&starterAllowed(bag)&&!starterTrip){starterTrip=true;starterUntil=now+60000;starterTrips++;tripCuts=0;}
         if(shaft==null&&!choose(home,body,nav,bag))return false;
         Location entry=shaft.cell(w,0);
         if(!nav.canStand(entry)){
@@ -304,6 +330,12 @@ final class MineBrain {
             if(p.getBlock().getType()!=Material.TORCH){lightAt=n;break;}
         }
         int workAt=lightAt>=0?lightAt:frontier;
+        int currentStep=inside(body.getLocation(),home);
+        if(currentStep>0&&currentStep!=workAt){
+            Location next=shaft.cell(w,currentStep+Integer.signum(workAt-currentStep));
+            if(nav.canStand(next)&&nav.treeStep(body,next)){state="walking along verified mine staircase";nav.setWorkState(state);return true;}
+            return blocked(body,nav,home,"shaft step obstructed",false);
+        }
         Location stand=shaft.cell(w,workAt);
         if(body.getLocation().distanceSquared(stand)>.12){
             if(nav.approach(body,stand)){state="walking to mine work position";nav.setWorkState(state);return true;}
@@ -357,7 +389,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");
