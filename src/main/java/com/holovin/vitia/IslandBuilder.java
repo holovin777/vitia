@@ -339,7 +339,7 @@ final class IslandBuilder {
         return null;
     }
 
-    private static boolean shellMaterial(Material m){
+    static boolean shellMaterial(Material m){
         return plank(m)||switch(m){
             case COBBLESTONE,COBBLED_DEEPSLATE,STONE,ANDESITE,DIORITE,GRANITE,DEEPSLATE,TUFF,SANDSTONE,RED_SANDSTONE,STONE_BRICKS,BRICKS->true;
             default->false;
@@ -466,8 +466,9 @@ final class IslandBuilder {
             if((h==2||annexWall(a,b))&&shellMaterial(w.getBlockAt(x+a,y+h,z+b).getType()))n++;
         return n;
     }
-    boolean wantsExpansion(Backpack bag){
-        if(!complete||site==null||!door||System.currentTimeMillis()<Math.max(nextExpansion,nextExpansionEdit))return false;
+    boolean wantsExpansion(Backpack bag){return System.currentTimeMillis()>=Math.max(nextExpansion,nextExpansionEdit)&&expansionPending(bag);}
+    boolean expansionPending(Backpack bag){
+        if(!complete||site==null||!door)return false;
         if(adaptedRoom){
             if(room==null||!room.door.equals(site.clone().add(0,0,-1)))return false;
             for(RoomCell cell:room.cells)if(cell.x<site.getBlockX()||cell.x>site.getBlockX()+1
@@ -500,9 +501,9 @@ final class IslandBuilder {
             stands.add(site.clone().add(0,0,1));stands.add(site.clone().add(0,0,3));
         }else{
             int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
-            for(int a=-2;a<=3;a++)for(int b=3;b<=6;b++){
+            for(int a=-2;a<=3;a++)for(int b=3;b<=6;b++)for(int dy=-2;dy<=1;dy++){
                 if(!roof&&a>=-1&&a<=2&&b<=5)continue;
-                Location p=new Location(w,x+a+.5,y,z+b+.5);
+                Location p=new Location(w,x+a+.5,y+dy,z+b+.5);
                 if(p.distanceSquared(block.getLocation().add(.5,.5,.5))<=9)stands.add(p);
             }
         }
@@ -531,6 +532,7 @@ final class IslandBuilder {
                 if(!block.getType().isAir())return false;
                 Material m=null;for(Material p:PLANKS)if(bag.count(p)>0){m=p;break;}
                 if(m==null&&bag.count(Material.SANDSTONE)>0)m=Material.SANDSTONE;
+                if(m==null&&bag.count(Material.COBBLESTONE)>0)m=Material.COBBLESTONE;
                 if(m==null||!bag.consumePlain(m,1))return false;
                 block.setType(m,false);annexBlocks=countAnnex();expansionState="building house annex";
             }
@@ -569,7 +571,7 @@ final class IslandBuilder {
             }
         }
         if(!roof.isEmpty()||!walls.isEmpty()){
-            if(plankCount(bag)==0&&bag.count(Material.SANDSTONE)==0){
+            if(plankCount(bag)==0&&bag.count(Material.SANDSTONE)==0&&bag.count(Material.COBBLESTONE)==0){
                 expansionState="gathering wood for expansion";
                 boolean ok=gather(body.getLocation(),nav,bag,woodwork);if(!ok)nextExpansion=now+1500;return ok;
             }

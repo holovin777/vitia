@@ -121,6 +121,12 @@ final class PenBrain {
     private static boolean stable(Block b){
         return safeFloor(b)&&b.getType().isOccluding()&&!b.getType().hasGravity();
     }
+    private static boolean supportedFloor(Block b){
+        for(int n=0;n<12;n++){
+            Block q=b.getRelative(0,-n,0);if(!loadedBlock(q)||!safeFloor(q)||!q.getType().isOccluding())return false;
+            if(!q.getType().hasGravity())return stable(q);
+        }return false;
+    }
     private static boolean water(Block b){return b.getType()==Material.WATER;}
     private static boolean vacant(Block b){return b.getType().isAir()||water(b);}
     private static boolean loadedBlock(Block b){
@@ -262,7 +268,7 @@ final class PenBrain {
             Earth j=activeEarth.job();
             boolean stillNeeded=jobs.contains(j)||(j.borrow()&&fill==null&&jobs.stream().anyMatch(Earth::fill));
             if(stillNeeded&&nav.canStand(activeEarth.stand())&&!nav.targetDeferred(activeEarth.stand(),false)
-                    &&(j.fill()?fill!=null&&vacant(j.block())&&stable(j.block().getRelative(0,-1,0)):safeCut(j.block())
+                    &&(j.fill()?fill!=null&&vacant(j.block())&&supportedFloor(j.block().getRelative(0,-1,0)):safeCut(j.block())
                     &&(!rock(j.block().getType())||tool(bag,j.block())!=null)))
                 candidates.add(activeEarth);
             else activeEarth=null;
@@ -276,7 +282,7 @@ final class PenBrain {
             Earth j=work.get(Math.floorMod(earthCursor+i,size));
             Block b=j.block();
             if(j.fill()){
-                if(fill==null||!vacant(b)||!stable(b.getRelative(0,-1,0)))continue;
+                if(fill==null||!vacant(b)||!supportedFloor(b.getRelative(0,-1,0)))continue;
             }else if(!safeCut(b)||rock(b.getType())&&tool(bag,b)==null)continue;
             for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{2,0},{-2,0},{0,2},{0,-2}})
                 for(int h=-1;h<=2;h++){
@@ -297,7 +303,7 @@ final class PenBrain {
                 continue;
             }
             if(!visible(body.getEyeLocation(),b,j.fill()))continue;
-            if(j.fill()?fill==null||!vacant(b)||!stable(b.getRelative(0,-1,0)):!safeCut(b))continue;
+            if(j.fill()?fill==null||!vacant(b)||!supportedFloor(b.getRelative(0,-1,0)):!safeCut(b))continue;
             BoundingBox box=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+2,b.getZ()+1);
             if(body.getBoundingBox().overlaps(box))continue;
             boolean occupied=false;
@@ -384,18 +390,17 @@ final class PenBrain {
             boolean wall=a==-1||a==2||b==5;
             for(int h=2;h>=0;h--){
                 Block block=feet.getRelative(0,h,0);Material m=block.getType();
-                if(m.isAir()||((h==2||wall)&&m.name().endsWith("_PLANKS")))continue;
+                if(m.isAir()||((h==2||wall)&&IslandBuilder.shellMaterial(m)))continue;
                 if(!cuttable(m))return -1;
                 jobs.add(new Earth(block,false,false));
             }
             Block floor=feet.getRelative(0,-1,0);
-            if(safeFloor(floor)&&floor.getType().isOccluding()&&
-                    (!floor.getType().hasGravity()||stable(floor.getRelative(0,-1,0))))continue;
+            if(supportedFloor(floor))continue;
             if(floor.getType()==Material.FARMLAND&&feet.getType().isAir()&&stable(floor.getRelative(0,-1,0))){jobs.add(new Earth(floor,false,false));continue;}
             if(!vacant(floor))return -1;
             int depth=1;
             while(depth<=DEPTH&&vacant(feet.getRelative(0,-depth,0)))depth++;
-            if(depth>DEPTH+1||!stable(feet.getRelative(0,-depth,0)))return -1;
+            if(depth>DEPTH+1||!supportedFloor(feet.getRelative(0,-depth,0)))return -1;
             for(int h=depth-1;h>=1;h--)jobs.add(new Earth(feet.getRelative(0,-h,0),true,false));
         }
         if(jobs.isEmpty()){activeEarth=null;return 0;}

@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.66 — Settlement Development
+
+Prioritize safe local development with at least 24 carried nutrition. Craft and install independent marked reserve chests before a full warehouse shell, targeting at least 81 total slots under pressure, with a persistent location journal and real resource costs. Select accessible storage work stands. Reduce the discretionary food target during development and avoid unnecessary harvest pauses. Add a conservative front-of-home access step for a two-block height difference, permit verified sand foundation columns and existing stone shell materials in annex preparation, and allow cobblestone for the annex. Report development stage, storage capacity and actions. No guaranteed construction on unsuitable terrain, no free resources, no finished animal pen or relocation. Compile and live verification required.
+
 ## v1.2.65 — Anti-Loop Intelligence
 
 Track completed movements independently of changing goals, detect repeated positions without inventory changes, and defer unproductive ordinary work without interrupting emergency navigation. Timber supply uses bounded exact reversible dry paths, favors nearby lower logs and ranks working stands by actual route length. End timber trips after 90 seconds without harvesting, defer failed forest areas for 15 minutes within a session, and return home. Reuse verified retired mine shafts rather than replacing substantial existing passages after repeated blocked faces. Increase warehouse priority at 20 occupied home chest slots. Existing materials, inventories and old scaffolds are preserved. No guaranteed route, mine restoration through obstructions or finished warehouse. Compile and live verification required.

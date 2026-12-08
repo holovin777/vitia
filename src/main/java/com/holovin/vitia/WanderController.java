@@ -381,7 +381,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Foundation work actions: "+foundationWorkActions+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -493,7 +493,7 @@ final class WanderController {
     private EstateBrain estate;
     void attachEstate(EstateBrain brain){estate=brain;storage.attachEstate(brain);}
     boolean estateReserved(Location p){return estate!=null&&estate.reserved(p,shelterSite);}
-    void penTerrainChanged(){clearRoute();explorationRoute.clear();}
+    void penTerrainChanged(){clearRoute();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();}
     int prepareAnnexTerrain(Mannequin body,Backpack bag,Location site){return pen==null?-1:pen.prepareAnnex(body,this,bag,site);}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return trailBudget<6;}
@@ -736,6 +736,9 @@ final class WanderController {
     private boolean forestTrip,forestReturning;
     private long forestDeadline,nextForestTrip,nextForestPlan,forestReturnDeadline,forestNeedSince,nextForestEdit,nextForestReturnProbe;
     private long forestHarvestDeadline,nextWarehouseProbe,workRevision=-1;
+    private long nextSettlementProbe,nextAccessProbe;
+    private int settlementActions,homeStepsBuilt;
+    private String settlementStage="survival";
     private int forestHarvestBaseline,forestUnproductiveReturns,workLoopRejects;
     private final ArrayDeque<Cell> workSteps=new ArrayDeque<>();
     private final Map<Cell,Node> timberGraph=new HashMap<>();
@@ -1132,7 +1135,8 @@ final class WanderController {
             }
         }
         if(homeEmergency&&(forestTrip||forestReturning)){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="interrupted by home emergency";forestBlocker="home emergency";}
-        int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
+        boolean development=settled&&estate!=null&&(estate.needsCache(shelter,backpack)||island.expansionPending(backpack));
+        int foodTarget=settled?Math.max(development?30:storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
         boolean daylight=!nightActive&&!duskDue(current,needs);
         int carried=backpack.foodReserve();
@@ -1172,14 +1176,23 @@ final class WanderController {
         if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
             breakWorkLoop(current,woodwork);
         }
-        // The warehouse is a real project, not just another low-priority goal.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!foodShort&&localWork&&clock>=nextWarehouseProbe
-                &&estate!=null&&StorageBrain.used(shelter.clone().add(1,0,1))>=20
-                &&(IslandBuilder.plankCount(backpack)>=8||backpack.has(Material.CHEST))&&estate.priority(shelter,backpack,needs,this)>0){
-            nextWarehouseProbe=clock+10;long before=backpack.revision();
-            if(estate.tick(entity,this,backpack,island,woodwork,needs)){
-                dropFocus();cancelSurvey("warehouse capacity");explorationRoute.clear();
-                decision="expanding storage capacity";planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
+        settlementStage=development?"settlement development":"ordinary work";
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&carried>=24
+                &&needs.food()>=14&&needs.health()>=14&&current.distanceSquared(shelter)<=24*24&&clock>=nextSettlementProbe){
+            nextSettlementProbe=clock+5;long before=backpack.revision();
+            boolean action=false;LifePlanner.Goal project=LifePlanner.Goal.EXPAND;
+            if(development&&homeAccessStep(entity,backpack,shelter)){settlementStage="connecting home access";action=true;project=LifePlanner.Goal.LANDSCAPE;}
+            else if(estate!=null&&estate.needsCache(shelter,backpack)){
+                settlementStage="reserve storage first";project=LifePlanner.Goal.ESTATE;
+                action=estate.installCache(entity,this,backpack,island,woodwork);
+            }
+            if(!action&&island.wantsExpansion(backpack)&&!backpack.has(Material.CHEST)){
+                settlementStage="house expansion";project=LifePlanner.Goal.EXPAND;
+                action=island.expand(entity,this,backpack,woodwork);
+            }
+            if(action){
+                settlementActions++;nextSettlementProbe=clock+1;dropFocus();cancelSurvey(settlementStage);explorationRoute.clear();
+                decision=settlementStage;planner.observe(project,true,backpack.revision()-before);return;
             }
         }
         if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort)
@@ -1542,7 +1555,7 @@ final class WanderController {
         // trip, an injured body may briefly conserve energy near its garden.
         // This is a timed pause, not an indefinite wait for growth.
         // Search distinct areas before reusing a generic remembered path.
-        if(settled&&daylight&&needs.food()>=14&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
+        if(foodNeeded&&settled&&daylight&&needs.food()>=14&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
             if(clock>=nextHarvestPause){harvestPauseEnd=clock+150;nextHarvestPause=clock+450;}
             if(clock<harvestPauseEnd){
                 state="conserving energy for local harvest";decision="bounded local harvest pause";
@@ -2412,6 +2425,44 @@ final class WanderController {
     private boolean treeApproach;
     // Bounded exact dry routes, shared by every candidate at the current
     // position. No partial approach to an unverified remote timber stand.
+    // A real supported step outside the front wall can connect a two-block
+    // height difference. Do not edit the wall, crops, furniture or mine.
+    private boolean homeAccessStep(Mannequin body,Backpack bag,Location site){
+        if(clock<nextAccessProbe||!mineBudgetAvailable())return false;
+        nextAccessProbe=clock+30;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(here.distanceSquared(site)>100||timberDistance(here,site)!=Integer.MAX_VALUE)return false;
+        Material material=supportMaterial();if(material==null)return false;
+        int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        Block best=null;Location work=null;int score=Integer.MAX_VALUE;
+        for(int dx=-2;dx<=2;dx++)for(int dz=-4;dz<=-2;dz++){
+            Location low=new Location(w,x+dx+.5,y-2,z+dz+.5);
+            if(!canStand(low))continue;
+            Block b=low.getBlock();
+            if(!b.getType().isAir()||!b.getRelative(0,1,0).getType().isAir()||!b.getRelative(0,2,0).getType().isAir()
+                    ||!b.getRelative(0,-1,0).getType().isOccluding()||scaffoldBlock(low)||annexReserved(low)
+                    ||mine!=null&&mine.protectRoute(low)||pen!=null&&pen.protects(low,site))continue;
+            boolean high=false;
+            for(int[] d:DIRECTIONS){Location q=low.clone().add(d[0],2,d[1]);if(canStand(q)&&q.distanceSquared(site)<low.distanceSquared(site))high=true;}
+            if(!high)continue;
+            for(int[] d:DIRECTIONS){
+                Location q=low.clone().add(d[0],0,d[1]);
+                if(!canStand(q)||!clearColumn(w,q.getBlockX(),q.getBlockY()+1,q.getBlockZ())||!repairStandSafe(q,b))continue;
+                int n=timberDistance(here,q);if(n>=score)continue;
+                var eye=q.clone().add(0,1.62,0);var delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+                if(delta.lengthSquared()>9||w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),org.bukkit.FluidCollisionMode.NEVER,true)!=null)continue;
+                best=b;work=q;score=n;
+            }
+        }
+        if(best==null)return false;
+        if(here.distanceSquared(work)>.12){nextAccessProbe=clock;return approachSupply(body,work);}
+        org.bukkit.util.BoundingBox box=new org.bukkit.util.BoundingBox(best.getX(),best.getY(),best.getZ(),best.getX()+1,best.getY()+1,best.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var entity:body.getNearbyEntities(4,4,4))if(entity instanceof org.bukkit.entity.LivingEntity&&entity.getBoundingBox().overlaps(box))return false;
+        if(!best.getType().isAir()||!bag.consumePlain(material,1))return false;
+        best.setType(material,true);body.swingMainHand();homeStepsBuilt++;countMineEdit();gardenEdited(best);penTerrainChanged();
+        timberGraphUntil=0;timberPath.clear();blockedGoals.clear();setWorkState("built home access step");return true;
+    }
     private void buildTimberGraph(Location here){
         World w=here.getWorld();Cell start=Cell.of(here);
         if(start.equals(timberOrigin)&&w.equals(timberWorld)&&clock<timberGraphUntil)return;

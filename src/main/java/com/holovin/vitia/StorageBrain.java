@@ -30,8 +30,9 @@ final class StorageBrain {
             cachedHome=home.clone();nextPantryScan=now+1000;
             Chest c=chest(home);cachedRegistered=owned(c);
             cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
+            if(estate!=null)for(Location p:estate.storageSlots(home)){Chest other=chestAt(p);if(owned(other))cachedPantry+=readyNutrition(other.getBlockInventory());}
         }
-        return cachedRegistered&&cachedPantry<PANTRY_TARGET?45:30;
+        return cachedRegistered&&cachedPantry<PANTRY_TARGET?40:30;
     }
     private static int readyNutrition(Inventory inv){
         int n=0;for(Material m:FOODS)n+=amount(inv,m)*SurvivalNeeds.nutrition(m);return n;
@@ -172,7 +173,7 @@ final class StorageBrain {
         Transfer surplus=unload(bag,inv);
         if(surplus!=null&&(food>=14||bag.usedSlots()>=25&&food>8))return surplus;
         if(food<14)return null;
-        if(inv!=null&&readyNutrition(inv)<PANTRY_TARGET&&reserve>=40)for(Material m:FOODS){
+        if(inv!=null&&readyNutrition(inv)<PANTRY_TARGET&&reserve>=35)for(Material m:FOODS){
             int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD)/SurvivalNeeds.nutrition(m));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);
@@ -247,11 +248,14 @@ final class StorageBrain {
             if(left!=0||!bag.craft(recipe,new ItemStack(Material.CHEST)))return fail("chest recipe unavailable");
             state="crafted storage chest";nav.setWorkState(state);nextProbe=0;return true;
         }
-        Location stand=extra?estate.storageStand(home):home;
+        Location stand=extra?estate.workStand(selected,body.getLocation(),nav,true):home;
+        if(!extra&&owned(c)&&estate!=null&&nav.timberDistance(body.getLocation(),home)==Integer.MAX_VALUE){
+            Location alternative=estate.workStand(position(home),body.getLocation(),nav,true);if(alternative!=null)stand=alternative;
+        }
         if(stand==null||!nav.canStand(stand))return fail("storage work position unavailable");
         if(body.getLocation().distanceSquared(stand)>.12){
             state=extra?"returning to warehouse storage":"returning to home storage";
-            return nav.approach(body,stand)?work(nav):fail("storage route unavailable");
+            return (extra?nav.approachSupply(body,stand):nav.approach(body,stand))?work(nav):fail("storage route unavailable");
         }
         if(c==null){
             boolean ok=island.installStorage(body,nav,bag);
@@ -335,6 +339,6 @@ final class StorageBrain {
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
-                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Deposited/withdrawn: "+stored+"/"+taken+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }

@@ -30,12 +30,18 @@ final class EstateBrain {
     }
     private final Path file;private final Logger logger;
     private Plot plot;
+    private final List<Plot> caches=new ArrayList<>();
+    private Location cacheTarget,cacheStand;
+    private long nextCacheProbe;
+    private int cachesInstalled;
+    private String cacheState="waiting for storage pressure";
     private boolean readable=true;
     private long nextRetry,nextInspect,nextEdit;
     private int built,chests;
     private String state="waiting for storage demand";
     EstateBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
     boolean reserved(Location p,Location home){
+        for(Plot c:caches)if(c.matches(home)&&c.world.equals(p.getWorld().getUID())&&c.x==p.getBlockX()&&c.z==p.getBlockZ())return true;
         return plot!=null&&plot.matches(home)&&plot.world.equals(p.getWorld().getUID())
                 &&p.getBlockX()>=plot.x-1&&p.getBlockX()<=plot.x+2&&p.getBlockZ()>=plot.z-1&&p.getBlockZ()<=plot.z+2;
     }
@@ -90,14 +96,112 @@ final class EstateBrain {
         World w=home.getWorld();return List.of(plot.cell(w,1,0),plot.cell(w,0,1));
     }
     List<Location> storageSlots(Location home){
-        return built==TOTAL?slots(home).stream().filter(StorageBrain::registered).toList():List.of();
+        if(home==null)return List.of();
+        List<Location> out=new ArrayList<>();
+        for(Plot c:caches)if(c.matches(home)&&StorageBrain.registered(c.cell(home.getWorld(),0,0)))out.add(c.cell(home.getWorld(),0,0));
+        for(Location p:slots(home))if(StorageBrain.registered(p)&&!out.contains(p))out.add(p);
+        return out;
     }
     Location storageStand(Location home){return plot!=null&&plot.matches(home)?plot.cell(home.getWorld(),0,0):null;}
+    int capacity(Location home){return (StorageBrain.registered(home.clone().add(1,0,1))?27:0)+27*storageSlots(home).size();}
+    int totalUsed(Location home){int n=StorageBrain.used(home.clone().add(1,0,1));for(Location p:storageSlots(home))n+=StorageBrain.used(p);return n;}
+    boolean needsCache(Location home,Backpack bag){
+        if(!readable||home==null||caches.size()>=24)return false;
+        int capacity=capacity(home);
+        return capacity>0&&storageSlots(home).size()<6&&(capacity-totalUsed(home)<=7||capacity<81&&StorageBrain.used(home.clone().add(1,0,1))>=20||bag.usedSlots()>=24&&capacity-totalUsed(home)<=12);
+    }
+    private static boolean supported(Block b){
+        for(int n=0;n<12;n++){
+            Block q=b.getRelative(0,-n,0);
+            if(q.getY()<=q.getWorld().getMinHeight()||!q.getType().isOccluding())return false;
+            if(!q.getType().hasGravity())return floor(q.getType());
+        }
+        return false;
+    }
+    private static boolean view(Location stand,Block b,boolean existing){
+        Location eye=stand.clone().add(0,1.62,0);
+        var d=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(d.lengthSquared()<.001||d.lengthSquared()>9)return false;
+        World w=b.getWorld();
+        for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,d.clone().normalize(),d.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||existing&&b.equals(hit.getHitBlock());
+    }
+    Location workStand(Location target,Location here,WanderController nav,boolean existing){
+        if(target==null||!loaded(target)||!here.getWorld().equals(target.getWorld()))return null;
+        Location best=null;int length=Integer.MAX_VALUE;
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int dy=-1;dy<=1;dy++){
+            Location q=target.clone().add(d[0],dy,d[1]);
+            if(!nav.repairStandSafe(q,target.getBlock())||!view(q,target.getBlock(),existing))continue;
+            int n=nav.timberDistance(here,q);
+            if(n<length){length=n;best=q;}
+        }
+        return best;
+    }
+    private boolean cacheSite(Location p,WanderController nav){
+        if(!loaded(p)||!nav.gardenEditAllowed(p)||!p.getBlock().getType().isAir()
+                ||!p.clone().add(0,1,0).getBlock().getType().isAir()
+                ||!p.clone().add(0,2,0).getBlock().getType().isAir()
+                ||!supported(p.clone().add(0,-1,0).getBlock())||!nav.canStand(p))return false;
+        int exits=0;
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            Location q=p.clone().add(d[0],0,d[1]);if(!loaded(q))return false;
+            if(q.getBlock().getType()==Material.CHEST||q.getBlock().isLiquid()||q.getBlock().getType()==Material.TRAPPED_CHEST)return false;
+            if(nav.canStand(q))exits++;
+        }
+        return exits>=3;
+    }
+    boolean installCache(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
+        Location home=island.site(),here=body.getLocation();
+        if(home==null||!home.getWorld().equals(here.getWorld())||!needsCache(home,bag))return false;
+        long now=System.currentTimeMillis();if(now<nextCacheProbe)return false;
+        if(!bag.has(Material.CHEST)){
+            if(IslandBuilder.plankCount(bag)<8){
+                if(island.gather(here,nav,bag,woodwork))return work(nav,"preparing planks for reserve chest");
+                cacheState="need chest timber";nextCacheProbe=now+3000;return false;
+            }
+            int access=nav.workshopAccess(body,bag);
+            if(access!=2){cacheState="access to workbench needed";if(access==0)nextCacheProbe=now+2000;return access==1;}
+            Map<Material,Integer> recipe=new EnumMap<>(Material.class);int left=8;
+            for(Material m:Material.values())if(plank(m)){int n=Math.min(left,bag.count(m));if(n>0)recipe.put(m,n);left-=n;if(left==0)break;}
+            if(left!=0||!bag.craft(recipe,new ItemStack(Material.CHEST))){cacheState="chest recipe unavailable";nextCacheProbe=now+3000;return false;}
+            cacheState="crafted reserve chest";return work(nav,cacheState);
+        }
+        if(cacheTarget==null||!cacheTarget.getWorld().equals(home.getWorld())||cacheTarget.distanceSquared(home)>220||!cacheSite(cacheTarget,nav)||cacheStand==null||!nav.canStand(cacheStand)
+                ||nav.timberDistance(here,cacheStand)==Integer.MAX_VALUE){
+            cacheTarget=null;cacheStand=null;double best=Double.POSITIVE_INFINITY;
+            for(int dx=-10;dx<=10;dx++)for(int dz=-10;dz<=10;dz++){
+                int radius=Math.max(Math.abs(dx),Math.abs(dz));if(radius<5)continue;
+                for(int dy=-2;dy<=2;dy++){
+                    Location p=home.clone().add(dx,dy,dz);
+                    if(!cacheSite(p,nav))continue;
+                    Location q=workStand(p,here,nav,false);if(q==null)continue;
+                    double score=p.distanceSquared(home)+nav.timberDistance(here,q)*2;
+                    if(score<best){best=score;cacheTarget=p;cacheStand=q;}
+                }
+            }
+        }
+        if(cacheTarget==null){cacheState="no reachable safe reserve chest site";nextCacheProbe=now+5000;return false;}
+        if(here.distanceSquared(cacheStand)>.12){
+            if(nav.approachSupply(body,cacheStand)){cacheState="walking to reserve chest site";return work(nav,cacheState);}
+            cacheTarget=null;cacheStand=null;nextCacheProbe=now+2000;return false;
+        }
+        Block block=cacheTarget.getBlock();
+        if(!cacheSite(cacheTarget,nav)||!view(here.clone(),block,false)||!clear(body,block)){cacheTarget=null;cacheStand=null;nextCacheProbe=now+2000;return false;}
+        Plot record=new Plot(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),block.getX(),block.getY(),block.getZ());
+        caches.add(record);
+        if(!save()){caches.remove(record);cacheState="cannot journal reserve chest";nextCacheProbe=now+5000;return false;}
+        if(!bag.consumePlain(Material.CHEST,1)){caches.remove(record);save();cacheState="missing chest item";return false;}
+        block.setType(Material.CHEST,false);StorageBrain.markNew(block);body.swingMainHand();nav.gardenEdited(block);nav.penTerrainChanged();
+        cacheTarget=null;cacheStand=null;cachesInstalled++;cacheState="installed reserve chest";return work(nav,cacheState);
+    }
     int priority(Location home,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(!readable||home==null||needs.food()<14||needs.health()<14||SurvivalNeeds.wantsFood(bag.foodReserve())||System.currentTimeMillis()<nextRetry)return 0;
         refresh(home,nav);
         int homeUsed=StorageBrain.used(home.clone().add(1,0,1));
-        int urgency=homeUsed>=20?170:98;
+        int urgency=capacity(home)-totalUsed(home)<=12?170:98;
         if(plot!=null&&plot.matches(home))return built<TOTAL||chests<2?urgency:0;
         return StorageBrain.registered(home.clone().add(1,0,1))&&(homeUsed>=14||bag.usedSlots()>=22)?Math.max(104,urgency):0;
     }
@@ -162,21 +266,26 @@ final class EstateBrain {
         }
         state="warehouse complete";return false;
     }
-    String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+(readable?"":" | Journal unavailable");}
+    String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+" | Reserve chest state: "+cacheState+" | Reserve chests installed: "+cachesInstalled+(readable?"":" | Journal unavailable");}
     private void load(){
         if(!Files.exists(file))return;
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());if(y.getInt("format",-1)!=1)throw new IllegalArgumentException("estate format");
+            for(String cache:y.getStringList("reserve-chests")){if(caches.size()>=24)break;caches.add(parse(cache,2));}
             String row=y.getString("warehouse");if(row==null)return;
+            plot=parse(row,1);
+        }catch(Exception e){plot=null;caches.clear();readable=false;logger.warning("Cannot load estate memory; original preserved: "+e);}
+    }
+    private Plot parse(String row,int height){
             String[] a=row.split(",",-1);if(a.length!=7)throw new IllegalArgumentException("warehouse record");
             int[] p=new int[6];for(int i=0;i<6;i++)p[i]=Integer.parseInt(a[i+1]);
-            if(Math.abs((long)p[0])>30_000_000||Math.abs((long)p[2])>30_000_000||Math.abs((long)p[3])>30_000_000||Math.abs((long)p[5])>30_000_000||Math.abs((long)p[1])>4096||Math.abs((long)p[4])>4096||Math.max(Math.abs((long)p[3]-p[0]),Math.abs((long)p[5]-p[2]))>10||Math.abs((long)p[4]-p[1])>1)throw new IllegalArgumentException("warehouse bounds");
-            plot=new Plot(UUID.fromString(a[0]),p[0],p[1],p[2],p[3],p[4],p[5]);
-        }catch(Exception e){plot=null;readable=false;logger.warning("Cannot load estate memory; original preserved: "+e);}
+            if(Math.abs((long)p[0])>30_000_000||Math.abs((long)p[2])>30_000_000||Math.abs((long)p[3])>30_000_000||Math.abs((long)p[5])>30_000_000||Math.abs((long)p[1])>4096||Math.abs((long)p[4])>4096||Math.max(Math.abs((long)p[3]-p[0]),Math.abs((long)p[5]-p[2]))>10||Math.abs((long)p[4]-p[1])>height)throw new IllegalArgumentException("warehouse bounds");
+            return new Plot(UUID.fromString(a[0]),p[0],p[1],p[2],p[3],p[4],p[5]);
     }
+    private String encode(Plot p){return p.world+","+p.hx+","+p.hy+","+p.hz+","+p.x+","+p.y+","+p.z;}
     private boolean save(){
         Path temp=null;try{
-            YamlConfiguration y=new YamlConfiguration();y.set("format",1);y.set("warehouse",plot.world+","+plot.hx+","+plot.hy+","+plot.hz+","+plot.x+","+plot.y+","+plot.z);
+            YamlConfiguration y=new YamlConfiguration();y.set("format",1);if(plot!=null)y.set("warehouse",encode(plot));y.set("reserve-chests",caches.stream().map(this::encode).toList());
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"estate-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);return true;
         }catch(Exception e){logger.warning("Cannot save estate: "+e);return false;}
