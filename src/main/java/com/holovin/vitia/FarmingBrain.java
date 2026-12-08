@@ -660,6 +660,7 @@ final class FarmingBrain {
             if(!harvesting&&!aisle(next,layoutHome))continue;
             boolean verified=reachableGarden.contains(next);
             double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next)+(verified?0:10000);
+            if(score>=best&&!(harvesting&&verified))continue;
             if(failedStands.containsKey(next) || !nav.repairStandSafe(next,target.getBlock()) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
             if(harvesting&&verified)verifiedHarvestChoices++;
             if(score>=best)continue;
