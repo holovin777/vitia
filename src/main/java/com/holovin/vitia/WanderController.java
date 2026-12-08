@@ -2177,22 +2177,8 @@ final class WanderController {
         Location here=body.getLocation();World w=here.getWorld();
         if(!site.getWorld().equals(w)||!centered(here,Cell.of(here))||!canStand(here))return false;
         if(w.getTime()>=13000&&w.getTime()<23000)return false;
-        if(!pavingCandidate(here,site)){
-            // After sustained idle time, walk to a useful already traveled aisle.
-            if(idleSince==0||System.currentTimeMillis()-idleSince<30000||bag.count(Material.COBBLESTONE)<=8&&bag.count(Material.COBBLED_DEEPSLATE)<=8)return false;
-            Location best=null;double score=Double.POSITIVE_INFINITY;
-            for(Location q:gardenReachable(here)){
-                if(q.distanceSquared(here)<.12||!pavingCandidate(q,site))continue;
-                double n=here.distanceSquared(q);
-                if(n<score){score=n;best=q;}
-            }
-            if(best!=null&&approachSupply(body,best)){
-                nextPaving=clock+5;pavingState="walking to used settlement aisle";setWorkState(pavingState);return true;
-            }
-            pavingState="no reachable useful paving stand";return false;
-        }
-        int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
-        Block floor=w.getBlockAt(x,y-1,z);
+        boolean currentCandidate=pavingCandidate(here,site);
+        if(!currentCandidate&&(idleSince==0||System.currentTimeMillis()-idleSince<30000))return false;
         Material stone=bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:
                 bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:null;
         if(stone==null){pavingState="saving stone for tools and furnace";return false;}
@@ -2212,6 +2198,21 @@ final class WanderController {
             }
         }
         if(existing>=24){pavingState="local paving limit reached";return false;}
+        if(!currentCandidate){
+            // After sustained idle time, walk to a useful already traveled aisle.
+            Location best=null;double score=Double.POSITIVE_INFINITY;
+            for(Location q:gardenReachable(here)){
+                if(q.distanceSquared(here)<.12||!pavingCandidate(q,site))continue;
+                double n=here.distanceSquared(q);
+                if(n<score){score=n;best=q;}
+            }
+            if(best!=null&&approachSupply(body,best)){
+                nextPaving=clock+5;pavingState="walking to used settlement aisle";setWorkState(pavingState);return true;
+            }
+            pavingState="no reachable useful paving stand";return false;
+        }
+        int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
+        Block floor=w.getBlockAt(x,y-1,z);
         BoundingBox occupied=new BoundingBox(x,y-1,z,x+1,y+1,z+1);
         for(var e:body.getNearbyEntities(3,3,3))
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(occupied))return false;
