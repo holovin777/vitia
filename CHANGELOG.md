@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.75 — Underground Explorer
+
+Separate the side-passage survey from the existing staircase review. Starting from the deepest verified steps, check both sides, explore bounded horizontal routes (up to 16 cells, with turns), or excavate short horizontal galleries (up to six cells) at selected depths. Save active reversible routes and surveyed portals, revalidate floor and movement, illuminate only insufficiently lit cells, and collect reachable visible ores using real tools. Stop downward extension at 64 steps once side work is considered; preserve existing deeper shafts. Carry return food budget and consume bread underground. Existing underground structures may be traversed but are not looted or deliberately dismantled. No automatic void bridging or complete cave mapping yet. Compile and live verification required.
+
 ## v1.2.74 — Mine Access Stabilization
 
 Keep active mine entrance and return trips ahead of ordinary settlement tasks, subject to emergency and curfew handling. Use checked reversible grid moves without horizontal interpolation and clear residual velocity on controlled mine access steps. Bound entrance attempts and defer failed returns; report entry attempts, arrivals, timeouts and return failures. Defer a deep unsupported mine face for five minutes instead of immediately repeating the same round trip. This does not bridge an unknown cavern, and precise motion behavior requires in-game verification.

@@ -1016,6 +1016,9 @@ final class WanderController {
                 survivalPolicy="leaving mine for food";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
         }
+        if(curfew&&!safeNightMine&&mine!=null&&mine.inMine(shelterSite,current)&&mine.leaveAtNight(entity,this,shelterSite)){
+            planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
         if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
@@ -2661,6 +2664,10 @@ final class WanderController {
             }
             return approachSupply(body,target);
         }finally{mineAccessMove=false;}
+    }
+    boolean mineEdge(Location a,Location b){
+        if(!a.getWorld().equals(b.getWorld())||!canStand(a)||!canStand(b))return false;
+        Cell from=Cell.of(a),to=Cell.of(b);return Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())==1&&Math.abs(from.y()-to.y())<=1&&legal(a.getWorld(),from,to)&&legal(a.getWorld(),to,from);
     }
     boolean mineStep(Mannequin body,Location target){
         Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
