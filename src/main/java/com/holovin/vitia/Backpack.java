@@ -225,6 +225,33 @@ final class Backpack {
         return 0;
     }
 
+    // Preserve all item metadata, including enchantments, names and damage.
+    List<ItemStack> snapshot(){return copy();}
+    ItemStack take(Material material,int maxAmount){
+        if(!available||maxAmount<=0)return null;
+        List<ItemStack> next=copy();
+        for(int i=0;i<next.size();i++){
+            ItemStack stack=next.get(i);
+            if(stack.getType()!=material)continue;
+            return takeAt(next,i,maxAmount);
+        }
+        return null;
+    }
+    ItemStack takeExact(ItemStack expected,int maxAmount){
+        if(!available||maxAmount<=0)return null;
+        List<ItemStack> next=copy();
+        for(int i=0;i<next.size();i++){
+            ItemStack stack=next.get(i);
+            if(stack.isSimilar(expected))return takeAt(next,i,maxAmount);
+        }
+        return null;
+    }
+    private ItemStack takeAt(List<ItemStack> next,int i,int maxAmount){
+        ItemStack stack=next.get(i),result=stack.clone();
+        int n=Math.min(stack.getAmount(),maxAmount);result.setAmount(n);
+        if(n==stack.getAmount())next.remove(i);else stack.setAmount(stack.getAmount()-n);
+        return commit(next)?result:null;
+    }
     ItemStack takeFirst() {
         if (!available || items.isEmpty()) return null;
         List<ItemStack> next = copy();

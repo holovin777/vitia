@@ -413,10 +413,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (args.length != 1) {
-            return false;
-        }
+        if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
+        if(args.length!=1&&!action.equals("take"))return false;
         if (action.equals("plan")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to inspect Vitia's plan.");
@@ -565,8 +564,19 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("Make room in your inventory first.");
                 return true;
             }
-            ItemStack stack = backpack.takeFirst();
-            if (stack == null) sender.sendMessage("No item available or inventory save failed.");
+            Material wanted=null;int quantity=Integer.MAX_VALUE;
+            if(args.length>=2){
+                wanted=Material.matchMaterial(args[1]);
+                if(wanted==null||!wanted.isItem()||wanted.isAir()){
+                    sender.sendMessage("Unknown item. Example: /vitia take diamond_sword");return true;
+                }
+            }
+            if(args.length==3){
+                try{quantity=Integer.parseInt(args[2]);}catch(NumberFormatException e){quantity=0;}
+                if(quantity<1||quantity>64){sender.sendMessage("Quantity must be 1..64.");return true;}
+            }
+            ItemStack stack = wanted==null?backpack.takeFirst():backpack.take(wanted,quantity);
+            if (stack == null) sender.sendMessage(wanted==null?"No item available or inventory save failed.":"Vitia: "+wanted.name()+" not in backpack, or inventory save failed. Check home chest.");
             else {
                 player.getInventory().setItem(slot, stack);
                 sender.sendMessage("Vitia returned " + stack.getType().name() + " x" + stack.getAmount());

@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.64 — Inventory Management
+
+Keep the highest-tier tool for each of five tool families, preferring remaining durability within a tier. Deposit spare tools (including item metadata) in owned storage; unload optional stacks at high backpack pressure. Prioritize unloading from 23 occupied slots and avoid ordinary stock withdrawals at 18 or more. Retain the old OP-only /vitia take command and add /vitia take diamond_sword or /vitia take cobblestone 8 for specific backpack items, requiring survival/adventure, close range and a free player slot. Report chest contents and surplus deposits. Does not track gift ownership or recover items from chest via command. Compile and live verification required.
+
 ## v1.2.63 — Smart Mining & Farming
 
 Use measured block light with a target of eight instead of torch placement every three steps; retain existing torches. Mine visible reachable wall ore with appropriate tools, and probe small two-block-high side bays from the main staircase when food, light and solid surrounding geology permit. Preserve the existing shaft exit logic; no traversable independent branch networks or stair-block replacement yet. Prefer work stands reachable through a bounded reversible dry graph, consider crop access at two-block height differences, and allow safe access grading when ripe food is inaccessible even without a pantry. Lower selected disconnected soil spikes near shore without removing crop supports. Compile and live verification required.

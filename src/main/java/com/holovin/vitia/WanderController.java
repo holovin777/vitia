@@ -1094,6 +1094,16 @@ final class WanderController {
         foodSurveyReserve=carried;
         boolean foodShort=settled&&carried<20;
         survivalPolicy=foodShort?"rebuilding food reserve":"normal";
+        // Clear capacity before farming, mining or timber goals can repeatedly fail.
+        if(settled&&daylight&&backpack.usedSlots()>=23&&needs.food()>8&&needs.health()>=12
+                &&storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=225){
+            long before=backpack.revision();
+            if(storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack))){
+                dropFocus();cancelSurvey("freeing backpack space");explorationRoute.clear();
+                survivalPolicy="unloading surplus equipment";decision=survivalPolicy;
+                planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
+            }
+        }
         if(foodShort&&daylight&&!idleReturn&&clock>=nextFoodReturn&&current.distanceSquared(shelter)>12*12
                 &&(farming.hasRipe()||farming.harvestSoon()||backpack.count(Material.WHEAT)>=3||storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=210)){
             nextFoodReturn=clock+300;idleReturn=true;harvestReturn=true;idleReturnUntil=System.currentTimeMillis()+90000;
