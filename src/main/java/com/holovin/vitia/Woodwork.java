@@ -71,6 +71,23 @@ final class Woodwork {
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
     private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
     private long nextSupplyScan,supplyDeadline;
+    private record SupplySector(UUID world,int x,int z){}
+    private final Map<SupplySector,Long> supplySectors=new LinkedHashMap<>();
+    private int supplyAreaDeferrals;
+    private SupplySector supplySector(Pos p){return new SupplySector(p.world,Math.floorDiv(p.x,16),Math.floorDiv(p.z,16));}
+    private boolean supplyAreaDeferred(Pos p,long now){return supplySectors.getOrDefault(supplySector(p),0L)>now;}
+    void deferSupplyArea(Location here){
+        long now=System.currentTimeMillis();Pos origin=Pos.of(here);
+        supplySectors.values().removeIf(t->t<=now);
+        for(Pos p:new ArrayList<>(supplyLogs.keySet())){
+            if(!p.world.equals(origin.world))continue;
+            if(supplySectors.size()>=64)supplySectors.remove(supplySectors.keySet().iterator().next());
+            supplySectors.put(supplySector(p),now+900000);
+        }
+        if(supplySectors.size()>=64)supplySectors.remove(supplySectors.keySet().iterator().next());
+        supplySectors.put(supplySector(origin),now+900000);
+        supplyLogs.clear();supplyTarget=null;supplyStand=null;supplyUnavailable=true;dirty=true;save();interrupt();supplyAreaDeferrals++;
+    }
     private Pos supplyTarget;
     private double supplyDistance=Double.POSITIVE_INFINITY;
     private final Map<Pos,Long> deferred=new LinkedHashMap<>();
@@ -105,14 +122,14 @@ final class Woodwork {
     boolean markSupply(Block block,WanderController nav){return mark(block,nav,true);}
     boolean supplyCandidate(Block block,Location here,WanderController nav){
         Pos p=Pos.of(block.getLocation());
-        return !alreadyQueued(block)&&!isDeferred(block)&&supplyDeferred.getOrDefault(p,0L)<=System.currentTimeMillis()
+        return !alreadyQueued(block)&&!isDeferred(block)&&!supplyAreaDeferred(p,System.currentTimeMillis())&&supplyDeferred.getOrDefault(p,0L)<=System.currentTimeMillis()
                 &&editable(p,nav)&&!supplyStands(p,here,nav).isEmpty();
     }
     boolean alreadyQueued(Block block){Pos p=Pos.of(block.getLocation());return logs.containsKey(p)||supplyLogs.containsKey(p);}
     private boolean mark(Block block,WanderController nav,boolean supply){
         Pos seed=Pos.of(block.getLocation());Material species=block.getType();
         if(!readable||!log(species)||!editable(seed,nav)||isDeferred(block))return false;
-        if(supply&&(logs.containsKey(seed)||supplyDeferred.getOrDefault(seed,0L)>System.currentTimeMillis())||!supply&&supplyLogs.containsKey(seed))return false;
+        if(supply&&(logs.containsKey(seed)||supplyAreaDeferred(seed,System.currentTimeMillis())||supplyDeferred.getOrDefault(seed,0L)>System.currentTimeMillis())||!supply&&supplyLogs.containsKey(seed))return false;
         Map<Pos,Material> target=supply?supplyLogs:logs;
         if(target.containsKey(seed))return true;
         if(supply&&!supplyLogs.isEmpty())return false;
@@ -172,7 +189,7 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
-            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
+            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply area deferrals: "+supplyAreaDeferrals+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
@@ -503,8 +520,8 @@ final class Woodwork {
         }
         List<Pos> candidates=new ArrayList<>();
         for(Pos q:supplyLogs.keySet())if(q.loaded()&&q.world.equals(here.getWorld().getUID())&&!isDeferred(q.block())
-                &&supplyDeferred.getOrDefault(q,0L)<=now&&q.center().distanceSquared(here)<=48*48)candidates.add(q);
-        candidates.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())));
+                &&supplyDeferred.getOrDefault(q,0L)<=now&&!supplyAreaDeferred(q,now)&&q.center().distanceSquared(here)<=24*24)candidates.add(q);
+        candidates.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*12));
         if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
         for(Pos q:candidates.stream().limit(12).toList()){
             double d=here.distanceSquared(q.center());
@@ -515,14 +532,14 @@ final class Woodwork {
             if(now>=supplyDeadline){deferSupply(q);supplyTarget=null;supplyStand=null;interrupt();continue;}
             if(supplyStand!=null){
                 if(now<supplyStandDeadline&&nav.canStand(supplyStand)&&!nav.targetDeferred(supplyStand,false)
-                        &&here.distanceSquared(supplyStand)>.12&&nav.approachTree(body,supplyStand)){
+                        &&here.distanceSquared(supplyStand)>.12&&nav.approachSupply(body,supplyStand)){
                     state="walking to committed timber stand";nav.setWorkState(state);return true;
                 }
                 supplyStand=null;
             }
             for(Location stand:supplyStands(q,here,nav).stream().limit(4).toList()){
                 if(here.distanceSquared(stand)<=.12)continue;
-                if(nav.approachTree(body,stand)){
+                if(nav.approachSupply(body,stand)){
                     supplyStand=stand;supplyStandDeadline=Math.min(supplyDeadline,now+30000);
                     state="walking to independent timber";nav.setWorkState(state);return true;
                 }
@@ -540,9 +557,10 @@ final class Woodwork {
         List<Location> stands=new ArrayList<>();
         for(int[] d:SIDES)for(int radius=1;radius<=2;radius++)for(int dy=-2;dy<=1;dy++){
             Pos s=q.add(d[0]*radius,dy,d[1]*radius);
-            if(s.loaded()&&nav.canStand(s.cell())&&!nav.targetDeferred(s.cell(),false)&&near(q,s.cell().add(0,1.62,0),false))stands.add(s.cell());
+            if(s.loaded()&&nav.canStand(s.cell())&&!nav.targetDeferred(s.cell(),false)&&near(q,s.cell().add(0,1.62,0),false)
+                    &&nav.timberDistance(here,s.cell())!=Integer.MAX_VALUE)stands.add(s.cell());
         }
-        stands.sort(Comparator.comparingDouble(here::distanceSquared));return stands;
+        stands.sort(Comparator.comparingInt(s->nav.timberDistance(here,s)));return stands;
     }
     private boolean alternateTimber(Mannequin body,WanderController nav,Backpack bag){
         if(constructionMaterial!=null||onStair(body.getLocation())||bag.usedSlots()>=26)return false;

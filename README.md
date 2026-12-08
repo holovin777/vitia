@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.65 — Anti-Loop Intelligence
+
+Track completed movements independently of changing goals, detect repeated positions without inventory changes, and defer unproductive ordinary work without interrupting emergency navigation. Timber supply uses bounded exact reversible dry paths, favors nearby lower logs and ranks working stands by actual route length. End timber trips after 90 seconds without harvesting, defer failed forest areas for 15 minutes within a session, and return home. Reuse verified retired mine shafts rather than replacing substantial existing passages after repeated blocked faces. Increase warehouse priority at 20 occupied home chest slots. Existing materials, inventories and old scaffolds are preserved. No guaranteed route, mine restoration through obstructions or finished warehouse. Compile and live verification required.
+
 ## v1.2.64 — Inventory Management
 
 Keep the highest-tier tool for each of five tool families, preferring remaining durability within a tier. Deposit spare tools (including item metadata) in owned storage; unload optional stacks at high backpack pressure. Prioritize unloading from 23 occupied slots and avoid ordinary stock withdrawals at 18 or more. Retain the old OP-only /vitia take command and add /vitia take diamond_sword or /vitia take cobblestone 8 for specific backpack items, requiring survival/adventure, close range and a free player slot. Report chest contents and surplus deposits. Does not track gift ownership or recover items from chest via command. Compile and live verification required.

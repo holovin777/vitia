@@ -40,7 +40,9 @@ final class MineBrain {
     private long nextLightCheck;
     private int cachedLightAt=-1;
     private int cachedLightFrontier=-1;
-    private long nextRetry,nextEdit,nextSurvey,starterUntil;
+    private long nextRetry,nextEdit,nextSurvey,starterUntil,nextRetiredScan;
+    private int restoredShafts,maxVerifiedFrontier;
+    private boolean preserveBlockedShaft;
     private int starterTrips;
     private boolean starterTrip;
     private Location workBlock,searchHome;
@@ -239,7 +241,7 @@ final class MineBrain {
         if(siteCursor<total){state="surveying staircase entrances "+siteCursor+"/"+total;nextRetry=System.currentTimeMillis()+150;return false;}
         Shaft s=bestSite;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
         if(s==null){state="no suitable loaded staircase entrance";nextRetry=System.currentTimeMillis()+10000;return false;}
-        shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
+        shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;maxVerifiedFrontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
     }
     private boolean fail(String reason){interrupt();lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
     private boolean retreat(Mannequin body,WanderController nav,Location home){
@@ -255,11 +257,13 @@ final class MineBrain {
             returning=false;starterTrip=false;starterUntil=0;return fail("home route unavailable");
         }
         if(replaceAfterExit&&shaft!=null){retired.add(shaft);if(retired.size()>24)retired.removeFirst();shaft=null;replaceAfterExit=false;dirty=true;save();}
-        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;state="home; restock and resume";return false;
+        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+(preserveBlockedShaft?120000:12000);state=preserveBlockedShaft?"existing mine preserved; blocked face deferred":"home; restock and resume";preserveBlockedShaft=false;return false;
     }
     private boolean blocked(Mannequin body,WanderController nav,Location home,String reason,boolean permanent){
         lastBlocker=reason;state=reason;interrupt();
-        if(permanent){faceFailures++;if(faceFailures>=3)replaceAfterExit=true;}
+        if(permanent){faceFailures++;
+            if(faceFailures>=3){if(Math.max(frontier,maxVerifiedFrontier)>=3){preserveBlockedShaft=true;replaceAfterExit=false;}else replaceAfterExit=true;}
+        }
         returning=true;return retreat(body,nav,home);
     }
     private boolean light(Mannequin body,WanderController nav,Backpack bag,Location p){
@@ -364,7 +368,7 @@ final class MineBrain {
         if(priority==0)return false;
         long now=System.currentTimeMillis();World w=home.getWorld();
         if(bag.foodReserve()<20&&starterAllowed(bag)&&!starterTrip){starterTrip=true;starterUntil=now+60000;starterTrips++;tripCuts=0;}
-        if(shaft==null&&!choose(home,body,nav,bag))return false;
+        if(shaft==null&&!restoreRetired(home,nav)&&!choose(home,body,nav,bag))return false;
         Location entry=shaft.cell(w,0);
         if(!nav.canStand(entry)){
             if(!w.isChunkLoaded(entry.getBlockX()>>4,entry.getBlockZ()>>4)&&nav.approach(body,entry)){state="returning to mine area";return true;}
@@ -373,7 +377,7 @@ final class MineBrain {
         if(now>=nextSurvey){
             int last=0;
             while(last<shaft.limit(w)&&readyStep(shaft,last+1,w,nav))last++;
-            frontier=last;nextSurvey=now+800;
+            frontier=last;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,last);nextSurvey=now+800;
         }
         if(frontier>=shaft.limit(w)){replaceAfterExit=true;returning=true;return retreat(body,nav,home);}
         int currentStep=inside(body.getLocation(),home);
@@ -449,23 +453,40 @@ final class MineBrain {
     }
     private boolean geometryKnown;
     private long nextGeometryCheck;
+    private boolean restoreRetired(Location home,WanderController nav){
+        if(!readable||shaft!=null||home==null||nav==null||System.currentTimeMillis()<nextRetiredScan)return false;
+        nextRetiredScan=System.currentTimeMillis()+10000;
+        World w=home.getWorld();Shaft best=null;int length=2;
+        for(Shaft old:retired){
+            if(!old.matches(home)||!loaded(w,old.x(),old.y(),old.z())||!nav.canStand(old.cell(w,0)))continue;
+            int n=0;
+            while(n<old.limit(w)&&readyStep(old,n+1,w,nav))n++;
+            if(n>length){best=old;length=n;}
+        }
+        if(best==null)return false;
+        shaft=best;retired.remove(best);frontier=length;maxVerifiedFrontier=length;faceFailures=0;replaceAfterExit=false;
+        returning=false;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;nextSurvey=0;nextLightCheck=0;
+        restoredShafts++;dirty=true;save();state="restored verified old mine";return true;
+    }
     void observeGeometry(Location home,WanderController nav){
-        if(home==null||nav==null||shaft==null||!shaft.matches(home))return;
+        if(home==null||nav==null)return;
+        if(shaft==null)restoreRetired(home,nav);
+        if(shaft==null||!shaft.matches(home))return;
         long now=System.currentTimeMillis();if(now<nextGeometryCheck)return;nextGeometryCheck=now+10000;
         World w=home.getWorld();int n=0;
         if(!loaded(w,shaft.x(),shaft.y(),shaft.z())){geometryKnown=false;minObservedLight=-1;adequateLightCells=0;return;}
         while(n<shaft.limit(w)){
             Location q=shaft.cell(w,n+1);
-            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){frontier=n;geometryKnown=false;nextLightCheck=0;lightNeeded(w,now);return;}
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){frontier=n;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,n);geometryKnown=false;nextLightCheck=0;lightNeeded(w,now);return;}
             if(!readyStep(shaft,n+1,w,nav))break;n++;
         }
-        frontier=n;geometryKnown=true;nextLightCheck=0;lightNeeded(w,now);
+        frontier=n;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,n);geometryKnown=true;nextLightCheck=0;lightNeeded(w,now);
     }
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");

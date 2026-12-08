@@ -96,8 +96,10 @@ final class EstateBrain {
     int priority(Location home,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(!readable||home==null||needs.food()<14||needs.health()<14||SurvivalNeeds.wantsFood(bag.foodReserve())||System.currentTimeMillis()<nextRetry)return 0;
         refresh(home,nav);
-        if(plot!=null&&plot.matches(home))return built<TOTAL||chests<2?98:0;
-        return StorageBrain.registered(home.clone().add(1,0,1))&&(StorageBrain.used(home.clone().add(1,0,1))>=14||bag.usedSlots()>=22)?104:0;
+        int homeUsed=StorageBrain.used(home.clone().add(1,0,1));
+        int urgency=homeUsed>=20?170:98;
+        if(plot!=null&&plot.matches(home))return built<TOTAL||chests<2?urgency:0;
+        return StorageBrain.registered(home.clone().add(1,0,1))&&(homeUsed>=14||bag.usedSlots()>=22)?Math.max(104,urgency):0;
     }
     private boolean fail(String reason){state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
     private boolean work(WanderController nav,String s){state=s;nav.setWorkState(s);return true;}

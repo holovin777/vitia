@@ -77,7 +77,7 @@ final class WanderController {
     String surveyDescription(){
         return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
                 +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z())
-                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions+" | Forest: "+forestState+" | Forest trips: "+forestTrips+" | Forest sectors: "+forestSegments+" | Forest returns: "+forestReturns+" | Forest radius: "+forestRadius+" | Forest farthest: "+Math.round(forestFarthest)+" | Forest blocker: "+forestBlocker+" | Forest heading: "+(forestHeading==null?"none":forestHeading.getBlockX()+","+forestHeading.getBlockY()+","+forestHeading.getBlockZ())+" | Forest passages: "+forestPassages+" | Forest route failures: "+forestRouteFailures+" | Return probe failures: "+forestReturnFailures+" | Return wait ticks: "+forestReturnWaits+" | Breadcrumb steps: "+forestBacktracks+" | Breadcrumb cells: "+forestFootsteps.size()+" | Forest return edits: "+forestReturnEdits+" | Terrain links: "+terrainLinksFinished+" | Link blocks: "+terrainLinkBlocks+" | Link state: "+terrainLinkState;
+                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions+" | Forest: "+forestState+" | Forest trips: "+forestTrips+" | Forest sectors: "+forestSegments+" | Forest returns: "+forestReturns+" | Forest radius: "+forestRadius+" | Work loop rejections: "+workLoopRejects+" | Work watch: "+workWatchState+" | Unproductive forest returns: "+forestUnproductiveReturns+" | Forest farthest: "+Math.round(forestFarthest)+" | Forest blocker: "+forestBlocker+" | Forest heading: "+(forestHeading==null?"none":forestHeading.getBlockX()+","+forestHeading.getBlockY()+","+forestHeading.getBlockZ())+" | Forest passages: "+forestPassages+" | Forest route failures: "+forestRouteFailures+" | Return probe failures: "+forestReturnFailures+" | Return wait ticks: "+forestReturnWaits+" | Breadcrumb steps: "+forestBacktracks+" | Breadcrumb cells: "+forestFootsteps.size()+" | Forest return edits: "+forestReturnEdits+" | Terrain links: "+terrainLinksFinished+" | Link blocks: "+terrainLinkBlocks+" | Link state: "+terrainLinkState;
     }
     private void cancelSurvey(String reason){
         if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
@@ -89,7 +89,7 @@ final class WanderController {
         return count;
     }
     private void beginForestReturn(String reason){
-        forestTrip=false;forestReturning=true;forestRoute.clear();forestSegmentSector=null;forestHeading=null;clearRoute();cancelTrail();
+        forestTrip=false;forestReturning=true;forestRoute.clear();forestSegmentSector=null;forestHeading=null;clearRoute();cancelTrail();workSteps.clear();
         homeward.clear();returnVisits.clear();nextHomeward=0;nextForestReturnProbe=0;forestReturnFailures=0;cancelTerrainLink();forestReturnDeadline=System.currentTimeMillis()+180000;
         forestState=reason;
     }
@@ -102,11 +102,15 @@ final class WanderController {
         // A reserve of daylight scales with the actual distance from home.
         long returnMargin=800+(long)Math.ceil(distance*35);
         if(forestTrip){
+            if(woodwork.supplyHarvested()!=forestHarvestBaseline){forestHarvestBaseline=woodwork.supplyHarvested();forestHarvestDeadline=now+90000;workSteps.clear();}
             String reason=needs.food()<14?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
                     world.hasStorm()?"weather":(time<23000&&time+returnMargin>=11500)?"daylight budget":
-                    now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
+                    now>=forestHarvestDeadline?"no timber harvested":now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
                     logs>=forestStartLogs+6?"wood quota":bag.usedSlots()>=25?"inventory limit":null;
-            if(reason!=null){forestBlocker=reason;beginForestReturn("returning from timber expedition: "+reason);}
+            if(reason!=null){
+                if(reason.equals("no timber harvested")){deferForestArea(here,woodwork);forestUnproductiveReturns++;}
+                forestBlocker=reason;beginForestReturn("returning from timber expedition: "+reason);
+            }
         }
         if(forestReturning){
             if(distance<=8||now>=forestReturnDeadline||needs.food()<=6){
@@ -168,6 +172,7 @@ final class WanderController {
             forestDeadline=now+Math.min(240000L,Math.max(30000L,(10500-day)*50L));
             forestTrip=true;forestTrips++;forestFarthest=distance;forestBlocker="none";forestHeading=null;forestSegmentSector=null;
             forestFootsteps.clear();forestFootsteps.add(Cell.of(here));cancelTerrainLink();
+            forestHarvestBaseline=woodwork.supplyHarvested();forestHarvestDeadline=now+90000;workSteps.clear();
             forestRoute.clear();homeward.clear();clearRoute();dropFocus();cancelSurvey("timber expedition");explorationRoute.clear();
             idleReturn=false;harvestReturn=false;forestState="searching farther for trees";woodwork.interrupt();
         }
@@ -182,6 +187,7 @@ final class WanderController {
         Cell from=Cell.of(here);
         if(!centered(here,from)||!canStand(here))return false;
         if(!forestRoute.isEmpty()){
+            if(moveCooldown>0)return true;
             Cell next=forestRoute.peekFirst();
             if(legal(world,from,next)&&legal(world,next,from)&&canStand(next.at(world))&&progressEdge(world,from,next)
                     &&next.at(world).distanceSquared(site)<=forestRadius*forestRadius&&move(body,from,next,"walking to find forest")){
@@ -263,10 +269,41 @@ final class WanderController {
         forestBacktracks++;homeward.clear();clearRoute();homewardState="following actual outbound footsteps";
         return true;
     }
+    private void deferForestArea(Location here,Woodwork woodwork){
+        Cell c=Cell.of(here);
+        for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+            SurveyArea key=SurveyArea.of(new Cell(c.x()+dx*8,c.y(),c.z()+dz*8));
+            forestSectors.remove(key);
+            if(forestSectors.size()>=256)forestSectors.remove(forestSectors.keySet().iterator().next());
+            forestSectors.put(key,clock+9000);
+        }
+        woodwork.deferSupplyArea(here);
+    }
+    // A movement window shared across targets. Only inspect it in ordinary
+    // daylight work, never interrupt escape, curfew, mine ascent or return.
+    private void observeWorkProgress(Backpack bag){
+        if(workRevision!=bag.revision()){workRevision=bag.revision();workSteps.clear();workWatchState="inventory changed";}
+    }
+    private boolean repeatedWorkMovement(){
+        if(workSteps.size()<48)return false;
+        Map<Cell,Integer> counts=new HashMap<>();
+        for(Cell c:workSteps)counts.merge(c,1,Integer::sum);
+        int repeated=0;for(int n:counts.values())if(n>=3)repeated+=n;
+        return counts.size()<=24&&repeated>=24;
+    }
+    private void breakWorkLoop(Location here,Woodwork woodwork){
+        workLoopRejects++;workSteps.clear();timberPath.clear();timberGraphUntil=0;workWatchState="repeated cells without inventory progress";
+        if(forestTrip){deferForestArea(here,woodwork);forestUnproductiveReturns++;forestBlocker="repeated work movement";beginForestReturn("unproductive forest loop; returning");return;}
+        if(routeTarget!=null)rejectTarget(routeTarget,routeWood);
+        if(committedGoal!=null)goalRetry.put(committedGoal,clock+300);
+        if(lastOrdinaryGoal!=null)goalRetry.put(lastOrdinaryGoal,clock+300);
+        woodwork.interrupt();dropFocus();clearRoute();cancelSurvey("unproductive work loop");explorationRoute.clear();
+        nextMorningFarm=clock+30;nextEconomyProbe=clock+100;
+    }
     private void markForestSector(Cell c){
-        SurveyArea key=SurveyArea.of(c);forestSectors.remove(key);
+        SurveyArea key=SurveyArea.of(c);long expiry=Math.max(clock+6000,forestSectors.getOrDefault(key,0L));forestSectors.remove(key);
         if(forestSectors.size()>=256)forestSectors.remove(forestSectors.keySet().iterator().next());
-        forestSectors.put(key,clock+6000);
+        forestSectors.put(key,expiry);
     }
     private boolean startFoodSurvey(Mannequin body){
         if(clock<nextSurvey)return false;
@@ -698,6 +735,17 @@ final class WanderController {
     private long nextEconomyProbe,economyUntil;
     private boolean forestTrip,forestReturning;
     private long forestDeadline,nextForestTrip,nextForestPlan,forestReturnDeadline,forestNeedSince,nextForestEdit,nextForestReturnProbe;
+    private long forestHarvestDeadline,nextWarehouseProbe,workRevision=-1;
+    private int forestHarvestBaseline,forestUnproductiveReturns,workLoopRejects;
+    private final ArrayDeque<Cell> workSteps=new ArrayDeque<>();
+    private final Map<Cell,Node> timberGraph=new HashMap<>();
+    private final ArrayDeque<Cell> timberPath=new ArrayDeque<>();
+    private Cell timberPathTarget,timberPathFrom;
+    private World timberPathWorld;
+    private Cell timberOrigin;
+    private World timberWorld;
+    private long timberGraphUntil;
+    private String workWatchState="observing";
     private int forestReturnWaits,forestBacktracks,forestReturnEdits,forestReturnFailures;
     private final ArrayList<Cell> forestFootsteps=new ArrayList<>();
     private final ArrayDeque<Cell> terrainLink=new ArrayDeque<>();
@@ -784,7 +832,7 @@ final class WanderController {
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
-        trailBag=backpack;activeWoodwork=woodwork;
+        trailBag=backpack;activeWoodwork=woodwork;observeWorkProgress(backpack);
         resourceMemory=memory;
         shelterSite=island==null?null:island.site();workshopIsland=island;
         if(island!=null)island.refresh();
@@ -1121,6 +1169,19 @@ final class WanderController {
             }
         }
         boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
+        if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
+            breakWorkLoop(current,woodwork);
+        }
+        // The warehouse is a real project, not just another low-priority goal.
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!foodShort&&localWork&&clock>=nextWarehouseProbe
+                &&estate!=null&&StorageBrain.used(shelter.clone().add(1,0,1))>=20
+                &&(IslandBuilder.plankCount(backpack)>=8||backpack.has(Material.CHEST))&&estate.priority(shelter,backpack,needs,this)>0){
+            nextWarehouseProbe=clock+10;long before=backpack.revision();
+            if(estate.tick(entity,this,backpack,island,woodwork,needs)){
+                dropFocus();cancelSurvey("warehouse capacity");explorationRoute.clear();
+                decision="expanding storage capacity";planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
+            }
+        }
         if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort)
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!settled||!daylight||needs.food()<=14||carried>surveyFoodReserve){
@@ -2349,6 +2410,51 @@ final class WanderController {
     boolean scaffoldBlock(Location p){return activeWoodwork!=null&&activeWoodwork.ownsSupport(p);}
     void scaffoldPlacementDone(Block block,Material material){if(repair!=null)repair.scaffoldPlaced(block,material);}
     private boolean treeApproach;
+    // Bounded exact dry routes, shared by every candidate at the current
+    // position. No partial approach to an unverified remote timber stand.
+    private void buildTimberGraph(Location here){
+        World w=here.getWorld();Cell start=Cell.of(here);
+        if(start.equals(timberOrigin)&&w.equals(timberWorld)&&clock<timberGraphUntil)return;
+        timberOrigin=start;timberWorld=w;timberGraphUntil=clock+10;timberGraph.clear();
+        if(!canStand(start.at(w)))return;
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        Node root=new Node(start,null,0,0);pending.add(root);timberGraph.put(start,root);
+        while(!pending.isEmpty()&&timberGraph.size()<800){
+            Node n=pending.removeFirst();Cell from=n.cell();
+            if(n.cost()>=32)continue;
+            for(Cell to:neighbors(w,from)){
+                if(Math.abs(to.x()-start.x())>18||Math.abs(to.z()-start.z())>18||Math.abs(to.y()-start.y())>8
+                        ||timberGraph.containsKey(to)||!canStand(to.at(w))||!legal(w,to,from)||!progressEdge(w,from,to))continue;
+                Node next=new Node(to,n,n.cost()+1,0);timberGraph.put(to,next);pending.addLast(next);
+                if(timberGraph.size()>=800)break;
+            }
+        }
+    }
+    int timberDistance(Location here,Location target){
+        if(!here.getWorld().equals(target.getWorld()))return Integer.MAX_VALUE;
+        buildTimberGraph(here);Node n=timberGraph.get(Cell.of(target));return n==null?Integer.MAX_VALUE:n.cost();
+    }
+    boolean approachSupply(Mannequin body,Location target){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(!w.equals(target.getWorld()))return false;
+        if(moveCooldown>0)return true;
+        if(!centered(here,from))return center(body,from);
+        Cell key=Cell.of(target);
+        if(from.equals(key)){timberPath.clear();return false;}
+        if(!key.equals(timberPathTarget)||!from.equals(timberPathFrom)||!w.equals(timberPathWorld))timberPath.clear();
+        if(timberPath.isEmpty()){
+            buildTimberGraph(here);Node n=timberGraph.get(key);
+            if(n==null)return false;
+            timberPath.addAll(unwind(n));timberPathTarget=key;timberPathWorld=w;timberPathFrom=from;
+        }
+        Cell to=timberPath.peekFirst();
+        if(to==null||!legal(w,from,to)||!legal(w,to,from)||!progressEdge(w,from,to)||!canStand(to.at(w))){
+            timberPath.clear();timberGraphUntil=0;return false;
+        }
+        clearRoute();
+        if(!move(body,from,to,"walking verified timber route")){timberPath.clear();return false;}
+        timberPath.removeFirst();timberPathFrom=to;return true;
+    }
     boolean approachTree(Mannequin body,Location target){
         treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}
     }
@@ -3551,6 +3657,7 @@ final class WanderController {
         if(unexplored(to,w)&&!wet)newCells++;
         if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         recordForestFootstep(w,from,to);
+        if(!from.equals(to)){if(workSteps.size()>=64)workSteps.removeFirst();workSteps.addLast(to);}
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
         while(visits.size()>128)visits.remove(visits.keySet().iterator().next());
