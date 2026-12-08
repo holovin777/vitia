@@ -1139,9 +1139,9 @@ final class WanderController {
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
-        if(!homeEmergency&&!curfew&&settled&&mine!=null&&mine.inMine(shelter,current)){
+        if(!homeEmergency&&!curfew&&settled&&mine!=null&&(mine.inMine(shelter,current)||mine.transitPending(shelter,current))){
             long before=backpack.revision();
-            if(mine.tick(entity,this,backpack,shelter,needs,island,woodwork)||mine.exitForFood(entity,this,shelter)){
+            if(mine.tick(entity,this,backpack,shelter,needs,island,woodwork)||mine.inMine(shelter,current)&&mine.exitForFood(entity,this,shelter)){
                 decision="committed mine shift or exit";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
         }
@@ -2647,15 +2647,30 @@ final class WanderController {
     boolean approachTree(Mannequin body,Location target){
         treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}
     }
+    private boolean mineAccessMove;
+    // Exact grid transitions near a mine: do not interpolate or retain a
+    // previous velocity through the entrance. All ordinary collision checks remain.
+    boolean approachMineAccess(Mannequin body,Location target){
+        Location here=body.getLocation();
+        if(!here.getWorld().equals(target.getWorld()))return false;
+        mineAccessMove=true;
+        try{
+            if(Cell.of(here).equals(Cell.of(target))){
+                if(centered(here,Cell.of(here)))return false;
+                return center(body,Cell.of(here));
+            }
+            return approachSupply(body,target);
+        }finally{mineAccessMove=false;}
+    }
     boolean mineStep(Mannequin body,Location target){
         Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
         if(moveCooldown>0)return true;
         Cell from=Cell.of(here),to=Cell.of(target);World world=here.getWorld();
-        if(!centered(here,from))return center(body,from);
+        if(!centered(here,from)){mineAccessMove=true;try{return center(body,from);}finally{mineAccessMove=false;}}
         if(from.equals(to))return true;
         if(Math.abs(to.x()-from.x())+Math.abs(to.z()-from.z())!=1||Math.abs(to.y()-from.y())>1
                 ||!canStand(here)||!canStand(target)||!legal(world,from,to)||!legal(world,to,from))return false;
-        clearRoute();return move(body,from,to,"walking verified mine stair");
+        clearRoute();mineAccessMove=true;try{return move(body,from,to,"walking verified mine stair");}finally{mineAccessMove=false;}
     }
     boolean treeStep(Mannequin body,Location target){
         Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
@@ -3917,6 +3932,7 @@ final class WanderController {
         if(isHomeDoorCell(next)&&!openHomeDoor())return false;
         if(!openGardenGate(next))return false;
         if(!entity.teleport(next))return false;
+        if(mineAccessMove)entity.setVelocity(new Vector(0,0,0));
         swimming=canSwim(next);climbing=canClimb(next)&&!canStand(next);entity.setGravity(!swimming&&!climbing);
         moveCooldown=4;
         return true;
@@ -3938,7 +3954,7 @@ final class WanderController {
         boolean grip=canClimb(next)&&!canStand(next),wasGrip=canClimb(from.at(w))&&!canStand(from.at(w));
         boolean vertical=from.x()==to.x()&&from.z()==to.z();
         Location here=entity.getLocation();
-        boolean smooth=!wet&&!wasWet&&!grip&&!wasGrip&&!vertical&&from.y()==to.y()
+        boolean smooth=!mineAccessMove&&!wet&&!wasWet&&!grip&&!wasGrip&&!vertical&&from.y()==to.y()
                 &&centered(here,from)&&canStand(here)&&canStand(next)
                 &&!isHomeDoorCell(here)&&!isHomeDoorCell(next)
                 &&!managedGardenGate(here.getBlock())&&!managedGardenGate(next.getBlock())
@@ -3950,7 +3966,7 @@ final class WanderController {
         }
         if(wet||grip)entity.setGravity(false);
         if (!entity.teleport(next)){entity.setGravity(!wasWet&&!wasGrip);return false;}
-        if(wet||wasWet)entity.setVelocity(new Vector(0,0,0));
+        if(mineAccessMove||wet||wasWet)entity.setVelocity(new Vector(0,0,0));
         finishMove(entity,from,to,action,false);return true;
     }
 

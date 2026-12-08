@@ -55,7 +55,9 @@ final class MineBrain {
     private int restoredShafts,maxVerifiedFrontier;
     private final Map<Shaft,Integer> inspectedThrough=new java.util.HashMap<>();
     private int inspectedSteps,reviewOreCuts,reviewVisits,entryFailures;
-    private long nextReviewSelection;
+    private long nextReviewSelection,entryCommitUntil,floorRetryUntil;
+    private int entryTrips,entryArrivals,entryTimeouts,returnRouteFailures,floorDeferrals;
+    private String transitState="idle";
     private String inspectionState="waiting for verified shaft";
     private boolean deferAfterExit;
     private int starterTrips;
@@ -160,6 +162,11 @@ final class MineBrain {
                 &&here.getBlockY()==shaft.y()-shaft.slope()*n?n:0;
     }
     boolean inMine(Location home,Location here){return home!=null&&inside(here,home)>0;}
+    boolean transitPending(Location home,Location here){
+        long now=System.currentTimeMillis();
+        return readable&&shaft!=null&&shaft.matches(home)&&here.getWorld().equals(home.getWorld())
+                &&now>=nextRetry&&(returning||entryCommitUntil>now);
+    }
     Location entrance(Location home){return home!=null&&shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
     boolean surveyingEntrance(){return shaft==null&&siteCursor>0;}
     private boolean routeOf(Shaft s,Location p,int limit){
@@ -275,6 +282,7 @@ final class MineBrain {
         if(System.currentTimeMillis()<nextRetry&&returning&&n==0){eligibility="exit retry cooldown";return 0;}
         if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?3:bag.foodReserve()>=25&&needs.health()>=16&&lighting(bag)?36:12)||(!lighting(bag)&&n>=2&&here.getBlock().getLightFromBlocks()<MIN_LIGHT))){eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
+        if(now<floorRetryUntil&&n==0){eligibility="unsupported mine face deferred";return 0;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=Math.max(15,exitBudget+6)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
         eligibility=starter?"short daylight mining without pantry reserve":lighting(bag)?"ready":"shallow work / preparing light";
@@ -319,8 +327,9 @@ final class MineBrain {
         if(s==null||nav.timberDistance(body.getLocation(),s.cell(w,0))==Integer.MAX_VALUE){state="no suitable reachable staircase entrance";nextRetry=System.currentTimeMillis()+30000;return false;}
         shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;maxVerifiedFrontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
     }
-    private boolean fail(String reason){interrupt();lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
+    private boolean fail(String reason){interrupt();entryCommitUntil=0;lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
     private boolean retreat(Mannequin body,WanderController nav,Location home){
+        entryCommitUntil=0;transitState="committed mine return";
         int n=inside(body.getLocation(),home);
         if(n>0){
             Location p=shaft.cell(body.getWorld(),n-1);
@@ -329,8 +338,10 @@ final class MineBrain {
             return fail("mine exit obstructed; ordinary navigation needed");
         }
         if(body.getLocation().distanceSquared(home)>9){
-            if(nav.approach(body,home)){state="returning home with mining resources";nav.setWorkState(state);return true;}
-            returning=false;starterTrip=false;starterUntil=0;return fail("home route unavailable");
+            if(nav.approachMineAccess(body,home)||body.getLocation().distanceSquared(home)>18*18&&nav.approach(body,home)){state="returning home with mining resources";nav.setWorkState(state);return true;}
+            returnRouteFailures++;transitState="return deferred: no reversible route";
+            // Release the controller for rescue/other tasks briefly, not for another mine entry.
+            nextRetry=System.currentTimeMillis()+15000;return false;
         }
         if(replaceAfterExit&&shaft!=null){
             if(deferAfterExit){blockedShafts.put(shaft,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY);shaftSwitches++;}
@@ -339,14 +350,18 @@ final class MineBrain {
             shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
             nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
         }
-        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;
+        returning=false;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;transitState="return completed";
         state=deferAfterExit?"blocked mine preserved; seeking alternate entrance":"home; restock and resume";
         deferAfterExit=false;return false;
     }
     private boolean blocked(Mannequin body,WanderController nav,Location home,String reason,boolean permanent){
         lastBlocker=reason;state=reason;interrupt();
         if(permanent){faceFailures++;
-            if(faceFailures>=3){deferAfterExit=true;replaceAfterExit=true;}
+            if(reason.startsWith("unsafe face: unstable floor")&&frontier>=6){
+                // A deep mine opening into a void is a new engineering/exploration
+                // problem, not a reason to repeat an identical long round trip.
+                floorRetryUntil=System.currentTimeMillis()+5*60_000L;floorDeferrals++;
+            }else if(faceFailures>=3){deferAfterExit=true;replaceAfterExit=true;}
         }
         returning=true;return retreat(body,nav,home);
     }
@@ -553,7 +568,7 @@ final class MineBrain {
         if(shaft!=null&&!shaft.matches(home)){shaft=null;returning=false;replaceAfterExit=false;deferAfterExit=false;frontier=0;nextSurvey=0;nextLightCheck=0;dirty=true;}
         int priority=priority(home,body.getLocation(),bag,needs);
         if(priority>=240){returning=true;return retreat(body,nav,home);}
-        if(priority==0)return false;
+        if(priority==0){entryCommitUntil=0;return false;}
         long now=System.currentTimeMillis();World w=home.getWorld();
         if(bag.foodReserve()<20&&starterAllowed(bag)&&!starterTrip){starterTrip=true;starterUntil=now+60000;starterTrips++;tripCuts=0;}
         if(shaft==null&&!restoreRetired(home,nav)&&!choose(home,body,nav,bag))return false;
@@ -572,12 +587,14 @@ final class MineBrain {
         Location here=body.getLocation();
         // Surface navigation always ends at the exact entrance, never the deep face.
         if(currentStep==0&&here.distanceSquared(entry)>.0001){
-            boolean same=here.getBlock().equals(entry.getBlock());
-            boolean moved=same?nav.treeStep(body,entry):nav.approachSupply(body,entry);
-            if(!moved&&!same&&here.distanceSquared(entry)>18*18)moved=nav.approach(body,entry);
-            if(moved){state="aligning with verified mine entrance";nav.setWorkState(state);return true;}
-            entryFailures++;return fail("exact mine entrance route unavailable");
+            if(entryCommitUntil!=0&&now>=entryCommitUntil){entryTimeouts++;transitState="entry timeout";return fail("mine entrance approach timed out");}
+            if(entryCommitUntil==0){entryCommitUntil=now+45000;entryTrips++;}
+            boolean moved=nav.approachMineAccess(body,entry);
+            if(!moved&&here.distanceSquared(entry)>18*18)moved=nav.approach(body,entry);
+            if(moved){transitState="committed exact entrance approach";state="aligning with verified mine entrance";nav.setWorkState(state);return true;}
+            entryFailures++;transitState="entry route failed";return fail("exact mine entrance route unavailable");
         }
+        if(entryCommitUntil!=0){entryArrivals++;entryCommitUntil=0;transitState="exact entrance reached";}
         int lightAt=lightNeeded(w,now);
         if(lightAt>=0&&!lighting(bag)){
             if(frontier>=2){
@@ -729,7 +746,7 @@ final class MineBrain {
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Mine inspection: "+inspectionState+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){

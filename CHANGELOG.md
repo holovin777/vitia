@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.74 — Mine Access Stabilization
+
+Keep active mine entrance and return trips ahead of ordinary settlement tasks, subject to emergency and curfew handling. Use checked reversible grid moves without horizontal interpolation and clear residual velocity on controlled mine access steps. Bound entrance attempts and defer failed returns; report entry attempts, arrivals, timeouts and return failures. Defer a deep unsupported mine face for five minutes instead of immediately repeating the same round trip. This does not bridge an unknown cavern, and precise motion behavior requires in-game verification.
+
 ## v1.2.73 — Mine Surveyor
 
 Route surface miners to the precise recorded entrance before approaching underground work. Center and use reversible adjacent stair moves in both directions. Inspect existing verified shaft cells in order, harvest safely reachable visible ores from the staircase before expanding the face, and persist the inspection cursor per known shaft. Newly opened steps are inspected too. At the start of a daylight trip, a longer reachable remembered shaft with an unfinished review is preferred after its deferral expires. Report inspection progress, ore cuts and entrance alignment failures. Does not explore arbitrary connected cave networks, loot structures or guarantee all ores are visible/accessible. Compile and live verification required.
