@@ -1009,6 +1009,9 @@ final class WanderController {
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
+        if(mine!=null&&mine.recoverCaveRoute(entity,this,shelterSite)){
+            planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
         boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
                 &&(mine.inMine(shelterSite,current)||nightMineShift);
         if(mine!=null&&mine.mustExit(shelterSite,current,backpack,needs)&&moveCooldown<=0){
