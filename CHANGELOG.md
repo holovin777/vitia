@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.78 — Productive Standby
+
+Dispatch ready expeditions before optional settlement development during the existing early-day window. When a deep expedition is pending, allow local grading, pasture work, access improvements, surplus storage and shallow entrance reclamation through an alternate work pass. Inspect nearby reachable dry work areas within 12 blocks of home, with bounded movement and retry intervals; if no safe job is found, allow a 20-second pause before the alternate pass retries. Preserve emergency handling and curfew. Allow surplus non-expedition stock deposits while reserving food, tools, light, support and fuel; use only surplus torches for indoor lighting. No guaranteed available terrain or pasture job. Compile and live verification required.
+
 ## v1.2.77 — Coordinated Provisioning
 
 Coordinate deep expedition supplies with the farm target (40 nutrition preferred), require 30 nutrition and eight torches when the entire verified staircase is illuminated, otherwise twelve torches. Preserve eight free slots, 72 useful pickaxe durability and support material requirements. Reserve expedition materials against routine storage, retrieve fuel or logs from owned storage, prepare indoors at night, keep departure in the early daylight window, and give the packing phase priority over optional housekeeping. Reset the packing timeout on actual inventory progress; keep failed preparation near home rather than generic roaming when food is sufficient. Add packing diagnostics. Compile and live verification required.

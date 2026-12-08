@@ -96,6 +96,9 @@ final class MineBrain {
     private int requiredTorches(){return geometryKnown&&frontier>=16&&adequateLightCells==frontier+1&&minObservedLight>=MIN_LIGHT?8:DEEP_TORCHES;}
     boolean wantsPreparation(Location home){return readable&&home!=null&&shaft!=null&&shaft.matches(home)&&deep()&&deepWork()&&!returning;}
     int foodTarget(Location home){return wantsPreparation(home)?PREFERRED_FOOD:0;}
+    boolean waitingForMorning(Location home,Backpack bag,SurvivalNeeds needs){return wantsPreparation(home)&&packed(bag,needs)&&!enoughDay(home.getWorld());}
+    boolean reserveLoadout(Location home){return wantsPreparation(home);}
+    boolean canSpareTorch(Backpack bag){return bag.count(Material.TORCH)>requiredTorches();}
     private boolean packed(Backpack bag,SurvivalNeeds needs){
         return bag.foodReserve()>=DEEP_FOOD&&needs.food()>=16&&needs.health()>=16&&bag.count(Material.TORCH)>=requiredTorches()
                 &&bag.usedSlots()<=27-DEEP_FREE&&pickLife(bag)>=DEEP_PICK_LIFE&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)>=16;
@@ -153,7 +156,8 @@ final class MineBrain {
     boolean readyDeparture(Location home,Location here,Backpack bag,SurvivalNeeds needs){
         if(!expeditionPacked||home==null||!deep()||returning||inMine(home,here)||entryCommitUntil>System.currentTimeMillis())return false;
         if(!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";return false;}
-        return enoughDay(home.getWorld())&&deepWork()&&System.currentTimeMillis()>=nextRetry;
+        if(!enoughDay(home.getWorld())){packState="packed; available for local work until morning";return false;}
+        return deepWork()&&System.currentTimeMillis()>=nextRetry;
     }
     private Portal nextExtension(){
         if(shaft==null)return null;

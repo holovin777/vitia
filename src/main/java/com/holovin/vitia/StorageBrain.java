@@ -173,7 +173,17 @@ final class StorageBrain {
             }
         }
         // Dedicated expedition packing owns non-emergency transfers until ready.
-        if(reserveExpedition)return null;
+        if(reserveExpedition){
+            if(inv==null||food<14)return null;
+            // Do not unload food, pickaxes, torches, support stone or fuel.
+            // Store only surplus non-loadout materials, retaining planting stock.
+            for(Material m:new Material[]{Material.WHEAT_SEEDS,Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
+                int keep=m==Material.WHEAT_SEEDS?24:m==Material.SAND?8:0;
+                int n=Math.min(bag.count(m)-keep,room(inv,m));
+                if(n>0)return new Transfer(m,Math.min(n,32),false,85);
+            }
+            return null;
+        }
         Transfer surplus=unload(bag,inv);
         if(surplus!=null&&(food>=14||bag.usedSlots()>=25&&food>8))return surplus;
         if(food<14)return null;

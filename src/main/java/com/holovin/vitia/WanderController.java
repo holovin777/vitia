@@ -383,7 +383,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Housekeeping: "+housekeepingState+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Expedition standby: "+standbyState+" | Standby work/inspections/pauses: "+standbyWorkActions+"/"+standbyInspections+"/"+standbyPauses+" | Housekeeping: "+housekeepingState+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -554,6 +554,10 @@ final class WanderController {
     private int landscapeWork,landCuts,landFills,landPlants,shovelCuts,toolPathCuts;
     private long nextHousekeeping,housekeepingUntil,nextTopsoil;
     private int housekeepingActions,topsoilPlaced;
+    private long nextStandbyWork,standbyRestUntil,standbyInspectUntil,nextStandbyInspect;
+    private Location standbyInspect;
+    private int standbyWorkActions,standbyInspections,standbyPauses,standbyChoice;
+    private String standbyState="idle";
     private boolean pastureShift;
     private int pastureWorkActions;
     private Location topsoilTarget;
@@ -1199,6 +1203,16 @@ final class WanderController {
         if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
             breakWorkLoop(current,woodwork);
         }
+        // A deep miner prepares a dedicated loadout before any entry commitment.
+        if(settled&&daylight&&needs.food()>=12&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
+            long before=backpack.revision();
+            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
+                dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+            if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
+                dropFocus();cancelSurvey("packing deep expedition");explorationRoute.clear();decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
         settlementStage=development?"settlement development":"ordinary work";
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&carried>=24
                 &&needs.food()>=14&&needs.health()>=14&&current.distanceSquared(shelter)<=24*24&&clock>=nextSettlementProbe){
@@ -1218,18 +1232,8 @@ final class WanderController {
                 decision=settlementStage;planner.observe(project,true,backpack.revision()-before);return;
             }
         }
-        // A deep miner prepares a dedicated loadout before any entry commitment.
-        if(settled&&daylight&&needs.food()>=12&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
-            long before=backpack.revision();
-            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
-                dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-            if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
-                dropFocus();cancelSurvey("packing deep expedition");explorationRoute.clear();decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
         // A stocked resident reserves a bounded daylight shift for its grounds.
-        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!foodShort&&carried>=foodTarget&&clock-lastDangerAt>=80){
+        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!foodShort&&(carried>=foodTarget||mine!=null&&mine.waitingForMorning(shelter,backpack,needs))&&clock-lastDangerAt>=80){
             long now=System.currentTimeMillis();
             if(now>=nextHousekeeping){housekeepingUntil=now+50000;nextHousekeeping=now+150000;pastureShift=!pastureShift;}
             if(now<housekeepingUntil){
@@ -1613,13 +1617,16 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
         }
-        // Failed preparation is not a reason to roam away from known supplies.
+        // A prepared expedition may wait for sunrise, but not suppress all
+        // alternative local work. No speculative long-distance movement.
         if(settled&&mine!=null&&mine.wantsPreparation(shelter)&&reserve>=20&&needs.food()>10&&!homeEmergency){
             cancelSurvey("expedition supplies pending");explorationRoute.clear();
-            if(current.distanceSquared(shelter)>12*12){
-                if(followHomeward(entity)||approach(entity,shelter)){state="returning to prepare expedition";decision=state;planner.observe(LifePlanner.Goal.MINE,true,0);return;}
+            if(current.distanceSquared(shelter)>24*24){
+                if(!idleReturn){idleReturn=true;harvestReturn=false;idleReturnUntil=System.currentTimeMillis()+90000;homeward.clear();returnVisits.clear();nextHomeward=0;}
+                if(followHomeward(entity)||approach(entity,shelter)){standbyState="returning to settlement for expedition";decision=standbyState;planner.observe(LifePlanner.Goal.MINE,true,0);return;}
             }
-            state="local expedition preparation pause";decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
+            if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner))return;
+            standbyState="no verified local job; retrying";state=standbyState;decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
@@ -1713,6 +1720,47 @@ final class WanderController {
         }
         decision=foodNeeded?"no reachable fresh survey region; retrying":"no new reachable ground; retrying after pause";
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
+    }
+
+    private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner){
+        long now=System.currentTimeMillis();Location here=body.getLocation();
+        if(here.distanceSquared(site)>24*24)return false;
+        if(now<standbyRestUntil)return false;
+        if(standbyInspect!=null){
+            if(now>=standbyInspectUntil||!canStand(standbyInspect)){standbyInspect=null;}
+            else if(here.distanceSquared(standbyInspect)<=.12){standbyInspections++;standbyInspect=null;nextStandbyWork=0;}
+            else if(approachSupply(body,standbyInspect)){standbyState="checking nearby settlement work area";decision=standbyState;planner.observe(LifePlanner.Goal.LANDSCAPE,true,0);return true;}
+            else standbyInspect=null;
+        }
+        if(now<nextStandbyWork)return false;
+        nextStandbyWork=now+1000;
+        long before=bag.revision();
+        for(int i=0;i<5;i++){
+            int job=(standbyChoice+i)%5;
+            boolean ok=false;LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;
+            switch(job){
+                case 0 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);standbyState="grading settlement grounds";}
+                case 1 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;standbyState="working on pasture";}
+                case 2 -> {ok=homeAccessStep(body,bag,site)||farming.gradeAisle(body,this,bag,site);standbyState="improving home and garden access";}
+                case 3 -> {ok=storage.tick(body,this,bag,island,needs,false);goal=LifePlanner.Goal.STORAGE;standbyState="storing surplus materials";}
+                case 4 -> {ok=mine!=null&&mine.reclaimEntrance(body,this,bag,site);standbyState="reclaiming abandoned shallow entrance";}
+            }
+            if(ok){standbyChoice=job;standbyWorkActions++;decision=standbyState;dropFocus();planner.observe(goal,true,bag.revision()-before);return true;}
+        }
+        standbyChoice=(standbyChoice+1)%5;
+        // A fresh view of the grounds can expose reachable work stands. Only
+        // use local, dry, reversible paths; never force edits just to stay busy.
+        Location best=null;double score=Double.NEGATIVE_INFINITY;
+        if(now>=nextStandbyInspect)for(Location q:gardenReachable(here)){
+            double radius=q.distanceSquared(site),distance=q.distanceSquared(here);
+            if(radius<16||radius>12*12||distance<16||distance>10*10||!canStand(q)||!gardenEditAllowed(q))continue;
+            double n=-visitWeight(Cell.of(q),here.getWorld())*5-distance*.1;
+            if(n>score){best=q;score=n;}
+        }
+        if(best!=null&&approachSupply(body,best)){
+            standbyInspect=best;standbyInspectUntil=now+12000;nextStandbyInspect=now+30000;standbyState="checking nearby settlement work area";decision=standbyState;planner.observe(LifePlanner.Goal.LANDSCAPE,true,0);return true;
+        }
+        standbyRestUntil=now+20000;nextStandbyWork=standbyRestUntil;standbyPauses++;return false;
     }
 
     // Choose tools by material. Soft soil remains hand-breakable so an
@@ -3565,7 +3613,7 @@ final class WanderController {
             if(here.distanceSquared(site)>.12&&indoorStep(body,island,site)){nightWorkState="returning to prepare expedition indoors";planner.observe(LifePlanner.Goal.MINE,true,0);return true;}
             if(mine.prepareNightExpedition(body,this,bag,site,needs)){nightWorkState="preparing expedition indoors";nightState=nightWorkState;planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return true;}
         }
-        if(bag.count(Material.TORCH)>2&&(mine==null||!mine.wantsPreparation(site))){
+        if(bag.count(Material.TORCH)>2&&(mine==null||!mine.wantsPreparation(site)||mine.canSpareTorch(bag))){
             for(int dx=0;dx<=1;dx++)for(int dz=3;dz<=4;dz++){
                 Location target=site.clone().add(dx,0,dz);
                 if(!island.inside(target)||!canStand(target)||!torchPosition(target.getBlock()))continue;
