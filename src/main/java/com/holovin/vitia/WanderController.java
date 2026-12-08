@@ -1147,6 +1147,9 @@ final class WanderController {
         if(carried>foodSurveyReserve){foodSurveyBaseline=surveysStarted;foodRestUntil=0;}
         foodSurveyReserve=carried;
         boolean foodShort=settled&&carried<20;
+        // Ripe crops are an observation, not an obligation when food is stocked.
+        boolean harvestUrgent=foodShort&&farming.hasRipe();
+        boolean wheatNeedsCooking=carried<foodTarget&&backpack.count(Material.WHEAT)>=3;
         survivalPolicy=foodShort?"rebuilding food reserve":"normal";
         // Clear capacity before farming, mining or timber goals can repeatedly fail.
         if(settled&&daylight&&backpack.usedSlots()>=23&&needs.food()>8&&needs.health()>=12
@@ -1314,7 +1317,7 @@ final class WanderController {
             repair.seedSettledFoundation(shelter);
         }
         if(localWork&&repair!=null&&repair.hasEssentialWork()&&clock>=nextFoundationWork
-                &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3){
+                &&(carried>=5||needs.food()>=18)&&!harvestUrgent&&!wheatNeedsCooking){
             long before=backpack.revision();
             boolean fixed=repair.tick(entity,this,backpack,shelter,true);
             if(!fixed&&repair.needsLocalSupplies(shelter,backpack)){
@@ -1334,7 +1337,7 @@ final class WanderController {
             nextFoundationWork=clock+50;
         }
         if(settled&&daylight&&needs.food()>=15&&needs.health()>=12&&current.distanceSquared(shelter)<=100
-                &&(carried>=5||needs.food()>=18)&&!farming.hasRipe()){
+                &&(carried>=5||needs.food()>=18)&&!harvestUrgent){
             long before=backpack.revision();
             if(lightGarden(entity,shelter,backpack)||bridgeLocalWater(entity,shelter,backpack)
                     ||productiveDay&&(paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
@@ -1342,7 +1345,7 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
             }
         }
-        if(localWork&&island.wantsExpansion(backpack)&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3
+        if(localWork&&island.wantsExpansion(backpack)&&!harvestUrgent&&!wheatNeedsCooking
                 &&(IslandBuilder.plankCount(backpack)>0||backpack.count(Material.SANDSTONE)>0)){
             long before=backpack.revision();
             if(island.expand(entity,this,backpack,woodwork)){
@@ -1351,7 +1354,7 @@ final class WanderController {
             }
         }
         // Real engineering projects can progress even before the full pantry target.
-        if(localWork&&engineering!=null&&!farming.hasRipe()&&backpack.count(Material.WHEAT)<3){
+        if(localWork&&engineering!=null&&!harvestUrgent&&!wheatNeedsCooking){
             long before=backpack.revision();
             if(engineering.tick(entity,this,backpack,shelter)){
                 dropFocus();cancelSurvey("settlement engineering");explorationRoute.clear();
@@ -2037,9 +2040,13 @@ final class WanderController {
                 ||here.distanceSquared(site)>144)return false;
         if(w.getTime()>=13000&&w.getTime()<23000)return false;
         int hx=site.getBlockX(),hy=site.getBlockY(),hz=site.getBlockZ();
-        Block best=null;double score=Double.POSITIVE_INFINITY;
-        for(int[] d:DIRECTIONS){
-            int x=here.getBlockX()+d[0],y=here.getBlockY(),z=here.getBlockZ()+d[1];
+        Block best=null;Location bestStand=null;double score=Double.POSITIVE_INFINITY;
+        // Try the current stand first; when exhausted, inspect verified dry stands.
+        List<Location> stands=new ArrayList<>();stands.add(Cell.of(here).at(w));
+        if(bag.count(Material.TORCH)>2)stands.addAll(gardenReachable(here));
+        for(Location stand:stands)for(int[] d:DIRECTIONS){
+            if(stand.distanceSquared(site)>144||stand.distanceSquared(here)>144)continue;
+            int x=stand.getBlockX()+d[0],y=stand.getBlockY(),z=stand.getBlockZ()+d[1];
             int dx=x-hx,dz=z-hz,radius=Math.max(Math.abs(dx),Math.abs(dz));
             if(radius<3||radius>12||Math.abs(y-hy)>2||Math.floorMod(dx,2)!=0
                     ||y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))continue;
@@ -2073,8 +2080,8 @@ final class WanderController {
                         near.getType()==Material.WALL_TORCH){safe=false;break;}
             }
             if(!safe)continue;
-            double s=block.getLightFromBlocks()-Math.min(10,visitWeight(Cell.of(p),w))*.2;
-            if(s<score){score=s;best=block;}
+            double s=stand.distanceSquared(here)*2+block.getLightFromBlocks()-Math.min(10,visitWeight(Cell.of(p),w))*.2;
+            if(s<score&&torchVisible(stand.clone().add(0,1.62,0),block)){score=s;best=block;bestStand=stand;}
         }
         if(best==null){lightingState="waiting for a useful dark aisle";return false;}
         int existing=0;
@@ -2088,6 +2095,12 @@ final class WanderController {
             }
         }
         if(existing>=8){lightingState="local light limit reached";return false;}
+        if(bestStand!=null&&here.distanceSquared(bestStand)>.12){
+            if(approachSupply(body,bestStand)){
+                nextLighting=clock+5;lightingState="walking to verified dark garden aisle";setWorkState(lightingState);return true;
+            }
+            lightingState="garden lighting approach unavailable";return false;
+        }
         if(bag.count(Material.TORCH)<=1){
             Material fuel=bag.count(Material.CHARCOAL)>0?Material.CHARCOAL:
                     bag.count(Material.COAL)>0?Material.COAL:null;
@@ -2108,7 +2121,7 @@ final class WanderController {
             if(made){state="crafting garden lights";moveCooldown=5;}
             return made;
         }
-        if(!best.getType().isAir()||!bag.consumePlain(Material.TORCH,1)){
+        if(!best.getType().isAir()||!torchVisible(body.getEyeLocation(),best)||!bag.consumePlain(Material.TORCH,1)){
             lightingState="torch placement unavailable";return false;
         }
         Location look=here.clone().setDirection(best.getLocation().add(.5,.4,.5).toVector().subtract(body.getEyeLocation().toVector()));

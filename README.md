@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.69 — Productive Settlement
+
+Separate ripe-crop observations from urgent food work so a stocked resident can repair foundations, expand its shelter and carry out local engineering instead of leaving those jobs blocked by unharvested wheat. Report whether harvesting is actually needed and count all verified harvest stands. Garden lighting can approach a reachable dry work stand instead of only testing the current adjacent blocks; retain real torch consumption, visibility, existing local light limits and the night safety policy from 1.2.68. Compile and live verification required.
+
 ## v1.2.68 — Productive Nights
 
 Use safe indoor night time to light the annex, craft bread and torches at the installed table and organize the registered home chest without outdoor storage trips. Prepare the mine in bounded daylight shifts and light a verified reversible commute using actual torches. Night mining still requires a covered lit shaft, sufficient food and health, and a reversible illuminated commute. Diagnose night mine eligibility and end a timber expedition after 15 seconds at one cell without harvesting. Rest when no safe useful task is available. Compile and live verification required.
