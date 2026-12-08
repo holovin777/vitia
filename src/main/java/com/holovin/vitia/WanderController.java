@@ -1159,7 +1159,7 @@ final class WanderController {
         }
         if(homeEmergency&&(forestTrip||forestReturning)){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="interrupted by home emergency";forestBlocker="home emergency";}
         boolean development=settled&&estate!=null&&(estate.needsCache(shelter,backpack)||island.expansionPending(backpack));
-        int foodTarget=settled?Math.max(development?30:storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
+        int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
         if(settled&&mine!=null)foodTarget=Math.max(foodTarget,mine.foodTarget(shelter));
         farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
         boolean daylight=!nightActive&&!duskDue(current,needs);
@@ -1617,6 +1617,10 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
         }
+        // Keep useful settlement work available even when a mine project has ended.
+        if(settled&&daylight&&needs.health()>=14&&needs.food()>=14&&reserve>=20&&!homeEmergency&&clock-lastDangerAt>=80
+                &&(mine==null||!mine.wantsPreparation(shelter))&&current.distanceSquared(shelter)<=24*24
+                &&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
         // A prepared expedition may wait for sunrise, but not suppress all
         // alternative local work. No speculative long-distance movement.
         if(settled&&mine!=null&&mine.wantsPreparation(shelter)&&reserve>=20&&needs.food()>10&&!homeEmergency){

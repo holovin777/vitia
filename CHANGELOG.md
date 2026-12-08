@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.79 — Autonomous Projects
+
+Keep mine gallery projects separate from one-time passage visits. Reopen legacy visited passages, continue verified horizontal galleries in six-cell increments up to 32 cells, and persist the longer routes and terminal project state, including partial progress on early return. Select additional galleries at eight-step intervals, use safe natural rock cuts only after existing openings, and retain all movement, support and return checks. Broaden pasture site selection and verify reachable perimeter stands outside an ungraded plot. Keep the existing persistent pen plan, allow the local work pass after mine completion, and increase the farm target while pantry stocks are low (45 nutrition, with 40 reserved during expedition preparation). Add project diagnostics. Does not provide a complete cave graph or independent persistent grading plans outside the pasture. Compile and live verification required.
+
 ## v1.2.78 — Productive Standby
 
 Dispatch ready expeditions before optional settlement development during the existing early-day window. When a deep expedition is pending, allow local grading, pasture work, access improvements, surplus storage and shallow entrance reclamation through an alternate work pass. Inspect nearby reachable dry work areas within 12 blocks of home, with bounded movement and retry intervals; if no safe job is found, allow a 20-second pause before the alternate pass retries. Preserve emergency handling and curfew. Allow surplus non-expedition stock deposits while reserving food, tools, light, support and fuel; use only surplus torches for indoor lighting. No guaranteed available terrain or pasture job. Compile and live verification required.

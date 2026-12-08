@@ -32,7 +32,7 @@ final class StorageBrain {
             cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
             if(estate!=null)for(Location p:estate.storageSlots(home)){Chest other=chestAt(p);if(owned(other))cachedPantry+=readyNutrition(other.getBlockInventory());}
         }
-        return cachedRegistered&&cachedPantry<PANTRY_TARGET?40:30;
+        return cachedRegistered&&cachedPantry<PANTRY_TARGET?45:30;
     }
     private static int readyNutrition(Inventory inv){
         int n=0;for(Material m:FOODS)n+=amount(inv,m)*SurvivalNeeds.nutrition(m);return n;
@@ -175,7 +175,13 @@ final class StorageBrain {
         // Dedicated expedition packing owns non-emergency transfers until ready.
         if(reserveExpedition){
             if(inv==null||food<14)return null;
-            // Do not unload food, pickaxes, torches, support stone or fuel.
+            // Keep the 40-nutrition expedition preference, but transfer genuine surplus to the pantry.
+            if(reserve>40&&readyNutrition(inv)<PANTRY_TARGET)for(Material m:FOODS){
+                int nutrition=SurvivalNeeds.nutrition(m);if(nutrition<=0)continue;
+                int n=Math.min(Math.min(bag.count(m),(reserve-40)/nutrition),room(inv,m));
+                if(n>0)return new Transfer(m,Math.min(n,16),false,185);
+            }
+            // Do not unload reserved food, pickaxes, torches, support stone or fuel.
             // Store only surplus non-loadout materials, retaining planting stock.
             for(Material m:new Material[]{Material.WHEAT_SEEDS,Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
                 int keep=m==Material.WHEAT_SEEDS?24:m==Material.SAND?8:0;

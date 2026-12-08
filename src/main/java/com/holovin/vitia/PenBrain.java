@@ -55,7 +55,7 @@ final class PenBrain {
 
     String describe(Location home){
         if(!readable)return "Pen: saved plan unavailable; no edits";
-        if(plan==null||!plan.matches(home))return "Pen: "+state;
+        if(plan==null||!plan.matches(home))return "Pen: "+state+" | Site survey: "+siteCursor+"/"+(SITES.length*7);
         int n=0;boolean loaded=true;
         World w=home.getWorld();
         for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++){
@@ -181,7 +181,7 @@ final class PenBrain {
         return readable&&home!=null&&now>=retryAt&&now>=nextPlacement&&needs.food()>=15&&needs.health()>=14
                 &&!SurvivalNeeds.wantsFood(bag.foodReserve());
     }
-    private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13}};
+    private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13},{10,8},{10,-8},{-10,8},{-10,-8},{8,10},{8,-10},{-8,10},{-8,-10},{17,0},{-17,0},{0,17},{0,-17},{17,6},{17,-6},{-17,6},{-17,-6},{6,17},{6,-17},{-6,17},{-6,-17}};
     private Plan select(Location home,Location here,WanderController nav){
         if(searchHome==null||!searchHome.equals(home)){
             searchHome=home.clone();siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;
@@ -193,7 +193,9 @@ final class PenBrain {
             List<Earth> jobs=survey(p,home,false,nav);
             if(jobs==null)continue;
             boolean accessible=false;
-            for(int a=-3;a<=3&&!accessible;a++)for(int b=-3;b<=3;b++)if((Math.abs(a)==3||Math.abs(b)==3)&&nav.timberDistance(here,p.cell(home.getWorld(),a,b))!=Integer.MAX_VALUE){accessible=true;break;}
+            for(int a=-4;a<=4&&!accessible;a++)for(int b=-4;b<=4&&!accessible;b++)if(Math.max(Math.abs(a),Math.abs(b))>=3){
+                for(int h=-1;h<=1;h++){Location stand=p.cell(home.getWorld(),a,b).add(0,h,0);if(loaded(stand)&&nav.canStand(stand)&&nav.timberDistance(here,stand)!=Integer.MAX_VALUE){accessible=true;break;}}
+            }
             if(!accessible)continue;
             double n=here.distanceSquared(p.cell(home.getWorld(),0,0))*.025+Math.abs(dy)*2;
             for(Earth j:jobs)n+=j.fill()?2:rock(j.block().getType())?2:1;
