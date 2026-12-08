@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.76 — Prepared Expedition
+
+Require a dedicated deep-mining loadout: 35 carried nutrition, 12 torches, eight free slots, 72 combined useful pickaxe durability and 16 support blocks, with health/satiety checks. Use owned storage, real inventory transactions, spare tools and existing charcoal production. Restrict new deep departures to the early daylight window; keep emergency and dusk returns. Record the return reason separately from navigation messages. Revisit saved passages once for a bounded extension to 24 cells, and avoid repeat descents when all deep objectives are complete. Compile and live verification required.
+
 ## v1.2.75 — Underground Explorer
 
 Separate the side-passage survey from the existing staircase review. Starting from the deepest verified steps, check both sides from step three and the forward opening at the deepest step, explore bounded horizontal routes (up to 16 cells, with turns), or excavate short horizontal galleries (up to six cells) at selected depths. Save active reversible routes, up to 512 completed passage routes, and surveyed portals, revalidate floor and movement, illuminate only insufficiently lit cells, and collect reachable visible ores using real tools. Stop downward extension at 64 steps once side work is considered; preserve existing deeper shafts. Carry return food budget and consume bread underground. Existing underground structures may be traversed but are not looted or deliberately dismantled. No automatic void bridging or complete cave mapping yet. Compile and live verification required.

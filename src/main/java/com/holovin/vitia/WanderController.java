@@ -504,6 +504,7 @@ final class WanderController {
     boolean mineBudgetAvailable(int edits){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return edits>0&&trailBudget+edits<=6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
     String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Harvest returns: "+harvestReturns+" | Morning: "+morningState;}
+    boolean packMineStorage(Mannequin body,Backpack bag,Location home,int food,int torches,int free,int durability){return storage.packMine(body,this,bag,home,food,torches,free,durability);}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
     boolean furnacePending(){return furnace.pending(shelterSite);}
@@ -1230,6 +1231,13 @@ final class WanderController {
                     housekeepingActions++;dropFocus();cancelSurvey(housekeepingState);explorationRoute.clear();decision=housekeepingState;
                     planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
                 }
+            }
+        }
+        // A deep miner prepares a dedicated loadout before any entry commitment.
+        if(localWork&&mine!=null&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
+            long before=backpack.revision();
+            if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
+                decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
         }
         // Give the future night workplace a bounded daylight preparation shift.

@@ -314,6 +314,62 @@ final class StorageBrain {
         }
         return fail("no suitable chest slot");
     }
+    boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability){
+        if(home==null||!home.getWorld().equals(body.getWorld()))return false;
+        java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));
+        if(estate!=null)locations.addAll(estate.storageSlots(home));
+        long now=System.currentTimeMillis();
+        for(Location location:locations){
+            Chest c=chestAt(location);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();
+            ItemStack deposit=null;int withdraw=-1,qty=0;
+            if(bag.usedSlots()>27-free){
+                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.WHEAT_SEEDS,Material.DIRT,Material.RAW_COPPER,Material.RAW_GOLD,Material.WHEAT,Material.GRAVEL,Material.BAMBOO,Material.OAK_LOG,Material.JUNGLE_LOG,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
+                    for(ItemStack item:bag.snapshot())if(item.getType()==m&&exactRoom(inv,item)>=item.getAmount()){deposit=item;break;}
+                    if(deposit!=null)break;
+                }
+            }
+            if(deposit==null&&bag.foodReserve()<food){
+                for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(!plain(item,Material.BREAD))continue;withdraw=j;qty=Math.min(item.getAmount(),(food-bag.foodReserve()+4)/5);break;}
+            }
+            if(deposit==null&&withdraw<0&&bag.count(Material.TORCH)<torches){
+                for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(!plain(item,Material.TORCH))continue;withdraw=j;qty=Math.min(item.getAmount(),torches-bag.count(Material.TORCH));break;}
+            }
+            if(deposit==null&&withdraw<0&&MineBrain.pickLife(bag)<durability){
+                int best=0;
+                for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(empty(item))continue;Material t=item.getType();
+                    if(t!=Material.STONE_PICKAXE&&t!=Material.IRON_PICKAXE&&t!=Material.DIAMOND_PICKAXE&&t!=Material.NETHERITE_PICKAXE)continue;
+                    int score=toolQuality(item);if(score>best){best=score;withdraw=j;qty=1;}
+                }
+            }
+            if(deposit==null&&withdraw<0&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)<16){
+                for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(!plain(item,Material.COBBLESTONE)&&!plain(item,Material.COBBLED_DEEPSLATE))continue;withdraw=j;qty=Math.min(item.getAmount(),16-bag.count(Material.COBBLESTONE)-bag.count(Material.COBBLED_DEEPSLATE));break;}
+            }
+            if(deposit==null&&withdraw<0)continue;
+            Location stand=location.equals(position(home))?home:estate==null?null:estate.workStand(location,body.getLocation(),nav,true);
+            if(stand!=null&&nav.timberDistance(body.getLocation(),stand)==Integer.MAX_VALUE&&estate!=null)stand=estate.workStand(location,body.getLocation(),nav,true);
+            if(stand==null||!nav.canStand(stand))continue;
+            if(body.getLocation().distanceSquared(stand)>.12){if(nav.approachSupply(body,stand)){state="walking to expedition storage";return work(nav);}continue;}
+            if(!visible(body,c.getBlock()))continue;
+            if(now<nextTransfer){state="waiting for expedition storage transfer";return work(nav);}
+            if(deposit!=null){
+                for(int j=0;j<inv.getSize();j++){
+                    ItemStack old=inv.getItem(j);if(!empty(old)&&!old.isSimilar(deposit))continue;
+                    int existing=empty(old)?0:old.getAmount(),n=Math.min(deposit.getAmount(),deposit.getMaxStackSize()-existing);
+                    if(n<=0)continue;
+                    ItemStack moved=bag.takeExact(deposit,n);if(moved==null)return false;
+                    stored+=moved.getAmount();moved.setAmount(existing+moved.getAmount());inv.setItem(j,moved);state="unloaded expedition surplus "+deposit.getType();
+                    nextTransfer=now+1000;nextProbe=0;nextPantryScan=0;body.swingMainHand();return work(nav);
+                }
+            }else{
+                ItemStack old=inv.getItem(withdraw);if(empty(old)||qty<=0)continue;
+                int n=Math.min(qty,old.getAmount());ItemStack item=old.clone();item.setAmount(n);if(!bag.add(item))continue;
+                if(n==old.getAmount())inv.setItem(withdraw,null);else{ItemStack left=old.clone();left.setAmount(old.getAmount()-n);inv.setItem(withdraw,left);}
+                taken+=n;state="packed expedition "+item.getType()+" x"+n;nextTransfer=now+1000;nextProbe=0;nextPantryScan=0;body.swingMainHand();return work(nav);
+            }
+        }
+        return false;
+    }
     boolean hasNightHomeWork(Location home,Backpack bag,SurvivalNeeds needs){
         Chest c=chest(home);
         return owned(c)&&choose(bag,c.getBlockInventory(),needs.food(),false)!=null;
