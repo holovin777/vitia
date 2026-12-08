@@ -383,7 +383,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Housekeeping: "+housekeepingState+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -548,6 +548,10 @@ final class WanderController {
     private LandscapeJob landscapeJob;
     private long nextLandscape;
     private int landscapeWork,landCuts,landFills,landPlants,shovelCuts,toolPathCuts;
+    private long nextHousekeeping,housekeepingUntil,nextTopsoil;
+    private int housekeepingActions,topsoilPlaced;
+    private Location topsoilTarget;
+    private String housekeepingState="idle";
     private Material landscapeTool;
     Material landscapeTool(){return landscapeTool;}
     private String landscapeState="idle";
@@ -1200,6 +1204,22 @@ final class WanderController {
                 decision=settlementStage;planner.observe(project,true,backpack.revision()-before);return;
             }
         }
+        // A stocked resident reserves a bounded daylight shift for its grounds.
+        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!foodShort&&carried>=foodTarget&&clock-lastDangerAt>=80){
+            long now=System.currentTimeMillis();
+            if(now>=nextHousekeeping){housekeepingUntil=now+35000;nextHousekeeping=now+180000;}
+            if(now<housekeepingUntil){
+                long before=backpack.revision();
+                if(mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter))housekeepingState="reclaiming abandoned mine entrance";
+                else if(landscape(entity,shelter,backpack))housekeepingState="clearing and grading settlement grounds";
+                else if(spreadTopsoil(entity,shelter,backpack))housekeepingState="preparing dirt for garden or pasture";
+                else housekeepingState="no safe ground work found";
+                if(!housekeepingState.equals("no safe ground work found")){
+                    housekeepingActions++;dropFocus();cancelSurvey(housekeepingState);explorationRoute.clear();decision=housekeepingState;
+                    planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+                }
+            }
+        }
         // Give the future night workplace a bounded daylight preparation shift.
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localWork&&carried>=20
                 &&clock-lastDangerAt>=80&&mine!=null&&current.getWorld().getTime()<9500){
@@ -1747,6 +1767,50 @@ final class WanderController {
         var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
         return hit==null||!fill&&hit.getHitBlock()!=null&&hit.getHitBlock().equals(block);
     }
+    private boolean topsoilCandidate(Location stand,Location site){
+        World w=stand.getWorld();int x=stand.getBlockX(),y=stand.getBlockY(),z=stand.getBlockZ();
+        int radius=Math.max(Math.abs(x-site.getBlockX()),Math.abs(z-site.getBlockZ()));
+        if(radius<5||radius>12||Math.abs(y-site.getBlockY())>2||!canStand(stand)||!gardenEditAllowed(stand))return false;
+        Block floor=w.getBlockAt(x,y-1,z);
+        if(!gardenEditAllowed(floor.getLocation())||!stableSandSupport(floor)||!stand.getBlock().getType().isAir()
+                ||!stand.clone().add(0,1,0).getBlock().getType().isAir())return false;
+        int flat=0,dirt=0;
+        for(int[] d:DIRECTIONS){
+            int a=x+d[0],b=z+d[1];
+            if(!w.isChunkLoaded(a>>4,b>>4))return false;
+            Block side=w.getBlockAt(a,y-1,b),above=w.getBlockAt(a,y,b);
+            if(hazardous(side)||hazardous(above))return false;
+            if(canStand(new Location(w,a+.5,y,b+.5)))flat++;
+            if(side.getType()==Material.DIRT||side.getType()==Material.GRASS_BLOCK||side.getType()==Material.FARMLAND)dirt++;
+        }
+        // Extend existing soil patches, not random squares or new islands.
+        return flat>=2&&dirt>=1;
+    }
+    private boolean spreadTopsoil(Mannequin body,Location site,Backpack bag){
+        if(clock<nextTopsoil||bag.count(Material.DIRT)<=6||!mineBudgetAvailable())return false;
+        nextTopsoil=clock+40;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(topsoilTarget!=null&&(!topsoilTarget.getWorld().equals(w)||!topsoilCandidate(topsoilTarget,site)))topsoilTarget=null;
+        if(topsoilTarget==null){
+            double best=Double.POSITIVE_INFINITY;
+            for(Location q:gardenReachable(here)){
+                if(!topsoilCandidate(q,site))continue;
+                double n=here.distanceSquared(q);if(n<best){best=n;topsoilTarget=q;}
+            }
+        }
+        if(topsoilTarget==null)return false;
+        if(here.distanceSquared(topsoilTarget)>.12){
+            if(approachSupply(body,topsoilTarget)){nextTopsoil=clock+2;setWorkState("walking to soil patch");return true;}
+            topsoilTarget=null;return false;
+        }
+        Block floor=topsoilTarget.getBlock().getRelative(0,-1,0);
+        BoundingBox area=new BoundingBox(floor.getX(),floor.getY(),floor.getZ(),floor.getX()+1,floor.getY()+2,floor.getZ()+1);
+        for(var e:body.getNearbyEntities(3,3,3))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(area)){topsoilTarget=null;return false;}
+        if(!bag.craft(Map.of(Material.DIRT,1),new ItemStack(floor.getType(),1))){topsoilTarget=null;return false;}
+        floor.setType(Material.DIRT,false);topsoilTarget=null;topsoilPlaced++;body.swingMainHand();countMineEdit();gardenEdited(floor);penTerrainChanged();
+        setWorkState("spread dirt on supported settlement ground");return true;
+    }
+
     private boolean landscape(Mannequin body,Location site,Backpack bag){
         Location here=body.getLocation();World w=here.getWorld();
         if(site==null||!site.getWorld().equals(w)||here.distanceSquared(site)>24*24)return false;
@@ -1758,6 +1822,7 @@ final class WanderController {
             int y=site.getBlockY();
             LandscapeJob best=null;
             Material fill=landscapingFill(bag);
+            java.util.Set<Location> reachable=gardenReachable(here);
             for(int dx=-10;dx<=10;dx++)for(int dz=-10;dz<=10;dz++){
                 if(Math.max(Math.abs(dx),Math.abs(dz))<5)continue;
                 int x=site.getBlockX()+dx,z=site.getBlockZ()+dz;
@@ -1769,7 +1834,7 @@ final class WanderController {
                     if(!landscapeValid(block,site,expected,replacement))continue;
                     for(int[] d:DIRECTIONS){
                         Location stand=new Location(w,x+d[0]+.5,y,z+d[1]+.5);
-                        if(!repairStandSafe(stand,block)||targetDeferred(stand,false)
+                        if(!reachable.contains(stand)||!repairStandSafe(stand,block)||targetDeferred(stand,false)
                                 ||!landscapeVisible(stand.clone().add(0,1.62,0),block,replacement!=null))continue;
                         // Prefer the existing garden aisles and nearby work.
                         double score=here.distanceSquared(stand)+(FarmingBrain.aisle(new Location(w,x+.5,y,z+.5),site)?0:12)
@@ -1792,7 +1857,7 @@ final class WanderController {
         }
         if(here.distanceSquared(job.stand())>.12){
             landscapeWork=0;landscapeState="walking to grade terrain";
-            if(approach(body,job.stand())){setWorkState(landscapeState);return true;}
+            if(approachSupply(body,job.stand())){setWorkState(landscapeState);return true;}
             interruptLandscape();landscapeState="grading position inaccessible";return false;
         }
         if(!landscapeVisible(body.getEyeLocation(),block,job.fill()!=null)){
@@ -1823,7 +1888,7 @@ final class WanderController {
             if(tool!=null&&tool.name().endsWith("_SHOVEL"))shovelCuts++;
             if(landscapePlant(job.expected()))landPlants++;else landCuts++;
         }
-        body.swingMainHand();trailBudget++;interruptLandscape();nextLandscape=clock+20;
+        body.swingMainHand();trailBudget++;gardenEdited(block);penTerrainChanged();interruptLandscape();nextLandscape=clock+20;
         clearRoute();explorationRoute.clear();
         landscapeState="terrain improved";setWorkState("landscaping: completed edit");return true;
     }

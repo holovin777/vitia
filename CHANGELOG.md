@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.71 — Homestead Stewardship
+
+Increase well-supplied mining shifts to at most 36 cuts; retain existing hunger, health, light and return checks. Prefer existing verified shafts, shorten blocked-shaft deferrals to five minutes, and limit new entrances when five recorded unsealed entrances exist or a substantial mine is deferred. Try a material-backed replacement of a visible, supported sand/gravel roof before abandoning a face. Reclaim only recorded shallow isolated descending shafts whose below-surface fill area passes conservative geometry, occupancy and dirt-cost checks; preserve deep or connected mines and record sealed entrances. Add bounded daylight housekeeping shifts for reachable terrain grading and extending existing soil patches over stable sand. Report closure, reinforcement and housekeeping activity. Underground bends, entrance buildings and complete pasture construction are not implemented here. Compile and live verification required.
+
 ## v1.2.70 — Adaptive Work Recovery
 
 After three permanent mine-face failures, return safely, preserve the old shaft and defer its automatic reuse for 30 minutes (persisted in mine memory). Survey alternate reachable entrances with three checked initial steps, and report specific face blockers. Increase scaffold cleanup backoff and permit independent timber supply during cleanup deferral if boards are scarce. During extended idle time, seek previously traveled reachable paving stands; allow supported sand for paths and garden lighting while retaining material, route and safety checks. Compile and live verification required.

@@ -34,7 +34,13 @@ final class MineBrain {
     private Shaft shaft;
     private final List<Shaft> retired=new ArrayList<>();
     private final Map<Shaft,Long> blockedShafts=new java.util.HashMap<>();
-    private static final long BLOCKED_SHAFT_RETRY=30*60_000L;
+    private static final long BLOCKED_SHAFT_RETRY=5*60_000L;
+    private static final int MAX_OPEN_ENTRANCES=5;
+    private final java.util.Set<Shaft> sealed=new java.util.HashSet<>();
+    private int sealedEntrances,filledEntranceBlocks,reinforcedRoofs;
+    private long nextClosure;
+    private Shaft closureTarget;
+    private String closureState="idle";
     private int shaftSwitches;
     private boolean readable=true,dirty,returning,replaceAfterExit;
     private static final int MIN_LIGHT=8;
@@ -215,7 +221,7 @@ final class MineBrain {
                 &&needs.food()+bag.foodReserve()>=exitBudget*2+12;
         boolean able=needs.health()>=14&&(stocked||starter)&&pick(bag,Material.STONE)!=null&&bag.usedSlots()<26&&demand(bag);
         if(System.currentTimeMillis()<nextRetry&&returning&&n==0){eligibility="exit retry cooldown";return 0;}
-        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?3:12)||(!lighting(bag)&&n>=2&&here.getBlock().getLightFromBlocks()<MIN_LIGHT))){eligibility="returning safely";return 240;}
+        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?3:bag.foodReserve()>=25&&needs.health()>=16&&lighting(bag)?36:12)||(!lighting(bag)&&n>=2&&here.getBlock().getLightFromBlocks()<MIN_LIGHT))){eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=Math.max(15,exitBudget+6)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
@@ -228,6 +234,12 @@ final class MineBrain {
     }
     private boolean choose(Location home,Mannequin body,WanderController nav,Backpack bag){
         World w=home.getWorld();
+        long openEntrances=retired.stream().filter(s->s.matches(home)&&!sealed.contains(s)).count();
+        if(openEntrances>=MAX_OPEN_ENTRANCES){state="entrance limit; reuse or reclaim existing mines";siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;nextRetry=System.currentTimeMillis()+30000;return false;}
+        // Do not open a new hole while a substantial known mine is resting.
+        for(Shaft old:retired)if(old.matches(home)&&!sealed.contains(old)&&blockedShafts.getOrDefault(old,0L)>System.currentTimeMillis()&&readyStep(old,6,w,nav)){
+            state="main mine deferred; waiting rather than digging another entrance";siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;nextRetry=System.currentTimeMillis()+30000;return false;
+        }
         if(searchHome==null||!searchHome.equals(home)){searchHome=home.clone();siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;}
         // Bounded slices of 36 surface columns; no giant synchronous scan.
         int width=37,total=width*width;
@@ -242,7 +254,7 @@ final class MineBrain {
                 for(int[] d:SIDES){
                     if(dx*d[0]+dz*d[1]<=0)continue;
                     Shaft s=new Shaft(w.getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),x,y,z,d[0],d[1],1);
-                    if(sameEntrance(s)||!stepSafe(s,1,w,nav,bag,true)||!stepSafe(s,2,w,nav,bag,true)||!stepSafe(s,3,w,nav,bag,true))continue;
+                    if(sameEntrance(s)||!stepSafe(s,1,w,nav,bag,true)||!stepSafe(s,2,w,nav,bag,true)||!stepSafe(s,3,w,nav,bag,true)||!stepSafe(s,4,w,nav,bag,true)||!stepSafe(s,5,w,nav,bag,true))continue;
                     Location first=s.cell(w,1);
                     if(open(first.getBlock())&&open(first.clone().add(0,1,0).getBlock()))continue;
                     double score=p.distanceSquared(home)*1.5+body.getLocation().distanceSquared(p)*.5+Math.abs(dy)*5;
@@ -271,7 +283,7 @@ final class MineBrain {
         if(replaceAfterExit&&shaft!=null){
             if(deferAfterExit){blockedShafts.put(shaft,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY);shaftSwitches++;}
             if(!retired.contains(shaft))retired.add(shaft);
-            if(retired.size()>24)blockedShafts.remove(retired.removeFirst());
+            if(retired.size()>24){Shaft removed=retired.removeFirst();blockedShafts.remove(removed);sealed.remove(removed);}
             shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
             nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
         }
@@ -286,6 +298,87 @@ final class MineBrain {
         }
         returning=true;return retreat(body,nav,home);
     }
+    // Replace a visible gravity roof only while it still has solid support.
+    // Atomic material exchange avoids briefly removing the roof or its support.
+    private boolean reinforceRoof(Mannequin body,WanderController nav,Backpack bag,Block roof){
+        Material old=roof.getType();
+        if(old!=Material.SAND&&old!=Material.RED_SAND&&old!=Material.GRAVEL)return false;
+        if(!nav.mineEditAllowed(roof)||!solid(roof.getRelative(0,-1,0))||!visible(body.getEyeLocation(),roof))return false;
+        if(!dry(roof.getRelative(0,1,0))||!dry(roof.getRelative(0,-1,0)))return false;
+        for(int[] d:SIDES){Block q=roof.getRelative(d[0],0,d[1]);if(!q.getWorld().isChunkLoaded(q.getX()>>4,q.getZ()>>4)||!dry(q))return false;}
+        BoundingBox box=new BoundingBox(roof.getX(),roof.getY(),roof.getZ(),roof.getX()+1,roof.getY()+1,roof.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getNearbyEntities(4,4,4))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return false;
+        if(!nav.mineBudgetAvailable()||!bag.craft(Map.of(Material.COBBLESTONE,1),new ItemStack(old,1)))return false;
+        roof.setType(Material.COBBLESTONE,false);body.swingMainHand();reinforcedRoofs++;faceFailures=0;nextSurvey=0;
+        nav.countMineEdit();nav.gardenEdited(roof);nav.penTerrainChanged();state="reinforced supported mine roof";nav.setWorkState(state);return true;
+    }
+
+    // Only close a recorded, short, isolated descending dead end. Every
+    // below-surface open cell must be in the fill plan; lateral connections,
+    // water, construction, deeper shafts or unloaded areas reject the plan.
+    private List<Block> closurePlan(Shaft old,Location home,WanderController nav){
+        List<Block> blocks=new ArrayList<>();World w=home.getWorld();
+        if(!old.matches(home)||old.slope()!=1||sealed.contains(old)||old.equals(shaft))return List.of();
+        if(readyStep(old,5,w,nav))return List.of();
+        for(int n=1;n<=4;n++){
+            Location q=old.cell(w,n);
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))return List.of();
+            for(int h=0;h<3&&q.getBlockY()+h<old.y();h++){
+                Block b=q.clone().add(0,h,0).getBlock();
+                if(open(b)){if(!nav.mineEditAllowed(b)||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return List.of();blocks.add(b);}
+                else if(!solid(b))return List.of();
+            }
+        }
+        if(blocks.isEmpty())return List.of();
+        for(Block b:blocks){
+            if(shaft!=null&&protectRoute(b.getLocation()))return List.of();
+            for(int[] d:new int[][]{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0}}){
+                Block q=b.getRelative(d[0],d[1],d[2]);
+                if(!loaded(w,q.getX(),q.getY(),q.getZ())||!blocks.contains(q)&&!solid(q))return List.of();
+            }
+            Block up=b.getRelative(0,1,0);
+            if(!blocks.contains(up)&&!open(up)&&!solid(up))return List.of();
+        }
+        return blocks;
+    }
+    boolean reclaimEntrance(Mannequin body,WanderController nav,Backpack bag,Location home){
+        long now=System.currentTimeMillis();
+        if(!readable||home==null||!home.getWorld().equals(body.getWorld())||now<nextClosure||inMine(home,body.getLocation()))return false;
+        nextClosure=now+3000;
+        // Never sacrifice the last remembered alternative before a main mine exists.
+        if(shaft==null&&retired.stream().filter(s->s.matches(home)&&!sealed.contains(s)).count()<2)return false;
+        if(bag.count(Material.DIRT)<=4){closureState="waiting for dirt";return false;}
+        Location here=body.getLocation();
+        List<Shaft> candidates=new ArrayList<>(retired);candidates.sort(java.util.Comparator.comparingDouble(s->s.world().equals(home.getWorld().getUID())?here.distanceSquared(s.cell(home.getWorld(),0)):Double.MAX_VALUE));
+        if(closureTarget!=null&&candidates.remove(closureTarget))candidates.addFirst(closureTarget);
+        for(Shaft old:candidates){
+            List<Block> blocks=closurePlan(old,home,nav);
+            if(blocks.isEmpty()||bag.count(Material.DIRT)<blocks.size()+4)continue;
+            Location stand=old.cell(home.getWorld(),0);
+            if(!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE)continue;
+            // Keep the entire tiny work area free of players and living mobs.
+            if(blocks.stream().anyMatch(b->b.getLocation().add(.5,.5,.5).distanceSquared(stand)>20))continue;
+            if(here.distanceSquared(stand)>.12){
+                if(nav.approachSupply(body,stand)){closureTarget=old;nextClosure=now+300;closureState="walking to abandoned shallow shaft";nav.setWorkState(closureState);return true;}
+                continue;
+            }
+            BoundingBox area=new BoundingBox(old.x()-6,old.y()-6,old.z()-6,old.x()+7,old.y()+4,old.z()+7);
+            boolean occupied=false;
+            for(var entity:body.getWorld().getNearbyEntities(area))if(entity instanceof LivingEntity&&!entity.getUniqueId().equals(body.getUniqueId())){occupied=true;break;}
+            if(occupied||!nav.mineBudgetAvailable()){closureState="closure area occupied or edit budget reached";continue;}
+            if(blocks.stream().anyMatch(b->body.getBoundingBox().overlaps(new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1))))continue;
+            int torches=(int)blocks.stream().filter(b->b.getType()==Material.TORCH).count();
+            boolean paid=torches==0?bag.consumePlain(Material.DIRT,blocks.size()):bag.craft(Map.of(Material.DIRT,blocks.size()),new ItemStack(Material.TORCH,torches));
+            if(!paid)continue;
+            blocks.sort(java.util.Comparator.comparingInt(Block::getY));
+            for(Block b:blocks){b.setType(Material.DIRT,false);nav.gardenEdited(b);}
+            sealed.add(old);blockedShafts.remove(old);sealedEntrances++;filledEntranceBlocks+=blocks.size();dirty=true;save();
+            closureTarget=null;nav.countMineEdit();nav.penTerrainChanged();body.swingMainHand();closureState="backfilled isolated shallow shaft with dirt";nav.setWorkState(closureState);return true;
+        }
+        closureTarget=null;closureState="no verified isolated shallow entrance to close";return false;
+    }
+
     private boolean light(Mannequin body,WanderController nav,Backpack bag,Location p){
         if(bag.count(Material.TORCH)==0){
             Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
@@ -436,7 +529,10 @@ final class MineBrain {
         Location face=shaft.cell(w,frontier+1);
         if(!w.isChunkLoaded(face.getBlockX()>>4,face.getBlockZ()>>4))return blocked(body,nav,home,"next mine chunk unloaded",false);
         String obstruction=stepBlocker(shaft,frontier+1,w,nav,bag,false);
-        if(obstruction!=null)return blocked(body,nav,home,"unsafe face: "+obstruction,true);
+        if(obstruction!=null){
+            if(obstruction.startsWith("falling roof")&&reinforceRoof(body,nav,bag,face.clone().add(0,shaft.slope()==0?2:3,0).getBlock()))return true;
+            return blocked(body,nav,home,"unsafe face: "+obstruction,true);
+        }
         for(int h=(shaft.slope()==0?1:2);h>=0;h--){
             Block b=face.clone().add(0,h,0).getBlock();if(!open(b)){block=b;break;}
         }
@@ -479,7 +575,7 @@ final class MineBrain {
         nextRetiredScan=System.currentTimeMillis()+10000;
         World w=home.getWorld();Shaft best=null;int length=2;
         for(Shaft old:retired){
-            if(blockedShafts.getOrDefault(old,0L)>System.currentTimeMillis()||!old.matches(home)||!loaded(w,old.x(),old.y(),old.z())||!nav.canStand(old.cell(w,0)))continue;
+            if(sealed.contains(old)||blockedShafts.getOrDefault(old,0L)>System.currentTimeMillis()||!old.matches(home)||!loaded(w,old.x(),old.y(),old.z())||!nav.canStand(old.cell(w,0)))continue;
             int n=0;
             while(n<old.limit(w)&&readyStep(old,n+1,w,nav))n++;
             if(n>length){best=old;length=n;}
@@ -507,7 +603,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");
@@ -528,8 +624,9 @@ final class MineBrain {
             if(format==2)for(String rowBlocked:y.getStringList("blockedShafts")){
                 int sep=rowBlocked.lastIndexOf('|');if(sep<0)continue;
                 Shaft old=parse(rowBlocked.substring(0,sep),2);long until=Long.parseLong(rowBlocked.substring(sep+1));
-                if(retired.contains(old)&&until>System.currentTimeMillis())blockedShafts.put(old,until);
+                if(retired.contains(old)&&until>System.currentTimeMillis())blockedShafts.put(old,Math.min(until,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY));
             }
+            if(format==2)for(String rowSealed:y.getStringList("sealed")){Shaft old=parse(rowSealed,2);if(retired.contains(old))sealed.add(old);}
             if(format==1)dirty=true; // Legacy stopped flag is deliberately ignored.
         }catch(Exception e){shaft=null;readable=false;logger.warning("Cannot load mine memory; original preserved: "+e);}
     }
@@ -540,6 +637,7 @@ final class MineBrain {
             YamlConfiguration y=new YamlConfiguration();y.set("format",2);
             if(shaft!=null)y.set("shaft",shaft.encode());
             y.set("retired",retired.stream().map(Shaft::encode).toList());
+            y.set("sealed",sealed.stream().filter(retired::contains).map(Shaft::encode).toList());
             y.set("blockedShafts",blockedShafts.entrySet().stream().filter(e->retired.contains(e.getKey())&&e.getValue()>System.currentTimeMillis()).map(e->e.getKey().encode()+"|"+e.getValue()).toList());
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"mine-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;
