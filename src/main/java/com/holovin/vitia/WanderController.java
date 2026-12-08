@@ -1625,7 +1625,7 @@ final class WanderController {
                 if(!idleReturn){idleReturn=true;harvestReturn=false;idleReturnUntil=System.currentTimeMillis()+90000;homeward.clear();returnVisits.clear();nextHomeward=0;}
                 if(followHomeward(entity)||approach(entity,shelter)){standbyState="returning to settlement for expedition";decision=standbyState;planner.observe(LifePlanner.Goal.MINE,true,0);return;}
             }
-            if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner))return;
+            if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
             standbyState="no verified local job; retrying";state=standbyState;decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(!explorationRoute.isEmpty()){
@@ -1722,7 +1722,7 @@ final class WanderController {
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
     }
 
-    private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner){
+    private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner,FarmingBrain farming){
         long now=System.currentTimeMillis();Location here=body.getLocation();
         if(here.distanceSquared(site)>24*24)return false;
         if(now<standbyRestUntil)return false;
