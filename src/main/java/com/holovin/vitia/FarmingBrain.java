@@ -55,7 +55,7 @@ final class FarmingBrain {
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
@@ -120,9 +120,9 @@ final class FarmingBrain {
             work=0; state="walking to garden";
             double distance=here.distanceSquared(stand);
             if(!stand.equals(approachStand)){
-                approachStand=stand.clone();bestApproachDistance=distance;approachDeadline=now+12000;
+                approachStand=stand.clone();bestApproachDistance=distance;approachDeadline=now+20000;
             }else if(distance+1<bestApproachDistance){
-                bestApproachDistance=distance;approachDeadline=now+12000;
+                bestApproachDistance=distance;approachDeadline=now+20000;
             }
             boolean timedOut=now>=approachDeadline;
             if(!timedOut&&nav.approach(body,stand)) { nav.setWorkState(state); failures=0; return true; }
@@ -462,7 +462,7 @@ final class FarmingBrain {
             if(!w.isChunkLoaded(a>>4,c>>4))return false;
             for(int h=-1;h<=2;h++){
                 Block near=w.getBlockAt(a,y+h,c);
-                if(!dryTerraceBlock(near)||near.getType().hasGravity()&&!terraceBase(near))return false;
+                if(!dryTerraceBlock(near)&&!(pillar&&h==-1&&near.getType()==Material.WATER)||near.getType().hasGravity()&&!terraceBase(near))return false;
             }
             if(w.getBlockAt(a,y,c).getType().isOccluding())solidSides++;
             boolean neighbor=false,oldNeighbor=false;
@@ -499,9 +499,12 @@ final class FarmingBrain {
                 if(protectedPlant(t)&&level>=y+1)highCrop=true;
             }
         }
-        if(!besideCrop||!fill&&highCrop)return false;
-        if(pillar)return !fill&&solidSides==0&&(flat>=1&&connected>=2&&connected>oldConnections
+        if(!besideCrop)return false;
+        // A completely disconnected soil spike cannot be an existing path
+        // to an elevated crop. Preserve all connected upper access.
+        if(pillar)return !fill&&solidSides==0&&(!highCrop||oldConnections==0)&&(flat>=1&&connected>=2&&connected>oldConnections
                 ||oldConnections==0&&lowerNeighbors>=1&&terraceSoil(base.getType()));
+        if(!fill&&highCrop)return false;
         if(connected<2)return false;
         // Only fill a genuine hollow between at least two same-level stands.
         // Cuts and fills must improve connectivity, not turn a path into a tower.
@@ -538,7 +541,7 @@ final class FarmingBrain {
                     boolean pillar=!fill&&gradeValid(block,home,nav,false,true);
                     if(!pillar&&!gradeValid(block,home,nav,fill,false))continue;
                     terraceCandidates++;
-                    for(int[] d:SIDES)for(int dy=-1;dy<=1;dy++){
+                    for(int[] d:SIDES)for(int dy=-2;dy<=1;dy++){
                         Location q=new Location(w,x+d[0]+.5,y+dy,z+d[1]+.5);
                         double score=here.distanceSquared(q)+(pillar?-10000:fill?12:0);
                         if(best!=null&&score>=best.score()||terraceDeferred.containsKey(q)||nav.targetDeferred(q,false)
@@ -587,6 +590,7 @@ final class FarmingBrain {
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
         census(home);
+        reachableGarden=nav.gardenReachable(here);reachableGardenStands=reachableGarden.size();verifiedHarvestChoices=0;
         boolean space=berries+carrots+wheat<GARDEN_TARGET;
         boolean plantCarrots=!urgent && space && carrots<SECONDARY_CROP_TARGET && bag.count(Material.CARROT)>0;
         boolean plantBerries=!urgent && space && berries<SECONDARY_CROP_TARGET && bag.count(Material.SWEET_BERRIES)>0;
@@ -638,11 +642,13 @@ final class FarmingBrain {
         }
         return neighbors>=2&&access;
     }
+    private java.util.Set<Location> reachableGarden=java.util.Set.of();
+    private int reachableGardenStands,verifiedHarvestChoices;
     private double consider(Location target,Material material,boolean harvesting,Location here,
                             WanderController nav,double best) {
         World w=target.getWorld();
         double rowBonus=harvesting?0:rowBonus(target,material)-(valid(target,material,false)?0:18);
-        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=-1;h<=1;h++) {
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=-2;h<=2;h++) {
             int horizontal=Math.abs(dx)+Math.abs(dz);
             if(horizontal<1||horizontal>2)continue;
             Location next=target.clone().add(dx+.5,h,dz+.5);
@@ -650,8 +656,10 @@ final class FarmingBrain {
             // A dry neighboring aisle one block higher/lower can be a valid
             // work position on uneven shores; visibility and reach still apply.
             if(!harvesting&&!aisle(next,layoutHome))continue;
-            double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next);
-            if(score>=best || failedStands.containsKey(next) || !nav.canStand(next) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
+            boolean verified=reachableGarden.contains(next);
+            double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next)+(verified?0:10000);
+            if(score>=best || failedStands.containsKey(next) || !nav.repairStandSafe(next,target.getBlock()) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
+            if(harvesting&&verified)verifiedHarvestChoices++;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;
         }
         return best;

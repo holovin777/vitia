@@ -34,7 +34,12 @@ final class MineBrain {
     private Shaft shaft;
     private final List<Shaft> retired=new ArrayList<>();
     private boolean readable=true,dirty,returning,replaceAfterExit;
+    private static final int MIN_LIGHT=8;
     private int mined,lit,work,frontier,tripCuts,faceFailures,siteCursor;
+    private int wallOres,prospectCuts,prospectBays,adequateLightCells,minObservedLight=-1;
+    private long nextLightCheck;
+    private int cachedLightAt=-1;
+    private int cachedLightFrontier=-1;
     private long nextRetry,nextEdit,nextSurvey,starterUntil;
     private int starterTrips;
     private boolean starterTrip;
@@ -151,7 +156,7 @@ final class MineBrain {
         if(checked>shaft.limit(w))return false;
         for(int n=1;n<=checked;n++){
             Location p=shaft.cell(w,n);
-            if(!readyStep(shaft,n,w,nav)||p.getBlock().getLightFromBlocks()<8
+            if(!readyStep(shaft,n,w,nav)||p.getBlock().getLightFromBlocks()<MIN_LIGHT
                     ||!solid(p.clone().add(0,shaft.slope()==0?2:3,0).getBlock()))return false;
         }
         return true;
@@ -196,7 +201,7 @@ final class MineBrain {
                 &&needs.food()+bag.foodReserve()>=exitBudget*2+12;
         boolean able=needs.health()>=14&&(stocked||starter)&&pick(bag,Material.STONE)!=null&&bag.usedSlots()<26&&demand(bag);
         if(System.currentTimeMillis()<nextRetry&&returning&&n==0){eligibility="exit retry cooldown";return 0;}
-        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?3:12)||(!lighting(bag)&&n>=2))){eligibility="returning safely";return 240;}
+        if((n>0||starterTrip)&&(returning||!able||tripCuts>=(starterTrip?3:12)||(!lighting(bag)&&n>=2&&here.getBlock().getLightFromBlocks()<MIN_LIGHT))){eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=Math.max(15,exitBudget+6)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
@@ -234,7 +239,7 @@ final class MineBrain {
         if(siteCursor<total){state="surveying staircase entrances "+siteCursor+"/"+total;nextRetry=System.currentTimeMillis()+150;return false;}
         Shaft s=bestSite;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
         if(s==null){state="no suitable loaded staircase entrance";nextRetry=System.currentTimeMillis()+10000;return false;}
-        shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;faceFailures=0;nextSurvey=0;save();return true;
+        shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
     }
     private boolean fail(String reason){interrupt();lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
     private boolean retreat(Mannequin body,WanderController nav,Location home){
@@ -264,7 +269,57 @@ final class MineBrain {
             state="crafted mine torches";nav.setWorkState(state);return true;
         }
         if(!p.getBlock().getType().isAir()||!solid(p.clone().add(0,-1,0).getBlock())||!bag.consumePlain(Material.TORCH,1))return false;
-        p.getBlock().setType(Material.TORCH,true);lit++;body.swingMainHand();state="lit mine passage";nav.setWorkState(state);return true;
+        p.getBlock().setType(Material.TORCH,true);lit++;nextLightCheck=0;nextEdit=System.currentTimeMillis()+700;body.swingMainHand();state="lit mine passage where light was insufficient";nav.setWorkState(state);return true;
+    }
+    // Actual block light, not fixed spacing. Existing torches are never removed.
+    private int lightNeeded(World w,long now){
+        if(now<nextLightCheck&&cachedLightFrontier==frontier)return cachedLightAt;
+        nextLightCheck=now+800;cachedLightFrontier=frontier;cachedLightAt=-1;adequateLightCells=0;minObservedLight=15;
+        for(int n=0;n<=frontier;n++){
+            Location p=shaft.cell(w,n);
+            if(!loaded(w,p.getBlockX(),p.getBlockY(),p.getBlockZ()))break;
+            Block b=p.getBlock();int level=b.getLightFromBlocks();
+            minObservedLight=Math.min(minObservedLight,level);
+            if(level>=MIN_LIGHT||b.getType()==Material.TORCH){adequateLightCells++;continue;}
+            if(cachedLightAt<0)cachedLightAt=n;
+        }
+        return cachedLightAt;
+    }
+    private Block accessibleWallOre(Mannequin body,WanderController nav,Backpack bag,int n){
+        if(n<3)return null;
+        Location p=shaft.cell(body.getWorld(),n);
+        if(body.getLocation().distanceSquared(p)>.12)return null;
+        for(int h=1;h>=0;h--)for(int sign:new int[]{1,-1}){
+            Block b=p.clone().add(-shaft.dz()*sign,h,shaft.dx()*sign).getBlock();
+            if(!loaded(b.getWorld(),b.getX(),b.getY(),b.getZ()))continue;
+            if(ore(b.getType())&&pick(bag,b.getType())!=null&&safeCut(b,nav,bag)&&visible(body.getEyeLocation(),b))return b;
+        }
+        return null;
+    }
+    // A one-cell side prospecting bay, two blocks of headroom,
+    // excavated from the established shaft. No entering unverified branches.
+    private Block prospectBay(Mannequin body,WanderController nav,Backpack bag,int n){
+        if(n<16||n%8!=0||bag.foodReserve()<25||tripCuts>=9)return null;
+        World w=body.getWorld();Location p=shaft.cell(w,n);
+        if(body.getLocation().distanceSquared(p)>.12||p.getBlock().getLightFromBlocks()<10)return null;
+        int sign=(n/8)%2==0?1:-1,dx=-shaft.dz()*sign,dz=shaft.dx()*sign;
+        Block bottom=p.clone().add(dx,0,dz).getBlock();
+        if(!loaded(w,bottom.getX(),bottom.getY(),bottom.getZ())||!solid(bottom.getRelative(0,-1,0))||!solid(bottom.getRelative(0,2,0)))return null;
+        for(int h=0;h<2;h++){
+            Block b=bottom.getRelative(0,h,0);
+            if(!open(b)&&(!rock(b.getType())||!safeCut(b,nav,bag)))return null;
+            // Keep the outside and both lateral walls solid, so a bay is not
+            // an accidental entrance into a cave, water or another corridor.
+            for(int[] d:new int[][]{{dx,dz},{shaft.dx(),shaft.dz()},{-shaft.dx(),-shaft.dz()}}){
+                int x=b.getX()+d[0],z=b.getZ()+d[1];
+                if(!w.isChunkLoaded(x>>4,z>>4)||!solid(w.getBlockAt(x,b.getY(),z)))return null;
+            }
+        }
+        for(int h=1;h>=0;h--){
+            Block b=bottom.getRelative(0,h,0);
+            if(!open(b))return visible(body.getEyeLocation(),b)?b:null;
+        }
+        return null;
     }
     boolean prepareTorches(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
         if(bag.count(Material.TORCH)>=4)return false;
@@ -303,7 +358,7 @@ final class MineBrain {
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){
         if(home==null||!home.getWorld().equals(body.getWorld())||!readable)return false;
-        if(shaft!=null&&!shaft.matches(home)){shaft=null;returning=false;replaceAfterExit=false;frontier=0;nextSurvey=0;dirty=true;}
+        if(shaft!=null&&!shaft.matches(home)){shaft=null;returning=false;replaceAfterExit=false;frontier=0;nextSurvey=0;nextLightCheck=0;dirty=true;}
         int priority=priority(home,body.getLocation(),bag,needs);
         if(priority>=240){returning=true;return retreat(body,nav,home);}
         if(priority==0)return false;
@@ -321,16 +376,21 @@ final class MineBrain {
             frontier=last;nextSurvey=now+800;
         }
         if(frontier>=shaft.limit(w)){replaceAfterExit=true;returning=true;return retreat(body,nav,home);}
-        // Two shallow steps can be opened without light, then manufacture
-        // torches before going deeper. Existing legacy torches count.
-        if(!lighting(bag)&&frontier>=2&&inside(body.getLocation(),home)==0)return makeLight(body,nav,bag,island,woodwork);
-        int lightAt=-1;
-        if(lighting(bag))for(int n=0;n<=frontier;n+=3){
-            Location p=shaft.cell(w,n);
-            if(p.getBlock().getType()!=Material.TORCH){lightAt=n;break;}
-        }
-        int workAt=lightAt>=0?lightAt:frontier;
         int currentStep=inside(body.getLocation(),home);
+        int lightAt=lightNeeded(w,now);
+        if(lightAt>=0&&!lighting(bag)){
+            if(frontier>=2){
+                if(currentStep>0){returning=true;return retreat(body,nav,home);}
+                return prepareTorches(body,nav,bag,island,woodwork);
+            }
+            lightAt=-1; // shallow initial opening remains possible
+        }
+        Block side=null;boolean prospect=false;
+        if(lightAt<0&&currentStep>0&&needs.food()>15){
+            side=accessibleWallOre(body,nav,bag,currentStep);
+            if(side==null){side=prospectBay(body,nav,bag,currentStep);prospect=side!=null;}
+        }
+        int workAt=lightAt>=0?lightAt:side!=null?currentStep:frontier;
         if(currentStep>0&&currentStep!=workAt){
             Location next=shaft.cell(w,currentStep+Integer.signum(workAt-currentStep));
             if(nav.canStand(next)&&nav.treeStep(body,next)){state="walking along verified mine staircase";nav.setWorkState(state);return true;}
@@ -341,15 +401,22 @@ final class MineBrain {
             if(nav.approach(body,stand)){state="walking to mine work position";nav.setWorkState(state);return true;}
             return fail("mine route unavailable");
         }
-        if(lightAt>=0){if(light(body,nav,bag,stand))return true;return blocked(body,nav,home,"torch position unavailable",false);}
+        if(lightAt>=0){
+            if(now<nextEdit){nav.setWorkState("waiting for light update");return true;}
+            if(stand.getBlock().getLightFromBlocks()>=MIN_LIGHT){nextLightCheck=0;return true;}
+            if(light(body,nav,bag,stand))return true;
+            return blocked(body,nav,home,"torch position unavailable",false);
+        }
+        Block block=side;
+        if(block==null){
         Location face=shaft.cell(w,frontier+1);
         if(!w.isChunkLoaded(face.getBlockX()>>4,face.getBlockZ()>>4))return blocked(body,nav,home,"next mine chunk unloaded",false);
         if(!stepSafe(shaft,frontier+1,w,nav,bag,false))return blocked(body,nav,home,"unsafe face; retry or new staircase",true);
-        Block block=null;
         for(int h=(shaft.slope()==0?1:2);h>=0;h--){
             Block b=face.clone().add(0,h,0).getBlock();if(!open(b)){block=b;break;}
         }
         if(block==null){nextSurvey=0;return fail("step needs stable floor");}
+        }
         Material type=block.getType(),tool=tool(bag,type);
         if(rock(type)&&tool==null)return blocked(body,nav,home,"stronger pickaxe needed for "+type,false);
         if(!safeCut(block,nav,bag))return blocked(body,nav,home,"unsafe block or falling material",true);
@@ -361,15 +428,24 @@ final class MineBrain {
         if(!block.getLocation().equals(workBlock)||workType!=type){workBlock=block.getLocation();workType=type;work=0;}
         Location look=body.getLocation().setDirection(block.getLocation().add(.5,.5,.5).toVector().subtract(body.getEyeLocation().toVector()));
         body.setRotation(look.getYaw(),look.getPitch());
-        state="mining "+type.name();nav.setWorkState(state);
+        state=(side==null?"mining ":prospect?"opening prospecting bay ":"mining visible wall ore ")+type.name();nav.setWorkState(state);
         if(work%8==0)body.swingMainHand();
         if(++work<(tool==null?30:tool==Material.WOODEN_PICKAXE?35:18))return true;
         var drops=new ArrayList<>(tool==null?block.getDrops():block.getDrops(bag.tool(tool)));
         boolean ok=tool==null?(drops.isEmpty()||bag.addAll(drops)):bag.useToolAll(tool,drops);
         if(!ok){returning=true;return retreat(body,nav,home);}
         block.setType(Material.AIR,true);body.swingMainHand();mined++;tripCuts++;faceFailures=0;
+        if(side!=null){
+            if(ore(type))wallOres++;
+            if(prospect){
+                prospectCuts++;int sign=(currentStep/8)%2==0?1:-1;
+                Location p=shaft.cell(w,currentStep).add(-shaft.dz()*sign,0,shaft.dx()*sign);
+                if(open(p.getBlock())&&open(p.clone().add(0,1,0).getBlock()))prospectBays++;
+            }
+        }
+        nextLightCheck=0;
         lastBlocker="none";nav.penTerrainChanged();interrupt();nextEdit=now+700;nextSurvey=0;
-        state="mined "+type.name();nav.setWorkState(state);return true;
+        state=(side==null?"mined ":prospect?"excavated prospecting bay ":"mined wall ore ")+type.name();nav.setWorkState(state);return true;
     }
     private boolean geometryKnown;
     private long nextGeometryCheck;
@@ -377,18 +453,18 @@ final class MineBrain {
         if(home==null||nav==null||shaft==null||!shaft.matches(home))return;
         long now=System.currentTimeMillis();if(now<nextGeometryCheck)return;nextGeometryCheck=now+10000;
         World w=home.getWorld();int n=0;
-        if(!loaded(w,shaft.x(),shaft.y(),shaft.z())){geometryKnown=false;return;}
+        if(!loaded(w,shaft.x(),shaft.y(),shaft.z())){geometryKnown=false;minObservedLight=-1;adequateLightCells=0;return;}
         while(n<shaft.limit(w)){
             Location q=shaft.cell(w,n+1);
-            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){frontier=n;geometryKnown=false;return;}
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){frontier=n;geometryKnown=false;nextLightCheck=0;lightNeeded(w,now);return;}
             if(!readyStep(shaft,n+1,w,nav))break;n++;
         }
-        frontier=n;geometryKnown=true;
+        frontier=n;geometryKnown=true;nextLightCheck=0;lightNeeded(w,now);
     }
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){

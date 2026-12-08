@@ -2,6 +2,10 @@
 
 An independent, open-source VitiaCraft project: an autonomous Minecraft companion written in Java for Paper.
 
+## v1.2.63 — Smart Mining & Farming
+
+Use measured block light with a target of eight instead of torch placement every three steps; retain existing torches. Mine visible reachable wall ore with appropriate tools, and probe small two-block-high side bays from the main staircase when food, light and solid surrounding geology permit. Preserve the existing shaft exit logic; no traversable independent branch networks or stair-block replacement yet. Prefer work stands reachable through a bounded reversible dry graph, consider crop access at two-block height differences, and allow safe access grading when ripe food is inaccessible even without a pantry. Lower selected disconnected soil spikes near shore without removing crop supports. Compile and live verification required.
+
 ## v1.2.62 — Food Independence
 
 Prioritize renewable food and food reserves after the settlement is established. Require 20 carried nutrition for a new ordinary mine trip, estimate exit cost from depth and distance, and retreat early on low reserve; the small starter exception is restricted to shallow early stone acquisition. Keep 30 nutrition as carried pantry target. Probe fishing equipment before speculative exploration, return toward known food, conserve energy during bounded pauses after empty surveys, and grow toward 100 crops on eligible connected ground. Improve selective dirt-spike lowering and allow adjacent-height crop work positions. No free food, forced animal spawning or guaranteed crop space. Compile and live verification required.

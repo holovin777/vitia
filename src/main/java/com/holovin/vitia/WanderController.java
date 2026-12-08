@@ -391,6 +391,24 @@ final class WanderController {
     String engineeringDescription(){return engineering==null?"Engineering: unavailable":engineering.describe();}
     private RepairBrain repair;
     void attachRepair(RepairBrain brain){repair=brain;}
+    // One bounded dry reachability survey per crop selection, not one
+    // expensive route search for each possible work stand.
+    java.util.Set<Location> gardenReachable(Location here){
+        World w=here.getWorld();Cell start=Cell.of(here);
+        java.util.Set<Location> result=new java.util.HashSet<>();
+        if(!canStand(start.at(w)))return result;
+        ArrayDeque<Cell> queue=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
+        queue.add(start);seen.add(start);
+        while(!queue.isEmpty()&&result.size()<640){
+            Cell from=queue.removeFirst();result.add(from.at(w));
+            for(Cell to:neighbors(w,from)){
+                if(Math.abs(to.x()-start.x())>18||Math.abs(to.z()-start.z())>18||Math.abs(to.y()-start.y())>6
+                        ||!canStand(to.at(w))||!legal(w,to,from)||!progressEdge(w,from,to)||!seen.add(to))continue;
+                queue.addLast(to);
+            }
+        }
+        return result;
+    }
     boolean repairStandSafe(Location stand,Block target){
         if(!canStand(stand))return false;
         World w=stand.getWorld();Cell from=Cell.of(stand);
@@ -1131,6 +1149,15 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
             }
             nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
+        }
+        // Access to ripe crops is survival work, even before a pantry exists.
+        if(settled&&daylight&&foodShort&&farming.hasRipe()&&needs.food()>8&&needs.health()>=12
+                &&current.distanceSquared(shelter)<=18*18){
+            long before=backpack.revision();
+            if(farming.gradeAisle(entity,this,backpack,shelter)){
+                dropFocus();cancelSurvey("opening access to ripe crops");explorationRoute.clear();
+                survivalPolicy="restoring access to food";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
         }
         // Complete resource dependencies before speculative exploration.
         if(settled&&!foodShort&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=36*36
