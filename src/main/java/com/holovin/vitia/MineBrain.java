@@ -520,6 +520,28 @@ final class MineBrain {
         nightBlocker="ready; commute checked separately";return true;
     }
     // Cover open cells of the existing entrance without changing the walking envelope.
+    private boolean roofSupport(Block b){
+        World w=b.getWorld();
+        for(int[] d:new int[][]{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0}}){
+            int x=b.getX()+d[0],y=b.getY()+d[1],z=b.getZ()+d[2];
+            if(loaded(w,x,y,z)&&solid(w.getBlockAt(x,y,z)))return true;
+        }
+        return false;
+    }
+    private Block roofPier(Block roof,WanderController nav){
+        World w=roof.getWorld();
+        for(int sign:new int[]{-1,1}){
+            Block top=roof.getRelative(-shaft.dz()*sign,0,shaft.dx()*sign);
+            // Build from existing ground up, outside every remembered route.
+            for(int depth=0;depth<=3;depth++){
+                Block b=top.getRelative(0,-depth,0);
+                if(!loaded(w,b.getX(),b.getY(),b.getZ())||!b.getType().isAir()||!nav.gardenEditAllowed(b.getLocation())
+                        ||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))break;
+                if(solid(b.getRelative(0,-1,0)))return b;
+            }
+        }
+        return null;
+    }
     boolean prepareEntranceRoof(Mannequin body,WanderController nav,Backpack bag,Location home){
         long now=System.currentTimeMillis();
         if(now<nextEntranceRoof||shaft==null||!shaft.matches(home)||frontier<3||inMine(home,body.getLocation()))return false;
@@ -533,12 +555,8 @@ final class MineBrain {
             Block roof=p.clone().add(0,shaft.slope()==0?2:3,0).getBlock();
             if(solid(roof))continue;
             if(!roof.getType().isAir()||!nav.mineEditAllowed(roof)||!world.getWorldBorder().isInside(roof.getLocation().add(.5,.5,.5))){entranceRoofState="roof obstruction "+roof.getType();return false;}
-            boolean support=false;
-            for(int sign:new int[]{-1,1}){
-                Block side=roof.getRelative(-shaft.dz()*sign,0,shaft.dx()*sign);
-                if(loaded(world,side.getX(),side.getY(),side.getZ())&&solid(side))support=true;
-            }
-            if(!support){entranceRoofState="no solid roof-side support";return false;}
+            boolean pier=false;
+            if(!roofSupport(roof)){Block support=roofPier(roof,nav);if(support==null){entranceRoofState="no safe foundation for roof support";return false;}roof=support;pier=true;}
             for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,roof.getLocation(),old.limit(world))){entranceRoofState="overlapping remembered shaft";return false;}
             Location best=null;double score=Double.POSITIVE_INFINITY;
             for(Location stand:nav.gardenReachable(here)){
@@ -555,7 +573,7 @@ final class MineBrain {
             if(body.getBoundingBox().overlaps(area))return false;
             for(var entity:body.getNearbyEntities(4,4,4))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(area))return false;
             if(!nav.mineBudgetAvailable()||!bag.consumePlain(roofMaterial,1))return false;
-            roof.setType(roofMaterial,false);nav.countMineEdit();nav.gardenEdited(roof);nav.penTerrainChanged();body.swingMainHand();entranceRoofBlocks++;entranceRoofState="covered existing entrance step "+n;nav.setWorkState(entranceRoofState);return true;
+            roof.setType(roofMaterial,false);nav.countMineEdit();nav.gardenEdited(roof);nav.penTerrainChanged();body.swingMainHand();entranceRoofBlocks++;entranceRoofState=pier?"built grounded entrance roof support":"covered existing entrance step "+n;nav.setWorkState(entranceRoofState);return true;
         }
         entranceRoofState="first eight steps covered";return false;
     }
@@ -658,6 +676,9 @@ final class MineBrain {
         shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;maxVerifiedFrontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
     }
     private boolean fail(String reason){interrupt();entryCommitUntil=0;lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}
+    boolean resumeSurfaceReturn(Mannequin body,WanderController nav,Location home){
+        return returning&&home!=null&&!inMine(home,body.getLocation())&&retreat(body,nav,home);
+    }
     private boolean retreat(Mannequin body,WanderController nav,Location home){
         entryCommitUntil=0;transitState="committed mine return";
         int branch=branchIndex(body.getLocation());
@@ -671,10 +692,10 @@ final class MineBrain {
             return fail("mine exit obstructed; ordinary navigation needed");
         }
         if(body.getLocation().distanceSquared(home)>9){
-            if(nav.approachMineAccess(body,home)||body.getLocation().distanceSquared(home)>18*18&&nav.approach(body,home)){state="returning home with mining resources";nav.setWorkState(state);return true;}
+            if(nav.recoverMineEntrance(body,entrance(home),home)||nav.approachMineAccess(body,home)||body.getLocation().distanceSquared(home)>18*18&&nav.approach(body,home)){state="returning home with mining resources";nav.setWorkState(state);return true;}
             returnRouteFailures++;transitState="return deferred: no reversible route";
             // Release the controller for rescue/other tasks briefly, not for another mine entry.
-            nextRetry=System.currentTimeMillis()+15000;return false;
+            nextRetry=System.currentTimeMillis()+2000;return false;
         }
         if(replaceAfterExit&&shaft!=null){
             if(deferAfterExit){blockedShafts.put(shaft,System.currentTimeMillis()+BLOCKED_SHAFT_RETRY);shaftSwitches++;}
