@@ -3048,6 +3048,7 @@ final class WanderController {
     private final ArrayDeque<Cell> entranceEscape=new ArrayDeque<>();
     private int entranceEscapePlans,entranceEscapeSteps,entranceEscapeEdits;
     private String entranceEscapeState="idle";
+    void clearEntranceRecovery(){entranceEscape.clear();entranceReturnCell=null;entranceReturnSince=0;nextEntranceRepair=0;}
     String mineAccessDescription(){return "Entrance recovery: "+entranceEscapeState+" | Entrance recovery plans/steps/edits: "+entranceEscapePlans+"/"+entranceEscapeSteps+"/"+entranceEscapeEdits;}
     // Surface return owns this route only after the actual mine staircase ends.
     // Revalidate physical edges, but do not let stale exploration loop filters
