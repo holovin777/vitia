@@ -704,7 +704,7 @@ final class MineBrain {
             shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
             nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
         }
-        returning=false;expeditionPacked=false;packUntil=0;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;transitState="return completed";
+        returning=false;expeditionPacked=false;packUntil=0;tripCuts=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;transitState="return completed";nav.clearEntranceRecovery();
         state=deferAfterExit?"blocked mine preserved; seeking alternate entrance":"home; restock and resume";
         deferAfterExit=false;return false;
     }
