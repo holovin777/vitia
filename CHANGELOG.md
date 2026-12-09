@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.81 — Pasture Recovery
+
+Validate saved pen coordinates against the same `SITES` offsets used by the pasture survey, retaining the existing height limit of three blocks and format 1. This accepts the expanded site choices introduced in 1.2.79, including offset (17, -2, 6), without changing existing plans or discarding invalid files. Survival, mining and construction behavior is unchanged. Compile and in-game restoration still require verification.
+
 ## v1.2.80 — Survival First
 
 Raise carried food goal to 60 nutrition and pantry goal to 120, with 65 while building pantry surplus. Prioritize actual farm work, food storage and safe garden access before expedition preparation. Require 60 carried nutrition for deep departures and return sooner as reserve falls; keep bootstrap shallow mining. Prevent packing from unloading wheat, seed stock, logs and fuel needed by later steps; unload surplus rock and inferior tools when possible, yield on transfer cooldown, and use actual loadout improvement rather than arbitrary inventory revisions for packing deadlines. Permit emergency bread crafting indoors and earlier night food searches; extend harvest stand search within existing visibility checks and retry hungry harvest stands sooner. Preserve real recipes, food drain, damage and death. Food security is not yet guaranteed, especially with no accessible crops or edible supplies. Compile and live verification required.

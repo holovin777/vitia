@@ -507,6 +507,13 @@ final class PenBrain {
         }
         state="no accessible pen work position";retryAt=now+3000;return false;
     }
+    // The survey and persistence validator must accept the same sites.
+    private static boolean validSavedSite(Plan p){
+        long dx=(long)p.x-p.hx,dz=(long)p.z-p.hz,dy=(long)p.y-p.hy;
+        if(Math.abs(dy)>3)return false;
+        for(int[] offset:SITES)if(dx==offset[0]&&dz==offset[1])return true;
+        return false;
+    }
     private void load(){
         if(!Files.exists(file))return;
         try{
@@ -514,8 +521,7 @@ final class PenBrain {
             if(y.getInt("format",-1)!=1)throw new IllegalArgumentException("bad pen format");
             for(String k:new String[]{"hx","hy","hz","x","y","z"})if(!y.isInt(k))throw new IllegalArgumentException("missing "+k);
             Plan p=new Plan(UUID.fromString(y.getString("world")),y.getInt("hx"),y.getInt("hy"),y.getInt("hz"),y.getInt("x"),y.getInt("y"),y.getInt("z"));
-            int dx=p.x-p.hx,dz=p.z-p.hz;
-            if(Math.max(Math.abs(dx),Math.abs(dz))!=13||Math.min(Math.abs(dx),Math.abs(dz))>5||Math.abs(p.y-p.hy)>3)
+            if(!validSavedSite(p))
                 throw new IllegalArgumentException("invalid pen coordinates");
             plan=p;
         }catch(Exception e){readable=false;logger.warning("Cannot load pen; original preserved: "+e);}
