@@ -20,13 +20,13 @@ final class RenewalBrain {
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private Location target,stand,deferred;
     private Material expected,planting;
-    private int cooldown,work,deferTicks;
+    private int cooldown,work,deferTicks,treesPlanted;
     private String state="idle";
 
-    String describe(){return "Renewal: "+state;}
+    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted;}
     void interrupt(){work=0;}
     void reset(){target=null;stand=null;deferred=null;expected=null;planting=null;
-        cooldown=0;work=0;deferTicks=0;state="idle";}
+        cooldown=0;work=0;deferTicks=0;treesPlanted=0;state="idle";}
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,boolean foodOnly){
         if(foodOnly&&target!=null&&(planting!=null||(expected!=Material.SHORT_GRASS&&expected!=Material.FERN))){target=null;stand=null;planting=null;work=0;}
@@ -35,13 +35,17 @@ final class RenewalBrain {
         Location here=body.getLocation();
         if(home==null || !home.getWorld().equals(here.getWorld())) return false;
         if(target==null){
+            if(!foodOnly){
+                boolean carried=false;for(Material m:SAPLINGS)if(bag.count(m)>0){carried=true;break;}
+                if(!carried)for(Material m:SAPLINGS)if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,2))return true;
+            }
             if(bag.count(Material.WHEAT)>=7 && bag.foodReserve()<32
                     && bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
                 state="crafted bread";nav.setWorkState(state);cooldown=40;return true;
             }
             if(!choose(here,home,nav,bag,foodOnly)){cooldown=60;return false;}
         }
-        if(!valid(target,expected,planting)||!nav.canStand(stand)){abandon();return false;}
+        if(!valid(target,expected,planting)||planting!=null&&!plantingAllowed(target,nav)||!nav.canStand(stand)){abandon();return false;}
         if(here.distanceSquared(stand)>.12){
             work=0;state="walking to renewable resource";
             if(nav.approach(body,stand)){nav.setWorkState(state);return true;}
@@ -61,7 +65,7 @@ final class RenewalBrain {
                     abandon();return false;
                 }
             if(!bag.consumePlain(planting,1)){abandon();return false;}
-            block.setType(planting,false);state="planted "+planting.name();
+            block.setType(planting,false);nav.groundsEdited(block);treesPlanted++;state="planted "+planting.name();
         }else{
             var drops=new ArrayList<>(block.getDrops());
             if(!drops.isEmpty()&&!bag.addAll(drops)){abandon();return false;}
@@ -104,7 +108,7 @@ final class RenewalBrain {
                 if((needSeeds&&(m==Material.SHORT_GRASS||m==Material.FERN))||(!foodOnly&&needSaplings&&usefulLeaves(m)))
                     best=consider(p,m,null,here,nav,best);
                 if(!foodOnly&&seedling!=null&&localSaplings<4&&m.isAir()
-                        &&Math.hypot(x-home.getX(),z-home.getZ())>=9&&valid(p,m,seedling))
+                        &&Math.hypot(x-home.getX(),z-home.getZ())>=9&&valid(p,m,seedling)&&plantingAllowed(p,nav))
                     best=consider(p,m,seedling,here,nav,best);
             }
         }
@@ -122,6 +126,14 @@ final class RenewalBrain {
         return best;
     }
 
+    private static boolean plantingAllowed(Location p,WanderController nav){
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
+            Location q=p.clone().add(dx,0,dz);
+            if(!q.getWorld().isChunkLoaded(q.getBlockX()>>4,q.getBlockZ()>>4)||!nav.gardenEditAllowed(q))return false;
+            if(q.clone().add(0,-1,0).getBlock().getType()==Material.FARMLAND)return false;
+        }
+        return true;
+    }
     private static boolean usefulLeaves(Material m){
         return switch(m){
             case OAK_LEAVES,BIRCH_LEAVES,SPRUCE_LEAVES,JUNGLE_LEAVES,ACACIA_LEAVES,CHERRY_LEAVES->true;
