@@ -367,7 +367,7 @@ final class WanderController {
     private final ArrayDeque<Cell> lowGroundRoute=new ArrayDeque<>();
     private int lowGroundRecoveries,lowGroundExits;
     private String lowGroundState="idle";
-    private long recycleShiftUntil,nextRecycleShift;
+    private long recycleShiftUntil,nextRecycleShift,nextTorchReserveProbe;
     private int focusTimeouts,unavailableGoals;
     private boolean nightFoodTrip;
     private static final long FOCUS_WINDOW=400;
@@ -1071,7 +1071,7 @@ final class WanderController {
                 &&clock-lastDangerAt>=80&&needs.health()>=10&&needs.food()>6
                 &&recoverLowGround(entity,planner))return;
         if(underground||curfew||homeEmergency||forestTrip||forestReturning||swimming||climbing){
-            lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;
+            lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="safety routine owns movement";
         }
         if(idleReturn){
             if(curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6)||System.currentTimeMillis()>=idleReturnUntil
@@ -1287,6 +1287,19 @@ final class WanderController {
                 if(!storage.recycleCooling(now))recycleShiftUntil=0;
                 else {decision="seed recycling cooldown";planner.observe(LifePlanner.Goal.STORAGE,true,0);return;}
             }
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&mine!=null&&mine.entrance(shelter)!=null
+                &&carried>=30&&current.distanceSquared(shelter)<=24*24&&backpack.usedSlots()<26
+                &&backpack.count(Material.TORCH)<mine.torchSupplyTarget()
+                &&clock>=nextTorchReserveProbe){
+            long before=backpack.revision();int old=backpack.count(Material.TORCH);
+            if(mine.prepareTorches(entity,this,backpack,island,woodwork)){
+                nextTorchReserveProbe=clock+5;economyActions++;if(backpack.count(Material.TORCH)>old)torchBatches++;
+                economyState="restocking mine light before departure";dropFocus();cancelSurvey(economyState);explorationRoute.clear();
+                planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
+            }
+            nextTorchReserveProbe=clock+100;
         }
         // Food and immediate safety take precedence; longer island work
         // requires a stocked backpack and a daylight return margin.
@@ -3583,6 +3596,10 @@ final class WanderController {
         if(start.y()>=targetY){
             if(!lowGroundRoute.isEmpty()||lowGroundState.equals("following uphill escape"))lowGroundExits++;
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="on settlement level";return false;
+        }
+        // Normal low garden terraces should not trigger an emergency.
+        if(lowGroundRoute.isEmpty()&&start.y()>=targetY-1){
+            lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;return false;
         }
         if(!centered(here,start)||!canStand(here))return false;
         long now=System.currentTimeMillis();
