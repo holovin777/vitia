@@ -105,7 +105,7 @@ final class WanderController {
             Cell position=Cell.of(here);
             if(!position.equals(forestLastPosition)){forestLastPosition=position;forestLastMovement=now;}
             if(woodwork.supplyHarvested()!=forestHarvestBaseline){forestHarvestBaseline=woodwork.supplyHarvested();forestHarvestDeadline=now+90000;forestLastPosition=Cell.of(here);forestLastMovement=now;workSteps.clear();}
-            String reason=needs.food()<14?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
+            String reason=needs.food()<14||bag.foodReserve()<15?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
                     world.hasStorm()?"weather":(time<23000&&time+returnMargin>=11500)?"daylight budget":
                     now-forestLastMovement>=15000?"stationary timber expedition":now>=forestHarvestDeadline?"no timber harvested":now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
                     logs>=forestStartLogs+6?"wood quota":bag.usedSlots()>=25?"inventory limit":null;
@@ -1203,7 +1203,7 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
             }
         }
-        if(foodShort&&daylight&&!idleReturn&&clock>=nextFoodReturn&&current.distanceSquared(shelter)>12*12
+        if((foodShort||localReserve&&carried<30)&&daylight&&!idleReturn&&clock>=nextFoodReturn&&current.distanceSquared(shelter)>12*12
                 &&(farming.hasRipe()||farming.harvestSoon()||backpack.count(Material.WHEAT)>=3||storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=210)){
             nextFoodReturn=clock+300;idleReturn=true;harvestReturn=true;idleReturnUntil=System.currentTimeMillis()+90000;
             homeward.clear();returnVisits.clear();nextHomeward=0;foodHomeReturns++;
@@ -1348,7 +1348,7 @@ final class WanderController {
                 }
             }
         }
-        if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort
+        if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort&&carried>=30
                 &&!(mine!=null&&mine.surveyingEntrance()&&System.currentTimeMillis()<minePreparationUntil))
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!settled||!daylight||needs.food()<=14||carried>surveyFoodReserve){
@@ -1398,7 +1398,7 @@ final class WanderController {
             }
         }
         // Complete resource dependencies before speculative exploration.
-        if(settled&&!foodShort&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=36*36
+        if(settled&&!foodShort&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=(carried>=30?36*36:18*18)
                 &&clock>=nextEconomyProbe&&backpack.usedSlots()<26){
             long before=backpack.revision();
             boolean work=false;
@@ -1573,6 +1573,7 @@ final class WanderController {
         for(var candidate:ordered){
             LifePlanner.Goal goal=candidate.goal();
             if(!tried.add(goal))continue;
+            if(localReserve&&daylight&&current.distanceSquared(shelter)<=18*18&&goal==LifePlanner.Goal.MEMORY)continue;
             if(foodShort&&!survivalGoal(goal)&&!(goal==LifePlanner.Goal.MINE&&candidate.score()>=240)&&goal!=LifePlanner.Goal.RENEW)continue;
             boolean mandatory=goal==LifePlanner.Goal.STORAGE&&candidate.score()>=210||goal==LifePlanner.Goal.MINE&&candidate.score()>=240;
             long retryAt=goalRetry.getOrDefault(goal,0L);
@@ -1828,7 +1829,7 @@ final class WanderController {
                 case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
             }
             if(ok){
-                localProjectActions++;if(bag.revision()!=before)localProjectChoice=(job+1)%5;else localProjectChoice=job;
+                localProjectActions++;nextLocalProject=now; if(bag.revision()!=before)localProjectChoice=(job+1)%5;else localProjectChoice=job;
                 dropFocus();cancelSurvey("local development");explorationRoute.clear();
                 planner.observe(goal,true,bag.revision()-before);return true;
             }

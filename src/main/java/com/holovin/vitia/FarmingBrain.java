@@ -180,7 +180,7 @@ final class FarmingBrain {
                 if(retireHarvest&&reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&crop.getBlockY()!=home.getBlockY()&&nav.gardenEditAllowed(crop)&&nav.gardenEditAllowed(crop.clone().add(0,-1,0))){
                     block.setType(Material.AIR,true);
                     Block soil=block.getRelative(0,-1,0);if(soil.getType()==Material.FARMLAND)soil.setType(Material.DIRT,true);
-                    retiredPlots++;nav.groundsEdited(block);nav.groundsEdited(soil);nextCensus=0;
+                    retiredPlots++;nav.groundsEdited(block);nav.groundsEdited(soil);census(home);
                 }else{age.setAge(type==Material.SWEET_BERRY_BUSH?1:0);block.setBlockData(age,false);}
                 harvestedCrops++;ripeObserved=Math.max(0,ripeObserved-1);body.swingMainHand();
                 state="harvested "+(type==Material.WHEAT?Material.WHEAT:item).name();
