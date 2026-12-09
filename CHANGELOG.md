@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.85 — Adaptive Architecture
+
+Choose the garden elevation independently using existing hydrated crops and potential irrigated row space, with hysteresis and a wider elevation survey. Preserve existing mature crops and allow supported real soil placement at the water's edge while retaining alternative irrigation water. Expand shore work to connected paid platforms above and in water without a total block quota. Add an upper-house project using the actual roof, an exterior full-block staircase and an enclosed upper shell with open access; use the verified annex roof when available and open the old upper partition after the expanded exterior is complete. Keep the existing shelter intact while building. Protect recognized staircase cells from unrelated grading. This is adaptive to existing structures but not arbitrary architectural generation; accessible loaded terrain, material, safety and work-range constraints remain. Compile and in-game verification required.
+
 ## v1.2.84 — Balanced Homestead
 
 Separate local work reserve (15 nutrition with health and satiety checks) from the 60-nutrition expedition minimum. Prefer useful local jobs and conserving energy over repeated speculative searches when the resident has a modest reserve. Rotate garden, shelter, pen, terrain and timber jobs. Require verified reachable crop work stands and longer stand backoff. Target home-level new plots; when at least 60 replacement plots exist, total crops exceed 100 and carried food is at least 25, harvest and retire old off-level crops without losing the harvested food. Allow temporary expansion to 120 crops for migration. Grade accessible aisles toward the home level. Improve actual accepted shelter walls by paying real planks or glass without opening the shell. Local development uses a 24-block area, and 48-block outer work still requires the full reserve. Compile and in-game verification required.

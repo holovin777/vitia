@@ -22,6 +22,9 @@ final class FarmingBrain {
     private int loadedColumns, nearlyRipe;
     private int gardenY=Integer.MIN_VALUE,levelPlots,aislesGraded,retiredPlots;
     private boolean reorganize,retireHarvest;
+    private static final int LEVEL_RANGE=4;
+    private int irrigatedAtLevel,levelOpportunity;
+    private String levelState="surveying water and land";
     private long nextGrade,terraceDeadline;
     private int pillarsRemoved,terraceFills,terraceCuts,terraceCandidates;
     private record TerraceJob(Location block,Location stand,boolean fill,boolean pillar,Material expected,double score){}
@@ -56,7 +59,7 @@ final class FarmingBrain {
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Harvest demand: "+harvestDemand+" | Carried food target: "+foodTarget+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Hydrated plots at level: "+irrigatedAtLevel+" | Level opportunity: "+levelOpportunity+" | Level selection: "+levelState+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Harvest demand: "+harvestDemand+" | Carried food target: "+foodTarget+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
@@ -177,7 +180,7 @@ final class FarmingBrain {
                     ? bag.addAll(java.util.List.of(new ItemStack(Material.WHEAT,1),new ItemStack(Material.WHEAT_SEEDS,1)))
                     : bag.add(new ItemStack(item,2)))) {
                 // Existing lower terraces are productive; keep the plants.
-                if(retireHarvest&&reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&crop.getBlockY()!=home.getBlockY()&&nav.gardenEditAllowed(crop)&&nav.gardenEditAllowed(crop.clone().add(0,-1,0))){
+                if(retireHarvest&&reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&crop.getBlockY()!=gardenY&&nav.gardenEditAllowed(crop)&&nav.gardenEditAllowed(crop.clone().add(0,-1,0))){
                     block.setType(Material.AIR,true);
                     Block soil=block.getRelative(0,-1,0);if(soil.getType()==Material.FARMLAND)soil.setType(Material.DIRT,true);
                     retiredPlots++;nav.groundsEdited(block);nav.groundsEdited(soil);census(home);
@@ -241,8 +244,8 @@ final class FarmingBrain {
                 if(Math.max(Math.abs(dx),Math.abs(dz))<5||Math.floorMod(dx,2)==0)continue;
                 int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
                 if(!w.isChunkLoaded(x>>4,z>>4))continue;
-                for(int dy=-1;dy<=1;dy++){
-                    int y=home.getBlockY()+dy;
+                for(int dy=0;dy<=0;dy++){
+                    int y=(gardenY==Integer.MIN_VALUE?home.getBlockY():gardenY)+dy;
                     Location p=new Location(w,x,y,z);
                     if(!validBasin(p,home,nav))continue;
                     Material type=plannedCrop(x,home.getBlockX());
@@ -388,21 +391,26 @@ final class FarmingBrain {
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
         lastCensus=System.currentTimeMillis();nextCensus=lastCensus+10_000L;
         berries=0; carrots=0; wheat=0; organized=0; ripeObserved=0;nearlyRipe=0;loadedColumns=0;
-        int[] heights=new int[5];
+        int[] heights=new int[2*LEVEL_RANGE+1],wet=new int[heights.length],potential=new int[heights.length];
         // Count plants from the real world, including after a restart.
         for(int dx=-RADIUS;dx<=RADIUS;dx++) for(int dz=-RADIUS;dz<=RADIUS;dz++) {
             if(Math.max(Math.abs(dx),Math.abs(dz))<3) continue;
             int x=hx+dx,z=hz+dz;
             if(!w.isChunkLoaded(x>>4,z>>4)) continue;
             loadedColumns++;
-            for(int dy=-2;dy<=2;dy++) {
+            for(int dy=-LEVEL_RANGE;dy<=LEVEL_RANGE;dy++) {
                 int y=hy+dy;
                 if(y<=w.getMinHeight() || y+1>=w.getMaxHeight()) continue;
                 Material m=w.getBlockAt(x,y,z).getType();
                 if(m==Material.CARROTS) carrots++;
                 else if(m==Material.SWEET_BERRY_BUSH) berries++;
                 else if(m==Material.WHEAT) wheat++;
-                if(isCrop(m))heights[dy+2]++;
+                int index=dy+LEVEL_RANGE;
+                if(isCrop(m)){heights[index]++;if(waterNearby(w,x,y-1,z))wet[index]++;}
+                else if(m.isAir()&&Math.max(Math.abs(dx),Math.abs(dz))>=5&&Math.floorMod(dx,2)!=0&&w.getBlockAt(x,y+1,z).getType().isAir()){
+                    Material soil=w.getBlockAt(x,y-1,z).getType();
+                    if((soil==Material.DIRT||soil==Material.GRASS_BLOCK||soil==Material.FARMLAND)&&waterNearby(w,x,y-1,z))potential[index]++;
+                }
                 if(isCrop(m)&&w.getBlockAt(x,y,z).getBlockData() instanceof Ageable age){
                     if(age.getAge()==age.getMaximumAge())ripeObserved++;
                     else if(age.getAge()==age.getMaximumAge()-1)nearlyRipe++;
@@ -410,7 +418,19 @@ final class FarmingBrain {
                 if(isCrop(m)&&plannedRow(x,hx,m)&&Math.max(Math.abs(dx),Math.abs(dz))>=4)organized++;
             }
         }
-        gardenY=hy;levelPlots=heights[2];
+        // Keep a useful existing level; move only when another level offers
+        // materially more hydrated crops and room for expansion.
+        int chosen= gardenY>=hy-LEVEL_RANGE&&gardenY<=hy+LEVEL_RANGE?gardenY-hy+LEVEL_RANGE:LEVEL_RANGE;
+        int previous=chosen;
+        int best=wet[chosen]*4+heights[chosen]*2+potential[chosen];
+        if(crop==null&&terraceJob==null||gardenY==Integer.MIN_VALUE){
+            for(int j=0;j<heights.length;j++){
+                int score=wet[j]*4+heights[j]*2+potential[j];
+                if(score>best+(gardenY==Integer.MIN_VALUE?0:12)){best=score;chosen=j;}
+            }
+        }
+        gardenY=hy+chosen-LEVEL_RANGE;levelPlots=heights[chosen];irrigatedAtLevel=wet[chosen];levelOpportunity=potential[chosen];
+        levelState=chosen==previous?"retaining productive water-side level":"selected better hydrated level";
     }
 
     private static boolean terraceSoil(Material m){
@@ -447,7 +467,7 @@ final class FarmingBrain {
     private boolean gradeValid(Block b,Location home,WanderController nav,boolean fill,boolean pillar){
         World w=b.getWorld();int x=b.getX(),y=b.getY(),z=b.getZ(),hy=home.getBlockY();
         int radius=Math.max(Math.abs(x-home.getBlockX()),Math.abs(z-home.getBlockZ()));
-        if(radius<5||radius>RADIUS||y<hy-3||y>hy+3||y-2<=w.getMinHeight()||y+3>=w.getMaxHeight()
+        if(radius<5||radius>RADIUS||y<hy-LEVEL_RANGE-1||y>hy+LEVEL_RANGE+1||y-2<=w.getMinHeight()||y+3>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!nav.gardenEditAllowed(b.getLocation())
                 ||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
         if(!pillar&&Math.floorMod(x-home.getBlockX(),2)!=0)return false;
@@ -538,7 +558,7 @@ final class FarmingBrain {
                 if(Math.max(Math.abs(dx),Math.abs(dz))<5)continue;
                 int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
                 if(!w.isChunkLoaded(x>>4,z>>4))continue;
-                for(int y=hy+3;y>=hy-3;y--){
+                for(int y=gardenY+2;y>=gardenY-2;y--){
                     if(y-2<=w.getMinHeight()||y+3>=w.getMaxHeight())continue;
                     Block block=w.getBlockAt(x,y,z);
                     boolean fill=block.getType().isAir();
@@ -610,19 +630,19 @@ final class FarmingBrain {
             // Keep the doorway clear of new planting, but harvest existing crops there.
             int x=hx+dx,z=hz+dz;
             if(!w.isChunkLoaded(x>>4,z>>4)) continue;
-            for(int dy=-2;dy<=2;dy++) {
+            for(int dy=-LEVEL_RANGE;dy<=LEVEL_RANGE;dy++) {
                 int y=hy+dy;
                 if(y<=w.getMinHeight() || y+1>=w.getMaxHeight()) continue;
                 Block block=w.getBlockAt(x,y,z);
                 Location target=block.getLocation();
                 if(target.equals(deferred)) continue;
                 Material current=block.getType();
-                boolean retire=reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&y!=hy&&isCrop(current)&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0));
+                boolean retire=reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&y!=gardenY&&isCrop(current)&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0));
                 if((retire||((gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH))
                         || (current==Material.WHEAT && gather && bag.count(Material.WHEAT)<12)))
                         && valid(target,current,true)) {
                     double previous=best;best=consider(target,current,true,here,nav,best);if(best<previous)retireHarvest=retire;
-                } else if(y==hy&&current.isAir()&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0))&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=5) {
+                } else if(y==gardenY&&current.isAir()&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0))&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=5) {
                     Material planned=plannedCrop(x,hx);
                     if((planned==Material.CARROTS&&bag.count(Material.CARROT)==0||planned==Material.SWEET_BERRY_BUSH&&bag.count(Material.SWEET_BERRIES)==0)&&plantWheat)planned=Material.WHEAT;
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
@@ -648,7 +668,7 @@ final class FarmingBrain {
                 if(aisle(q,home)&&nav.canStand(q)&&nav.repairStandSafe(q,target.getBlock())&&visible(q.clone().add(0,1.62,0),target))access=true;
             }
         }
-        return neighbors>=2&&access;
+        return neighbors>=1&&access;
     }
     private java.util.Set<Location> reachableGarden=java.util.Set.of();
     private int reachableGardenStands,verifiedHarvestChoices;
@@ -725,11 +745,12 @@ final class FarmingBrain {
         if(y-2<w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4)
                 ||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
         if(!w.getBlockAt(x,y,z).getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir()
-                ||!w.getBlockAt(x,y-1,z).getType().isAir())return false;
+                ||(!w.getBlockAt(x,y-1,z).getType().isAir()&&w.getBlockAt(x,y-1,z).getType()!=Material.WATER))return false;
+        boolean overWater=w.getBlockAt(x,y-1,z).getType()==Material.WATER;
         Material base=w.getBlockAt(x,y-2,z).getType();
-        if(base!=Material.DIRT&&base!=Material.GRASS_BLOCK&&base!=Material.STONE
+        if(!overWater&&base!=Material.DIRT&&base!=Material.GRASS_BLOCK&&base!=Material.STONE
                 &&base!=Material.COARSE_DIRT&&base!=Material.SAND&&base!=Material.SANDSTONE)return false;
-        if(type!=Material.SWEET_BERRY_BUSH&&!waterNearby(w,x,y-1,z))return false;
+        if(type!=Material.SWEET_BERRY_BUSH&&!waterNearbyExcept(w,x,y-1,z,overWater))return false;
         // A hollow must have at least two neighboring full-height ground blocks,
         // with no liquid, waterlogged block or falling block beside the edit.
         int support=0;
@@ -737,12 +758,12 @@ final class FarmingBrain {
             int a=x+d[0],c=z+d[1];
             if(!w.isChunkLoaded(a>>4,c>>4))return false;
             Block neighbor=w.getBlockAt(a,y-1,c),above=w.getBlockAt(a,y,c);
-            if(neighbor.isLiquid()||above.isLiquid()||
+            if((neighbor.isLiquid()&&(!overWater||neighbor.getType()!=Material.WATER))||above.isLiquid()||
                     (neighbor.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet && wet.isWaterlogged())||
                     (above.getBlockData() instanceof org.bukkit.block.data.Waterlogged wetAbove && wetAbove.isWaterlogged()))return false;
             if(neighbor.getType().isOccluding())support++;
         }
-        return support>=2;
+        return support>=(overWater?1:2);
     }
 
     private static boolean valid(Location target,Material material,boolean harvesting) {
@@ -761,11 +782,12 @@ final class FarmingBrain {
                 && waterNearby(w,x,y-1,z);
     }
 
-    private static boolean waterNearby(World w,int x,int y,int z) {
+    private static boolean waterNearby(World w,int x,int y,int z) {return waterNearbyExcept(w,x,y,z,false);}
+    private static boolean waterNearbyExcept(World w,int x,int y,int z,boolean excludeSoil) {
         for(int dx=-4;dx<=4;dx++) for(int dz=-4;dz<=4;dz++) {
             int a=x+dx,b=z+dz;
             if(!w.isChunkLoaded(a>>4,b>>4)) continue;
-            if(w.getBlockAt(a,y,b).getType()==Material.WATER || w.getBlockAt(a,y+1,b).getType()==Material.WATER)
+            if((!excludeSoil||dx!=0||dz!=0)&&w.getBlockAt(a,y,b).getType()==Material.WATER || w.getBlockAt(a,y+1,b).getType()==Material.WATER)
                 return true;
         }
         return false;

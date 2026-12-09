@@ -425,6 +425,10 @@ final class WanderController {
     private EngineeringBrain engineering;
     void attachEngineering(EngineeringBrain brain){engineering=brain;}
     boolean engineeringAllowed(Location p){return gardenEditAllowed(p);}
+    boolean upperBuildAllowed(Location p){
+        return p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)&&p.getWorld().getWorldBorder().isInside(p)
+                &&!scaffoldBlock(p)&&(mine==null||!mine.protectRoute(p))&&(pen==null||!pen.protects(p,shelterSite));
+    }
     boolean gardenEditAllowed(Location p){return !protectedGround(p)&&(mine==null||!mine.protectRoute(p));}
     boolean pastureEditAllowed(Location p){return !protectedExceptPen(p)&&(mine==null||!mine.protectRoute(p));}
     boolean roofPlacementVisible(Location eye,Block block){return block.getType().isAir()&&torchVisible(eye,block); }
@@ -1823,7 +1827,7 @@ final class WanderController {
             LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;boolean ok=false;
             switch(job){
                 case 0 -> {ok=farming.gradeAisle(body,this,bag,site)||farming.tick(body,this,bag,needs,site);goal=LifePlanner.Goal.FARM;}
-                case 1 -> {ok=island.improveShelter(body,this,bag)||island.renovate(body,this,bag,woodwork)||island.expand(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
+                case 1 -> {ok=island.improveShelter(body,this,bag)||island.expand(body,this,bag,woodwork)||island.developUpper(body,this,bag)||island.renovate(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
                 case 2 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
                 case 3 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);}
                 case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
@@ -2012,15 +2016,25 @@ final class WanderController {
     }
 
     // Real supported fill of shallow coves, one block at a time.
+    private static final int LEVEL_WATER_SEARCH=12;
     private record ShoreJob(Block block,Location stand,double score){}
     private boolean shoreColumn(Block b,Location site){
         World w=b.getWorld();int x=b.getX(),y=b.getY(),z=b.getZ(),level=site.getBlockY();
-        if(!groundsCell(b.getLocation(),site)||y<level-5||y>=level||y-1<=w.getMinHeight()||level+2>=w.getMaxHeight()
+        if(!groundsCell(b.getLocation(),site)||y<level-LEVEL_WATER_SEARCH||y>=level||y-1<=w.getMinHeight()||level+2>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!gardenEditAllowed(b.getLocation())||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
         Block bottom=b.getRelative(0,-1,0);
-        if(b.getType()!=Material.WATER||!solidFooting(bottom))return false;
-        if(!landscapeGround(bottom.getType())&&!naturalTopsoilBase(bottom)&&bottom.getType()!=Material.COBBLED_DEEPSLATE)return false;
-        if(bottom.getType().hasGravity()&&!stableSandSupport(bottom))return false;
+        if(b.getType()!=Material.WATER&&!b.getType().isAir())return false;
+        boolean supported=solidFooting(bottom)&&(!bottom.getType().hasGravity()||stableSandSupport(bottom));
+        boolean connected=false;
+        for(int[] d:DIRECTIONS){
+            int a=x+d[0],c=z+d[1];if(!w.isChunkLoaded(a>>4,c>>4))return false;
+            Block side=w.getBlockAt(a,y,c);
+            if(solidFooting(side)&&!side.getType().hasGravity())connected=true;
+        }
+        // A solid connected platform is legal over water or an open cavity.
+        // Air placement is limited to the walking surface above actual water.
+        if(b.getType().isAir()&&(y!=level-1||bottom.getType()!=Material.WATER))return false;
+        if(!supported&&!connected)return false;
         for(int h=y;h<=level+1;h++){
             Block upper=w.getBlockAt(x,h,z);
             if(!gardenEditAllowed(upper.getLocation()))return false;
@@ -2044,7 +2058,7 @@ final class WanderController {
             }
             for(int h=level-2;h<=level;h++)if(canStand(new Location(w,a+.5,h,c+.5))){banks++;break;}
         }
-        return banks>=2;
+        return banks>=1&&(supported||connected);
     }
     private boolean reclaimShore(Mannequin body,Location site,Backpack bag){
         if(clock<nextShoreProbe||moveCooldown>0)return false;
@@ -2056,7 +2070,7 @@ final class WanderController {
             if(!groundsCell(stand,site)||targetDeferred(stand,false))continue;
             for(int[] d:DIRECTIONS)for(int h=-3;h<=0;h++){
                 Block block=stand.getBlock().getRelative(d[0],h,d[1]);
-                if(block.getType()!=Material.WATER||!landscapeVisible(stand.clone().add(0,1.62,0),block,true)||!repairStandSafe(stand,block))continue;
+                if((block.getType()!=Material.WATER&&!block.getType().isAir())||!landscapeVisible(stand.clone().add(0,1.62,0),block,true)||!repairStandSafe(stand,block))continue;
                 if(!checked.computeIfAbsent(block,q->shoreColumn(q,site)))continue;
                 double score=here.distanceSquared(stand)+block.getLocation().distanceSquared(site)*.3;
                 if(best==null||score<best.score())best=new ShoreJob(block,stand,score);
@@ -2065,7 +2079,7 @@ final class WanderController {
         if(best==null)return false;
         Block block=best.block();
         Material material=bag.count(Material.DIRT)>8?Material.DIRT:null;
-        if(block.getY()<site.getBlockY()-1&&material==null){
+        if(material==null){
             for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE})
                 if(bag.count(m)>16){material=m;break;}
         }
@@ -2951,6 +2965,7 @@ final class WanderController {
         return protectedExceptPen(p);
     }
     private boolean protectedExceptPen(Location p){
+        if(workshopIsland!=null&&workshopIsland.upperReserved(p))return true;
         if(activeWoodwork!=null&&activeWoodwork.ownsSupport(p))return true;
         if(annexReserved(p))return true;
         if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1

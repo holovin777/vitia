@@ -170,7 +170,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Passage: "+passageState+" | Passages completed: "+passagesCompleted+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Passage: "+passageState+" | Passages completed: "+passagesCompleted+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom+" | Upper floor: "+upperState+" | Upper blocks: "+upperPlaced;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -671,7 +671,140 @@ final class IslandBuilder {
         }
         return false;
     }
-    private long nextShelterImprovement;
+    private long nextShelterImprovement,nextUpperProbe;
+    private int upperPlaced;
+    private String upperState="not planned";
+    private record UpperAccess(int side,int row){}
+    private UpperAccess upperAccess;
+    boolean upperReserved(Location p){
+        if(site==null||upperAccess==null||!site.getWorld().equals(p.getWorld()))return false;
+        int x=p.getBlockX()-site.getBlockX(),z=p.getBlockZ()-site.getBlockZ();
+        return z==upperAccess.row()&&(upperAccess.side()<0?x>=-5&&x<=-1:x>=2&&x<=6);
+    }
+    private int upperX(UpperAccess a,int n){return site.getBlockX()+(a.side()<0?-5+n:6-n);}
+    private Block upperBlock(UpperAccess a,int n,int h){
+        return site.getWorld().getBlockAt(upperX(a,n),site.getBlockY()+h,site.getBlockZ()+a.row());
+    }
+    private boolean upperCandidate(UpperAccess a,WanderController nav){
+        World w=site.getWorld();int y=site.getBlockY(),z=site.getBlockZ()+a.row();
+        Location start=new Location(w,upperX(a,0)+.5,y,z+.5);
+        if(!nav.canStand(start))return false;
+        for(int n=1;n<=3;n++){
+            Block floor=upperBlock(a,n,-1);
+            if(!roomFloor(floor)&&floor.getType()!=Material.WATER&&!floor.getType().isAir())return false;
+            for(int h=-1;h<n+2;h++){
+                Block b=upperBlock(a,n,h);
+                if(!nav.upperBuildAllowed(b.getLocation()))return false;
+                Material m=b.getType();
+                if(h< n){if(h==-1&&roomFloor(b))continue;if(!m.isAir()&&m!=Material.WATER&&!shellMaterial(m))return false;}
+                else if(!m.isAir())return false;
+            }
+        }
+        for(int h=3;h<=4;h++)if(!upperBlock(a,4,h).getType().isAir())return false;
+        return true;
+    }
+    private boolean placeUpper(Mannequin body,WanderController nav,Backpack bag,Block target){
+        if(!nav.upperBuildAllowed(target.getLocation())||!target.getType().isAir()&&target.getType()!=Material.WATER)return false;
+        Material material=null;
+        for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE})
+            if(bag.count(m)>8){material=m;break;}
+        if(material==null)for(Material m:PLANKS)if(bag.count(m)>4){material=m;break;}
+        if(material==null){upperState="waiting for building materials";return false;}
+        Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
+        for(Location stand:nav.gardenReachable(here)){
+            double d=here.distanceSquared(stand);
+            if(d>=score||!nav.repairStandSafe(stand,target)||nav.targetDeferred(stand,false)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
+            best=stand;score=d;
+        }
+        if(best==null)return false;
+        if(here.distanceSquared(best)>.12){
+            if(nav.approachSupply(body,best)){upperState="walking to upper construction";nextUpperProbe=System.currentTimeMillis();nav.setWorkState(upperState);return true;}
+            return false;
+        }
+        if(!annexVisible(body.getEyeLocation(),target,false))return false;
+        BoundingBox box=new BoundingBox(target.getX(),target.getY(),target.getZ(),target.getX()+1,target.getY()+1,target.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getWorld().getNearbyEntities(box))if(e instanceof LivingEntity)return false;
+        if(!bag.consumePlain(material,1))return false;
+        target.setType(material,false);nav.groundsEdited(target);body.swingMainHand();upperPlaced++;
+        upperState="building second level";nav.setWorkState(upperState);nextUpperProbe=System.currentTimeMillis()+650;return true;
+    }
+    boolean developUpper(Mannequin body,WanderController nav,Backpack bag){
+        if(site==null||!complete||!site.getWorld().equals(body.getWorld())||!secureShelter())return false;
+        long now=System.currentTimeMillis();if(now<nextUpperProbe)return false;
+        nextUpperProbe=now+2000;
+        World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
+        if(y+7>=w.getMaxHeight()||!loaded(w,x-6,z-2,x+7,z+6))return false;
+        // Reuse the existing roof as the next floor. Select the extent from
+        // verified annex roof blocks, not from a guessed building height.
+        int end=2;boolean annexRoof=true;
+        for(int a=-1;a<=2;a++)for(int b=3;b<=5;b++)if(!roomFloor(w.getBlockAt(x+a,y+2,z+b)))annexRoof=false;
+        if(annexRoof)end=5;
+        for(int a=-1;a<=2;a++)for(int b=-1;b<=end;b++)if(!roomFloor(w.getBlockAt(x+a,y+2,z+b))){upperState="existing roof needs repair";return false;}
+        if(upperAccess==null){
+            int best=-1;
+            for(int side:new int[]{-1,1})for(int row:new int[]{0,1}){
+                UpperAccess candidate=new UpperAccess(side,row);if(!upperCandidate(candidate,nav))continue;
+                int score=0;for(int n=1;n<=3;n++)for(int h=0;h<n;h++)if(shellMaterial(upperBlock(candidate,n,h).getType()))score++;
+                if(score>best){best=score;upperAccess=candidate;}
+            }
+        }
+        if(upperAccess==null||!upperCandidate(upperAccess,nav)){upperState="no suitable reversible exterior stair";upperAccess=null;return false;}
+        for(int n=1;n<=3;n++)for(int h=-1;h<n;h++){
+            Block b=upperBlock(upperAccess,n,h);
+            if(h==-1?roomFloor(b):shellMaterial(b.getType()))continue;
+            // Each permanent stair column grows from its bank-facing
+            // neighbour or a solid base, including above shallow water.
+            if(!roomFloor(b.getRelative(0,-1,0))&&!roomFloor(b.getRelative(-upperAccess.side(),0,0))&&!roomFloor(b.getRelative(upperAccess.side(),0,0))){
+                upperState="stair base needs support";return false;
+            }
+            return placeUpper(body,nav,bag,b);
+        }
+        Location landing=upperBlock(upperAccess,4,3).getLocation().add(.5,0,.5);
+        if(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE){upperState="waiting for verified roof access";return false;}
+        List<Block> ceiling=new ArrayList<>(),walls=new ArrayList<>();
+        int entryX=upperAccess.side()<0?-1:2;
+        for(int a=-1;a<=2;a++)for(int b=-1;b<=end;b++){
+            Block top=w.getBlockAt(x+a,y+5,z+b);
+            if(top.getType().isAir())ceiling.add(top);else if(!roomFloor(top)){upperState="roof obstruction";return false;}
+            boolean edge=a==-1||a==2||b==-1||b==end;
+            boolean door=a==entryX&&b==upperAccess.row();
+            for(int j=3;j<=4;j++){
+                Block block=w.getBlockAt(x+a,y+j,z+b);
+                if(edge&&!door){
+                    if(block.getType().isAir())walls.add(block);else if(!roomSolid(block)){upperState="upper wall obstruction";return false;}
+                }else if(!block.getType().isAir()&&!(end==5&&b==2&&a>=0&&a<=1&&shellMaterial(block.getType()))){
+                    upperState="upper interior obstruction";return false;
+                }
+            }
+        }
+        List<Block> jobs=ceiling.isEmpty()?walls:ceiling;
+        jobs.sort(java.util.Comparator.comparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
+        for(Block b:jobs)if(placeUpper(body,nav,bag,b))return true;
+        if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials";return false;}
+        // When the lower annex extends the roof, connect the upper rooms
+        // only after the new exterior shell is in place.
+        if(end==5){
+            for(int j=3;j<=4;j++){
+                Block seam=w.getBlockAt(x,y+j,z+2);
+                if(!shellMaterial(seam.getType()))continue;
+                Location here=body.getLocation(),stand=null;double score=Double.POSITIVE_INFINITY;
+                for(Location q:nav.gardenReachable(here)){
+                    double d=here.distanceSquared(q);
+                    if(d<score&&nav.repairStandSafe(q,seam)&&annexVisible(q.clone().add(0,1.62,0),seam,true)){score=d;stand=q;}
+                }
+                if(stand==null)continue;
+                if(here.distanceSquared(stand)>.12){if(nav.approachSupply(body,stand)){nextUpperProbe=now;return true;}continue;}
+                if(!annexVisible(body.getEyeLocation(),seam,true))continue;
+                BoundingBox box=new BoundingBox(seam.getX(),seam.getY(),seam.getZ(),seam.getX()+1,seam.getY()+1,seam.getZ()+1);
+                if(body.getBoundingBox().overlaps(box)||!w.getNearbyEntities(box).isEmpty())continue;
+                Material tool=CraftingBrain.bestTool(bag,plank(seam.getType())?"AXE":"PICKAXE");
+                if(tool==null||!bag.useToolAll(tool,new ArrayList<>(seam.getDrops(bag.tool(tool)))))continue;
+                seam.setType(Material.AIR,true);nav.groundsEdited(seam);upperState="connecting expanded upper rooms";return true;
+            }
+        }
+        upperState="upper floor built with exterior access";return false;
+    }
     boolean improveShelter(Mannequin body,WanderController nav,Backpack bag){
         if(site==null||!complete||!site.getWorld().equals(body.getWorld())||!secureShelter())return false;
         long now=System.currentTimeMillis();if(now<nextShelterImprovement)return false;
