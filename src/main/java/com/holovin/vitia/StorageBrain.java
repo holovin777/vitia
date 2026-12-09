@@ -118,6 +118,26 @@ final class StorageBrain {
         return stock(home,Material.BONE)>0&&takeSupply(body,nav,bag,home,Material.BONE,4);
     }
     private long nextRecycle,nextOrganize,relocationDeadline,compostReserveUntil;
+    private Location compostStand,compostProgressCell;
+    private long compostProgressAt,compostRetry;
+    private int compostAccessStalls;
+    private final Map<String,Long> compostDeferred=new java.util.HashMap<>();
+    private static String cellKey(Location p){return p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ();}
+    private Location compostWorkStand(Mannequin body,WanderController nav,Block block,long now){
+        Location here=body.getLocation();Location best=null;int length=Integer.MAX_VALUE;
+        compostDeferred.values().removeIf(t->t<=now);
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=1;dy++){
+            if(dx==0&&dz==0)continue;
+            Location p=block.getLocation().add(dx+.5,dy,dz+.5);
+            if(compostDeferred.containsKey(cellKey(p))||!nav.repairStandSafe(p,block))continue;
+            var eye=p.clone().add(0,1.62,0);var delta=block.getLocation().add(.5,.8,.5).toVector().subtract(eye.toVector());
+            if(delta.lengthSquared()>9||delta.lengthSquared()<.001)continue;
+            var hit=p.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+            if(hit!=null&&!block.equals(hit.getHitBlock()))continue;
+            int n=nav.timberDistance(here,p);if(n<length){length=n;best=p;}
+        }
+        return best;
+    }
     private int composted,mealMade,sortedStacks,relocatedChests;
     private ItemStack relocationItem;private Location relocationTarget;
     private String state="waiting for home";
@@ -295,7 +315,7 @@ final class StorageBrain {
     boolean recycleCooling(long now){return now<nextRecycle&&now<compostReserveUntil;}
     boolean recycle(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(estate==null||home==null||body.getLocation().distanceSquared(home)>18*18)return false;
-        long now=System.currentTimeMillis();if(now<nextRecycle)return false;
+        long now=System.currentTimeMillis();if(now<nextRecycle||now<compostRetry)return false;
         nextRecycle=now+500;
         var places=ownedSlots(home);int total=0;
         for(Location p:places){Chest c=chestAt(p);if(owned(c))total+=amount(c.getBlockInventory(),Material.WHEAT_SEEDS);}
@@ -322,9 +342,25 @@ final class StorageBrain {
             }
             return false;
         }
-        Location stand=estate.workStand(comp,body.getLocation(),nav,true);if(stand==null)return false;
-        if(body.getLocation().distanceSquared(stand)>.12)return nav.approachSupply(body,stand)&&work(nav,"walking to composter");
-        if(!visible(body,block))return false;
+        Location here=body.getLocation();
+        if(compostProgressCell==null||!cellKey(here).equals(cellKey(compostProgressCell))){compostProgressCell=here.clone();compostProgressAt=now;}
+        if(compostStand!=null&&(now-compostProgressAt>=12000||!nav.canStand(compostStand))){
+            compostDeferred.put(cellKey(compostStand),now+90000);compostStand=null;compostAccessStalls++;
+        }
+        if(compostStand==null)compostStand=compostWorkStand(body,nav,block,now);
+        Location stand=compostStand;
+        if(stand==null){compostRetry=now+30000;compostProgressCell=null;state="composter access deferred";return false;}
+        if(here.distanceSquared(stand)>.12){
+            if(nav.approachSupply(body,stand))return work(nav,"walking to composter");
+            compostDeferred.put(cellKey(stand),now+90000);compostStand=null;compostAccessStalls++;return false;
+        }
+        var eye=body.getEyeLocation();var delta=block.getLocation().add(.5,.8,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()>9||delta.lengthSquared()<.001)return false;
+        var hit=body.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        if(hit!=null&&!block.equals(hit.getHitBlock())){
+            compostDeferred.put(cellKey(stand),now+90000);compostStand=null;compostAccessStalls++;return false;
+        }
+        compostProgressAt=now;
         if(level.getLevel()==7){level.setLevel(Math.min(8,level.getMaximumLevel()));block.setBlockData(level,false);nextRecycle=now+1000;return work(nav,"compost maturing");}
         if(level.getLevel()>=8){
             if(!bag.add(new ItemStack(Material.BONE_MEAL,1)))return false;
@@ -561,6 +597,16 @@ final class StorageBrain {
                 }
                 if(deposit==null){
                     for(ItemStack item:bag.snapshot()){
+                        Material m=item.getType();String name=m.name();
+                        boolean spare=name.endsWith("_FENCE")||name.endsWith("_FENCE_GATE")||name.endsWith("_SLAB")
+                                ||name.endsWith("_HOE")||m==Material.CLAY_BALL||m==Material.BONE_MEAL
+                                ||m==Material.GOLD_INGOT||m==Material.IRON_INGOT
+                                ||m==Material.WHEAT_SEEDS&&stock(home,m)>=64;
+                        if(spare&&!reservedSupply(m)&&exactRoom(inv,item)>=item.getAmount()){deposit=item;break;}
+                    }
+                }
+                if(deposit==null){
+                    for(ItemStack item:bag.snapshot()){
                         String family=toolFamily(item.getType());
                         if(family==null||exactRoom(inv,item)<item.getAmount())continue;
                         boolean better=false;int count=0;
@@ -655,6 +701,6 @@ final class StorageBrain {
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
-                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Stored diamonds: "+stock(home,Material.DIAMOND)+" | Stored iron: "+stock(home,Material.IRON_INGOT)+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Stored diamonds: "+stock(home,Material.DIAMOND)+" | Stored iron: "+stock(home,Material.IRON_INGOT)+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Composter access stalls: "+compostAccessStalls+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }
