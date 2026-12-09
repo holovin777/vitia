@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.82 — Estate Stewardship
+
+Add recurring 35-second daylight grounds shifts every 150 seconds after priority food work, when sufficiently fed and safe. Grade reachable exposed natural soil and vegetation within a 24-block radius to the home walking level, including cuts up to four blocks above and supported fills up to five below. Spread real dirt over stable level sand even away from existing soil patches, and retrieve dirt from owned storage for a verified topsoil job. Remove the emergency six-edit quota from these grounds edits and retired entrance caps; ordinary movement, tool wear, work time and material costs remain. Close verified reachable cross-sections of retired descending mines with removable dirt, even when deeper passages exist; preserve active stairs and saved active galleries, occupied cells, nearby underground players, structures and crops. Persist the retired entrance status with the existing mine format. Do not claim to fill entire caverns or guarantee complete flattening where terrain is flooded, inaccessible or outside the supported elevation range. Compile and live verification required.
+
 ## v1.2.81 — Pasture Recovery
 
 Validate saved pen coordinates against the same `SITES` offsets used by the pasture survey, retaining the existing height limit of three blocks and format 1. This accepts the expanded site choices introduced in 1.2.79, including offset (17, -2, 6), without changing existing plans or discarding invalid files. Survival, mining and construction behavior is unchanged. Compile and in-game restoration still require verification.

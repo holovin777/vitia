@@ -336,6 +336,34 @@ final class StorageBrain {
         }
         return fail("no suitable chest slot");
     }
+    boolean takeGroundDirt(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(home==null||!home.getWorld().equals(body.getWorld())||bag.count(Material.DIRT)>6||bag.usedSlots()>=26)return false;
+        long now=System.currentTimeMillis();if(now<nextTransfer)return false;
+        java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));
+        if(estate!=null)locations.addAll(estate.storageSlots(home));
+        for(Location location:locations){
+            Chest c=chestAt(location);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();if(amount(inv,Material.DIRT)<=8)continue;
+            Location stand=location.equals(position(home))?home:estate==null?null:estate.workStand(location,body.getLocation(),nav,true);
+            if(stand!=null&&nav.timberDistance(body.getLocation(),stand)==Integer.MAX_VALUE&&estate!=null)stand=estate.workStand(location,body.getLocation(),nav,true);
+            if(stand==null||!nav.canStand(stand))continue;
+            if(body.getLocation().distanceSquared(stand)>.12){
+                if(nav.approachSupply(body,stand)){state="fetching dirt for estate";return work(nav);}
+                continue;
+            }
+            if(!visible(body,c.getBlock()))continue;
+            for(int j=0;j<inv.getSize();j++){
+                ItemStack old=inv.getItem(j);if(!plain(old,Material.DIRT))continue;
+                int n=Math.min(Math.min(old.getAmount(),32),amount(inv,Material.DIRT)-8);
+                if(n<=0)continue;
+                ItemStack item=old.clone();item.setAmount(n);if(!bag.add(item))continue;
+                if(n==old.getAmount())inv.setItem(j,null);else{ItemStack left=old.clone();left.setAmount(old.getAmount()-n);inv.setItem(j,left);}
+                taken+=n;nextTransfer=now+1000;nextProbe=0;nextPantryScan=0;body.swingMainHand();
+                state="withdrew estate dirt x"+n;return work(nav);
+            }
+        }
+        return false;
+    }
     boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){
         if(home==null||!home.getWorld().equals(body.getWorld()))return false;
         java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));

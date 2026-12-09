@@ -340,8 +340,7 @@ final class MineBrain {
         int y=s.y()-s.slope()*n;return p.getBlockY()>=y-1&&p.getBlockY()<=y+3;
     }
     boolean protectRoute(Location p){
-        if(routeOf(shaft,p,Math.max(3,frontier+2)))return true;
-        if(cavePortal!=null&&cavePortal.shaft().world().equals(p.getWorld().getUID()))for(CaveCell c:cavePath)if(c.x()==p.getBlockX()&&c.z()==p.getBlockZ()&&p.getBlockY()>=c.y()-1&&p.getBlockY()<=c.y()+2)return true;
+        if(activeRouteProtected(p))return true;
         for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,p,old.limit(p.getWorld())))return true;
         return false;
     }
@@ -562,68 +561,89 @@ final class MineBrain {
     // Only close a recorded, short, isolated descending dead end. Every
     // below-surface open cell must be in the fill plan; lateral connections,
     // water, construction, deeper shafts or unloaded areas reject the plan.
-    private List<Block> closurePlan(Shaft old,Location home,WanderController nav){
-        List<Block> blocks=new ArrayList<>();World w=home.getWorld();
-        if(!old.matches(home)||old.slope()!=1||sealed.contains(old)||old.equals(shaft))return List.of();
-        if(readyStep(old,5,w,nav))return List.of();
-        for(int n=1;n<=4;n++){
+    private boolean activeRouteProtected(Location p){
+        if(routeOf(shaft,p,Math.max(3,frontier+2)))return true;
+        for(var e:mappedPassages.entrySet())if(e.getKey().shaft().equals(shaft))
+            for(CaveCell c:e.getValue())if(c.x()==p.getBlockX()&&c.z()==p.getBlockZ()&&p.getBlockY()>=c.y()-1&&p.getBlockY()<=c.y()+2)return true;
+        if(cavePortal!=null&&cavePortal.shaft().world().equals(p.getWorld().getUID()))
+            for(CaveCell c:cavePath)if(c.x()==p.getBlockX()&&c.z()==p.getBlockZ()&&p.getBlockY()>=c.y()-1&&p.getBlockY()<=c.y()+2)return true;
+        return false;
+    }
+    private record EntranceCap(Shaft old,List<Block> blocks,Location stand,double score){}
+    private EntranceCap closurePlan(Shaft old,Location home,Location here,WanderController nav,java.util.Set<Location> stands){
+        World w=home.getWorld();
+        if(shaft==null||!shaft.matches(home)||!old.matches(home)||old.slope()!=1||sealed.contains(old)||old.equals(shaft))return null;
+        if(old.cell(w,0).distanceSquared(home)>24*24)return null;
+        EntranceCap best=null;
+        // Close a reachable cross-section near the mouth, below the intended
+        // grounds level, without exploring or filling the entire deep network.
+        for(int n=1;n<=Math.min(5,old.limit(w));n++){
             Location q=old.cell(w,n);
-            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))return List.of();
-            for(int h=0;h<3&&q.getBlockY()+h<old.y();h++){
+            if(q.getBlockY()+2>=home.getBlockY()||!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())||!solid(q.getBlock().getRelative(0,-1,0)))continue;
+            List<Block> blocks=new ArrayList<>();boolean valid=true;
+            for(int h=0;h<3;h++){
                 Block b=q.clone().add(0,h,0).getBlock();
-                if(open(b)){if(!nav.mineEditAllowed(b)||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return List.of();blocks.add(b);}
-                else if(!solid(b))return List.of();
+                if(!nav.mineEditAllowed(b)||activeRouteProtected(b.getLocation())||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5))){valid=false;break;}
+                if(open(b))blocks.add(b);else if(!solid(b)){valid=false;break;}
+                for(int[] d:SIDES){Block side=b.getRelative(d[0],0,d[1]);if(!loaded(w,side.getX(),side.getY(),side.getZ())||!dry(side)){valid=false;break;}}
+                if(!valid)break;
+            }
+            if(!valid||blocks.isEmpty())continue;
+            // Do not plug a tunnel while an online player is below the local
+            // estate or close to the entrance. The dirt cap is removable.
+            boolean guest=false;
+            for(var player:w.getPlayers()){
+                Location p=player.getLocation();
+                if(p.distanceSquared(q)<8*8||p.getY()<home.getY()-2&&p.distanceSquared(home)<128*128){guest=true;break;}
+            }
+            if(guest){closureState="waiting for nearby player to leave mine area";continue;}
+            for(Location stand:stands){
+                if(routeOf(old,stand,old.limit(w))||stand.getBlockY()<q.getBlockY()+1||!nav.repairStandSafe(stand,blocks.getFirst()))continue;
+                if(blocks.stream().anyMatch(b->b.getLocation().add(.5,.5,.5).distanceSquared(stand.clone().add(0,1.62,0))>9))continue;
+                Block top=blocks.getLast();
+                if(!nav.entranceCapVisible(stand.clone().add(0,1.62,0),top))continue;
+                double score=here.distanceSquared(stand)+n;
+                if(best==null||score<best.score())best=new EntranceCap(old,blocks,stand,score);
             }
         }
-        if(blocks.isEmpty())return List.of();
-        for(Block b:blocks){
-            if(routeOf(shaft,b.getLocation(),Math.max(3,frontier+2)))return List.of();
-            for(Shaft other:retired)if(!other.equals(old)&&!sealed.contains(other)&&routeOf(other,b.getLocation(),other.limit(w)))return List.of();
-            for(int[] d:new int[][]{{1,0,0},{-1,0,0},{0,0,1},{0,0,-1},{0,-1,0}}){
-                Block q=b.getRelative(d[0],d[1],d[2]);
-                if(!loaded(w,q.getX(),q.getY(),q.getZ())||!blocks.contains(q)&&!solid(q))return List.of();
-            }
-            Block up=b.getRelative(0,1,0);
-            if(!blocks.contains(up)&&!open(up)&&!solid(up))return List.of();
-        }
-        return blocks;
+        return best;
     }
     boolean reclaimEntrance(Mannequin body,WanderController nav,Backpack bag,Location home){
         long now=System.currentTimeMillis();
-        if(!readable||home==null||!home.getWorld().equals(body.getWorld())||now<nextClosure&&closureTarget==null||inMine(home,body.getLocation()))return false;
+        if(!readable||home==null||!home.getWorld().equals(body.getWorld())||returning||cavePortal!=null
+                ||entryCommitUntil>now||now<nextClosure&&closureTarget==null||inMine(home,body.getLocation()))return false;
+        if(shaft==null||!shaft.matches(home))return false;
         if(closureTarget!=null&&now>=closureDeadline){closureTarget=null;nextClosure=now+10000;return false;}
         nextClosure=now+3000;
-        // Never sacrifice the last remembered alternative before a main mine exists.
-        if(shaft==null&&retired.stream().filter(s->s.matches(home)&&!sealed.contains(s)).count()<2)return false;
-        if(bag.count(Material.DIRT)<=4){closureTarget=null;closureState="waiting for dirt";return false;}
+        if(bag.count(Material.DIRT)<=4){closureTarget=null;closureState="waiting for dirt for retired entrance cap";return false;}
         Location here=body.getLocation();
+        java.util.Set<Location> stands=nav.gardenReachable(here);
         List<Shaft> candidates=new ArrayList<>(retired);candidates.sort(java.util.Comparator.comparingDouble(s->s.world().equals(home.getWorld().getUID())?here.distanceSquared(s.cell(home.getWorld(),0)):Double.MAX_VALUE));
         if(closureTarget!=null&&candidates.remove(closureTarget))candidates.addFirst(closureTarget);
         for(Shaft old:candidates){
-            List<Block> blocks=closurePlan(old,home,nav);
-            if(blocks.isEmpty()||blocks.size()>6||bag.count(Material.DIRT)<blocks.size()+4)continue;
-            Location stand=old.cell(home.getWorld(),0);
-            if(!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE)continue;
-            // Keep the entire tiny work area free of players and living mobs.
-            if(blocks.stream().anyMatch(b->b.getLocation().add(.5,.5,.5).distanceSquared(stand)>20))continue;
-            if(here.distanceSquared(stand)>.12){
-                if(nav.approachSupply(body,stand)){if(!old.equals(closureTarget))closureDeadline=now+30000;closureTarget=old;closureState="walking to abandoned shallow shaft";nav.setWorkState(closureState);return true;}
+            EntranceCap cap=closurePlan(old,home,here,nav,stands);if(cap==null)continue;
+            List<Block> blocks=cap.blocks();if(bag.count(Material.DIRT)<blocks.size()+4)continue;
+            if(here.distanceSquared(cap.stand())>.12){
+                if(nav.approachSupply(body,cap.stand())){if(!old.equals(closureTarget))closureDeadline=now+30000;closureTarget=old;closureState="walking to retire old mine entrance";nav.setWorkState(closureState);return true;}
                 continue;
             }
-            BoundingBox area=new BoundingBox(old.x()-6,old.y()-6,old.z()-6,old.x()+7,old.y()+4,old.z()+7);
             boolean occupied=false;
-            for(var entity:body.getWorld().getNearbyEntities(area))if(entity instanceof LivingEntity&&!entity.getUniqueId().equals(body.getUniqueId())){occupied=true;break;}
-            if(occupied||!nav.mineBudgetAvailable(blocks.size())){closureState="closure area occupied or edit budget reached";continue;}
-            if(blocks.stream().anyMatch(b->body.getBoundingBox().overlaps(new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1))))continue;
+            for(Block b:blocks){
+                BoundingBox area=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1);
+                if(body.getBoundingBox().overlaps(area)){occupied=true;break;}
+                for(var entity:body.getWorld().getNearbyEntities(area))if(entity instanceof LivingEntity){occupied=true;break;}
+                if(occupied)break;
+            }
+            if(occupied){closureState="entrance cap cells occupied";continue;}
             int torches=(int)blocks.stream().filter(b->b.getType()==Material.TORCH).count();
             boolean paid=torches==0?bag.consumePlain(Material.DIRT,blocks.size()):bag.craft(Map.of(Material.DIRT,blocks.size()),new ItemStack(Material.TORCH,torches));
             if(!paid)continue;
             blocks.sort(java.util.Comparator.comparingInt(Block::getY));
-            for(Block b:blocks){b.setType(Material.DIRT,false);nav.gardenEdited(b);}
+            for(Block b:blocks){b.setType(Material.DIRT,false);nav.groundsEdited(b);}
             sealed.add(old);blockedShafts.remove(old);inspectedThrough.remove(old);sealedEntrances++;filledEntranceBlocks+=blocks.size();dirty=true;save();
-            closureTarget=null;for(int i=0;i<blocks.size();i++)nav.countMineEdit();nav.penTerrainChanged();body.swingMainHand();closureState="backfilled isolated shallow shaft with dirt";nav.setWorkState(closureState);return true;
+            closureTarget=null;body.swingMainHand();closureState="capped retired mine stair with removable dirt";nav.setWorkState(closureState);return true;
         }
-        closureTarget=null;closureState="no verified isolated shallow entrance to close";return false;
+        closureTarget=null;closureState="no reachable verified retired entrance cap";return false;
     }
 
     private boolean light(Mannequin body,WanderController nav,Backpack bag,Location p){
