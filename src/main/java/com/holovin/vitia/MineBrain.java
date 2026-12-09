@@ -73,7 +73,7 @@ final class MineBrain {
     private boolean caveReturning,caveDig,caveComplete,caveExtending;
     private int caveVisits,caveSteps,caveOreCuts,caveTunnelCuts,caveLights,caveMeals,caveTrips;
     private String caveState="waiting for side survey";
-    private static final int DEEP_FOOD=30, PREFERRED_FOOD=40, DEEP_TORCHES=12, DEEP_FREE=8, DEEP_PICK_LIFE=72;
+    private static final int DEEP_FOOD=60, PREFERRED_FOOD=65, DEEP_TORCHES=12, DEEP_FREE=8, DEEP_PICK_LIFE=72;
     private static final int EXTENDED_RANGE=24, PROJECT_RANGE=32, PROJECT_INCREMENT=6;
     private final java.util.Set<Portal> finishedProjects=new java.util.HashSet<>();
     private boolean caveProject;
@@ -81,7 +81,8 @@ final class MineBrain {
     private String projectState="selecting next gallery";
     private final java.util.Set<Portal> extendedPassages=new java.util.HashSet<>();
     private boolean expeditionPacked;
-    private long nextPack,packUntil,nextLateCount,packRevision=-1;
+    private long nextPack,packUntil,nextLateCount;
+    private int bestPackingDeficit=Integer.MAX_VALUE,packStalls;
     private int nightPackActions,packingTimeouts;
     private int packedTrips,packActions,lateDeparturesPrevented,extendedTrips;
     private String packState="waiting",returnReason="none";
@@ -121,10 +122,12 @@ final class MineBrain {
         if(!enoughDay(home.getWorld())&&now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
         if(needs.health()<16||needs.food()<12)return false;
         if(packed(bag,needs)){expeditionPacked=true;packedTrips++;packUntil=0;packState="expedition ready";return true;}
-        if(packUntil==0||packRevision!=bag.revision()){packRevision=bag.revision();packUntil=now+120000;}
-        if(now>=packUntil){packingTimeouts++;packUntil=0;nextPack=now+15000;packState="no inventory progress; local work before retry";return false;}
-        if(nav.packMineStorage(body,bag,home,DEEP_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,false)){packActions++;packState="collecting equipment / unloading at storage";return true;}
+        int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-bag.count(Material.COBBLESTONE)-bag.count(Material.COBBLED_DEEPSLATE));
+        if(packUntil==0||deficit<bestPackingDeficit){bestPackingDeficit=deficit;packUntil=now+90000;}
+        if(now>=packUntil){packingTimeouts++;packStalls++;packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;nextPack=now+60000;packState="no loadout improvement; yielding to survival and settlement";return false;}
         if(bag.foodReserve()<DEEP_FOOD){packState="need food from garden or pantry";nextPack=now+3000;return false;}
+        long before=bag.revision();
+        if(nav.packMineStorage(body,bag,home,DEEP_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,false)){if(bag.revision()!=before)packActions++;packState="collecting equipment / unloading at storage";return true;}
         if(bag.usedSlots()>27-DEEP_FREE){packState="need eight free slots";nextPack=now+5000;return false;}
         if(pickLife(bag)<DEEP_PICK_LIFE){
             int access=nav.workshopAccess(body,bag);
@@ -144,6 +147,7 @@ final class MineBrain {
     // Do not invoke the exterior furnace, timber gathering or warehouse travel.
     boolean prepareNightExpedition(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
         if(!wantsPreparation(home)||!body.getWorld().equals(home.getWorld())||body.getLocation().distanceSquared(home)>.12||inMine(home,body.getLocation()))return false;
+        if(bag.foodReserve()<DEEP_FOOD){packState="night food reserve first";return false;}
         if(packed(bag,needs)){if(!expeditionPacked){expeditionPacked=true;packedTrips++;}packState="ready for morning";return false;}
         expeditionPacked=false;
         if(nav.packMineStorage(body,bag,home,DEEP_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,true)){
@@ -422,7 +426,7 @@ final class MineBrain {
         exitBudget=returnBudget(returnDepth(here,n),home,here);
         boolean low=needs.food()<=10&&bag.foodReserve()<5
                 ||needs.food()+bag.foodReserve()<exitBudget+12
-                ||(!starterTrip&&bag.foodReserve()<10);
+                ||(!starterTrip&&bag.foodReserve()<(deep()?25:10));
         if(n>0&&low&&!returning){foodRetreats++;returnReason="food return reserve";returning=true;}
         return n>0&&(returning||low||needs.health()<12);
     }
@@ -449,6 +453,7 @@ final class MineBrain {
         if(returning&&n==0){eligibility="returning home";return 240;}
         if(n>0&&deep()&&!deepWork()&&!returning){returnReason="all deep survey objectives completed";eligibility="returning safely";return 240;}
         if(n==0&&deep()&&!deepWork()&&!returning){eligibility="deep survey complete; no new work planned";return 0;}
+        if(n==0&&deep()&&!returning&&bag.foodReserve()<DEEP_FOOD){entryCommitUntil=0;expeditionPacked=false;eligibility="survival reserve below departure minimum";return 0;}
         if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&expeditionPacked&&!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";}
         if(n==0&&deep()&&!returning&&!expeditionPacked){eligibility="deep expedition must be packed first";return 0;}
         if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!enoughDay(here.getWorld())){eligibility="too late for deep departure";return 0;}
@@ -1122,7 +1127,7 @@ final class MineBrain {
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packing stagnation breaks: "+packStalls+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){

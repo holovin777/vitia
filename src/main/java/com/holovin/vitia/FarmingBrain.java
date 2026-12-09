@@ -125,11 +125,11 @@ final class FarmingBrain {
                 bestApproachDistance=distance;approachDeadline=now+20000;
             }
             boolean timedOut=now>=approachDeadline;
-            if(!timedOut&&nav.approach(body,stand)) { nav.setWorkState(state); failures=0; return true; }
+            if(!timedOut&&(harvest?nav.approachSupply(body,stand):nav.approach(body,stand))) { nav.setWorkState(state); failures=0; return true; }
             if(timedOut||++failures>=2){
                 // A failed approach is evidence against this stand, not the crop.
                 if(failedStands.size()>=64)failedStands.remove(failedStands.keySet().iterator().next());
-                failedStands.put(stand.clone(),now+180000);failedGardenRoutes++;approachStand=null;
+                failedStands.put(stand.clone(),now+(harvest&&bag.foodReserve()<30?15000:180000));failedGardenRoutes++;approachStand=null;
                 crop=null;stand=null;work=0;failures=0;cooldown=0;nextSelection=now+1000;
                 state="garden stand unreachable; trying another position";
             }
@@ -650,9 +650,10 @@ final class FarmingBrain {
                             WanderController nav,double best) {
         World w=target.getWorld();
         double rowBonus=harvesting?0:rowBonus(target,material)-(valid(target,material,false)?0:18);
-        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=-2;h<=2;h++) {
+        int reach=harvesting?3:2;
+        for(int dx=-reach;dx<=reach;dx++)for(int dz=-reach;dz<=reach;dz++)for(int h=-2;h<=2;h++) {
             int horizontal=Math.abs(dx)+Math.abs(dz);
-            if(horizontal<1||horizontal>2)continue;
+            if(horizontal<1||horizontal>reach)continue;
             Location next=target.clone().add(dx+.5,h,dz+.5);
             // Plant from a neighboring reserved aisle, not from another crop row.
             // A dry neighboring aisle one block higher/lower can be a valid

@@ -17,8 +17,9 @@ import java.util.Map;
 /** One real, marked home chest. No virtual storage or free supplies. */
 final class StorageBrain {
     private static final NamespacedKey OWNER=new NamespacedKey("vitia","home_storage");
-    private static final int CARRY_FOOD=30, REFILL_FOOD=30, REFILL_BELOW=20;
-    static final int PANTRY_TARGET=60;
+    static final int CARRY_FOOD=60;
+    private static final int REFILL_FOOD=60, REFILL_BELOW=25;
+    static final int PANTRY_TARGET=120;
     private long nextPantryScan;
     private int cachedPantry;
     private boolean cachedRegistered;
@@ -32,8 +33,9 @@ final class StorageBrain {
             cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
             if(estate!=null)for(Location p:estate.storageSlots(home)){Chest other=chestAt(p);if(owned(other))cachedPantry+=readyNutrition(other.getBlockInventory());}
         }
-        return cachedRegistered&&cachedPantry<PANTRY_TARGET?45:30;
+        return cachedRegistered&&cachedPantry<PANTRY_TARGET?CARRY_FOOD+5:CARRY_FOOD;
     }
+    int pantryNutrition(Location home){foodTarget(home);return home==null?0:cachedPantry;}
     private static int readyNutrition(Inventory inv){
         int n=0;for(Material m:FOODS)n+=amount(inv,m)*SurvivalNeeds.nutrition(m);return n;
     }
@@ -176,9 +178,9 @@ final class StorageBrain {
         if(reserveExpedition){
             if(inv==null||food<14)return null;
             // Keep the 40-nutrition expedition preference, but transfer genuine surplus to the pantry.
-            if(reserve>40&&readyNutrition(inv)<PANTRY_TARGET)for(Material m:FOODS){
+            if(reserve>CARRY_FOOD&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET)for(Material m:FOODS){
                 int nutrition=SurvivalNeeds.nutrition(m);if(nutrition<=0)continue;
-                int n=Math.min(Math.min(bag.count(m),(reserve-40)/nutrition),room(inv,m));
+                int n=Math.min(Math.min(bag.count(m),(reserve-CARRY_FOOD)/nutrition),room(inv,m));
                 if(n>0)return new Transfer(m,Math.min(n,16),false,185);
             }
             // Do not unload reserved food, pickaxes, torches, support stone or fuel.
@@ -193,7 +195,7 @@ final class StorageBrain {
         Transfer surplus=unload(bag,inv);
         if(surplus!=null&&(food>=14||bag.usedSlots()>=25&&food>8))return surplus;
         if(food<14)return null;
-        if(inv!=null&&readyNutrition(inv)<PANTRY_TARGET&&reserve>=35)for(Material m:FOODS){
+        if(inv!=null&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET&&reserve>CARRY_FOOD)for(Material m:FOODS){
             int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD)/SurvivalNeeds.nutrition(m));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);
@@ -206,7 +208,7 @@ final class StorageBrain {
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(32,excess),false,80);
         }
-        if(inv!=null&&bag.usedSlots()<18)for(Material m:STOCK){
+        if(inv!=null&&reserve>=CARRY_FOOD&&bag.usedSlots()<18)for(Material m:STOCK){
             if(m==Material.WHEAT_SEEDS&&!needSeeds)continue;
             int n=Math.min(amount(inv,m),low(m)-bag.count(m));
             if(n>0)return new Transfer(m,n,true,82);
@@ -344,9 +346,25 @@ final class StorageBrain {
             Inventory inv=c.getBlockInventory();
             ItemStack deposit=null;int withdraw=-1,qty=0;
             if(bag.usedSlots()>27-free){
-                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.WHEAT_SEEDS,Material.DIRT,Material.RAW_COPPER,Material.RAW_GOLD,Material.WHEAT,Material.GRAVEL,Material.BAMBOO,Material.OAK_LOG,Material.JUNGLE_LOG,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
-                    for(ItemStack item:bag.snapshot())if(item.getType()==m&&exactRoom(inv,item)>=item.getAmount()){deposit=item;break;}
+                // Never deposit a stack needed by the next packing step:
+                // wheat, seeds, logs, fuel, food and sticks stay in the backpack.
+                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.RAW_COPPER,Material.RAW_GOLD,Material.GRAVEL,Material.BAMBOO,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD,Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE}){
+                    for(ItemStack item:bag.snapshot()){
+                        if(item.getType()!=m||exactRoom(inv,item)<item.getAmount())continue;
+                        if(m==Material.DIRT&&bag.count(m)-item.getAmount()<8)continue;
+                        if((m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE)&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)-item.getAmount()<32)continue;
+                        deposit=item;break;
+                    }
                     if(deposit!=null)break;
+                }
+                if(deposit==null){
+                    for(ItemStack item:bag.snapshot()){
+                        String family=toolFamily(item.getType());
+                        if(family==null||exactRoom(inv,item)<item.getAmount())continue;
+                        boolean better=false;int count=0;
+                        for(ItemStack other:bag.snapshot())if(family.equals(toolFamily(other.getType()))){count++;if(toolQuality(other)>toolQuality(item))better=true;}
+                        if(count>1&&better&&(family.equals(toolFamily(Material.STONE_PICKAXE))?MineBrain.pickLife(bag)-item.getType().getMaxDurability()>=durability:true)){deposit=item;break;}
+                    }
                 }
             }
             if(deposit==null&&bag.foodReserve()<food){
@@ -360,7 +378,7 @@ final class StorageBrain {
                     if(bag.count(Material.COAL)+bag.count(Material.CHARCOAL)>=(torches-bag.count(Material.TORCH)+3)/4)break;
                     withdraw=j;qty=Math.min(item.getAmount(),(torches-bag.count(Material.TORCH)+3)/4-bag.count(Material.COAL)-bag.count(Material.CHARCOAL));break;}
             }
-            if(deposit==null&&withdraw<0&&bag.count(Material.TORCH)<torches&&bag.count(Material.COAL)+bag.count(Material.CHARCOAL)==0){
+            if(deposit==null&&withdraw<0&&bag.usedSlots()<27-free&&bag.count(Material.TORCH)<torches&&bag.count(Material.COAL)+bag.count(Material.CHARCOAL)==0){
                 boolean hasLog=bag.snapshot().stream().anyMatch(i->i.getType().name().endsWith("_LOG")&&!i.getType().name().startsWith("STRIPPED_"));
                 if(!hasLog)for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(empty(item)||item.hasItemMeta()||!item.getType().name().endsWith("_LOG")||item.getType().name().startsWith("STRIPPED_"))continue;
                     withdraw=j;qty=Math.min(item.getAmount(),2);break;}
@@ -381,7 +399,7 @@ final class StorageBrain {
             if(stand==null||!nav.canStand(stand))continue;
             if(body.getLocation().distanceSquared(stand)>.12){if(!indoorOnly&&nav.approachSupply(body,stand)){state="walking to expedition storage";return work(nav);}continue;}
             if(!visible(body,c.getBlock()))continue;
-            if(now<nextTransfer){state="waiting for expedition storage transfer";return work(nav);}
+            if(now<nextTransfer){state="expedition transfer cooldown";return false;}
             if(deposit!=null){
                 for(int j=0;j<inv.getSize();j++){
                     ItemStack old=inv.getItem(j);if(!empty(old)&&!old.isSimilar(deposit))continue;

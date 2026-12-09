@@ -864,7 +864,7 @@ final class WanderController {
         }
         boolean nightWindow=nightActive||duskDue(current,needs);
         if(!nightWindow||shelterSite==null||backpack.foodReserve()>0||needs.food()>=14)nightFoodTrip=false;
-        else if(needs.food()<=10)nightFoodTrip=true;
+        else if(needs.food()<=12)nightFoodTrip=true;
         boolean curfew=nightWindow&&shelterSite!=null&&!nightFoodTrip;
         if(curfew&&!nightActive){
             nightActive=true;dropFocus();clearRoute();cancelTrail();cancelSurvey("dusk return");
@@ -1147,7 +1147,8 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
         }
-        storage.reserveExpedition(settled&&mine!=null&&mine.wantsPreparation(shelter));
+        if(settled){int target=Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5);farming.foodTarget(target);foraging.foodTarget(target);}
+        storage.reserveExpedition(settled&&backpack.foodReserve()>=StorageBrain.CARRY_FOOD&&mine!=null&&mine.wantsPreparation(shelter));
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
@@ -1168,7 +1169,7 @@ final class WanderController {
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
         if(carried>foodSurveyReserve){foodSurveyBaseline=surveysStarted;foodRestUntil=0;}
         foodSurveyReserve=carried;
-        boolean foodShort=settled&&carried<20;
+        boolean foodShort=settled&&carried<30;
         // Ripe crops are an observation, not an obligation when food is stocked.
         boolean harvestUrgent=foodShort&&farming.hasRipe();
         boolean wheatNeedsCooking=carried<foodTarget&&backpack.count(Material.WHEAT)>=3;
@@ -1203,8 +1204,29 @@ final class WanderController {
         if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
             breakWorkLoop(current,woodwork);
         }
+        // Food production and pantry deposits run before optional packing,
+        // including a real recipe already waiting in the backpack.
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=40){
+            long before=backpack.revision();
+            int supplyPriority=storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack));
+            if((supplyPriority>=210||carried>StorageBrain.CARRY_FOOD&&supplyPriority>=185)
+                    &&storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack))){
+                dropFocus();cancelSurvey("food reserve storage");explorationRoute.clear();survivalPolicy="food reserve storage";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
+            }
+            if(carried<foodTarget&&(backpack.count(Material.WHEAT)>=3||farming.hasRipe())&&clock>=nextMorningFarm){
+                if(farming.tick(entity,this,backpack,needs,shelter)){
+                    morningFarmActions++;morningState="food reserve before other projects";dropFocus();cancelSurvey("food reserve first");explorationRoute.clear();
+                    survivalPolicy="food reserve first";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
+                }
+                nextMorningFarm=clock+10;
+            }
+            if(carried<StorageBrain.CARRY_FOOD&&farming.hasRipe()&&current.distanceSquared(shelter)<=18*18
+                    &&farming.gradeAisle(entity,this,backpack,shelter)){
+                dropFocus();cancelSurvey("survival garden access");explorationRoute.clear();survivalPolicy="opening food access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
+        }
         // A deep miner prepares a dedicated loadout before any entry commitment.
-        if(settled&&daylight&&needs.food()>=12&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
+        if(settled&&daylight&&carried>=StorageBrain.CARRY_FOOD&&needs.food()>=16&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
             long before=backpack.revision();
             if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
                 dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
@@ -1310,7 +1332,7 @@ final class WanderController {
             nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
         }
         // Access to ripe crops is survival work, even before a pantry exists.
-        if(settled&&daylight&&foodShort&&farming.hasRipe()&&needs.food()>8&&needs.health()>=12
+        if(settled&&daylight&&foodShort&&farming.hasRipe()&&needs.food()>0&&needs.health()>=8
                 &&current.distanceSquared(shelter)<=18*18){
             long before=backpack.revision();
             if(farming.gradeAisle(entity,this,backpack,shelter)){
@@ -1623,7 +1645,7 @@ final class WanderController {
                 &&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
         // A prepared expedition may wait for sunrise, but not suppress all
         // alternative local work. No speculative long-distance movement.
-        if(settled&&mine!=null&&mine.wantsPreparation(shelter)&&reserve>=20&&needs.food()>10&&!homeEmergency){
+        if(settled&&mine!=null&&mine.wantsPreparation(shelter)&&reserve>=StorageBrain.CARRY_FOOD&&needs.food()>10&&!homeEmergency){
             cancelSurvey("expedition supplies pending");explorationRoute.clear();
             if(current.distanceSquared(shelter)>24*24){
                 if(!idleReturn){idleReturn=true;harvestReturn=false;idleReturnUntil=System.currentTimeMillis()+90000;homeward.clear();returnVisits.clear();nextHomeward=0;}
@@ -3508,7 +3530,13 @@ final class WanderController {
         if(island.secureShelter()&&island.inside(here)&&storage.takeHomeMeal(body,this,bag,home,needs)){
             nightFoodTrip=false;nightState="refilling food from home chest";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
         }
-        if(nightFoodTrip){nightMineShift=false;litMineRoute.clear();nightState="committed emergency food search";return false;}
+        if(nightFoodTrip){
+            // Process real wheat indoors before risking a hungry night trip.
+            if(island.secureShelter()&&island.inside(here)&&bag.count(Material.WHEAT)>=3&&island.installedWorkbench()){
+                if(here.distanceSquared(home)>.12&&indoorStep(body,island,home)){nightState="walking to craft emergency bread";return true;}
+                if(here.distanceSquared(home)<=.12&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD))){nightCrafts++;body.swingMainHand();nightState="crafted emergency bread";planner.observe(LifePlanner.Goal.FARM,true,1);return true;}
+            }
+            nightMineShift=false;litMineRoute.clear();nightState="committed emergency food search";return false;}
         boolean ready=mine!=null&&mine.nightReady(home,here,bag,needs,this)&&clock-lastDangerAt>=80;
         if(!ready){nightMineShift=false;litMineRoute.clear();}
         if(ready&&now>=nightMineRetry&&(nightMineShift||island.inside(here)||mine.inMine(home,here))){
@@ -3635,7 +3663,7 @@ final class WanderController {
         }
         Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
         boolean torch=bag.count(Material.TORCH)<16&&bag.count(fuel)>0&&bag.count(Material.STICK)>0;
-        boolean bread=bag.count(Material.WHEAT)>=3&&bag.foodReserve()<40;
+        boolean bread=bag.count(Material.WHEAT)>=3&&bag.foodReserve()<StorageBrain.CARRY_FOOD+5;
         boolean storageWork=storage.hasNightHomeWork(site,bag,needs);
         boolean prep=craftingNightSupplies(bag,site);
         if(!torch&&!bread&&!storageWork&&!prep)return false;

@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.80 — Survival First
+
+Raise carried food goal to 60 nutrition and pantry goal to 120, with 65 while building pantry surplus. Prioritize actual farm work, food storage and safe garden access before expedition preparation. Require 60 carried nutrition for deep departures and return sooner as reserve falls; keep bootstrap shallow mining. Prevent packing from unloading wheat, seed stock, logs and fuel needed by later steps; unload surplus rock and inferior tools when possible, yield on transfer cooldown, and use actual loadout improvement rather than arbitrary inventory revisions for packing deadlines. Permit emergency bread crafting indoors and earlier night food searches; extend harvest stand search within existing visibility checks and retry hungry harvest stands sooner. Preserve real recipes, food drain, damage and death. Food security is not yet guaranteed, especially with no accessible crops or edible supplies. Compile and live verification required.
+
 ## v1.2.79 — Autonomous Projects
 
 Keep mine gallery projects separate from one-time passage visits. Reopen legacy visited passages, continue verified horizontal galleries in six-cell increments up to 32 cells, and persist the longer routes and terminal project state, including partial progress on early return. Select additional galleries at eight-step intervals, use safe natural rock cuts only after existing openings, and retain all movement, support and return checks. Broaden pasture site selection and verify reachable perimeter stands outside an ungraded plot. Keep the existing persistent pen plan, allow the local work pass after mine completion, and increase the farm target while pantry stocks are low (45 nutrition, with 40 reserved during expedition preparation). Add project diagnostics. Does not provide a complete cave graph or independent persistent grading plans outside the pasture. Compile and live verification required.
