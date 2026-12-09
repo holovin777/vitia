@@ -883,9 +883,10 @@ final class WanderController {
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
-        trailBag=backpack;activeWoodwork=woodwork;observeWorkProgress(backpack);
+        trailBag=backpack;activeWoodwork=woodwork;activeFarming=farming;observeWorkProgress(backpack);
         resourceMemory=memory;
         shelterSite=island==null?null:island.site();workshopIsland=island;
+        if(shelterSite!=null)farming.observe(shelterSite);
         if(island!=null)island.refresh();
         homeDoor=island==null?null:island.doorway();
         long dayTime=current.getWorld().getTime();
@@ -2027,7 +2028,7 @@ final class WanderController {
     private boolean landscapeValid(Block block,Location site,Material expected,Material fill){
         World w=block.getWorld();int x=block.getX(),y=block.getY(),z=block.getZ();
         int level=site.getBlockY();
-        if(!groundsCell(block.getLocation(),site)||!gardenEditAllowed(block.getLocation())||linkProtected(block)
+        if(!groundsCell(block.getLocation(),site)||farmArea(block.getLocation(),site)||!gardenEditAllowed(block.getLocation())||linkProtected(block)
                 ||!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5))
                 ||y-2<w.getMinHeight()||level+7>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||block.getType()!=expected)return false;
@@ -2077,7 +2078,7 @@ final class WanderController {
     }
     private boolean topsoilCandidate(Location stand,Location site){
         World w=stand.getWorld();int x=stand.getBlockX(),y=stand.getBlockY(),z=stand.getBlockZ();
-        if(!groundsCell(stand,site)||y!=site.getBlockY()||!canStand(stand)||!gardenEditAllowed(stand))return false;
+        if(!groundsCell(stand,site)||farmArea(stand,site)||y!=site.getBlockY()||!canStand(stand)||!gardenEditAllowed(stand))return false;
         Block floor=w.getBlockAt(x,y-1,z);
         if(!gardenEditAllowed(floor.getLocation())||linkProtected(floor)||!(stableSandSupport(floor)||naturalTopsoilBase(floor))||!stand.getBlock().getType().isAir()
                 ||!stand.clone().add(0,1,0).getBlock().getType().isAir())return false;
@@ -2127,7 +2128,7 @@ final class WanderController {
     private record ShoreJob(Block block,Location stand,double score){}
     private boolean shoreColumn(Block b,Location site){
         World w=b.getWorld();int x=b.getX(),y=b.getY(),z=b.getZ(),level=site.getBlockY();
-        if(!groundsCell(b.getLocation(),site)||y<level-LEVEL_WATER_SEARCH||y>=level||y-1<=w.getMinHeight()||level+2>=w.getMaxHeight()
+        if(!groundsCell(b.getLocation(),site)||farmArea(b.getLocation(),site)||y<level-LEVEL_WATER_SEARCH||y>=level||y-1<=w.getMinHeight()||level+2>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!gardenEditAllowed(b.getLocation())||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
         Block bottom=b.getRelative(0,-1,0);
         if(b.getType()!=Material.WATER&&!b.getType().isAir())return false;
@@ -2616,7 +2617,7 @@ final class WanderController {
         int x=here.getBlockX(),y=here.getBlockY(),z=here.getBlockZ();
         int dx=x-site.getBlockX(),dz=z-site.getBlockZ();
         int radius=Math.max(Math.abs(dx),Math.abs(dz));
-        if(!groundsCell(here,site)||Math.abs(y-site.getBlockY())>3||protectedGround(here))return false;
+        if(!groundsCell(here,site)||farmArea(here,site)||Math.abs(y-site.getBlockY())>3||protectedGround(here))return false;
         if(home.getWorld().equals(w)&&Math.abs(x-home.getBlockX())<=1&&Math.abs(z-home.getBlockZ())<=1)return false;
         if(radius<=12&&!FarmingBrain.aisle(here,site))return false;
         // A path is useful only after actual repeated travel, not merely because
@@ -2937,6 +2938,8 @@ final class WanderController {
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
 
     private Woodwork activeWoodwork;
+    private FarmingBrain activeFarming;
+    private boolean farmArea(Location p,Location site){return activeFarming!=null&&activeFarming.gardenArea(p,site);}
     boolean scaffoldPlacement(Mannequin body,Backpack bag,Block target,Material material){return activeWoodwork!=null&&activeWoodwork.requestPlacement(body,this,bag,target,material);}
     boolean preserveRoomOpening(Block block){return workshopIsland!=null&&workshopIsland.preserveRoomOpening(block);}
     boolean scaffoldBlock(Location p){return activeWoodwork!=null&&activeWoodwork.ownsSupport(p);}
