@@ -774,11 +774,23 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(state.equals("clearing path"))heldType=wander.pathTool();
         else if(state.startsWith("landscaping:"))heldType=wander.landscapeTool();
         else if(state.equals("tilling garden soil"))heldType=CraftingBrain.bestTool(backpack,"HOE");
-        else if(state.equals("gathering wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
+        else if(state.equals("gathering wood")||state.contains("timber")||state.contains("forest")||state.contains("tree stairs")||state.equals("collected wood")||state.equals("approaching wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
         else if(state.startsWith("mining "))heldType=state.matches("mining (GRASS_BLOCK|DIRT|COARSE_DIRT|ROOTED_DIRT|PODZOL|MOSS_BLOCK|SAND|RED_SAND|GRAVEL|CLAY)")?CraftingBrain.bestTool(backpack,"SHOVEL"):CraftingBrain.bestTool(backpack,"PICKAXE");
+        else if(state.startsWith("excavating horizontal tunnel")||state.startsWith("collecting visible cave ore")||state.startsWith("mined ")||state.contains("mine stair")||state.contains("deep route")||state.contains("deep exploration")||state.contains("underground area")||state.contains("underground branch")||state.equals("leaving mine")||state.contains("side passage")||state.contains("mine entrance"))
+            heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
+        else if(state.equals("leveling garden soil")||state.contains("grade terrain"))heldType=CraftingBrain.bestTool(backpack,"SHOVEL");
+        else if(state.startsWith("harvest"))heldType=CraftingBrain.bestTool(backpack,"HOE");
         else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
         else if(state.equals("defending with sword")||state.startsWith("fighting hostile:")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
             heldType=GearBrain.sword(backpack);
+        // Keep a real carried tool visible between jobs rather than replacing
+        // it with AIR on every walking/rest state. No synthetic equipment.
+        if(heldType==null&&mine!=null&&island!=null&&mine.inMine(island.site(),vitia.getLocation()))heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
+        if(heldType==null&&!state.equals("defending unarmed")&&!state.equals("paused")){
+            heldType=GearBrain.sword(backpack);
+            if(heldType==null)heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
+            if(heldType==null)heldType=CraftingBrain.bestTool(backpack,"AXE");
+        }
         Material lure=wander.herdFeed();
         if(state.startsWith("herding ")&&lure!=null&&backpack.count(lure)>0)heldType=lure;
         ItemStack held=heldType==null?null:state.startsWith("herding ")&&heldType==lure?new ItemStack(lure,1):backpack.tool(heldType);
