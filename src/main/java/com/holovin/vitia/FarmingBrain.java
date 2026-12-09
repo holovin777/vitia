@@ -22,6 +22,7 @@ final class FarmingBrain {
     private int loadedColumns, nearlyRipe;
     private int gardenY=Integer.MIN_VALUE,levelPlots,aislesGraded,retiredPlots;
     private boolean reorganize,retireHarvest;
+    private int fertilized;private long nextFertilize;
     private static final int LEVEL_RANGE=4;
     private int irrigatedAtLevel,levelOpportunity;
     private String levelState="surveying water and land";
@@ -59,7 +60,7 @@ final class FarmingBrain {
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Hydrated plots at level: "+irrigatedAtLevel+" | Level opportunity: "+levelOpportunity+" | Level selection: "+levelState+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Harvest demand: "+harvestDemand+" | Carried food target: "+foodTarget+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Crops fertilized: "+fertilized+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Hydrated plots at level: "+irrigatedAtLevel+" | Level opportunity: "+levelOpportunity+" | Level selection: "+levelState+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Harvest demand: "+harvestDemand+" | Carried food target: "+foodTarget+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
@@ -74,6 +75,26 @@ final class FarmingBrain {
     void interrupt() { work=0; }
     boolean awaitingGrowth(){return wheat+carrots+berries>0&&ripeObserved==0;}
 
+    boolean fertilize(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(home==null||bag.count(Material.BONE_MEAL)==0||body.getLocation().distanceSquared(home)>18*18)return false;
+        long now=System.currentTimeMillis();if(now<nextFertilize)return false;nextFertilize=now+1000;
+        Location here=body.getLocation(),best=null,target=null;double score=Double.POSITIVE_INFINITY;
+        for(Location q:nav.gardenReachable(here)){
+            for(int[] d:SIDES)for(int dy=-1;dy<=1;dy++){
+                Location p=q.clone().add(d[0]-.5,dy,d[1]-.5);
+                if(Math.abs(p.getBlockX()-home.getBlockX())>RADIUS||Math.abs(p.getBlockZ()-home.getBlockZ())>RADIUS||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))continue;
+                Block b=p.getBlock();
+                if(b.getType()!=Material.WHEAT||!(b.getBlockData() instanceof Ageable a)||a.getAge()>=a.getMaximumAge()||!nav.repairStandSafe(q,b)||!visible(q.clone().add(0,1.62,0),b.getLocation()))continue;
+                double n=here.distanceSquared(q);if(n<score){score=n;best=q;target=b.getLocation();}
+            }
+        }
+        if(best==null)return false;
+        if(here.distanceSquared(best)>.12){nextFertilize=now+100;return nav.approachSupply(body,best);}
+        Block b=target.getBlock();if(!(b.getBlockData() instanceof Ageable a)||a.getAge()>=a.getMaximumAge()||!visible(body.getEyeLocation(),target))return false;
+        if(!bag.consumePlain(Material.BONE_MEAL,1))return false;
+        a.setAge(Math.min(a.getMaximumAge(),a.getAge()+java.util.concurrent.ThreadLocalRandom.current().nextInt(2,6)));
+        b.setBlockData(a,false);fertilized++;nextCensus=0;body.swingMainHand();nav.setWorkState("fertilizing wheat with recycled bone meal");return true;
+    }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,Location home) {
         long now=System.currentTimeMillis();
         if(now>=deferredUntil)deferred=null;

@@ -62,6 +62,9 @@ final class StorageBrain {
     private EstateBrain estate;
     void attachEstate(EstateBrain e){estate=e;}
     private int priority,stored,taken,spareToolsStored,pressureDeposits;
+    private long nextRecycle,nextOrganize;
+    private int composted,mealMade,sortedStacks,relocatedChests;
+    private ItemStack relocationItem;private Location relocationTarget;
     private String state="waiting for home";
     private boolean reserveExpedition;
     void reserveExpedition(boolean active){if(active!=reserveExpedition){reserveExpedition=active;nextProbe=0;planned=null;}}
@@ -215,6 +218,112 @@ final class StorageBrain {
         }
         return null;
     }
+    private static int category(Material m){
+        if(SurvivalNeeds.nutrition(m)>0||m==Material.WHEAT)return 0;
+        String n=m.name();
+        if(n.endsWith("_SEEDS")||n.endsWith("_HOE")||n.endsWith("_FENCE")||m==Material.BONE_MEAL||m==Material.EGG)return 1;
+        if(m.isBlock()||n.endsWith("_LOG")||n.endsWith("_PLANKS"))return 2;
+        return 3;
+    }
+    private int depositPreference(Location p,Location home,Material m){
+        if(p.equals(position(home)))return category(m)==0?4:0;
+        if(estate!=null){int i=estate.slots(home).indexOf(p);if(i==0)return category(m)==1||category(m)==3?5:1;if(i==1)return category(m)==2?5:1;}
+        return -1;
+    }
+    private java.util.List<Location> ownedSlots(Location home){
+        var out=new java.util.ArrayList<Location>();if(registered(position(home)))out.add(position(home));
+        if(estate!=null)out.addAll(estate.storageSlots(home));return out;
+    }
+    boolean recycle(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(estate==null||home==null||body.getLocation().distanceSquared(home)>18*18)return false;
+        long now=System.currentTimeMillis();if(now<nextRecycle)return false;
+        nextRecycle=now+500;
+        var places=ownedSlots(home);int total=0;
+        for(Location p:places){Chest c=chestAt(p);if(owned(c))total+=amount(c.getBlockInventory(),Material.WHEAT_SEEDS);}
+        Location comp=estate.composter(home);
+        if(comp==null||!comp.getWorld().isChunkLoaded(comp.getBlockX()>>4,comp.getBlockZ()>>4)||comp.getBlock().getType()!=Material.COMPOSTER){
+            if(total<=64&&bag.count(Material.WHEAT_SEEDS)<=24)return false;
+            return estate.installComposter(body,nav,bag,home);
+        }
+        Block block=comp.getBlock();
+        if(!(block.getBlockData() instanceof org.bukkit.block.data.Levelled level))return false;
+        if(bag.count(Material.WHEAT_SEEDS)<=24&&level.getLevel()<7){
+            if(total<=64)return false;
+            for(Location p:places){
+                Chest c=chestAt(p);if(!owned(c))continue;
+                Inventory inv=c.getBlockInventory();int n=Math.min(32,Math.min(total-64,amount(inv,Material.WHEAT_SEEDS)));if(n<=0)continue;
+                Location stand=estate.workStand(p,body.getLocation(),nav,true);if(stand==null)continue;
+                if(body.getLocation().distanceSquared(stand)>.12)return nav.approachSupply(body,stand)&&work(nav,"collecting surplus seeds for compost");
+                if(!visible(body,c.getBlock()))continue;
+                for(int i=0;i<inv.getSize();i++){ItemStack old=inv.getItem(i);if(!plain(old,Material.WHEAT_SEEDS))continue;
+                    int count=Math.min(n,old.getAmount());if(!bag.add(new ItemStack(Material.WHEAT_SEEDS,count)))return false;
+                    if(count==old.getAmount())inv.setItem(i,null);else{old=old.clone();old.setAmount(old.getAmount()-count);inv.setItem(i,old);}
+                    nextProbe=0;nextRecycle=now+1000;return work(nav,"withdrawn surplus seeds for compost");
+                }
+            }
+            return false;
+        }
+        Location stand=estate.workStand(comp,body.getLocation(),nav,true);if(stand==null)return false;
+        if(body.getLocation().distanceSquared(stand)>.12)return nav.approachSupply(body,stand)&&work(nav,"walking to composter");
+        if(!visible(body,block))return false;
+        if(level.getLevel()==7){level.setLevel(Math.min(8,level.getMaximumLevel()));block.setBlockData(level,false);nextRecycle=now+1000;return work(nav,"compost maturing");}
+        if(level.getLevel()>=8){
+            if(!bag.add(new ItemStack(Material.BONE_MEAL,1)))return false;
+            level.setLevel(0);block.setBlockData(level,false);mealMade++;body.swingMainHand();return work(nav,"collected bone meal");
+        }
+        if(bag.count(Material.WHEAT_SEEDS)<=24||!bag.consumePlain(Material.WHEAT_SEEDS,1))return false;
+        composted++;
+        // Vanilla wheat seeds: first layer is guaranteed, subsequent layers 30%.
+        if(level.getLevel()==0||java.util.concurrent.ThreadLocalRandom.current().nextDouble()<.3){
+            level.setLevel(level.getLevel()+1);block.setBlockData(level,false);
+        }
+        body.swingMainHand();nextRecycle=now+400;return work(nav,"composting surplus wheat seeds");
+    }
+    private boolean work(WanderController nav,String message){state=message;nav.setWorkState(message);return true;}
+    boolean organize(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(estate==null||home==null||body.getLocation().distanceSquared(home)>18*18)return false;
+        long now=System.currentTimeMillis();if(now<nextOrganize)return false;nextOrganize=now+1000;
+        if(relocationItem!=null){
+            Chest c=chestAt(relocationTarget);
+            if(!owned(c)||exactRoom(c.getBlockInventory(),relocationItem)<relocationItem.getAmount()){relocationItem=null;relocationTarget=null;return false;}
+            Location stand=estate.workStand(relocationTarget,body.getLocation(),nav,true);
+            if(stand==null){relocationItem=null;relocationTarget=null;return false;}
+            if(body.getLocation().distanceSquared(stand)>.12){nextOrganize=now+100;return nav.approachSupply(body,stand)&&work(nav,"carrying sorted stock to warehouse");}
+            if(!visible(body,c.getBlock()))return false;
+            Inventory inv=c.getBlockInventory();
+            ItemStack moved=bag.takeExact(relocationItem,relocationItem.getAmount());
+            if(moved==null){relocationItem=null;relocationTarget=null;return false;}
+            var remainder=inv.addItem(moved);if(!remainder.isEmpty())for(ItemStack rest:remainder.values())bag.add(rest);
+            relocationItem=null;relocationTarget=null;sortedStacks++;nextProbe=0;return work(nav,"stored sorted warehouse stock");
+        }
+        var destinations=estate.slots(home).stream().filter(StorageBrain::registered).toList();
+        if(destinations.isEmpty())return false;
+        // Transfer one real stack via the backpack, never remotely teleport
+        // contents. Preserve the home pantry and never touch player chests.
+        var sources=new java.util.ArrayList<Location>(estate.outdoorStorage(home));
+        if(registered(position(home)))sources.add(position(home));
+        for(Location source:sources){
+            Chest c=chestAt(source);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();
+            if(inv.isEmpty()&&!source.equals(position(home))){
+                Location stand=estate.workStand(source,body.getLocation(),nav,true);if(stand==null)continue;
+                if(body.getLocation().distanceSquared(stand)>.12){nextOrganize=now+100;return nav.approachSupply(body,stand)&&work(nav,"returning to empty outdoor chest");}
+                if(!visible(body,c.getBlock())||!bag.add(new ItemStack(Material.CHEST)))return false;
+                c.getBlock().setType(Material.AIR,false);estate.forgetCache(home,source);nav.groundsEdited(c.getBlock());relocatedChests++;return work(nav,"reclaimed empty outdoor chest");
+            }
+            for(int i=0;i<inv.getSize();i++){
+                ItemStack old=inv.getItem(i);if(empty(old)||source.equals(position(home))&&(category(old.getType())==0||old.getType()==Material.WHEAT_SEEDS))continue;
+                Location target=null;int best=-2;
+                for(Location p:destinations){Chest d=chestAt(p);if(!owned(d)||exactRoom(d.getBlockInventory(),old)<old.getAmount())continue;int pref=depositPreference(p,home,old.getType());if(pref>best){best=pref;target=p;}}
+                if(target==null)continue;
+                Location stand=estate.workStand(source,body.getLocation(),nav,true);if(stand==null)continue;
+                if(body.getLocation().distanceSquared(stand)>.12){nextOrganize=now+100;return nav.approachSupply(body,stand)&&work(nav,"collecting stock to sort");}
+                if(!visible(body,c.getBlock())||!bag.add(old.clone()))return false;
+                relocationItem=old.clone();relocationTarget=target;inv.setItem(i,null);nextProbe=0;return work(nav,"collected stock for indoor warehouse");
+            }
+        }
+        return false;
+    }
     int priority(Location home,Backpack bag,double food,boolean needSeeds){
         long now=System.currentTimeMillis();
         if(home==null||now<nextRetry)return 0;
@@ -242,7 +351,7 @@ final class StorageBrain {
         if(estate!=null)for(Location extra:estate.storageSlots(home)){
             Chest other=chestAt(extra);if(!owned(other))continue;
             Transfer t=choose(bag,other.getBlockInventory(),food,needSeeds);
-            if(t!=null&&(planned==null||t.priority()>planned.priority()||t.priority()==planned.priority()&&!t.withdraw()&&used(extra)<used(selected))){planned=t;selected=extra;}
+            if(t!=null&&(planned==null||t.priority()>planned.priority()||t.priority()==planned.priority()&&!t.withdraw()&&(depositPreference(extra,home,t.material())>depositPreference(selected,home,t.material())||depositPreference(extra,home,t.material())==depositPreference(selected,home,t.material())&&used(extra)<used(selected)))){planned=t;selected=extra;}
         }
         if(planned==null){state="no useful storage transfer";return priority=0;}
         return priority=planned.priority();
@@ -481,6 +590,6 @@ final class StorageBrain {
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
-                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }

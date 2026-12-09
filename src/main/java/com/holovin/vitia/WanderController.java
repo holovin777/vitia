@@ -1311,7 +1311,7 @@ final class WanderController {
             if(development&&homeAccessStep(entity,backpack,shelter)){settlementStage="connecting home access";action=true;project=LifePlanner.Goal.LANDSCAPE;}
             else if(estate!=null&&estate.needsCache(shelter,backpack)){
                 settlementStage="reserve storage first";project=LifePlanner.Goal.ESTATE;
-                action=estate.installCache(entity,this,backpack,island,woodwork);
+                action=estate.installCache(entity,this,backpack,island,woodwork,needs);
             }
             if(!action&&island.wantsExpansion(backpack)&&!backpack.has(Material.CHEST)){
                 settlementStage="house expansion";project=LifePlanner.Goal.EXPAND;
@@ -1835,23 +1835,24 @@ final class WanderController {
         if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.foodReserve()<15||needs.food()<14||needs.health()<14)return false;
         long now=System.currentTimeMillis();if(now<nextLocalProject)return false;
         long before=bag.revision();
-        for(int i=0;i<5;i++){
-            int job=(localProjectChoice+i)%5;
+        for(int i=0;i<6;i++){
+            int job=(localProjectChoice+i)%6;
             LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;boolean ok=false;
             switch(job){
-                case 0 -> {ok=farming.gradeAisle(body,this,bag,site)||farming.tick(body,this,bag,needs,site);goal=LifePlanner.Goal.FARM;}
+                case 0 -> {ok=farming.fertilize(body,this,bag,site)||farming.gradeAisle(body,this,bag,site)||farming.tick(body,this,bag,needs,site);goal=LifePlanner.Goal.FARM;}
                 case 1 -> {ok=island.improveShelter(body,this,bag)||island.expand(body,this,bag,woodwork)||island.developUpper(body,this,bag)||island.renovate(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
                 case 2 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
                 case 3 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);}
                 case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
+                case 5 -> {ok=storage.recycle(body,this,bag,site)||storage.organize(body,this,bag,site)||estate!=null&&estate.tick(body,this,bag,island,woodwork,needs);goal=LifePlanner.Goal.STORAGE;}
             }
             if(ok){
-                localProjectActions++;nextLocalProject=now; if(bag.revision()!=before)localProjectChoice=(job+1)%5;else localProjectChoice=job;
+                localProjectActions++;nextLocalProject=now; if(bag.revision()!=before)localProjectChoice=(job+1)%6;else localProjectChoice=job;
                 dropFocus();cancelSurvey("local development");explorationRoute.clear();
                 planner.observe(goal,true,bag.revision()-before);return true;
             }
         }
-        localProjectChoice=(localProjectChoice+1)%5;nextLocalProject=now+2000;return false;
+        localProjectChoice=(localProjectChoice+1)%6;nextLocalProject=now+2000;return false;
     }
     private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner,FarmingBrain farming){
         long now=System.currentTimeMillis();Location here=body.getLocation();

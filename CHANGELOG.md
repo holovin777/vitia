@@ -2,6 +2,15 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.86 — Safe & Circular Homestead
+
+- Mine progress watchdog: retreat after 25 seconds without advancing, and avoid endless reactions to occluded underground monsters. Preserve remaining pickaxe life and defer unsafe galleries. Repair reachable, supported dry floor holes with carried stone.
+- Return to the settlement rather than initiate surplus food surveys in daylight.
+- Use real wooden slabs to craft a composter, retain at least 64 stored seeds and 24 carried seeds, compost surplus seeds and fertilize wheat with the resulting bone meal.
+- Prefer covered warehouse construction over scattered caches. Transfer actual owned stock in the backpack, prefer category destinations and reclaim emptied outdoor chests.
+- Resume permanent stair access from the ground rather than requiring a long-distance roof path.
+- Compilation and in-world testing still required.
+
 ## v1.2.85 — Adaptive Architecture
 
 Choose the garden elevation independently using existing hydrated crops and potential irrigated row space, with hysteresis and a wider elevation survey. Preserve existing mature crops and allow supported real soil placement at the water's edge while retaining alternative irrigation water. Expand shore work to connected paid platforms above and in water without a total block quota. Add an upper-house project using the actual roof, an exterior full-block staircase and an enclosed upper shell with open access; use the verified annex roof when available and open the old upper partition after the expanded exterior is complete. Keep the existing shelter intact while building. Protect recognized staircase cells from unrelated grading. This is adaptive to existing structures but not arbitrary architectural generation; accessible loaded terrain, material, safety and work-range constraints remain. Compile and in-game verification required.
