@@ -35,7 +35,7 @@ final class EstateBrain {
     private String cacheState="waiting for storage pressure";
     private boolean readable=true;
     private long nextRetry,nextInspect,nextEdit;
-    private int built,chests;
+    private int built,chests,foundationFills;
     private String state="waiting for storage demand";
     EstateBrain(Path file,Logger logger){this.file=file;this.logger=logger;load();}
     boolean reserved(Location p,Location home){
@@ -54,14 +54,17 @@ final class EstateBrain {
             default->false;
         };
     }
+    private static boolean stableFloor(Block b){
+        return floor(b)||(b.getType()==Material.SAND||b.getType()==Material.RED_SAND||b.getType()==Material.GRAVEL)&&supported(b);
+    }
     private static boolean plank(Material m){return m.name().endsWith("_PLANKS");}
     private static boolean shell(int a,int b,int h){return h==2||(a==-1||a==2||b==-1||b==2)&&!(a==0&&b==-1);}
     private static boolean slot(int a,int b,int h){return h==0&&((a==1&&b==0)||(a==0&&b==1));}
     private List<Block> inspect(Plot p,World w,boolean fresh,WanderController nav){
         List<Block> missing=new ArrayList<>();
         for(int a=-1;a<=2;a++)for(int b=-1;b<=2;b++){
-            Location pos=p.cell(w,a,b);if(!loaded(pos)||!floor(pos.clone().add(0,-1,0).getBlock()))return null;
-            if(fresh&&!nav.irrigationAllowed(pos))return null;
+            Location pos=p.cell(w,a,b);if(!loaded(pos)||!stableFloor(pos.clone().add(0,-1,0).getBlock()))return null;
+            if(fresh&&(!nav.gardenEditAllowed(pos)||!nav.gardenEditAllowed(pos.clone().add(0,-1,0))))return null;
             for(int h=0;h<=2;h++){
                 Block block=pos.clone().add(0,h,0).getBlock();Material m=block.getType();
                 if(fresh&&!m.isAir())return null;
@@ -72,15 +75,64 @@ final class EstateBrain {
         missing.sort(java.util.Comparator.comparingInt(Block::getY).reversed().thenComparingInt(Block::getX).thenComparingInt(Block::getZ));
         return missing;
     }
+    // Only fill one-block dry hollows over sound ground. Never clear a crop,
+    // tree, player block, water column or unsupported void to force a site.
+    private List<Block> foundationHoles(Plot p,World w,WanderController nav,boolean fresh){
+        List<Block> holes=new ArrayList<>();
+        for(int a=-1;a<=2;a++)for(int b=-1;b<=2;b++){
+            Location pos=p.cell(w,a,b);if(!loaded(pos))return null;
+            Block ground=pos.clone().add(0,-1,0).getBlock();
+            if(fresh&&(!nav.gardenEditAllowed(pos)||!nav.gardenEditAllowed(ground.getLocation())))return null;
+            for(int h=0;h<=2;h++)if(!pos.clone().add(0,h,0).getBlock().getType().isAir())return null;
+            if(stableFloor(ground))continue;
+            if(!ground.getType().isAir()||!stableFloor(ground.getRelative(0,-1,0)))return null;
+            holes.add(ground);if(holes.size()>4)return null;
+        }
+        return holes;
+    }
     private boolean choose(Location home,Mannequin body,WanderController nav){
         World w=home.getWorld();double best=Double.POSITIVE_INFINITY;Plot candidate=null;
-        for(int[] d:SITES)for(int dy=-1;dy<=1;dy++){
+        List<int[]> sites=new ArrayList<>(java.util.Arrays.asList(SITES));
+        for(int dx=-14;dx<=14;dx+=3)for(int dz=-14;dz<=14;dz+=3)
+            if(Math.max(Math.abs(dx),Math.abs(dz))>=7)sites.add(new int[]{dx,dz});
+        for(int[] d:sites)for(int dy=-1;dy<=1;dy++){
             Plot p=new Plot(w.getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),home.getBlockX()+d[0],home.getBlockY()+dy,home.getBlockZ()+d[1]);
-            if(inspect(p,w,true,nav)==null||!nav.canStand(p.cell(w,0,-2)))continue;
-            double n=body.getLocation().distanceSquared(p.cell(w,0,0));if(n<best){best=n;candidate=p;}
+            Location entry=p.cell(w,0,-2);
+            if(!nav.canStand(entry))continue;
+            List<Block> holes=foundationHoles(p,w,nav,true);
+            if(holes==null)continue;
+            double n=body.getLocation().distanceSquared(p.cell(w,0,0))+holes.size()*35;
+            if(n>=best||nav.timberDistance(body.getLocation(),entry)==Integer.MAX_VALUE)continue;
+            best=n;candidate=p;
         }
         if(candidate==null)return false;
         Plot old=plot;plot=candidate;if(!save()){plot=old;return false;}return true;
+    }
+    private boolean prepareFoundation(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Location home){
+        List<Block> holes=foundationHoles(plot,home.getWorld(),nav,false);
+        if(holes==null||holes.isEmpty())return fail("warehouse site obstructed or unloaded");
+        Material material=null;
+        for(Material m:new Material[]{Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE})
+            if(bag.count(m)>0){material=m;break;}
+        if(material==null){
+            if(island.gatherGardenSoil(body,nav,bag))return work(nav,"collecting warehouse foundation soil");
+            return fail("need foundation material");
+        }
+        for(Block b:holes){
+            Location target=b.getLocation().add(.5,0,.5);
+            Location stand=workStand(target,body.getLocation(),nav,false);
+            if(stand==null)continue;
+            if(body.getLocation().distanceSquared(stand)>.12){
+                if(nav.approachSupply(body,stand))return work(nav,"walking to warehouse foundation");
+                continue;
+            }
+            if(System.currentTimeMillis()<nextEdit)return work(nav,"preparing warehouse foundation");
+            if(!b.getType().isAir()||!stableFloor(b.getRelative(0,-1,0))||!clear(body,b)||!view(stand,b,false))continue;
+            if(!bag.consumePlain(material,1))return fail("need foundation material");
+            b.setType(material,false);nav.groundsEdited(b);body.swingMainHand();foundationFills++;nextInspect=0;nextEdit=System.currentTimeMillis()+700;
+            return work(nav,"filled dry warehouse foundation cell");
+        }
+        return fail("warehouse foundation stand unavailable");
     }
     private void refresh(Location home,WanderController nav){
         if(home==null||plot==null||!plot.matches(home)){built=0;chests=0;return;}
@@ -185,7 +237,7 @@ final class EstateBrain {
             nextInspect=0;
         }
         World w=home.getWorld();Location stand=plot.cell(w,0,0);
-        List<Block> missing=inspect(plot,w,false,nav);if(missing==null)return fail("warehouse site obstructed or unloaded");
+        List<Block> missing=inspect(plot,w,false,nav);if(missing==null)return prepareFoundation(body,nav,bag,island,home);
         built=TOTAL-missing.size();
         if(!missing.isEmpty()){
             Material m=board(bag);
@@ -230,7 +282,7 @@ final class EstateBrain {
         }
         state="warehouse complete";return false;
     }
-    String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+" | Reserve chest state: "+cacheState+" | Reserve chests installed: "+cachesInstalled+(readable?"":" | Journal unavailable");}
+    String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Foundation fills: "+foundationFills+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+" | Reserve chest state: "+cacheState+" | Reserve chests installed: "+cachesInstalled+(readable?"":" | Journal unavailable");}
     Location composter(Location home){
         return compost!=null&&compost.matches(home)?compost.cell(home.getWorld(),0,0):null;
     }
