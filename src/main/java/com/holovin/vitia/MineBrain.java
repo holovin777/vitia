@@ -98,6 +98,7 @@ final class MineBrain {
         return total;
     }
     private boolean deep(){return shaft!=null&&Math.max(frontier,inspectedThrough.getOrDefault(shaft,0))>=16;}
+    int torchSupplyTarget(){return shaft==null?4:requiredTorches();}
     private int requiredTorches(){return geometryKnown&&frontier>=16&&adequateLightCells==frontier+1&&minObservedLight>=MIN_LIGHT?8:DEEP_TORCHES;}
     boolean wantsPreparation(Location home){return readable&&home!=null&&shaft!=null&&shaft.matches(home)&&deep()&&deepWork()&&!returning;}
     int foodTarget(Location home){return wantsPreparation(home)?PREFERRED_FOOD:0;}
@@ -423,7 +424,8 @@ final class MineBrain {
         if(now<nextEntranceRoof||shaft==null||!shaft.matches(home)||frontier<3||inMine(home,body.getLocation()))return false;
         nextEntranceRoof=now+1200;
         World world=home.getWorld();Location here=body.getLocation();
-        if(bag.count(Material.COBBLESTONE)<=8){entranceRoofState="reserve stone for tools";return false;}
+        Material roofMaterial=bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:null;
+        if(roofMaterial==null){entranceRoofState="reserve stone for tools";return false;}
         for(int n=1;n<=Math.min(frontier,8);n++){
             Location p=shaft.cell(world,n);
             if(!readyStep(shaft,n,world,nav))return false;
@@ -451,8 +453,8 @@ final class MineBrain {
             BoundingBox area=new BoundingBox(roof.getX(),roof.getY(),roof.getZ(),roof.getX()+1,roof.getY()+1,roof.getZ()+1);
             if(body.getBoundingBox().overlaps(area))return false;
             for(var entity:body.getNearbyEntities(4,4,4))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(area))return false;
-            if(!nav.mineBudgetAvailable()||!bag.consumePlain(Material.COBBLESTONE,1))return false;
-            roof.setType(Material.COBBLESTONE,false);nav.countMineEdit();nav.gardenEdited(roof);nav.penTerrainChanged();body.swingMainHand();entranceRoofBlocks++;entranceRoofState="covered existing entrance step "+n;nav.setWorkState(entranceRoofState);return true;
+            if(!nav.mineBudgetAvailable()||!bag.consumePlain(roofMaterial,1))return false;
+            roof.setType(roofMaterial,false);nav.countMineEdit();nav.gardenEdited(roof);nav.penTerrainChanged();body.swingMainHand();entranceRoofBlocks++;entranceRoofState="covered existing entrance step "+n;nav.setWorkState(entranceRoofState);return true;
         }
         entranceRoofState="first eight steps covered";return false;
     }
@@ -784,7 +786,7 @@ final class MineBrain {
         return null;
     }
     boolean prepareTorches(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
-        if(bag.count(Material.TORCH)>=4)return false;
+        if(bag.count(Material.TORCH)>=torchSupplyTarget())return false;
         Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
         if(bag.count(fuel)>0&&bag.count(Material.STICK)>0&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))){
             state="crafted torch supply";nav.setWorkState(state);return true;
