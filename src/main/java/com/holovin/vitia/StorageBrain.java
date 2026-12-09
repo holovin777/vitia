@@ -237,6 +237,7 @@ final class StorageBrain {
         var out=new java.util.ArrayList<Location>();if(registered(position(home)))out.add(position(home));
         if(estate!=null)out.addAll(estate.storageSlots(home));return out;
     }
+    boolean recycleCooling(long now){return now<nextRecycle&&now<compostReserveUntil;}
     boolean recycle(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(estate==null||home==null||body.getLocation().distanceSquared(home)>18*18)return false;
         long now=System.currentTimeMillis();if(now<nextRecycle)return false;
@@ -276,10 +277,14 @@ final class StorageBrain {
         }
         if(bag.count(Material.WHEAT_SEEDS)<=24||!bag.consumePlain(Material.WHEAT_SEEDS,1))return false;
         composted++;compostReserveUntil=now+45000;
-        // Vanilla wheat seeds: first layer is guaranteed, subsequent layers 30%.
-        if(level.getLevel()==0||java.util.concurrent.ThreadLocalRandom.current().nextDouble()<.3){
-            level.setLevel(level.getLevel()+1);block.setBlockData(level,false);
+        // One interaction per seed; keep the vanilla success rate and stop when full.
+        int height=level.getLevel();
+        if(height==0||java.util.concurrent.ThreadLocalRandom.current().nextDouble()<.3)height++;
+        for(int i=1;i<4&&height<7&&bag.count(Material.WHEAT_SEEDS)>24;i++){
+            if(!bag.consumePlain(Material.WHEAT_SEEDS,1))break;
+            composted++;if(java.util.concurrent.ThreadLocalRandom.current().nextDouble()<.3)height++;
         }
+        level.setLevel(height);block.setBlockData(level,false);
         body.swingMainHand();nextRecycle=now+400;return work(nav,"composting surplus wheat seeds");
     }
     private boolean work(WanderController nav,String message){state=message;nav.setWorkState(message);return true;}
