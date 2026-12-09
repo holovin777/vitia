@@ -46,6 +46,11 @@ final class GearBrain {
     boolean rodReady(Backpack bag){return !bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)>=2&&bag.count(Material.STICK)>=3;}
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;
+    private UUID combatTarget, deferredCombat;
+    private Location combatOrigin;
+    private long combatUntil,combatDeferredUntil;
+    private int combatStrikes,mobKills,mobLootItems,mobLootLeft,combatPursuits,combatAborts;
+    private final Map<org.bukkit.entity.EntityType,Integer> killsByType=new EnumMap<>(org.bukkit.entity.EntityType.class);
     private LivingEntity lastAttacker, nearbyThreat;
     private long attackerUntil, threatScanAt;
     private int hitsReceived, counterattacks, attackAttempts, playerHits, playerCounters, mobTargets;
@@ -58,7 +63,7 @@ final class GearBrain {
 
     String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks+" | Loose string: "+looseStringCollected;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
-            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets;}
+            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType;}
     void recordAttempt(Player player){
         attackAttempts++;attemptedPlayer=player;attemptUntil=System.currentTimeMillis()+4_000L;
         defenseState="player attack attempt";
@@ -140,9 +145,15 @@ final class GearBrain {
         if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<36&&(!sheltered||body.hasLineOfSight(m)))return m.getLocation();
         return null;
     }
-    void retreat(){defenseState="retreating from threat";}
+    void retreat(){defenseState="retreating from threat";if(combatTarget!=null)deferCombat();}
+    private void clearCombat(){combatTarget=null;combatOrigin=null;combatUntil=0;}
+    private void deferCombat(){
+        if(combatTarget!=null){deferredCombat=combatTarget;combatDeferredUntil=System.currentTimeMillis()+15000;combatAborts++;}
+        clearCombat();
+    }
+    void endCombat(){clearCombat();}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){interrupt();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -413,7 +424,73 @@ final class GearBrain {
         };
     }
 
-    /** Defensive melee only. Unarmed retaliation requires a real mob attacker. */
+    // Fight ordinary hostile mobs using real melee damage. Neutral mobs,
+    // bosses, exploding mobs and players are never proactive hunt targets.
+    private boolean combatEligible(Mannequin body,Monster m){
+        if(!valid(body,m)||!dangerous(body,m)||m instanceof Creeper)return false;
+        return switch(m.getType().name()){
+            case "ZOMBIE","HUSK","DROWNED","ZOMBIE_VILLAGER","SKELETON","STRAY","BOGGED",
+                 "SPIDER","CAVE_SPIDER","PILLAGER","SILVERFISH","ENDERMITE","PHANTOM" -> true;
+            default -> false;
+        };
+    }
+    boolean engageHostiles(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean pursuit){
+        if(recentAttacker(body) instanceof Player||recentAttempt(body)!=null){clearCombat();return false;}
+        Material weapon=sword(bag);
+        Location here=body.getLocation();
+        long now=System.currentTimeMillis();
+        if(weapon==null||needs.health()<(combatTarget==null?14:10)||needs.food()<(combatTarget==null?10:7)
+                ||!nav.canStand(here)){
+            if(combatTarget!=null)deferCombat();return false;
+        }
+        if(combatTarget!=null&&(now>=combatUntil||combatOrigin==null||!here.getWorld().equals(combatOrigin.getWorld())
+                ||here.distanceSquared(combatOrigin)>100)){deferCombat();return false;}
+        Monster foe=null;double best=Double.POSITIVE_INFINITY;int visible=0;
+        for(var e:body.getNearbyEntities(8,4,8)){
+            if(!(e instanceof Monster m)||!valid(body,m)||!dangerous(body,m)||!body.hasLineOfSight(m))continue;
+            double d=here.distanceSquared(m.getLocation());
+            if(d>64)continue;
+            visible++;
+            if(m instanceof Creeper){if(combatTarget!=null)deferCombat();return false;}
+            if(!combatEligible(body,m)||!pursuit&&d>6.25||m.getUniqueId().equals(deferredCombat)&&now<combatDeferredUntil)continue;
+            double score=d-(m.getUniqueId().equals(combatTarget)?12:0)-(m.equals(recentAttacker(body))?5:0);
+            if(score<best){best=score;foe=m;}
+        }
+        boolean strong=weapon==Material.IRON_SWORD||weapon==Material.DIAMOND_SWORD||weapon==Material.NETHERITE_SWORD;
+        if(foe==null||visible>(strong&&needs.health()>=18?2:1)){
+            if(combatTarget!=null)deferCombat();return false;
+        }
+        if(!foe.getUniqueId().equals(combatTarget)){
+            combatTarget=foe.getUniqueId();combatOrigin=here.clone();combatUntil=now+18000;
+        }
+        if(!near(body,foe)){
+            if(!pursuit){clearCombat();return false;}
+            Location p=foe.getLocation(),stand=null;int length=Integer.MAX_VALUE;
+            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
+                Location q=new Location(here.getWorld(),p.getBlockX()+d[0]+.5,p.getBlockY()+h,p.getBlockZ()+d[1]+.5);
+                if(q.distanceSquared(p)>6.25||q.distanceSquared(combatOrigin)>100||q.distanceSquared(here)<.12
+                        ||!nav.canStand(q)||nav.targetDeferred(q,false))continue;
+                int distance=nav.timberDistance(here,q);
+                if(distance<length){length=distance;stand=q;}
+            }
+            if(stand!=null&&length<=12&&nav.approachSupply(body,stand)){
+                combatPursuits++;state="fighting hostile: closing distance";defenseState=state+" "+foe.getType().name();
+                nav.setWorkState(state);return true;
+            }
+            deferCombat();return false;
+        }
+        state="defending with sword";defenseState="fighting hostile "+foe.getType().name();nav.setWorkState(state);
+        long tick=body.getWorld().getFullTime();
+        if(tick<nextDefenseTick&&nextDefenseTick-tick<=24)return true;
+        var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>.001){Location look=here.setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
+        nextDefenseTick=tick+20;attacking=foe.getUniqueId();
+        try{body.swingMainHand();foe.damage(attackDamage(bag),body);combatStrikes++;counterattacks++;}finally{attacking=null;}
+        if(foe.isDead()||!foe.isValid())clearCombat();
+        return true;
+    }
+
+    /** Defensive melee fallback. Unarmed retaliation requires a real mob attacker. */
     boolean defend(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
         LivingEntity attacker=recentAttacker(body);
         if(attacker instanceof Player player)return defendPlayer(body,nav,bag,needs,player);
@@ -443,7 +520,7 @@ final class GearBrain {
         }
         nextDefenseTick=now+24;
         attacking=foe.getUniqueId();
-        try{body.swingMainHand();foe.damage(attackDamage(bag),body);counterattacks++;}finally{attacking=null;}
+        try{body.swingMainHand();foe.damage(attackDamage(bag),body);counterattacks++;combatStrikes++;}finally{attacking=null;}
         return true;
     }
 
@@ -477,8 +554,15 @@ final class GearBrain {
 
     void collectDeath(EntityDeathEvent event,Backpack bag){
         if(attacking==null||!attacking.equals(event.getEntity().getUniqueId()))return;
+        boolean hostile=event.getEntity() instanceof Monster;
+        if(hostile){mobKills++;killsByType.merge(event.getEntityType(),1,Integer::sum);}
         var it=event.getDrops().iterator();
-        while(it.hasNext()){var drop=it.next();if(bag.add(drop))it.remove();}
+        while(it.hasNext()){
+            var drop=it.next();int amount=drop.getAmount();
+            if(bag.add(drop)){it.remove();if(hostile)mobLootItems+=amount;}
+            else if(hostile)mobLootLeft+=amount;
+        }
+        if(hostile){defenseState="defeated "+event.getEntityType().name()+"; collected available loot";clearCombat();}
     }
 
     private static boolean valid(Mannequin body,LivingEntity e){
