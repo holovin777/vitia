@@ -16,7 +16,7 @@ import org.bukkit.util.Vector;
 /** Small garden near the self-selected shelter. Crops persist as ordinary world blocks. */
 final class FarmingBrain {
     private static final int RADIUS=12;
-    static final int GARDEN_TARGET=100, SEED_RESERVE=6;
+    static final int GARDEN_TARGET=140, SEED_RESERVE=6;
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
     private int loadedColumns, nearlyRipe;
@@ -55,12 +55,15 @@ final class FarmingBrain {
     private int berries, carrots, wheat, organized;
     private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled, plantedCrops;
     private Location layoutHome;
+    private final java.util.Set<Long> gardenFootprint=new java.util.HashSet<>();
+    private static long column(int x,int z){return ((long)x<<32)^(z&0xffffffffL);}
+    boolean gardenArea(Location p,Location home){return home!=null&&layoutHome!=null&&home.getWorld().equals(p.getWorld())&&layoutHome.getWorld().equals(home.getWorld())&&layoutHome.getBlockX()==home.getBlockX()&&layoutHome.getBlockZ()==home.getBlockZ()&&Math.abs(p.getBlockY()-gardenY)<=4&&gardenFootprint.contains(column(p.getBlockX(),p.getBlockZ()));}
     private Location basin,basinStand,sourceWater,sourceStand;
     private int irrigationRetry,irrigatedCells;
     private String irrigationState="idle";
 
     String describe() {
-        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Crops fertilized: "+fertilized+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Hydrated plots at level: "+irrigatedAtLevel+" | Level opportunity: "+levelOpportunity+" | Level selection: "+levelState+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Harvest demand: "+harvestDemand+" | Carried food target: "+foodTarget+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
+        return "Farm: "+state+" | Berry bushes observed: "+berries+" | Carrot plants observed: "+carrots+" | Wheat observed: "+wheat+" | Garden footprint columns: "+gardenFootprint.size()+" | Layout: three crop columns per access aisle | In planned rows: "+organized+"/"+(berries+carrots+wheat)+" | Garden total: "+(berries+carrots+wheat)+"/"+GARDEN_TARGET+" | Ripe observed: "+ripeObserved+" | Nearly ripe: "+nearlyRipe+" | Scan age: "+(lastCensus==0?"not scanned":Math.max(0,(System.currentTimeMillis()-lastCensus)/1000)+"s")+" | Loaded columns: "+loadedColumns+" | Harvested: "+harvestedCrops+" | Bread made: "+breadMade+" | Crops fertilized: "+fertilized+" | Soil prepared: "+soilPrepared+" | Newly planted: "+plantedCrops+" | Tilled with hoe: "+tilled+" | Irrigated cells: "+irrigatedCells+" | Irrigation: "+irrigationState+" | Failed garden approaches: "+failedGardenRoutes+" | Deferred stands: "+failedStands.size()+" | Garden level Y: "+(gardenY==Integer.MIN_VALUE?"unknown":gardenY)+" | Plants at level: "+levelPlots+" | Hydrated plots at level: "+irrigatedAtLevel+" | Level opportunity: "+levelOpportunity+" | Level selection: "+levelState+" | Aisles graded: "+aislesGraded+" | Retired lower plots: "+retiredPlots+" | Pillar tops removed: "+pillarsRemoved+" | Terrace fills: "+terraceFills+" | Terrace cuts: "+terraceCuts+" | Reachable garden cells: "+reachableGardenStands+" | Harvest demand: "+harvestDemand+" | Carried food target: "+foodTarget+" | Verified harvest choices: "+verifiedHarvestChoices+" | Terrace candidates: "+terraceCandidates+" | Terrace target: "+(terraceJob==null?"none":terraceJob.block().getBlockX()+","+terraceJob.block().getBlockY()+","+terraceJob.block().getBlockZ())+" | Grading: "+gradeState+(crop==null?"":" | Crop target: "+crop.getBlockX()+","+crop.getBlockY()+","+crop.getBlockZ());
     }
 
     void reset() {
@@ -69,7 +72,7 @@ final class FarmingBrain {
         basin=null;basinStand=null;sourceWater=null;sourceStand=null;irrigationRetry=0;irrigatedCells=0;irrigationState="idle";
         gardenY=Integer.MIN_VALUE;levelPlots=0;aislesGraded=0;retiredPlots=0;nextGrade=0;gradeState="waiting for crop census";
         terraceJob=null;terraceDeferred.clear();terraceDeadline=0;pillarsRemoved=0;terraceFills=0;terraceCuts=0;terraceCandidates=0;
-        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;tilled=0;plantedCrops=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null; state="waiting for settlement";
+        failures=0; deferTicks=0; berries=0; carrots=0; wheat=0; organized=0;breadMade=0;soilPrepared=0;tilled=0;plantedCrops=0;ripeObserved=0;harvestedCrops=0;nextCensus=0;lastCensus=0;loadedColumns=0;layoutHome=null;gardenFootprint.clear(); state="waiting for settlement";
     }
 
     void interrupt() { work=0; }
@@ -262,7 +265,7 @@ final class FarmingBrain {
             basin=null;basinStand=null;sourceWater=null;sourceStand=null;
             double best=Double.POSITIVE_INFINITY;
             for(int dx=-7;dx<=7;dx++)for(int dz=-7;dz<=7;dz++){
-                if(Math.max(Math.abs(dx),Math.abs(dz))<5||Math.floorMod(dx,2)==0)continue;
+                if(Math.max(Math.abs(dx),Math.abs(dz))<5||plannedCrop(home.getBlockX()+dx,home.getBlockX())==null)continue;
                 int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
                 if(!w.isChunkLoaded(x>>4,z>>4))continue;
                 for(int dy=0;dy<=0;dy++){
@@ -410,6 +413,7 @@ final class FarmingBrain {
     private void census(Location home){
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
+        layoutHome=home.clone();gardenFootprint.clear();
         lastCensus=System.currentTimeMillis();nextCensus=lastCensus+10_000L;
         berries=0; carrots=0; wheat=0; organized=0; ripeObserved=0;nearlyRipe=0;loadedColumns=0;
         int[] heights=new int[2*LEVEL_RANGE+1],wet=new int[heights.length],potential=new int[heights.length];
@@ -427,8 +431,11 @@ final class FarmingBrain {
                 else if(m==Material.SWEET_BERRY_BUSH) berries++;
                 else if(m==Material.WHEAT) wheat++;
                 int index=dy+LEVEL_RANGE;
-                if(isCrop(m)){heights[index]++;if(waterNearby(w,x,y-1,z))wet[index]++;}
-                else if(m.isAir()&&Math.max(Math.abs(dx),Math.abs(dz))>=5&&Math.floorMod(dx,2)!=0&&w.getBlockAt(x,y+1,z).getType().isAir()){
+                if(isCrop(m)){heights[index]++;if(waterNearby(w,x,y-1,z))wet[index]++;
+                    for(int gx=-2;gx<=2;gx++)for(int gz=-2;gz<=2;gz++)
+                        if(Math.abs(dx+gx)<=RADIUS&&Math.abs(dz+gz)<=RADIUS)gardenFootprint.add(column(x+gx,z+gz));
+                }
+                else if(m.isAir()&&Math.max(Math.abs(dx),Math.abs(dz))>=5&&plannedCrop(x,hx)!=null&&w.getBlockAt(x,y+1,z).getType().isAir()){
                     Material soil=w.getBlockAt(x,y-1,z).getType();
                     if((soil==Material.DIRT||soil==Material.GRASS_BLOCK||soil==Material.FARMLAND)&&waterNearby(w,x,y-1,z))potential[index]++;
                     else if(soil==Material.WATER&&waterNearbyExcept(w,x,y-1,z,true)){
@@ -494,7 +501,9 @@ final class FarmingBrain {
         if(radius<5||radius>RADIUS||y<hy-LEVEL_RANGE-1||y>hy+LEVEL_RANGE+1||y-2<=w.getMinHeight()||y+3>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!nav.gardenEditAllowed(b.getLocation())
                 ||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
-        if(!pillar&&Math.floorMod(x-home.getBlockX(),2)!=0)return false;
+        // All columns between existing crops belong to the same terrace.
+        if(!gardenArea(b.getLocation(),home))return false;
+        if(!pillar&&(fill?y>=gardenY-1:y<gardenY))return false;
         Block base=b.getRelative(0,-1,0);
         if(!terraceBase(base)||!dryTerraceBlock(base))return false;
         if(fill?!b.getType().isAir():!terraceSoil(b.getType()))return false;
@@ -558,7 +567,7 @@ final class FarmingBrain {
         // A reachable supported step beside a crop can restore access.
         // Cuts and fills must improve connectivity, not turn a path into a tower.
         if(fill)return flat>=1&&connected>=oldConnections&&feet<=gardenY;
-        return flat>=1&&connected>oldConnections&&feet>=gardenY;
+        return flat>=1&&connected>=oldConnections&&feet>=gardenY;
     }
     private void deferTerrace(long now){
         if(terraceJob!=null){
@@ -687,8 +696,10 @@ final class FarmingBrain {
             int a=x+d[0],c=z+d[1];if(!w.isChunkLoaded(a>>4,c>>4))return false;
             Material soil=w.getBlockAt(a,y-1,c).getType();
             if(soil==Material.FARMLAND||terraceSoil(soil)||terraceBase(w.getBlockAt(a,y-1,c)))neighbors++;
-            for(int dy=-1;dy<=1;dy++){
-                Location q=new Location(w,a+.5,y+dy,c+.5);
+            for(int dist=1;dist<=2;dist++)for(int dy=-1;dy<=1;dy++){
+                int ax=x+d[0]*dist,az=z+d[1]*dist;
+                if(!w.isChunkLoaded(ax>>4,az>>4))continue;
+                Location q=new Location(w,ax+.5,y+dy,az+.5);
                 if(aisle(q,home)&&nav.canStand(q)&&nav.repairStandSafe(q,target.getBlock())&&visible(q.clone().add(0,1.62,0),target))access=true;
             }
         }
@@ -722,18 +733,18 @@ final class FarmingBrain {
         return best;
     }
 
-    // Stable layout relative to the existing shelter: every second column is
-    // reserved as an aisle. Crop rows repeat wheat, carrots and berries.
-    // No saved layout file is necessary, and pre-existing crops stay intact.
+    // Three adjacent planting columns, one access aisle. Existing odd
+    // crop columns remain planting columns. Only half the old aisles remain.
+    // Berry bushes stay on outer columns to avoid blocking inner work reach.
     private static Material plannedCrop(int x,int hx){
-        return switch(Math.floorMod(x-hx,6)){
-            case 1 -> Material.WHEAT;
+        return switch(Math.floorMod(x-hx,12)){
+            case 0,4,8 -> null;
             case 3 -> Material.CARROTS;
-            case 5 -> Material.SWEET_BERRY_BUSH;
-            default -> null;
+            case 11 -> Material.SWEET_BERRY_BUSH;
+            default -> Material.WHEAT;
         };
     }
-    private static boolean plannedRow(int x,int hx,Material m){return plannedCrop(x,hx)==m||m==Material.WHEAT&&Math.floorMod(x-hx,2)==1;}
+    private static boolean plannedRow(int x,int hx,Material m){return plannedCrop(x,hx)==m||m==Material.WHEAT&&plannedCrop(x,hx)!=null;}
     private static boolean isCrop(Material m){
         return m==Material.WHEAT||m==Material.CARROTS||m==Material.SWEET_BERRY_BUSH;
     }
@@ -747,16 +758,19 @@ final class FarmingBrain {
     private double rowBonus(Location p,Material type){
         double bonus=0;
         World w=p.getWorld();
-        for(int dz:new int[]{-1,1}){
-            Location q=p.clone().add(0,0,dz);
+        for(int[] side:SIDES){
+            Location q=p.clone().add(side[0],0,side[1]);
             int x=q.getBlockX(),z=q.getBlockZ();
             if(Math.abs(x-layoutHome.getBlockX())>RADIUS||Math.abs(z-layoutHome.getBlockZ())>RADIUS
                     ||Math.max(Math.abs(x-layoutHome.getBlockX()),Math.abs(z-layoutHome.getBlockZ()))<4
                     ||!w.isChunkLoaded(x>>4,z>>4))continue;
             if(q.getBlock().getType()==type)bonus+=36;
+            else if(isCrop(q.getBlock().getType()))bonus+=24;
             else if(valid(q,type,false))bonus+=10;
         }
-        // Prefer a compact group and same-height neighboring plots.
+        // Fill old inter-row gaps before expanding beyond existing beds.
+        if(gardenArea(p,layoutHome))bonus+=40;
+        if(Math.floorMod(p.getBlockX()-layoutHome.getBlockX(),4)==2&&gardenArea(p,layoutHome))bonus+=25;
         bonus-=.5*(Math.abs(p.getBlockX()-layoutHome.getBlockX())+Math.abs(p.getBlockZ()-layoutHome.getBlockZ()));
         return bonus;
     }
