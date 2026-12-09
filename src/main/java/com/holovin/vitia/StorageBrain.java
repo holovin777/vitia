@@ -306,7 +306,7 @@ final class StorageBrain {
             for(Location p:places){
                 Chest c=chestAt(p);if(!owned(c))continue;
                 Inventory inv=c.getBlockInventory();int n=Math.min(32,Math.min(total-64,amount(inv,Material.WHEAT_SEEDS)));if(n<=0)continue;
-                Location stand=estate.workStand(p,body.getLocation(),nav,true);if(stand==null)continue;
+                Location stand=p.equals(position(home))&&nav.canStand(home)&&nav.timberDistance(body.getLocation(),home)!=Integer.MAX_VALUE?home:estate.workStand(p,body.getLocation(),nav,true);if(stand==null)continue;
                 if(body.getLocation().distanceSquared(stand)>.12)return nav.approachSupply(body,stand)&&work(nav,"collecting surplus seeds for compost");
                 if(!visible(body,c.getBlock()))continue;
                 for(int i=0;i<inv.getSize();i++){ItemStack old=inv.getItem(i);if(!plain(old,Material.WHEAT_SEEDS))continue;
