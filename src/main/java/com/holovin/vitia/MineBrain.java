@@ -1351,7 +1351,7 @@ final class MineBrain {
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());int format=y.getInt("format",-1);
             if(format!=1&&format!=2)throw new IllegalArgumentException("mine format");
-            String row=y.getString("shaft");if(row!=null&&!row.isEmpty())shaft=parse(row,format);
+            String shaftRow=y.getString("shaft");if(shaftRow!=null&&!shaftRow.isEmpty())shaft=parse(shaftRow,format);
             if(format==2)for(String old:y.getStringList("retired")){if(retired.size()>=24)break;retired.add(parse(old,2));}
             if(format==2)for(String rowBlocked:y.getStringList("blockedShafts")){
                 int sep=rowBlocked.lastIndexOf('|');if(sep<0)continue;
