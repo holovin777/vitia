@@ -151,6 +151,7 @@ final class MineBrain {
     private static final int BOTTOM_SIGN=2, BOTTOM_START=48;
     private static final int BOTTOM_MAX_CUTS=32;
     private Location bottomTarget;
+    private final Map<CaveCell,Long> bottomDeferred=new java.util.HashMap<>();
     private int bottomCuts,bottomSupports,bottomSteps,bottomLandings,bottomTripCuts;
     private String bottomState="waiting for deep staircase";
     private Portal bottomPortal(){
@@ -1345,7 +1346,7 @@ final class MineBrain {
             while(cavePath.size()>index+1)cavePath.removeLast();
             deepBacktrack=-1;deepBacktracks++;dirty=true;save();
         }
-        if(index>0){
+        if(index>0||bottomMode()){
             Block ore=caveOre(body,nav,bag);
             if(ore!=null&&caveCut(body,nav,bag,ore,false))return true;
             if(harvestCaveBerries(body,nav,bag))return true;
@@ -1403,9 +1404,18 @@ final class MineBrain {
         return dry(b)&&b.isPassable()&&!b.getType().hasGravity();
     }
     private boolean accessCuttable(Block b,WanderController nav,Backpack bag){
-        return (soil(b.getType())||rock(b.getType()))&&tool(bag,b.getType())!=null
-                &&!caveProtected(b.getLocation())&&!protectRoute(b.getLocation())&&safeCut(b,nav,bag)
-                &&!b.getType().hasGravity();
+        Material m=b.getType();World w=b.getWorld();
+        if(!loaded(w,b.getX(),b.getY(),b.getZ())||(!soil(m)&&!rock(m))||tool(bag,m)==null||m.hasGravity()
+                ||!nav.mineEditAllowed(b)||caveProtected(b.getLocation())||protectRoute(b.getLocation())
+                ||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
+        Block above=b.getRelative(0,1,0);
+        if(!dry(above)||above.getType().hasGravity()
+                ||!accessClear(above)&&!soil(above.getType())&&!rock(above.getType()))return false;
+        if(!dry(b.getRelative(0,-1,0)))return false;
+        for(int[] d:SIDES){
+            Block n=b.getRelative(d[0],0,d[1]);if(!loaded(w,n.getX(),n.getY(),n.getZ())||!dry(n))return false;
+        }
+        return true;
     }
     private boolean accessSupportPossible(Block b,WanderController nav,Backpack bag){
         if(!b.getType().isAir()||oreSupport(bag)==null||!nav.mineEditAllowed(b)||!dry(b))return false;
@@ -1455,8 +1465,13 @@ final class MineBrain {
         if(ore(m)){wallOres++;caveOreCuts++;deepOreCuts++;forgetOre(b);if(m==Material.DIAMOND_ORE||m==Material.DEEPSLATE_DIAMOND_ORE)diamondOreCuts++;}
         nav.groundsEdited(b);nextEdit=now+700;body.swingMainHand();interrupt();return true;
     }
+    private boolean deferBottom(Location q,WanderController nav,String reason){
+        if(q!=null){if(bottomDeferred.size()>=256)bottomDeferred.clear();bottomDeferred.put(CaveCell.of(q),System.currentTimeMillis()+180000);}
+        bottomTarget=null;interrupt();bottomState=reason;caveMessage(nav,reason);return true;
+    }
     private boolean bottomAdvance(Mannequin body,WanderController nav,Backpack bag,Location here,int index){
         World w=here.getWorld();
+        bottomDeferred.values().removeIf(t->t<=System.currentTimeMillis());
         if(index>=DEEP_ROUTE_LIMIT||visitedDeep(cavePortal).size()>=DEEP_VISIT_LIMIT){
             bottomState="bottom route exploration budget reached";caveComplete=true;caveReturning=true;return true;
         }
@@ -1464,12 +1479,12 @@ final class MineBrain {
             bottomState="bottom excavation shift saved";deepUncertain=true;caveReturning=true;return true;
         }
         // Keep one chosen construction cell across individual edits.
-        if(bottomTarget!=null&&accessCost(here,bottomTarget,nav,bag)==Integer.MAX_VALUE)bottomTarget=null;
+        if(bottomTarget!=null&&accessCost(here,bottomTarget,nav,bag)==Integer.MAX_VALUE)return deferBottom(bottomTarget,nav,"access candidate changed; choosing alternative");
         if(bottomTarget==null){
             double best=Double.POSITIVE_INFINITY;
             for(int[] d:SIDES)for(int dy:new int[]{-1,0}){
                 Location q=here.clone().add(d[0],dy,d[1]);
-                if(visitedDeep(cavePortal).contains(CaveCell.of(q)))continue;
+                if(visitedDeep(cavePortal).contains(CaveCell.of(q))||bottomDeferred.containsKey(CaveCell.of(q)))continue;
                 int cost=accessCost(here,q,nav,bag);if(cost==Integer.MAX_VALUE)continue;
                 // Prefer a natural lower landing; next prefer a short
                 // material-backed descent, not a long horizontal gallery.
@@ -1492,19 +1507,19 @@ final class MineBrain {
             Block b=q.clone().add(0,h,0).getBlock();
             if(accessClear(b))continue;
             if(accessExcavate(body,nav,bag,b))return true;
-            bottomTarget=null;bottomState="access face not visible or occupied; retrying";deepUncertain=true;caveReturning=true;return true;
+            return deferBottom(q,nav,"access face not visible or occupied; choosing alternative");
         }
         Block floor=q.getBlock().getRelative(0,-1,0);
         if(!solid(floor)){
             if(!accessSupportPossible(floor,nav,bag)||!nav.roofPlacementVisible(body.getEyeLocation(),floor)||caveOccupied(body,floor)){
-                bottomTarget=null;bottomState="lower support not reachable";deepUncertain=true;caveReturning=true;return true;
+                return deferBottom(q,nav,"lower support not reachable; choosing alternative");
             }
             if(System.currentTimeMillis()<nextEdit)return true;
             Material m=oreSupport(bag);if(m==null||!bag.consumePlain(m,1)){deepUncertain=true;caveReturning=true;return true;}
             floor.setType(m,false);nav.groundsEdited(floor);bottomSupports++;supportedFloors++;body.swingMainHand();nextEdit=System.currentTimeMillis()+700;
             bottomState="placed supported step over void";caveMessage(nav,bottomState);return true;
         }
-        if(!caveStand(q,nav)||!nav.mineEdge(here,q)){bottomTarget=null;deepUncertain=true;caveReturning=true;bottomState="constructed step failed reversible check";return true;}
+        if(!caveStand(q,nav)||!nav.mineEdge(here,q))return deferBottom(q,nav,"constructed step failed reversible check; choosing alternative");
         if(q.getBlock().getLightFromBlocks()<MIN_LIGHT){
             if(System.currentTimeMillis()<nextEdit)return true;
             if(caveLight(body,nav,bag,q))return true;
@@ -1517,7 +1532,7 @@ final class MineBrain {
             bottomTarget=null;dirty=true;save();
             bottomState="verified lower access at Y="+q.getBlockY();caveMessage(nav,bottomState);return true;
         }
-        cavePath.removeLast();bottomTarget=null;deepUncertain=true;caveReturning=true;dirty=true;save();return true;
+        cavePath.removeLast();dirty=true;save();return deferBottom(q,nav,"bottom step movement rejected; choosing alternative");
     }
 
     // At the start of a daylight trip, recover a longer remembered mine
