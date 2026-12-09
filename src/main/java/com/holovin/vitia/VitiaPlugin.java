@@ -777,7 +777,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         else if(state.equals("gathering wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
         else if(state.startsWith("mining "))heldType=state.matches("mining (GRASS_BLOCK|DIRT|COARSE_DIRT|ROOTED_DIRT|PODZOL|MOSS_BLOCK|SAND|RED_SAND|GRAVEL|CLAY)")?CraftingBrain.bestTool(backpack,"SHOVEL"):CraftingBrain.bestTool(backpack,"PICKAXE");
         else if(state.equals("fishing with rod"))heldType=Material.FISHING_ROD;
-        else if(state.equals("defending with sword")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
+        else if(state.equals("defending with sword")||state.startsWith("fighting hostile:")||state.equals("fighting spider for string")||state.equals("hunting sheep for wool"))
             heldType=GearBrain.sword(backpack);
         Material lure=wander.herdFeed();
         if(state.startsWith("herding ")&&lure!=null&&backpack.count(lure)>0)heldType=lure;
