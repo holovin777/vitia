@@ -580,6 +580,10 @@ final class WanderController {
     }
     void groundsEdited(Block block){groundsEdits++;gardenEdited(block);penTerrainChanged();clearRoute();explorationRoute.clear();}
     boolean entranceCapVisible(Location eye,Block block){return landscapeVisible(eye,block,block.getType().isAir());}
+    int storedSupply(Material m){return storage.stock(shelterSite,m);}
+    boolean fetchSupply(Mannequin body,Backpack bag,Material m,int target){return storage.takeSupply(body,this,bag,shelterSite,m,target);}
+    boolean fetchBoards(Mannequin body,Backpack bag,int target){return storage.takeBoards(body,this,bag,shelterSite,target);}
+    private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
     private long nextStandbyWork,standbyRestUntil,standbyInspectUntil,nextStandbyInspect;
@@ -1285,6 +1289,35 @@ final class WanderController {
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&storage.movingStock()){
             long before=backpack.revision();if(storage.organize(entity,this,backpack,shelter)){dropFocus();cancelSurvey("finishing stock transfer");explorationRoute.clear();planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;}
+        }
+        // Complete valuable equipment and the unfinished warehouse before
+        // speculative timber expeditions and general grounds work.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()){
+            long before=backpack.revision();
+            if(clock>=nextEquipmentProject&&crafting.enabled()&&backpack.usedSlots()<25){
+                if(crafting.equipmentProject(entity,this,backpack)){
+                    dropFocus();cancelSurvey("equipment project");explorationRoute.clear();
+                    decision="using stored equipment supplies";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
+                }
+                nextEquipmentProject=clock+100;
+            }
+            if(clock>=nextWarehouseProject&&estate!=null&&estate.needsCache(shelter,backpack)){
+                if(estate.tick(entity,this,backpack,island,woodwork,needs)){
+                    dropFocus();cancelSurvey("warehouse completion");explorationRoute.clear();
+                    decision="completing warehouse";settlementActions++;planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
+                }
+                nextWarehouseProject=clock+100;
+            }
+            if(clock>=nextRenewalProject&&current.distanceSquared(shelter)<=18*18){
+                if(storage.recycleBones(entity,this,backpack,shelter)||farming.fertilize(entity,this,backpack,shelter)){
+                    decision="using stored fertilizer";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
+                }
+                if(renewal.tick(entity,this,backpack,shelter,false)){
+                    decision="renewable timber and seeds";planner.observe(LifePlanner.Goal.RENEW,true,backpack.revision()-before);return;
+                }
+                nextRenewalProject=clock+120;
+            }
         }
         // Keep a bounded recycling shift alive across individual seed transfers.
         // Food, defense and in-flight stock transfers above retain priority.
