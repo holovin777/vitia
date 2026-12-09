@@ -358,10 +358,16 @@ final class WanderController {
         int streak=failedGoalStreak.merge(goal,1,(a,b)->Math.min(6,a+b));
         boolean foodGoal=goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK;
         // Food remains responsive; repeated optional failures back off longer.
-        long base=foodGoal?30:50;
-        long cap=foodGoal?(urgent?30:80):300;
+        long base=foodGoal?(urgent?30:60):75;
+        long cap=foodGoal?(urgent?30:240):600;
         return Math.min(cap,base*(1L<<Math.min(3,streak-1)));
     }
+    private long lowGroundSince, nextLowGroundSearch;
+    private double bestLowGroundMetric=Double.POSITIVE_INFINITY;
+    private final ArrayDeque<Cell> lowGroundRoute=new ArrayDeque<>();
+    private int lowGroundRecoveries,lowGroundExits;
+    private String lowGroundState="idle";
+    private long recycleShiftUntil,nextRecycleShift;
     private int focusTimeouts,unavailableGoals;
     private boolean nightFoodTrip;
     private static final long FOCUS_WINDOW=400;
@@ -381,7 +387,7 @@ final class WanderController {
                 +" | Goal switches: "+goalSwitches+" | New cells: "+newCells
                 +" | Failed routes: "+routeFailures+" | Exploration waits: "+exploreWaits
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
-                +" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
+                +" | Low ground recovery: "+lowGroundState+" | Low ground recoveries/exits: "+lowGroundRecoveries+"/"+lowGroundExits+" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
                 +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Expedition standby: "+standbyState+" | Standby work/inspections/pauses: "+standbyWorkActions+"/"+standbyInspections+"/"+standbyPauses+" | Housekeeping: "+housekeepingState+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
@@ -1059,6 +1065,14 @@ final class WanderController {
         if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
+        // A low pocket outside the verified shaft can trap ordinary homeward/explore jobs.
+        // Never interrupt the dedicated mine, water, forest or danger routines.
+        if(!underground&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
+                &&clock-lastDangerAt>=80&&needs.health()>=10&&needs.food()>6
+                &&recoverLowGround(entity,planner))return;
+        if(underground||curfew||homeEmergency||forestTrip||forestReturning||swimming||climbing){
+            lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;
+        }
         if(idleReturn){
             if(curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6)||System.currentTimeMillis()>=idleReturnUntil
                     ||island.inside(current)||(harvestReturn&&current.distanceSquared(shelterSite)<=10*10)){
@@ -1258,6 +1272,22 @@ final class WanderController {
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&storage.movingStock()){
             long before=backpack.revision();if(storage.organize(entity,this,backpack,shelter)){dropFocus();cancelSurvey("finishing stock transfer");explorationRoute.clear();planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;}
         }
+        // Keep a bounded recycling shift alive across individual seed transfers.
+        // Food, defense and in-flight stock transfers above retain priority.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()){
+            long now=System.currentTimeMillis();
+            if(now>=nextRecycleShift){recycleShiftUntil=now+35000;nextRecycleShift=now+90000;}
+            if(now<recycleShiftUntil){
+                long before=backpack.revision();
+                if(storage.recycle(entity,this,backpack,shelter)){
+                    dropFocus();cancelSurvey("seed recycling shift");explorationRoute.clear();decision="seed recycling shift";
+                    planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
+                }
+                if(!storage.recycleCooling(now))recycleShiftUntil=0;
+                else {decision="seed recycling cooldown";planner.observe(LifePlanner.Goal.STORAGE,true,0);return;}
+            }
+        }
         // Food and immediate safety take precedence; longer island work
         // requires a stocked backpack and a daylight return margin.
         long groundsNow=System.currentTimeMillis();
@@ -1416,7 +1446,7 @@ final class WanderController {
                 &&clock>=nextEconomyProbe&&backpack.usedSlots()<26){
             long before=backpack.revision();
             boolean work=false;
-            if(backpack.count(Material.TORCH)<4&&mine!=null&&mine.entrance(shelter)!=null){
+            if(mine!=null&&mine.entrance(shelter)!=null&&backpack.count(Material.TORCH)<mine.torchSupplyTarget()){
                 int old=backpack.count(Material.TORCH);
                 work=mine.prepareTorches(entity,this,backpack,island,woodwork);
                 if(work){economyState="mine light supply";if(backpack.count(Material.TORCH)>old)torchBatches++;}
@@ -1424,7 +1454,7 @@ final class WanderController {
             if(!work&&IslandBuilder.plankCount(backpack)<16){
                 // Retain a log for charcoal until the torch reserve is ready.
                 for(Material log:Material.values()){
-                    if(!log.name().endsWith("_LOG")||backpack.count(log)<(backpack.count(Material.TORCH)<4?2:1))continue;
+                    if(!log.name().endsWith("_LOG")||backpack.count(log)<(mine!=null&&backpack.count(Material.TORCH)<mine.torchSupplyTarget()?2:1))continue;
                     Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
                     if(boards!=null&&backpack.craft(java.util.Map.of(log,1),new ItemStack(boards,4))){
                         work=true;economyState="crafting building planks";setWorkState(economyState);break;
@@ -3541,6 +3571,67 @@ final class WanderController {
             cliffState="opening a physical escape passage";planner.observe(LifePlanner.Goal.EXPLORE,true,0);return true;
         }
         cliffState="no verified descent; retrying";return false;
+    }
+    private boolean recoverLowGround(Mannequin body,LifePlanner planner){
+        Location here=body.getLocation();
+        if(shelterSite==null||!here.getWorld().equals(shelterSite.getWorld())
+                ||here.distanceSquared(shelterSite)>36*36){
+            lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;return false;
+        }
+        World w=here.getWorld();Cell start=Cell.of(here);
+        int targetY=shelterSite.getBlockY()-1;
+        if(start.y()>=targetY){
+            if(!lowGroundRoute.isEmpty()||lowGroundState.equals("following uphill escape"))lowGroundExits++;
+            lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="on settlement level";return false;
+        }
+        if(!centered(here,start)||!canStand(here))return false;
+        long now=System.currentTimeMillis();
+        if(!lowGroundRoute.isEmpty()){
+            Cell next=lowGroundRoute.peekFirst();
+            if(legal(w,start,next)&&canStand(next.at(w))&&move(body,start,next,"following uphill escape")){
+                lowGroundRoute.removeFirst();
+                // Only block the reverse downward edge, never the uphill exit.
+                if(next.y()>start.y()&&(mine==null||!mine.protectRoute(start.at(w))&&!mine.protectRoute(next.at(w)))){
+                    blockedEntries.entrySet().removeIf(e->e.getValue()<=clock);
+                    if(blockedEntries.size()>=64)blockedEntries.remove(blockedEntries.keySet().iterator().next());
+                    blockedEntries.put(new Entry(next,start),clock+2400);
+                }
+                lowGroundState="following uphill escape";decision=lowGroundState;
+                planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            }
+            lowGroundRoute.clear();
+        }
+        double metric=(targetY-start.y())*4+Math.sqrt(here.distanceSquared(shelterSite))*.25;
+        if(lowGroundSince==0||metric+.5<bestLowGroundMetric){lowGroundSince=now;bestLowGroundMetric=metric;}
+        if(now-lowGroundSince<25000||now<nextLowGroundSearch)return false;
+        nextLowGroundSearch=now+8000;lowGroundRecoveries++;
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.HashSet<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(start,null,0,0));seen.add(start);
+        Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<900){
+            Node n=pending.removeFirst();Cell p=n.cell();
+            if(n.cost()>0&&p.y()>start.y()&&canStand(p.at(w))){
+                double value=(p.y()-start.y())*12-n.cost()*.5-Math.sqrt(p.at(w).distanceSquared(shelterSite))*.3;
+                if(value>score){best=n;score=value;}
+                if(p.y()>=targetY)break;
+            }
+            if(n.cost()>=40)continue;
+            for(Cell to:neighbors(w,p)){
+                if(Math.abs(to.x()-start.x())>24||Math.abs(to.z()-start.z())>24||Math.abs(to.y()-start.y())>16
+                        ||!canStand(to.at(w))||mine!=null&&mine.protectRoute(to.at(w))||!seen.add(to))continue;
+                pending.addLast(new Node(to,n,n.cost()+1,0));
+            }
+        }
+        dropFocus();cancelSurvey("low ground recovery");clearRoute();explorationRoute.clear();homeward.clear();nextHomeward=0;
+        if(best!=null){
+            lowGroundRoute.addAll(unwind(best));lowGroundState="following uphill escape";
+            return recoverLowGround(body,planner);
+        }
+        lowGroundState="no verified uphill route";
+        if(here.distanceSquared(shelterSite)<=144&&(buildSupport(body,shelterSite,false)||beginTrail(body,shelterSite,false,true))){
+            lowGroundState="opening material-backed uphill access";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+        }
+        return false;
     }
     private Location emergencyDestination;
     private boolean approachDamagedHome(Mannequin body,Location site){
