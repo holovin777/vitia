@@ -136,8 +136,24 @@ final class Backpack {
     // One inventory transaction: wear the tool and insert every real drop,
     // or change neither if any drop cannot fit.
     boolean useToolAll(Material type,List<ItemStack> outputs) {
+        return useToolAll(type,outputs,null);
+    }
+
+    // Consume a replacement support, wear the pick and credit real drops
+    // in the same inventory commit. Failed capacity checks change nothing.
+    boolean useToolAll(Material type,List<ItemStack> outputs,Material replacement) {
         if(!available)return false;
         List<ItemStack> next=copy();
+        if(replacement!=null){
+            boolean consumed=false;
+            for(var it=next.iterator();it.hasNext();){
+                ItemStack stack=it.next();
+                if(stack.getType()!=replacement||stack.hasItemMeta())continue;
+                if(stack.getAmount()==1)it.remove();else stack.setAmount(stack.getAmount()-1);
+                consumed=true;break;
+            }
+            if(!consumed)return false;
+        }
         for(int j=0;j<next.size();j++){
             ItemStack tool=next.get(j);
             if(tool.getType()!=type||!(tool.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable meta))continue;
