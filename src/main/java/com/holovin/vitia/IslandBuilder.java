@@ -749,7 +749,7 @@ final class IslandBuilder {
                 if(score>best){best=score;upperAccess=candidate;}
             }
         }
-        if(upperAccess==null||!upperCandidate(upperAccess,nav)){upperState="no suitable reversible exterior stair";upperAccess=null;return false;}
+        if(upperAccess==null||!upperCandidate(upperAccess,nav)){upperState="no suitable reversible exterior stair";return false;}
         for(int n=1;n<=3;n++)for(int h=-1;h<n;h++){
             Block b=upperBlock(upperAccess,n,h);
             if(h==-1?roomFloor(b):shellMaterial(b.getType()))continue;
@@ -795,7 +795,7 @@ final class IslandBuilder {
                 }
                 if(stand==null)continue;
                 if(here.distanceSquared(stand)>.12){if(nav.approachSupply(body,stand)){nextUpperProbe=now;return true;}continue;}
-                if(!annexVisible(body.getEyeLocation(),seam,true))continue;
+                if(!annexVisible(body.getEyeLocation(),seam,true)||!nav.upperBuildAllowed(seam.getLocation()))continue;
                 BoundingBox box=new BoundingBox(seam.getX(),seam.getY(),seam.getZ(),seam.getX()+1,seam.getY()+1,seam.getZ()+1);
                 if(body.getBoundingBox().overlaps(box)||!w.getNearbyEntities(box).isEmpty())continue;
                 Material tool=CraftingBrain.bestTool(bag,plank(seam.getType())?"AXE":"PICKAXE");

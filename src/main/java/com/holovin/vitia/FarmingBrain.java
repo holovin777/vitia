@@ -353,11 +353,11 @@ final class FarmingBrain {
         }
         return n>=2;
     }
-    private static boolean validBasin(Location p,Location home,WanderController nav){
+    private boolean validBasin(Location p,Location home,WanderController nav){
         World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
         int dx=x-home.getBlockX(),dz=z-home.getBlockZ();
         if(!w.equals(home.getWorld())||Math.max(Math.abs(dx),Math.abs(dz))<5||Math.max(Math.abs(dx),Math.abs(dz))>RADIUS
-                ||Math.abs(y-home.getBlockY())>1||plannedCrop(x,home.getBlockX())==null
+                ||y!=(gardenY==Integer.MIN_VALUE?home.getBlockY():gardenY)||plannedCrop(x,home.getBlockX())==null
                 ||!nav.irrigationAllowed(p)||y-2<w.getMinHeight()||y+1>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
         if(!w.getBlockAt(x,y,z).getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir())return false;
@@ -410,6 +410,9 @@ final class FarmingBrain {
                 else if(m.isAir()&&Math.max(Math.abs(dx),Math.abs(dz))>=5&&Math.floorMod(dx,2)!=0&&w.getBlockAt(x,y+1,z).getType().isAir()){
                     Material soil=w.getBlockAt(x,y-1,z).getType();
                     if((soil==Material.DIRT||soil==Material.GRASS_BLOCK||soil==Material.FARMLAND)&&waterNearby(w,x,y-1,z))potential[index]++;
+                    else if(soil==Material.WATER&&waterNearbyExcept(w,x,y-1,z,true)){
+                        for(int[] d:SIDES){int a=x+d[0],b=z+d[1];if(w.isChunkLoaded(a>>4,b>>4)&&w.getBlockAt(a,y-1,b).getType().isOccluding()){potential[index]++;break;}}
+                    }
                 }
                 if(isCrop(m)&&w.getBlockAt(x,y,z).getBlockData() instanceof Ageable age){
                     if(age.getAge()==age.getMaximumAge())ripeObserved++;
@@ -751,6 +754,7 @@ final class FarmingBrain {
         if(!overWater&&base!=Material.DIRT&&base!=Material.GRASS_BLOCK&&base!=Material.STONE
                 &&base!=Material.COARSE_DIRT&&base!=Material.SAND&&base!=Material.SANDSTONE)return false;
         if(type!=Material.SWEET_BERRY_BUSH&&!waterNearbyExcept(w,x,y-1,z,overWater))return false;
+        if(overWater&&!preservesIrrigation(w,x,y-1,z))return false;
         // A hollow must have at least two neighboring full-height ground blocks,
         // with no liquid, waterlogged block or falling block beside the edit.
         int support=0;
@@ -782,6 +786,24 @@ final class FarmingBrain {
                 && waterNearby(w,x,y-1,z);
     }
 
+    // Do not remove the last usable water block of a nearby cultivated plot.
+    private static boolean preservesIrrigation(World w,int x,int y,int z){
+        for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++){
+            int a=x+dx,b=z+dz;
+            if(!w.isChunkLoaded(a>>4,b>>4))return false;
+            for(int fy=y-1;fy<=y;fy++){
+                if(w.getBlockAt(a,fy,b).getType()!=Material.FARMLAND)continue;
+                boolean alternative=false;
+                for(int sx=-4;sx<=4&&!alternative;sx++)for(int sz=-4;sz<=4&&!alternative;sz++){
+                    int wx=a+sx,wz=b+sz;
+                    if(!w.isChunkLoaded(wx>>4,wz>>4))continue;
+                    for(int wy=fy;wy<=fy+1;wy++)if((wx!=x||wy!=y||wz!=z)&&w.getBlockAt(wx,wy,wz).getType()==Material.WATER){alternative=true;break;}
+                }
+                if(!alternative)return false;
+            }
+        }
+        return true;
+    }
     private static boolean waterNearby(World w,int x,int y,int z) {return waterNearbyExcept(w,x,y,z,false);}
     private static boolean waterNearbyExcept(World w,int x,int y,int z,boolean excludeSoil) {
         for(int dx=-4;dx<=4;dx++) for(int dz=-4;dz<=4;dz++) {
