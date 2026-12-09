@@ -487,6 +487,30 @@ final class WanderController {
     private Location shelterSite;
     private IslandBuilder workshopIsland;
     private final FurnaceStation furnace=new FurnaceStation();
+    private long nextOreProcessing,oreProcessingSince,oreProcessingRevision=-1;
+    private int oreProcessingStalls;
+    private boolean processStoredOre(Mannequin body,Backpack bag){
+        long now=System.currentTimeMillis();
+        if(now<nextOreProcessing||!installedFurnace())return false;
+        if(oreProcessingRevision!=bag.revision()){oreProcessingRevision=bag.revision();oreProcessingSince=now;}
+        if(oreProcessingSince==0)oreProcessingSince=now;
+        if(now-oreProcessingSince>25000){oreProcessingStalls++;nextOreProcessing=now+60000;oreProcessingSince=0;return false;}
+        if(furnacePending()){
+            if(collectFurnace(body,bag))return true;
+            nextOreProcessing=now+2500;return false;
+        }
+        Material raw=null,output=null;
+        Material[] inputs={Material.RAW_IRON,Material.RAW_GOLD,Material.RAW_COPPER};
+        Material[] outputs={Material.IRON_INGOT,Material.GOLD_INGOT,Material.COPPER_INGOT};
+        for(int i=0;i<inputs.length;i++)if(bag.count(inputs[i])>0||storage.stock(shelterSite,inputs[i])>0){raw=inputs[i];output=outputs[i];break;}
+        if(raw==null){nextOreProcessing=now+15000;return false;}
+        if(bag.count(raw)==0){if(fetchSupply(body,bag,raw,1))return true;nextOreProcessing=now+15000;return false;}
+        Material fuel=null;
+        for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0){fuel=m;break;}
+        if(fuel==null){if(fetchBoards(body,bag,2))return true;nextOreProcessing=now+15000;return false;}
+        if(smelt(body,bag,raw,fuel,output))return true;
+        nextOreProcessing=now+3000;return false;
+    }
     private final StorageBrain storage=new StorageBrain();
     private MineBrain mine;
     private PenBrain pen;
@@ -521,7 +545,7 @@ final class WanderController {
     int furnaceAccess(Mannequin body,Backpack bag){return furnace.access(body,this,bag,shelterSite);}
     boolean collectFurnace(Mannequin body,Backpack bag){return furnace.collect(body,this,bag,shelterSite);}
     boolean smelt(Mannequin body,Backpack bag,Material raw,Material fuel,Material output){return furnace.submit(body,this,bag,shelterSite,raw,fuel,output);}
-    String furnaceDescription(){return furnace.describe(shelterSite);}
+    String furnaceDescription(){return furnace.describe(shelterSite)+" | Ore processing stalls: "+oreProcessingStalls;}
     private String workshopState="waiting for shelter";
     boolean installedWorkbench(){return workshopIsland!=null&&workshopIsland.installedWorkbench();}
     String workshopDescription(){return "Workshop: "+workshopState+" | Table installed: "+installedWorkbench();}
@@ -1321,6 +1345,13 @@ final class WanderController {
                     decision="renewable timber and seeds";planner.observe(LifePlanner.Goal.RENEW,true,backpack.revision()-before);return;
                 }
                 nextRenewalProject=clock+120;
+            }
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()&&backpack.usedSlots()<25){
+            long before=backpack.revision();
+            if(processStoredOre(entity,backpack)){
+                decision="processing stored metal ores";planner.observe(LifePlanner.Goal.COOK,true,backpack.revision()-before);return;
             }
         }
         // Keep a bounded recycling shift alive across individual seed transfers.
