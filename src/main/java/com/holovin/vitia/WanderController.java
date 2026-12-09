@@ -941,7 +941,14 @@ final class WanderController {
 
         boolean sheltered=island!=null&&island.secureInterior(current);
         Location creeper=gear.creeperThreat(entity,sheltered);
-        Location threat = creeper!=null?creeper:gear.threat(entity,sheltered);
+        boolean underground=mine!=null&&mine.inMine(shelterSite,current);
+        Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
+        if(underground&&mine.checkMineSafety(entity,this,backpack,shelterSite,threat)){
+            if(threat!=null)lastDangerAt=clock;
+            dropFocus();cancelSurvey("committed underground return");explorationRoute.clear();
+            planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
+        if(!underground&&mine!=null)mine.checkMineSafety(entity,this,backpack,shelterSite,null);
         if (threat != null && contains(threat)) {
             lastDangerAt=clock;
             // Do not run out of a closed shelter just because a non-creeper
@@ -1716,7 +1723,13 @@ final class WanderController {
             if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
             standbyState="no verified local job; retrying";state=standbyState;decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
-        if(localReserve&&daylight&&nearGarden){cancelSurvey("local food reserve sufficient");explorationRoute.clear();}
+        if(localReserve&&daylight&&!homeEmergency){
+            cancelSurvey("local food reserve sufficient");explorationRoute.clear();
+            if(!nearGarden&&clock-lastDangerAt>=80){
+                if(!idleReturn){idleReturn=true;harvestReturn=true;idleReturnUntil=System.currentTimeMillis()+120000;homeward.clear();returnVisits.clear();nextHomeward=0;}
+                if(followHomeward(entity)||approach(entity,shelter)){decision="returning to useful settlement work";planner.observe(LifePlanner.Goal.REST,true,0);return;}
+            }
+        }
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
             if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,surveyDestination!=null?"surveying for food":"exploring remembered path")){
@@ -1743,7 +1756,7 @@ final class WanderController {
             cancelSurvey("conserving reserve near garden");explorationRoute.clear();
             state="waiting for renewable food or local work";decision="conserving energy near settlement";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
-        if(foodNeeded&&startFoodSurvey(entity))return;
+        if(foodNeeded&&(!localReserve||!daylight)&&startFoodSurvey(entity))return;
         if (restTicks > 0) {
             restTicks--;
             state = "resting";

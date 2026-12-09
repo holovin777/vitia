@@ -749,7 +749,8 @@ final class IslandBuilder {
                 if(score>best){best=score;upperAccess=candidate;}
             }
         }
-        if(upperAccess==null||!upperCandidate(upperAccess,nav)){upperState="no suitable reversible exterior stair";return false;}
+        if(upperAccess!=null&&!upperCandidate(upperAccess,nav))upperAccess=null;
+        if(upperAccess==null){upperState="no suitable reversible exterior stair";return false;}
         for(int n=1;n<=3;n++)for(int h=-1;h<n;h++){
             Block b=upperBlock(upperAccess,n,h);
             if(h==-1?roomFloor(b):shellMaterial(b.getType()))continue;
@@ -761,7 +762,11 @@ final class IslandBuilder {
             return placeUpper(body,nav,bag,b);
         }
         Location landing=upperBlock(upperAccess,4,3).getLocation().add(.5,0,.5);
-        if(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE){upperState="waiting for verified roof access";return false;}
+        if(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE){
+            Location base=upperBlock(upperAccess,0,0).getLocation().add(.5,0,.5);
+            if(body.getLocation().distanceSquared(base)>.12&&nav.approachSupply(body,base)){upperState="returning to permanent stair base";nextUpperProbe=now;return true;}
+            upperState="waiting for verified roof access";return false;
+        }
         List<Block> ceiling=new ArrayList<>(),walls=new ArrayList<>();
         int entryX=upperAccess.side()<0?-1:2;
         for(int a=-1;a<=2;a++)for(int b=-1;b<=end;b++){
