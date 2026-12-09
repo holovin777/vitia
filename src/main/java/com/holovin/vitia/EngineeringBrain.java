@@ -16,7 +16,7 @@ import java.util.logging.Logger;
 
 /** Persistent, bounded projects based on observed movement difficulties. */
 final class EngineeringBrain {
-    private static final int LIMIT=64;
+    private static final int LIMIT=128, MAX_SPAN=8, RANGE=48;
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private record Point(UUID world,int x,int y,int z){
         static Point of(Location p){return new Point(p.getWorld().getUID(),p.getBlockX(),p.getBlockY(),p.getBlockZ());}
@@ -87,14 +87,14 @@ final class EngineeringBrain {
         Project best=null;double score=Double.NEGATIVE_INFINITY;
         for(var e:trouble.entrySet()){
             Point bank=e.getKey();
-            if(e.getValue()<2||!dry(w,bank,nav)||bank.at(w).distanceSquared(home)>18*18
+            if(e.getValue()<2||!dry(w,bank,nav)||bank.at(w).distanceSquared(home)>RANGE*RANGE
                     ||bank.at(w).distanceSquared(here)>18*18||retry.getOrDefault(bank,0L)>System.currentTimeMillis())continue;
             for(int[] d:SIDES){
-                for(int n=1;n<=3;n++){
+                for(int n=1;n<=MAX_SPAN;n++){
                     Point gap=bank.step(d[0],d[1],n);
                     if(!safeGap(w,gap,nav))break;
                     Point end=bank.step(d[0],d[1],n+1);
-                    if(!dry(w,end,nav)||end.at(w).distanceSquared(home)>20*20)continue;
+                    if(!dry(w,end,nav)||end.at(w).distanceSquared(home)>RANGE*RANGE)continue;
                     double s=e.getValue()*3-n*4-bank.at(w).distanceSquared(here)*.05;
                     if(s>score){score=s;best=new Project(bank,d[0],d[1],n);}
                     break;
@@ -115,7 +115,7 @@ final class EngineeringBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(!readable||home==null||!home.getWorld().equals(body.getWorld()))return false;
         long now=System.currentTimeMillis();Location here=body.getLocation();World w=here.getWorld();
-        if(!nav.canStand(here)||here.distanceSquared(home)>20*20)return false;
+        if(!nav.canStand(here)||here.distanceSquared(home)>(RANGE+2)*(RANGE+2))return false;
         retry.values().removeIf(t->t<=now);
         if(project==null){
             if(now<nextProbe)return false;
@@ -124,7 +124,7 @@ final class EngineeringBrain {
             dirty=true;bestDistance=Double.POSITIVE_INFINITY;approachUntil=0;
         }
         Point bank=project.bank,end=bank.step(project.dx,project.dz,project.length+1);
-        if(!dry(w,bank,nav)||!dry(w,end,nav)||bank.at(w).distanceSquared(home)>18*18){
+        if(!dry(w,bank,nav)||!dry(w,end,nav)||bank.at(w).distanceSquared(home)>RANGE*RANGE){
             defer("banks changed or outside settlement");return false;
         }
         int n=1;
@@ -150,7 +150,6 @@ final class EngineeringBrain {
             }
             state="bridge waiting for materials";return false;
         }
-        if(!nav.mineBudgetAvailable())return false;
         if(now<nextEdit)return false;
         Block b=w.getBlockAt(gap.x,gap.y-1,gap.z);
         Location center=b.getLocation().add(.5,.5,.5),eye=body.getEyeLocation();
@@ -161,7 +160,7 @@ final class EngineeringBrain {
         if(body.getBoundingBox().overlaps(box))return false;
         for(var entity:body.getNearbyEntities(4,4,4))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(box))return false;
         if(!safeGap(w,gap,nav)||!bag.consumePlain(m,1))return false;
-        b.setType(m,true);body.swingMainHand();placed++;dirty=true;nextEdit=now+500;nav.countMineEdit();nav.penTerrainChanged();
+        b.setType(m,true);body.swingMainHand();placed++;dirty=true;nextEdit=now+750;nav.groundsEdited(b);
         state="building remembered bridge";nav.setWorkState(state);return true;
     }
     private void load(){
@@ -174,7 +173,7 @@ final class EngineeringBrain {
                 int n=Integer.parseInt(a[1]);if(n<1||n>100)throw new IllegalArgumentException("count");trouble.put(Point.read(a[0]),n);}
             String s=y.getString("project");if(s!=null){String[] a=s.split(";");if(a.length!=4)throw new IllegalArgumentException("project");
                 int dx=Integer.parseInt(a[1]),dz=Integer.parseInt(a[2]),n=Integer.parseInt(a[3]);
-                if(Math.abs(dx)+Math.abs(dz)!=1||n<1||n>3)throw new IllegalArgumentException("shape");
+                if(Math.abs(dx)+Math.abs(dz)!=1||n<1||n>MAX_SPAN)throw new IllegalArgumentException("shape");
                 project=new Project(Point.read(a[0]),dx,dz,n);}
         }catch(Exception e){trouble.clear();project=null;readable=false;logger.warning("Engineering journal preserved: "+e);}
     }

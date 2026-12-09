@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.83 — Island Development
+
+Extend development radius to 48 blocks, with reversible outer-sector surveys and longer maintenance shifts when food, health and daylight permit. Work from actual reachable land, return after outer shifts, and retain food priority. Reclaim shallow supported coves beside two dry banks using real materials, protecting irrigation, occupied cells and the active mine. Spread dirt over supported natural stone as well as sand. Remove plot-wide paving and local bridge quotas; remembered bridge projects may span up to eight blocks within the expanded estate, preserving existing format and material costs. These are bounded connected-land improvements, not ownership detection or unrestricted ocean filling. Compile and in-game verification required.
+
 ## v1.2.82 — Estate Stewardship
 
 Add recurring 35-second daylight grounds shifts every 150 seconds after priority food work, when sufficiently fed and safe. Grade reachable exposed natural soil and vegetation within a 24-block radius to the home walking level, including cuts up to four blocks above and supported fills up to five below. Spread real dirt over stable level sand even away from existing soil patches, and retrieve dirt from owned storage for a verified topsoil job. Remove the emergency six-edit quota from these grounds edits and retired entrance caps; ordinary movement, tool wear, work time and material costs remain. Close verified reachable cross-sections of retired descending mines with removable dirt, even when deeper passages exist; preserve active stairs and saved active galleries, occupied cells, nearby underground players, structures and crops. Persist the retired entrance status with the existing mine format. Do not claim to fill entire caverns or guarantee complete flattening where terrain is flooded, inaccessible or outside the supported elevation range. Compile and live verification required.
