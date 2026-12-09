@@ -22,7 +22,9 @@ final class CraftingBrain {
     private static final String[] TOOLS={"PICKAXE","AXE","SWORD","SHOVEL","HOE"};
     private static final String[] TIERS={"NETHERITE","DIAMOND","IRON","STONE","GOLDEN","WOODEN"};
     private static final int[] COST={3,3,2,1,2};
-    private int toolsMade,stoneMade,ironMade;
+    private int toolsMade,stoneMade,ironMade,diamondMade,armorMade;
+    private static final Material[] ARMOR={Material.IRON_CHESTPLATE,Material.IRON_LEGGINGS,Material.IRON_HELMET,Material.IRON_BOOTS};
+    private static final int[] ARMOR_COST={8,7,5,4};
     private String progressState="waiting for materials";
     private boolean enabled=true;
     private String lastAction="none";
@@ -76,11 +78,47 @@ final class CraftingBrain {
                 out.append(" ");
             }
         }
-        return out+" | Crafted tools: "+toolsMade+" (stone "+stoneMade+", iron "+ironMade+") | "+progressState;
+        return out+" | Crafted tools: "+toolsMade+" (stone "+stoneMade+", iron "+ironMade+", diamond "+diamondMade+") | Armor crafted: "+armorMade+" | "+progressState;
+    }
+
+    // Spend diamonds first on a durable mining pick, then on a sword if
+    // sufficient diamonds remain. Never collect valuables without a recipe.
+    boolean equipmentProject(Mannequin body,WanderController nav,Backpack bag){
+        if(!enabled)return false;
+        int diamonds=bag.count(Material.DIAMOND)+nav.storedSupply(Material.DIAMOND);
+        Material output=null,input=null;int cost=0,sticks=0;
+        int pick=level(bestTool(bag,"PICKAXE")),sword=level(bestTool(bag,"SWORD"));
+        if(pick<4&&diamonds>=3){output=Material.DIAMOND_PICKAXE;input=Material.DIAMOND;cost=3;sticks=2;}
+        else if(pick>=4&&sword<4&&diamonds>=2){output=Material.DIAMOND_SWORD;input=Material.DIAMOND;cost=2;sticks=1;}
+        int iron=bag.count(Material.IRON_INGOT)+nav.storedSupply(Material.IRON_INGOT);
+        if(output==null&&pick<3&&iron>=3){output=Material.IRON_PICKAXE;input=Material.IRON_INGOT;cost=3;sticks=2;}
+        if(output==null&&sword<3&&iron>=2){output=Material.IRON_SWORD;input=Material.IRON_INGOT;cost=2;sticks=1;}
+        if(output==null&&pick>=3&&sword>=3){
+            for(int i=0;i<ARMOR.length;i++){
+                if(bag.has(ARMOR[i])||iron<ARMOR_COST[i]+3)continue;
+                output=ARMOR[i];input=Material.IRON_INGOT;cost=ARMOR_COST[i];break;
+            }
+        }
+        if(output==null)return false;
+        if(bag.count(Material.STICK)<sticks){
+            if(nav.fetchSupply(body,bag,Material.STICK,sticks))return true;
+            if(IslandBuilder.plankCount(bag)<2&&nav.fetchBoards(body,bag,2))return true;
+            return withPlanks(nav,bag,2,Map.of(),Material.STICK,4);
+        }
+        if(bag.count(input)<cost)return nav.fetchSupply(body,bag,input,cost);
+        int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
+        Map<Material,Integer> recipe=new EnumMap<>(Material.class);recipe.put(input,cost);
+        if(sticks>0)recipe.put(Material.STICK,sticks);
+        if(!make(nav,bag,recipe,output,1))return false;
+        if(output.name().endsWith("_PICKAXE")||output.name().endsWith("_SWORD")){
+            toolsMade++;if(input==Material.DIAMOND)diamondMade++;else ironMade++;
+        }else armorMade++;
+        progressState="made "+output.name()+" from owned stock";body.swingMainHand();return true;
     }
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,CookingBrain cooking){
         if(!enabled)return false;
+        if(equipmentProject(body,nav,bag))return true;
         if(!nav.installedWorkbench()){
             int access=nav.workshopAccess(body,bag);
             if(access!=2){
@@ -97,6 +135,8 @@ final class CraftingBrain {
             if(output==null)continue;
             int cost=COST[i],sticks=TOOLS[i].equals("SWORD")?1:2;
             if(bag.count(Material.STICK)<sticks){
+                if(nav.fetchSupply(body,bag,Material.STICK,sticks))return true;
+                if(IslandBuilder.plankCount(bag)<2&&nav.fetchBoards(body,bag,2))return true;
                 progressState="preparing sticks for "+output.name();
                 if(bag.count(Material.BAMBOO)>=4)return make(nav,bag,Map.of(Material.BAMBOO,4),Material.STICK,2);
                 if(withPlanks(nav,bag,2,Map.of(),Material.STICK,4))return true;
@@ -104,6 +144,7 @@ final class CraftingBrain {
             }
             boolean wooden=output.name().startsWith("WOODEN_");
             if(wooden&&IslandBuilder.plankCount(bag)<cost){
+                if(nav.fetchBoards(body,bag,cost))return true;
                 progressState="gathering wood for "+output.name();
                 if(makePlanks(nav,bag))return true;
                 return cooking.gatherWorkshopWood(body,nav,bag,woodwork);
@@ -120,6 +161,7 @@ final class CraftingBrain {
         // missing upgrade rather than treating a wooden tool as finished.
         for(int i=0;i<TOOLS.length;i++)if(level(bestTool(bag,TOOLS[i]))<2){
             progressState="gathering stone for "+TOOLS[i];
+            if(nav.fetchSupply(body,bag,Material.COBBLESTONE,COST[i]))return true;
             return cooking.gatherWorkshopStone(body,nav,bag);
         }
         progressState="stone kit ready; waiting for iron";return false;
