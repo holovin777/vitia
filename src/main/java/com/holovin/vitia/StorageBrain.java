@@ -61,7 +61,57 @@ final class StorageBrain {
     private Location selected;
     private EstateBrain estate;
     void attachEstate(EstateBrain e){estate=e;}
-    private int priority,stored,taken,spareToolsStored,pressureDeposits;
+    private int priority,stored,taken,spareToolsStored,pressureDeposits,projectWithdrawals,projectItems,bonesRecycled;
+    private final Map<Material,Long> projectReserve=new EnumMap<>(Material.class);
+    private boolean reservedSupply(Material m){return projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
+    int stock(Location home,Material m){
+        if(home==null)return 0;
+        int n=0;for(Location p:ownedSlots(home)){Chest c=chestAt(p);if(owned(c))n+=amount(c.getBlockInventory(),m);}
+        return n;
+    }
+    // A project requests only its missing ingredients, from marked owned chests.
+    // The real chest slot is changed only after successful backpack insertion.
+    boolean takeSupply(Mannequin body,WanderController nav,Backpack bag,Location home,Material m,int target){
+        if(home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24
+                ||target<=bag.count(m)||movingStock()||estate==null)return false;
+        long now=System.currentTimeMillis();
+        for(Location p:ownedSlots(home)){
+            Chest c=chestAt(p);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();if(amount(inv,m)==0)continue;
+            Location stand=p.equals(position(home))&&nav.canStand(home)&&nav.timberDistance(body.getLocation(),home)!=Integer.MAX_VALUE?home:estate.workStand(p,body.getLocation(),nav,true);
+            if(stand==null)continue;
+            if(body.getLocation().distanceSquared(stand)>.12){
+                if(nav.approachSupply(body,stand)){projectReserve.put(m,now+90000);return work(nav,"fetching project supply "+m.name());}
+                continue;
+            }
+            if(!visible(body,c.getBlock()))continue;
+            if(now<nextTransfer)return work(nav,"opening owned supply chest");
+            for(int j=0;j<inv.getSize();j++){
+                ItemStack old=inv.getItem(j);if(!plain(old,m))continue;
+                int n=Math.min(old.getAmount(),target-bag.count(m));if(n<=0)return false;
+                ItemStack item=old.clone();item.setAmount(n);if(!bag.add(item))return false;
+                if(n==old.getAmount())inv.setItem(j,null);else{ItemStack left=old.clone();left.setAmount(old.getAmount()-n);inv.setItem(j,left);}
+                projectReserve.put(m,now+90000);projectWithdrawals++;projectItems+=n;taken+=n;
+                nextTransfer=now+700;nextProbe=0;nextPantryScan=0;planned=null;body.swingMainHand();
+                return work(nav,"withdrew project supply "+m.name()+" x"+n);
+            }
+        }
+        return false;
+    }
+    boolean takeBoards(Mannequin body,WanderController nav,Backpack bag,Location home,int target){
+        int need=target-IslandBuilder.plankCount(bag);if(need<=0)return false;
+        for(Material m:PLANKS)if(stock(home,m)>0&&takeSupply(body,nav,bag,home,m,bag.count(m)+need))return true;
+        for(Material m:Material.values())if(m.name().endsWith("_LOG")&&stock(home,m)>0&&takeSupply(body,nav,bag,home,m,bag.count(m)+Math.max(1,(need+3)/4)))return true;
+        return false;
+    }
+    boolean recycleBones(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(bag.count(Material.BONE_MEAL)>=12)return false;
+        if(bag.count(Material.BONE)>0&&bag.craft(Map.of(Material.BONE,1),new ItemStack(Material.BONE_MEAL,3))){
+            bonesRecycled++;mealMade+=3;return work(nav,"crafted bone meal from mob loot");
+        }
+        if(stock(home,Material.BONE_MEAL)>0&&takeSupply(body,nav,bag,home,Material.BONE_MEAL,12))return true;
+        return stock(home,Material.BONE)>0&&takeSupply(body,nav,bag,home,Material.BONE,4);
+    }
     private long nextRecycle,nextOrganize,relocationDeadline,compostReserveUntil;
     private int composted,mealMade,sortedStacks,relocatedChests;
     private ItemStack relocationItem;private Location relocationTarget;
@@ -162,7 +212,7 @@ final class StorageBrain {
         for(Material m:new Material[]{Material.POPPY,Material.OAK_FENCE_GATE,Material.BAMBOO,Material.SAND,
                 Material.GRAVEL,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,
                 Material.EMERALD,Material.DIAMOND,Material.FEATHER,Material.EGG,Material.LEATHER,Material.WHITE_WOOL}){
-            for(ItemStack a:items)if(a.getType()==m&&exactRoom(inv,a)>=a.getAmount())
+            for(ItemStack a:items)if(a.getType()==m&&!reservedSupply(m)&&exactRoom(inv,a)>=a.getAmount())
                 return new Transfer(m,a.getAmount(),false,225,a);
         }
         return null;
@@ -190,7 +240,7 @@ final class StorageBrain {
             // Do not unload reserved food, pickaxes, torches, support stone or fuel.
             // Store only surplus non-loadout materials, retaining planting stock.
             for(Material m:new Material[]{Material.WHEAT_SEEDS,Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
-                if(m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
+                if(reservedSupply(m)||m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
                 int keep=m==Material.WHEAT_SEEDS?24:m==Material.SAND?8:0;
                 int n=Math.min(bag.count(m)-keep,room(inv,m));
                 if(n>0)return new Transfer(m,Math.min(n,32),false,85);
@@ -206,7 +256,7 @@ final class StorageBrain {
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);
         }
         for(Material m:STOCK){
-            if(m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
+            if(reservedSupply(m)||m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
             int limit=bag.usedSlots()>=26?Math.min(high(m),low(m)):bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
             int excess=bag.count(m)-limit;
             int nutrition=SurvivalNeeds.nutrition(m);
@@ -215,7 +265,7 @@ final class StorageBrain {
             if(excess>0)return new Transfer(m,Math.min(32,excess),false,80);
         }
         if(inv!=null&&reserve>=CARRY_FOOD&&bag.usedSlots()<18)for(Material m:STOCK){
-            if(m==Material.WHEAT_SEEDS&&!needSeeds)continue;
+            if(m==Material.DIAMOND||m==Material.WHEAT_SEEDS&&!needSeeds)continue;
             int n=Math.min(amount(inv,m),low(m)-bag.count(m));
             if(n>0)return new Transfer(m,n,true,82);
         }
@@ -497,7 +547,7 @@ final class StorageBrain {
                 // wheat, seeds, logs, fuel, food and sticks stay in the backpack.
                 for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.RAW_COPPER,Material.RAW_GOLD,Material.GRAVEL,Material.BAMBOO,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD,Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE}){
                     for(ItemStack item:bag.snapshot()){
-                        if(item.getType()!=m||exactRoom(inv,item)<item.getAmount())continue;
+                        if(item.getType()!=m||reservedSupply(m)||exactRoom(inv,item)<item.getAmount())continue;
                         if(m==Material.DIRT&&bag.count(m)-item.getAmount()<8)continue;
                         if((m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE)&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)-item.getAmount()<32)continue;
                         deposit=item;break;
@@ -600,6 +650,6 @@ final class StorageBrain {
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
-                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }
