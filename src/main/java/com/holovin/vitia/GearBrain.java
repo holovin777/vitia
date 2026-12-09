@@ -136,13 +136,13 @@ final class GearBrain {
         // Unconfirmed hits remain diagnostic only.
         long now=System.currentTimeMillis();
         if(now>=threatScanAt){
-            threatScanAt=now+400L;nearbyThreat=null;double best=36;
-            for(var e:body.getNearbyEntities(6,4,6))if(e instanceof Monster mob&&dangerous(body,mob)){
+            threatScanAt=now+400L;nearbyThreat=null;double best=64;
+            for(var e:body.getNearbyEntities(8,4,8))if(e instanceof Monster mob&&dangerous(body,mob)){
                 double d=mob.getLocation().distanceSquared(body.getLocation());
-                if(d<best&&(!sheltered||body.hasLineOfSight(mob))){best=d;nearbyThreat=mob;}
+                if(d<best&&(body.hasLineOfSight(mob)||!sheltered&&body.equals(mob.getTarget()))){best=d;nearbyThreat=mob;}
             }
         }
-        if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<36&&(!sheltered||body.hasLineOfSight(m)))return m.getLocation();
+        if(nearbyThreat instanceof Monster m && valid(body,m)&&dangerous(body,m)&&m.getLocation().distanceSquared(body.getLocation())<64&&(body.hasLineOfSight(m)||!sheltered&&body.equals(m.getTarget())))return m.getLocation();
         return null;
     }
     void retreat(){defenseState="retreating from threat";if(combatTarget!=null)deferCombat();}
