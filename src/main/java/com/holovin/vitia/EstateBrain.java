@@ -31,8 +31,6 @@ final class EstateBrain {
     private final Path file;private final Logger logger;
     private Plot plot,compost;
     private final List<Plot> caches=new ArrayList<>();
-    private Location cacheTarget,cacheStand;
-    private long nextCacheProbe;
     private int cachesInstalled;
     private String cacheState="waiting for storage pressure";
     private boolean readable=true;
@@ -109,7 +107,7 @@ final class EstateBrain {
     int capacity(Location home){return (StorageBrain.registered(home.clone().add(1,0,1))?27:0)+27*storageSlots(home).size();}
     int totalUsed(Location home){int n=StorageBrain.used(home.clone().add(1,0,1));for(Location p:storageSlots(home))n+=StorageBrain.used(p);return n;}
     boolean needsCache(Location home,Backpack bag){
-        if(!readable||home==null||caches.size()>=24)return false;
+        if(!readable||home==null)return false;
         int capacity=capacity(home);
         return capacity>0&&(plot==null||chests<2||built<TOTAL)&&(capacity-totalUsed(home)<=12||!outdoorStorage(home).isEmpty()||StorageBrain.used(home.clone().add(1,0,1))>=20);
     }
@@ -160,50 +158,6 @@ final class EstateBrain {
         // No more scattered exterior storage; build the covered warehouse.
         cacheState="prioritizing enclosed warehouse over outdoor caches";
         return tick(body,nav,bag,island,woodwork,needs);
-    }
-    private boolean legacyInstallCache(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
-        Location home=island.site(),here=body.getLocation();
-        if(home==null||!home.getWorld().equals(here.getWorld())||!needsCache(home,bag))return false;
-        long now=System.currentTimeMillis();if(now<nextCacheProbe)return false;
-        if(!bag.has(Material.CHEST)){
-            if(IslandBuilder.plankCount(bag)<8){
-                if(island.gather(here,nav,bag,woodwork))return work(nav,"preparing planks for reserve chest");
-                cacheState="need chest timber";nextCacheProbe=now+3000;return false;
-            }
-            int access=nav.workshopAccess(body,bag);
-            if(access!=2){cacheState="access to workbench needed";if(access==0)nextCacheProbe=now+2000;return access==1;}
-            Map<Material,Integer> recipe=new EnumMap<>(Material.class);int left=8;
-            for(Material m:Material.values())if(plank(m)){int n=Math.min(left,bag.count(m));if(n>0)recipe.put(m,n);left-=n;if(left==0)break;}
-            if(left!=0||!bag.craft(recipe,new ItemStack(Material.CHEST))){cacheState="chest recipe unavailable";nextCacheProbe=now+3000;return false;}
-            cacheState="crafted reserve chest";return work(nav,cacheState);
-        }
-        if(cacheTarget==null||!cacheTarget.getWorld().equals(home.getWorld())||cacheTarget.distanceSquared(home)>220||!cacheSite(cacheTarget,nav)||cacheStand==null||!nav.canStand(cacheStand)
-                ||nav.timberDistance(here,cacheStand)==Integer.MAX_VALUE){
-            cacheTarget=null;cacheStand=null;double best=Double.POSITIVE_INFINITY;
-            for(int dx=-10;dx<=10;dx++)for(int dz=-10;dz<=10;dz++){
-                int radius=Math.max(Math.abs(dx),Math.abs(dz));if(radius<5)continue;
-                for(int dy=-2;dy<=2;dy++){
-                    Location p=home.clone().add(dx,dy,dz);
-                    if(!cacheSite(p,nav))continue;
-                    Location q=workStand(p,here,nav,false);if(q==null)continue;
-                    double score=p.distanceSquared(home)+nav.timberDistance(here,q)*2;
-                    if(score<best){best=score;cacheTarget=p;cacheStand=q;}
-                }
-            }
-        }
-        if(cacheTarget==null){cacheState="no reachable safe reserve chest site";nextCacheProbe=now+5000;return false;}
-        if(here.distanceSquared(cacheStand)>.12){
-            if(nav.approachSupply(body,cacheStand)){cacheState="walking to reserve chest site";return work(nav,cacheState);}
-            cacheTarget=null;cacheStand=null;nextCacheProbe=now+2000;return false;
-        }
-        Block block=cacheTarget.getBlock();
-        if(!cacheSite(cacheTarget,nav)||!view(here.clone(),block,false)||!clear(body,block)){cacheTarget=null;cacheStand=null;nextCacheProbe=now+2000;return false;}
-        Plot record=new Plot(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),block.getX(),block.getY(),block.getZ());
-        caches.add(record);
-        if(!save()){caches.remove(record);cacheState="cannot journal reserve chest";nextCacheProbe=now+5000;return false;}
-        if(!bag.consumePlain(Material.CHEST,1)){caches.remove(record);save();cacheState="missing chest item";return false;}
-        block.setType(Material.CHEST,false);StorageBrain.markNew(block);body.swingMainHand();nav.gardenEdited(block);nav.penTerrainChanged();
-        cacheTarget=null;cacheStand=null;cachesInstalled++;cacheState="installed reserve chest";return work(nav,cacheState);
     }
     int priority(Location home,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(!readable||home==null||needs.food()<14||needs.health()<14||bag.foodReserve()<15||System.currentTimeMillis()<nextRetry)return 0;

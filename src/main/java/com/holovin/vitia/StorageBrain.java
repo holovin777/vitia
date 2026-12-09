@@ -62,7 +62,7 @@ final class StorageBrain {
     private EstateBrain estate;
     void attachEstate(EstateBrain e){estate=e;}
     private int priority,stored,taken,spareToolsStored,pressureDeposits;
-    private long nextRecycle,nextOrganize;
+    private long nextRecycle,nextOrganize,relocationDeadline,compostReserveUntil;
     private int composted,mealMade,sortedStacks,relocatedChests;
     private ItemStack relocationItem;private Location relocationTarget;
     private String state="waiting for home";
@@ -177,6 +177,7 @@ final class StorageBrain {
                 if(n>0)return new Transfer(m,n,true,food<=12?250:210);
             }
         }
+        if(relocationItem!=null&&System.currentTimeMillis()<relocationDeadline)return null;
         // Dedicated expedition packing owns non-emergency transfers until ready.
         if(reserveExpedition){
             if(inv==null||food<14)return null;
@@ -189,6 +190,7 @@ final class StorageBrain {
             // Do not unload reserved food, pickaxes, torches, support stone or fuel.
             // Store only surplus non-loadout materials, retaining planting stock.
             for(Material m:new Material[]{Material.WHEAT_SEEDS,Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
+                if(m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
                 int keep=m==Material.WHEAT_SEEDS?24:m==Material.SAND?8:0;
                 int n=Math.min(bag.count(m)-keep,room(inv,m));
                 if(n>0)return new Transfer(m,Math.min(n,32),false,85);
@@ -204,6 +206,7 @@ final class StorageBrain {
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);
         }
         for(Material m:STOCK){
+            if(m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
             int limit=bag.usedSlots()>=26?Math.min(high(m),low(m)):bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
             int excess=bag.count(m)-limit;
             int nutrition=SurvivalNeeds.nutrition(m);
@@ -258,7 +261,7 @@ final class StorageBrain {
                 for(int i=0;i<inv.getSize();i++){ItemStack old=inv.getItem(i);if(!plain(old,Material.WHEAT_SEEDS))continue;
                     int count=Math.min(n,old.getAmount());if(!bag.add(new ItemStack(Material.WHEAT_SEEDS,count)))return false;
                     if(count==old.getAmount())inv.setItem(i,null);else{old=old.clone();old.setAmount(old.getAmount()-count);inv.setItem(i,old);}
-                    nextProbe=0;nextRecycle=now+1000;return work(nav,"withdrawn surplus seeds for compost");
+                    nextProbe=0;compostReserveUntil=now+45000;nextRecycle=now+1000;return work(nav,"withdrawn surplus seeds for compost");
                 }
             }
             return false;
@@ -272,7 +275,7 @@ final class StorageBrain {
             level.setLevel(0);block.setBlockData(level,false);mealMade++;body.swingMainHand();return work(nav,"collected bone meal");
         }
         if(bag.count(Material.WHEAT_SEEDS)<=24||!bag.consumePlain(Material.WHEAT_SEEDS,1))return false;
-        composted++;
+        composted++;compostReserveUntil=now+45000;
         // Vanilla wheat seeds: first layer is guaranteed, subsequent layers 30%.
         if(level.getLevel()==0||java.util.concurrent.ThreadLocalRandom.current().nextDouble()<.3){
             level.setLevel(level.getLevel()+1);block.setBlockData(level,false);
@@ -280,9 +283,11 @@ final class StorageBrain {
         body.swingMainHand();nextRecycle=now+400;return work(nav,"composting surplus wheat seeds");
     }
     private boolean work(WanderController nav,String message){state=message;nav.setWorkState(message);return true;}
+    boolean movingStock(){return relocationItem!=null&&System.currentTimeMillis()<relocationDeadline;}
     boolean organize(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(estate==null||home==null||body.getLocation().distanceSquared(home)>18*18)return false;
         long now=System.currentTimeMillis();if(now<nextOrganize)return false;nextOrganize=now+1000;
+        if(relocationItem!=null&&now>=relocationDeadline){relocationItem=null;relocationTarget=null;nextProbe=0;}
         if(relocationItem!=null){
             Chest c=chestAt(relocationTarget);
             if(!owned(c)||exactRoom(c.getBlockInventory(),relocationItem)<relocationItem.getAmount()){relocationItem=null;relocationTarget=null;return false;}
@@ -319,7 +324,7 @@ final class StorageBrain {
                 Location stand=estate.workStand(source,body.getLocation(),nav,true);if(stand==null)continue;
                 if(body.getLocation().distanceSquared(stand)>.12){nextOrganize=now+100;return nav.approachSupply(body,stand)&&work(nav,"collecting stock to sort");}
                 if(!visible(body,c.getBlock())||!bag.add(old.clone()))return false;
-                relocationItem=old.clone();relocationTarget=target;inv.setItem(i,null);nextProbe=0;return work(nav,"collected stock for indoor warehouse");
+                relocationItem=old.clone();relocationTarget=target;relocationDeadline=now+45000;inv.setItem(i,null);nextProbe=0;return work(nav,"collected stock for indoor warehouse");
             }
         }
         return false;
@@ -474,7 +479,7 @@ final class StorageBrain {
         return false;
     }
     boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){
-        if(home==null||!home.getWorld().equals(body.getWorld()))return false;
+        if(home==null||!home.getWorld().equals(body.getWorld())||movingStock())return false;
         java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));
         if(!indoorOnly&&estate!=null)locations.addAll(estate.storageSlots(home));
         long now=System.currentTimeMillis();

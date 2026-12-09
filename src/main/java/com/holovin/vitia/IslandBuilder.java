@@ -677,9 +677,14 @@ final class IslandBuilder {
     private record UpperAccess(int side,int row){}
     private UpperAccess upperAccess;
     boolean upperReserved(Location p){
-        if(site==null||upperAccess==null||!site.getWorld().equals(p.getWorld()))return false;
+        if(site==null||!site.getWorld().equals(p.getWorld()))return false;
         int x=p.getBlockX()-site.getBlockX(),z=p.getBlockZ()-site.getBlockZ();
-        return z==upperAccess.row()&&(upperAccess.side()<0?x>=-5&&x<=-1:x>=2&&x<=6);
+        if(upperAccess!=null)return z==upperAccess.row()&&(upperAccess.side()<0?x>=-5&&x<=-1:x>=2&&x<=6);
+        if(z<0||z>1||x>=-1&&x<=2||x< -5||x>6)return false;
+        int side=x<0?-1:1;UpperAccess candidate=new UpperAccess(side,z);
+        // Protect existing stair material across a server restart, before the next construction probe.
+        for(int n=2;n<=3;n++){Block b=upperBlock(candidate,n,n-1);if(b.getWorld().isChunkLoaded(b.getX()>>4,b.getZ()>>4)&&shellMaterial(b.getType()))return true;}
+        return false;
     }
     private int upperX(UpperAccess a,int n){return site.getBlockX()+(a.side()<0?-5+n:6-n);}
     private Block upperBlock(UpperAccess a,int n,int h){

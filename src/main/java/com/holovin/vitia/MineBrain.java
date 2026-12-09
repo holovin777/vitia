@@ -477,7 +477,7 @@ final class MineBrain {
         exitBudget=returnBudget(returnDepth(here,n),home,here);
         boolean low=needs.food()<=10&&bag.foodReserve()<5
                 ||needs.food()+bag.foodReserve()<exitBudget+12
-                ||(!starterTrip&&bag.foodReserve()<(deep()?25:10));
+                ||(!starterTrip&&bag.foodReserve()<(deep()?Math.max(25,(int)Math.ceil(exitBudget+15)):10));
         if(n>0&&low&&!returning){foodRetreats++;returnReason="food return reserve";returning=true;}
         if(n>0&&!returning&&pickLife(bag)<12){returnReason="preserving pickaxe for safe return";returning=true;}
         return n>0&&(returning||low||needs.health()<12);

@@ -940,8 +940,8 @@ final class WanderController {
         entity.setGravity(!swimming&&!climbing);
 
         boolean sheltered=island!=null&&island.secureInterior(current);
-        Location creeper=gear.creeperThreat(entity,sheltered);
         boolean underground=mine!=null&&mine.inMine(shelterSite,current);
+        Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
         if(underground&&mine.checkMineSafety(entity,this,backpack,shelterSite,threat)){
             if(threat!=null)lastDangerAt=clock;
@@ -1254,6 +1254,9 @@ final class WanderController {
                     &&farming.gradeAisle(entity,this,backpack,shelter)){
                 dropFocus();cancelSurvey("survival garden access");explorationRoute.clear();survivalPolicy="opening food access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
             }
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&storage.movingStock()){
+            long before=backpack.revision();if(storage.organize(entity,this,backpack,shelter)){dropFocus();cancelSurvey("finishing stock transfer");explorationRoute.clear();planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;}
         }
         // Food and immediate safety take precedence; longer island work
         // requires a stocked backpack and a daylight return margin.
@@ -1844,7 +1847,7 @@ final class WanderController {
                 case 2 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
                 case 3 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);}
                 case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
-                case 5 -> {ok=storage.recycle(body,this,bag,site)||storage.organize(body,this,bag,site)||estate!=null&&estate.tick(body,this,bag,island,woodwork,needs);goal=LifePlanner.Goal.STORAGE;}
+                case 5 -> {ok=storage.movingStock()&&storage.organize(body,this,bag,site)||storage.recycle(body,this,bag,site)||storage.organize(body,this,bag,site)||estate!=null&&estate.tick(body,this,bag,island,woodwork,needs);goal=LifePlanner.Goal.STORAGE;}
             }
             if(ok){
                 localProjectActions++;nextLocalProject=now; if(bag.revision()!=before)localProjectChoice=(job+1)%6;else localProjectChoice=job;
