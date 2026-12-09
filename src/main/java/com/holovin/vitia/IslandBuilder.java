@@ -625,7 +625,7 @@ final class IslandBuilder {
         if(!roof.isEmpty()||!walls.isEmpty()){
             if(plankCount(bag)==0&&bag.count(Material.SANDSTONE)==0&&bag.count(Material.COBBLESTONE)==0){
                 expansionState="gathering wood for expansion";
-                boolean ok=gather(body.getLocation(),nav,bag,woodwork);if(!ok)nextExpansion=now+1500;return ok;
+                boolean ok=nav.fetchBoards(body,bag,16)||gather(body.getLocation(),nav,bag,woodwork);if(!ok)nextExpansion=now+1500;return ok;
             }
             // Roof before walls, and walls from the exterior: do not seal Vitia inside.
             List<Block> targets=roof.isEmpty()?walls:roof;
