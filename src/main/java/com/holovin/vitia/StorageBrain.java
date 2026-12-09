@@ -100,6 +100,11 @@ final class StorageBrain {
     }
     boolean takeBoards(Mannequin body,WanderController nav,Backpack bag,Location home,int target){
         int need=target-IslandBuilder.plankCount(bag);if(need<=0)return false;
+        for(Material m:Material.values())if(m.name().endsWith("_LOG")&&bag.count(m)>0){
+            String name=m.name().replace("STRIPPED_","").replace("_LOG","_PLANKS");
+            Material boards=Material.matchMaterial(name);
+            if(boards!=null&&bag.craft(Map.of(m,1),new ItemStack(boards,4)))return work(nav,"crafted carried logs into project boards");
+        }
         for(Material m:PLANKS)if(stock(home,m)>0&&takeSupply(body,nav,bag,home,m,bag.count(m)+need))return true;
         for(Material m:Material.values())if(m.name().endsWith("_LOG")&&stock(home,m)>0&&takeSupply(body,nav,bag,home,m,bag.count(m)+Math.max(1,(need+3)/4)))return true;
         return false;
@@ -650,6 +655,6 @@ final class StorageBrain {
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
-                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Stored diamonds: "+stock(home,Material.DIAMOND)+" | Stored iron: "+stock(home,Material.IRON_INGOT)+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }
