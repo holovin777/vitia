@@ -949,6 +949,14 @@ final class WanderController {
         boolean underground=mine!=null&&mine.inMine(shelterSite,current);
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
+        // Clear an enemy already in melee range before abandoning a safe mine shift.
+        // Never pursue deeper into a cave, override an urgent exit, or fight a creeper here.
+        if(underground&&creeper==null&&threat!=null&&needs.health()>=14&&needs.food()>=12
+                &&!mine.mustExit(shelterSite,current,backpack,needs)
+                &&gear.engageHostiles(entity,this,backpack,needs,false)){
+            lastDangerAt=clock;dropFocus();cancelSurvey("defending mine workplace");explorationRoute.clear();
+            planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
         if(underground&&mine.checkMineSafety(entity,this,backpack,shelterSite,threat)){
             if(threat!=null)lastDangerAt=clock;
             dropFocus();cancelSurvey("committed underground return");explorationRoute.clear();
@@ -970,7 +978,12 @@ final class WanderController {
             if(!curfew||creeper!=null)homeward.clear();
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
-            if(curfew&&creeper==null&&island.secureShelter()&&!sheltered&&threat.distanceSquared(shelterSite)>36){
+            if(creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!underground&&!sheltered&&!swimming&&!climbing)){
+                interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+                decision="engaging hostile mob";planner.observe(LifePlanner.Goal.SUPPLY,true,0);
+                stepsRemaining=0;return;
+            }
+            if(curfew&&creeper==null&&island!=null&&shelterSite!=null&&island.secureShelter()&&!sheltered&&threat.distanceSquared(shelterSite)>36){
                 if(moveCooldown>0){planner.observe(LifePlanner.Goal.EVADE,true,0);return;}
                 if(followHomeward(entity,threat)){
                     nightState="retreating toward shelter while avoiding threat";
@@ -1003,6 +1016,7 @@ final class WanderController {
             stepsRemaining = 0;
             return;
         }
+        gear.endCombat();
         updateHomeEmergency(island,current);
         if(!homeEmergency&&!curfew&&sheltered&&clock-lastDangerAt<80&&needs.food()>5){
             closeHomeDoor(entity);clearRoute();
