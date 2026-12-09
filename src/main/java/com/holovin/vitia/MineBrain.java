@@ -122,6 +122,16 @@ final class MineBrain {
         if(needsOreSupport(body,b))return replaceableOre(b,body,nav,bag);
         return safeCut(b,nav,bag)&&!caveOccupied(body,b)&&visible(body.getEyeLocation(),b);
     }
+    private boolean berryVisible(Location eye,Block b){
+        var delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        World w=eye.getWorld();
+        for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||b.equals(hit.getHitBlock());
+    }
     private boolean harvestCaveBerries(Mannequin body,WanderController nav,Backpack bag){
         if(bag.count(Material.GLOW_BERRIES)>=16)return false;
         Location here=body.getLocation();World w=here.getWorld();
@@ -130,7 +140,7 @@ final class MineBrain {
             if(!loaded(w,x,y,z))continue;
             Block b=w.getBlockAt(x,y,z);
             if(!(b.getBlockData() instanceof org.bukkit.block.data.type.CaveVinesPlant vines)||!vines.isBerries()
-                    ||!nav.mineEditAllowed(b)||!visible(body.getEyeLocation(),b))continue;
+                    ||!nav.mineEditAllowed(b)||!berryVisible(body.getEyeLocation(),b))continue;
             if(System.currentTimeMillis()<nextEdit)return true;
             if(!bag.add(new ItemStack(Material.GLOW_BERRIES,1)))return false;
             vines.setBerries(false);b.setBlockData(vines,false);caveBerries++;body.swingMainHand();
@@ -432,7 +442,7 @@ final class MineBrain {
     boolean recoverCaveRoute(Mannequin body,WanderController nav,Location home){
         if(cavePortal==null||home==null||shaft==null||!shaft.matches(home)||!body.getWorld().equals(home.getWorld())||branchIndex(body.getLocation())>=0||stairIndex(body.getLocation(),home)>0)return false;
         Location here=body.getLocation(),anchor=shaft.cell(body.getWorld(),cavePortal.step());
-        if(here.getBlockY()>anchor.getBlockY()+2||here.distanceSquared(anchor)>(PROJECT_RANGE+4)*(PROJECT_RANGE+4))return false;
+        if(here.getBlockY()>anchor.getBlockY()+DEEP_ROUTE_LIMIT||here.distanceSquared(anchor)>(DEEP_ROUTE_LIMIT+4)*(DEEP_ROUTE_LIMIT+4))return false;
         caveReturning=true;Location best=null;int cost=Integer.MAX_VALUE;
         for(CaveCell c:cavePath){Location q=c.at(body.getWorld());int d=nav.timberDistance(here,q);if(d<cost){best=q;cost=d;}}
         if(best!=null&&nav.approachMineAccess(body,best)){caveMessage(nav,"recovering saved underground route");return true;}
@@ -921,7 +931,7 @@ final class MineBrain {
         if(cavePortal!=null&&branchIndex(body.getLocation())<0){
             // Rejoin a saved branch after a displacement, without treating it as surface travel.
             Location here=body.getLocation();Location anchor=shaft.cell(w,cavePortal.step());
-            if(here.distanceSquared(anchor)<=(DEEP_ROUTE_LIMIT+4)*(DEEP_ROUTE_LIMIT+4)&&here.getBlockY()<=anchor.getBlockY()+2&&stairIndex(here,home)==0){
+            if(here.distanceSquared(anchor)<=(DEEP_ROUTE_LIMIT+4)*(DEEP_ROUTE_LIMIT+4)&&here.getBlockY()<=anchor.getBlockY()+DEEP_ROUTE_LIMIT&&stairIndex(here,home)==0){
                 caveReturning=true;
                 for(int i=cavePath.size()-1;i>=0;i--){Location q=cavePath.get(i).at(w);if(nav.timberDistance(here,q)!=Integer.MAX_VALUE&&nav.approachMineAccess(body,q)){caveState="rejoining saved cave route";return true;}}
                 return fail("saved cave route not reachable");
@@ -958,7 +968,7 @@ final class MineBrain {
         // Harvest visible safe ores on the current stair rather than creating
         // extra prospecting bays or redirecting a deep expedition upstairs.
         if(portal!=null&&currentStep>0&&body.getLocation().distanceSquared(shaft.cell(w,currentStep))<=.12){
-            Block visibleOre=reviewVisibleOre(body,nav,bag,currentStep);
+            Block visibleOre=caveOre(body,nav,bag);
             if(visibleOre!=null&&caveCut(body,nav,bag,visibleOre,false))return true;
             if(visibleOre==null&&checked+1==currentStep){inspectedThrough.put(shaft,currentStep);inspectedSteps++;dirty=true;if(currentStep%8==0)save();}
         }
@@ -984,6 +994,8 @@ final class MineBrain {
                 }
             }
         }else if(lightAt<0&&currentStep>0&&needs.food()>15){
+            Block exposed=caveOre(body,nav,bag);
+            if(exposed!=null&&caveCut(body,nav,bag,exposed,false))return true;
             side=reviewVisibleOre(body,nav,bag,currentStep);review=side!=null;
             if(side==null&&checked+1==currentStep){inspectedThrough.put(shaft,currentStep);inspectedSteps++;dirty=true;if(currentStep%8==0)save();}
             // Do not excavate speculative side bays while descending.
@@ -1505,7 +1517,6 @@ final class MineBrain {
                 }
                 // One-time migration: keep shaft/route geometry, revisit areas
                 // scanned by the previous floor-blind ore detector.
-                if(y.getInt("oreMemoryVersion",0)<ORE_MEMORY_VERSION){deepDone.clear();deepVisited.clear();oreResurveys++;dirty=true;}
                 for(String row:y.getStringList("deepLandmarks")){
                     if(deepLandmarks.size()>=512)break;
                     String[] parts=row.split(";",-1);if(parts.length!=2)continue;
@@ -1514,6 +1525,7 @@ final class MineBrain {
                     CaveCell c=new CaveCell(Integer.parseInt(xyz[0]),Integer.parseInt(xyz[1]),Integer.parseInt(xyz[2]));
                     if(visitedDeep(p).contains(c))deepLandmarks.put(p,c);
                 }
+                if(y.getInt("oreMemoryVersion",0)<ORE_MEMORY_VERSION){deepDone.clear();deepVisited.clear();oreResurveys++;dirty=true;}
                 String active=y.getString("cavePortal");
                 if(active!=null&&!active.isEmpty()){
                     Portal q=parsePortal(active);
