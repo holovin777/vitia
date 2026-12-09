@@ -1155,7 +1155,7 @@ final class MineBrain {
     private boolean startCave(Mannequin body,WanderController nav,Backpack bag,Portal portal){
         World w=body.getWorld();Location q=firstSide(portal,w),anchor=shaft.cell(w,portal.step());
         if(body.getLocation().distanceSquared(anchor)>.0001)return nav.treeStep(body,anchor);
-        if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){portalRetry.put(portal,System.currentTimeMillis()+60000);return true;}
+        if(portal.sign()!=BOTTOM_SIGN&&!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){portalRetry.put(portal,System.currentTimeMillis()+60000);return true;}
         List<CaveCell> remembered=mappedPassages.get(portal);
         if(portal.sign()==BOTTOM_SIGN){
             cavePortal=portal;cavePath.clear();
@@ -1500,6 +1500,15 @@ final class MineBrain {
             }
         }
         if(bottomTarget==null){
+            // A constructed dead end is not a reason to abandon the entire
+            // cavern. Retrace the last safe edge and try another direction.
+            if(index>0){
+                Location prev=cavePath.get(index-1).at(w);
+                if(caveStand(prev,nav)&&nav.mineEdge(here,prev)&&nav.mineStep(body,prev)){
+                    deepBacktrack=index-1;bottomState="lower access dead end; trying another direction";caveMessage(nav,bottomState);return true;
+                }
+            }
+            if(index==0){visitedDeep(cavePortal).clear();visitedDeep(cavePortal).add(CaveCell.of(here));dirty=true;}
             bottomState="no reversible lower landing or safe excavation; saved access";deepUncertain=true;caveReturning=true;return true;
         }
         Location q=bottomTarget;int clearance=here.getBlockY()>q.getBlockY()?3:2;
