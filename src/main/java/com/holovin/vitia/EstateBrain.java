@@ -241,7 +241,7 @@ final class EstateBrain {
         built=TOTAL-missing.size();
         if(!missing.isEmpty()){
             Material m=board(bag);
-            if(m==null){if(island.gather(body.getLocation(),nav,bag,woodwork))return true;return fail("gathering warehouse timber");}
+            if(m==null){if(nav.fetchBoards(body,bag,Math.min(32,missing.size()+16)))return work(nav,"fetching stored warehouse timber");if(island.gather(body.getLocation(),nav,bag,woodwork))return true;return fail("gathering warehouse timber");}
             if(!nav.canStand(stand))return fail("warehouse work cell unavailable");
             // Prefer a visible nearby work position, including all interior cells.
             for(Block b:missing){
@@ -267,6 +267,7 @@ final class EstateBrain {
             if(!loaded(p)||!p.getBlock().getType().isAir())return fail("warehouse chest slot occupied");
             if(!bag.has(Material.CHEST)){
                 if(IslandBuilder.plankCount(bag)<8){
+                    if(nav.fetchBoards(body,bag,8))return work(nav,"fetching stored chest materials");
                     if(island.gather(body.getLocation(),nav,bag,woodwork))return true;return fail("gathering wood for warehouse chest");
                 }
                 int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
