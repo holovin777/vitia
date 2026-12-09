@@ -562,6 +562,7 @@ final class WanderController {
     }
     void groundsEdited(Block block){groundsEdits++;gardenEdited(block);penTerrainChanged();clearRoute();explorationRoute.clear();}
     boolean entranceCapVisible(Location eye,Block block){return landscapeVisible(eye,block,block.getType().isAir());}
+    boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
     private long nextStandbyWork,standbyRestUntil,standbyInspectUntil,nextStandbyInspect;
     private Location standbyInspect;
@@ -1948,7 +1949,7 @@ final class WanderController {
         if(landscapeJob==null){
             if(clock<nextLandscape)return false;
             nextLandscape=clock+60;
-            LandscapeJob best=null;
+            LandscapeJob best=null,needsDirt=null;
             Material fill=landscapingFill(bag);
             java.util.Set<Location> reachable=gardenReachable(here);
             // Inspect only reachable work positions and adjacent columns.
@@ -1958,15 +1959,18 @@ final class WanderController {
                 for(int[] d:DIRECTIONS)for(int h=-2;h<=2;h++){
                     Block block=stand.getBlock().getRelative(d[0],h,d[1]);Material expected=block.getType();
                     if(!groundsCell(block.getLocation(),site))continue;
-                    Material replacement=expected.isAir()?fill:null;
-                    if(expected.isAir()&&replacement==null||!expected.isAir()&&!landscapeSoil(expected)&&!landscapePlant(expected))continue;
+                    Material replacement=expected.isAir()?(fill==null?Material.DIRT:fill):null;
+                    if(!expected.isAir()&&!landscapeSoil(expected)&&!landscapePlant(expected))continue;
                     if(!landscapeValid(block,site,expected,replacement)||!repairStandSafe(stand,block)
                             ||!landscapeVisible(stand.clone().add(0,1.62,0),block,replacement!=null))continue;
                     double radius=block.getLocation().distanceSquared(site);
                     double score=radius*.35+here.distanceSquared(stand)+(replacement!=null?3:0)-(expected==Material.DIRT||expected==Material.GRASS_BLOCK?bag.count(Material.DIRT)<8?20:0:0);
-                    if(best==null||score<best.score())best=new LandscapeJob(block.getLocation(),stand,expected,replacement,score);
+                    LandscapeJob candidate=new LandscapeJob(block.getLocation(),stand,expected,replacement,score);
+                    if(expected.isAir()&&fill==null){if(needsDirt==null||score<needsDirt.score())needsDirt=candidate;}
+                    else if(best==null||score<best.score())best=candidate;
                 }
             }
+            if(best==null&&needsDirt!=null&&fetchGroundDirt(body,bag,site)){nextLandscape=clock+2;landscapeState="fetching fill dirt";return true;}
             landscapeJob=best;landscapeWork=0;
             if(best==null){landscapeState="no suitable local grading job";return false;}
         }

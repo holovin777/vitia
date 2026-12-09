@@ -563,7 +563,7 @@ final class MineBrain {
     // water, construction, deeper shafts or unloaded areas reject the plan.
     private boolean activeRouteProtected(Location p){
         if(routeOf(shaft,p,Math.max(3,frontier+2)))return true;
-        for(var e:mappedPassages.entrySet())if(e.getKey().shaft().equals(shaft))
+        for(var e:mappedPassages.entrySet())if(e.getKey().shaft().equals(shaft)&&e.getKey().shaft().world().equals(p.getWorld().getUID()))
             for(CaveCell c:e.getValue())if(c.x()==p.getBlockX()&&c.z()==p.getBlockZ()&&p.getBlockY()>=c.y()-1&&p.getBlockY()<=c.y()+2)return true;
         if(cavePortal!=null&&cavePortal.shaft().world().equals(p.getWorld().getUID()))
             for(CaveCell c:cavePath)if(c.x()==p.getBlockX()&&c.z()==p.getBlockZ()&&p.getBlockY()>=c.y()-1&&p.getBlockY()<=c.y()+2)return true;
@@ -615,14 +615,18 @@ final class MineBrain {
         if(shaft==null||!shaft.matches(home))return false;
         if(closureTarget!=null&&now>=closureDeadline){closureTarget=null;nextClosure=now+10000;return false;}
         nextClosure=now+3000;
-        if(bag.count(Material.DIRT)<=4){closureTarget=null;closureState="waiting for dirt for retired entrance cap";return false;}
         Location here=body.getLocation();
         java.util.Set<Location> stands=nav.gardenReachable(here);
         List<Shaft> candidates=new ArrayList<>(retired);candidates.sort(java.util.Comparator.comparingDouble(s->s.world().equals(home.getWorld().getUID())?here.distanceSquared(s.cell(home.getWorld(),0)):Double.MAX_VALUE));
         if(closureTarget!=null&&candidates.remove(closureTarget))candidates.addFirst(closureTarget);
         for(Shaft old:candidates){
             EntranceCap cap=closurePlan(old,home,here,nav,stands);if(cap==null)continue;
-            List<Block> blocks=cap.blocks();if(bag.count(Material.DIRT)<blocks.size()+4)continue;
+            List<Block> blocks=cap.blocks();
+            if(bag.count(Material.DIRT)<blocks.size()+4){
+                closureState="waiting for dirt for retired entrance cap";
+                if(nav.fetchGroundDirt(body,bag,home)){nextClosure=now+1000;return true;}
+                continue;
+            }
             if(here.distanceSquared(cap.stand())>.12){
                 if(nav.approachSupply(body,cap.stand())){if(!old.equals(closureTarget))closureDeadline=now+30000;closureTarget=old;closureState="walking to retire old mine entrance";nav.setWorkState(closureState);return true;}
                 continue;
