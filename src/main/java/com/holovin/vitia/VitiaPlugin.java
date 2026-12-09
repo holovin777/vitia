@@ -94,6 +94,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n')
                .append(wander.surveyDescription()).append('\n').append(wander.engineeringDescription()).append('\n')
                .append(memory.describe(vitia.getLocation())).append('\n').append(gear.defenseDescription()).append('\n');
+            if(vitia.getEquipment()!=null)out.append("Displayed main hand: ").append(vitia.getEquipment().getItemInMainHand().getType().name()).append('\n');
         }else out.append("Vitia inactive\n");
         if(island!=null)out.append(island.describe()).append('\n').append(island.repairSupplyDescription()).append('\n');
         if(wander!=null)out.append(wander.storageDescription()).append('\n');
@@ -774,7 +775,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(state.equals("clearing path"))heldType=wander.pathTool();
         else if(state.startsWith("landscaping:"))heldType=wander.landscapeTool();
         else if(state.equals("tilling garden soil"))heldType=CraftingBrain.bestTool(backpack,"HOE");
-        else if(state.equals("gathering wood")||state.contains("timber")||state.contains("forest")||state.contains("tree stairs")||state.equals("collected wood")||state.equals("approaching wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
+        else if(state.equals("gathering wood")||state.contains("forest")||state.equals("gathering independent charcoal timber")||state.contains("tree stairs")||state.equals("collected wood")||state.equals("approaching wood"))heldType=CraftingBrain.bestTool(backpack,"AXE");
         else if(state.startsWith("mining "))heldType=state.matches("mining (GRASS_BLOCK|DIRT|COARSE_DIRT|ROOTED_DIRT|PODZOL|MOSS_BLOCK|SAND|RED_SAND|GRAVEL|CLAY)")?CraftingBrain.bestTool(backpack,"SHOVEL"):CraftingBrain.bestTool(backpack,"PICKAXE");
         else if(state.startsWith("excavating horizontal tunnel")||state.startsWith("collecting visible cave ore")||state.startsWith("mined ")||state.contains("mine stair")||state.contains("deep route")||state.contains("deep exploration")||state.contains("underground area")||state.contains("underground branch")||state.equals("leaving mine")||state.contains("side passage")||state.contains("mine entrance"))
             heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
@@ -785,7 +786,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             heldType=GearBrain.sword(backpack);
         // Keep a real carried tool visible between jobs rather than replacing
         // it with AIR on every walking/rest state. No synthetic equipment.
-        if(heldType==null&&mine!=null&&island!=null&&mine.inMine(island.site(),vitia.getLocation()))heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
+        if(heldType==null&&!state.equals("defending unarmed")&&!state.equals("paused")&&mine!=null&&island!=null&&mine.inMine(island.site(),vitia.getLocation()))heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
         if(heldType==null&&!state.equals("defending unarmed")&&!state.equals("paused")){
             heldType=GearBrain.sword(backpack);
             if(heldType==null)heldType=CraftingBrain.bestTool(backpack,"PICKAXE");
