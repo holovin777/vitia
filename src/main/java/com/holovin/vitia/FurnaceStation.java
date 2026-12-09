@@ -52,7 +52,7 @@ final class FurnaceStation {
         Furnace f=find(home);
         if(f==null)return "Furnace: not installed or unloaded | "+state;
         var inv=f.getSnapshotInventory();
-        return "Furnace: "+f.getX()+","+f.getY()+","+f.getZ()+" | "+state
+        return "Furnace: "+f.getX()+","+f.getY()+","+f.getZ()+" | "+(state.equals("waiting for furnace")?"registered; idle":state)
                 +" | Input: "+item(inv.getSmelting())+" | Fuel: "+item(inv.getFuel())+" | Output: "+item(inv.getResult())
                 +" | Cook ticks: "+f.getCookTime()+"/"+f.getCookTimeTotal()
                 +" | Submitted/collected: "+submitted+"/"+collected;
@@ -76,7 +76,7 @@ final class FurnaceStation {
         for(int[] d:SIDES)for(int dy=-1;dy<=1;dy++){
             Location p=new Location(w,block.getX()+d[0]+.5,block.getY()+dy,block.getZ()+d[1]+.5);
             double distance=here.distanceSquared(p);
-            if(distance>=score||!nav.repairStandSafe(p,block)||nav.targetDeferred(p,false)
+            if(distance>=score||!nav.repairStandSafe(p,block)||nav.timberDistance(here,p)==Integer.MAX_VALUE||nav.targetDeferred(p,false)
                     ||!visible(p.clone().add(0,1.62,0),block))continue;
             best=p;score=distance;
         }
@@ -91,7 +91,7 @@ final class FurnaceStation {
             if(stand==null){state="no reachable furnace work position";return 0;}
             if(body.getLocation().distanceSquared(stand)>.12){
                 state="returning to furnace";
-                if(nav.approach(body,stand)){nav.setWorkState(state);return 1;}
+                if(nav.approachSupply(body,stand)){nav.setWorkState(state);return 1;}
                 return 0;
             }
             if(!visible(body.getEyeLocation(),f.getBlock()))return 0;
