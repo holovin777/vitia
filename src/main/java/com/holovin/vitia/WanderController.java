@@ -1071,6 +1071,9 @@ final class WanderController {
         if(mine!=null&&mine.recoverCaveRoute(entity,this,shelterSite)){
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
+        if(mine!=null&&!underground&&mine.transitPending(shelterSite,current)&&mine.resumeSurfaceReturn(entity,this,shelterSite)){
+            decision="committed mine surface return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
         boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
                 &&(mine.inMine(shelterSite,current)||nightMineShift);
         if(mine!=null&&mine.mustExit(shelterSite,current,backpack,needs)&&moveCooldown<=0){
@@ -3032,6 +3035,69 @@ final class WanderController {
         treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}
     }
     private boolean mineAccessMove;
+    private Cell entranceReturnCell;
+    private long entranceReturnSince,nextEntranceRepair;
+    private final ArrayDeque<Cell> entranceEscape=new ArrayDeque<>();
+    private int entranceEscapePlans,entranceEscapeSteps,entranceEscapeEdits;
+    private String entranceEscapeState="idle";
+    String mineAccessDescription(){return "Entrance recovery: "+entranceEscapeState+" | Entrance recovery plans/steps/edits: "+entranceEscapePlans+"/"+entranceEscapeSteps+"/"+entranceEscapeEdits;}
+    // Surface return owns this route only after the actual mine staircase ends.
+    // Revalidate physical edges, but do not let stale exploration loop filters
+    // prevent an essential uphill escape.
+    boolean recoverMineEntrance(Mannequin body,Location entry,Location site){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(entry==null||site==null||!w.equals(entry.getWorld())||!w.equals(site.getWorld())
+                ||here.distanceSquared(entry)>12*12||!canStand(here)){entranceEscape.clear();entranceReturnCell=null;return false;}
+        Cell from=Cell.of(here);long now=System.currentTimeMillis();
+        if(!from.equals(entranceReturnCell)){entranceReturnCell=from;entranceReturnSince=now;}
+        if(moveCooldown>0)return true;
+        if(!centered(here,from)){mineAccessMove=true;try{return center(body,from);}finally{mineAccessMove=false;}}
+        if(!entranceEscape.isEmpty()){
+            Cell next=entranceEscape.peekFirst();
+            if(mineEdge(here,next.at(w))){
+                mineAccessMove=true;
+                try{if(move(body,from,next,"escaping water or cliff")){
+                    entranceEscape.removeFirst();entranceEscapeSteps++;entranceEscapeState="following verified entrance escape";return true;
+                }}finally{mineAccessMove=false;}
+            }
+            entranceEscape.clear();nextEntranceRepair=0;
+        }
+        if(now<nextEntranceRepair)return false;
+        nextEntranceRepair=now+2000;
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(from,null,0,0));seen.add(from);
+        Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<900){
+            Node n=pending.removeFirst();Cell p=n.cell();Location pos=p.at(w);
+            if(n.cost()>0&&p.y()>=site.getBlockY()-1&&pos.distanceSquared(site)<here.distanceSquared(site)){
+                double value=-Math.sqrt(pos.distanceSquared(site))*2-n.cost()*.3;
+                if(value>score){best=n;score=value;}
+                if(p.equals(Cell.of(site)))break;
+            }
+            if(n.cost()>=32)continue;
+            for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+                Cell q=new Cell(p.x()+d[0],p.y()+dy,p.z()+d[1]);
+                if(Math.abs(q.x()-from.x())>24||Math.abs(q.z()-from.z())>24||q.y()<entry.getBlockY()-1
+                        ||q.y()>site.getBlockY()+4||seen.contains(q)||mine!=null&&mine.protectRoute(q.at(w))
+                        ||!mineEdge(pos,q.at(w)))continue;
+                seen.add(q);pending.addLast(new Node(q,n,n.cost()+1,0));
+            }
+        }
+        if(best!=null){
+            entranceEscape.addAll(unwind(best));entranceEscapePlans++;homeward.clear();clearRoute();
+            entranceEscapeState="verified uphill entrance route";
+            return recoverMineEntrance(body,entry,site);
+        }
+        if(now-entranceReturnSince<15000)return false;
+        // A bounded real edit outside the protected staircase is preferable
+        // to repeatedly claiming that a route was planned.
+        Vector delta=site.toVector().subtract(here.toVector());
+        Location nearby=delta.lengthSquared()>100?here.clone().add(delta.normalize().multiply(8)):site;
+        if(buildSupport(body,nearby,false)||beginTrail(body,nearby,false,true)){
+            entranceEscapeEdits++;entranceEscapeState="engineering uphill entrance escape";homeward.clear();nextHomeward=0;return true;
+        }
+        entranceEscapeState="no safe entrance repair found; retrying";return false;
+    }
     // Exact grid transitions near a mine: do not interpolate or retain a
     // previous velocity through the entrance. All ordinary collision checks remain.
     boolean approachMineAccess(Mannequin body,Location target){
@@ -3499,7 +3565,9 @@ final class WanderController {
         if(here.distanceSquared(shelterSite)<=(exact?.12:12*12))return false;
         if(!homeEmergency&&!exact)return false;
         Cell from=Cell.of(here);
-        if(moveCooldown>0||!centered(here,from)||!canTravel(here))return false;
+        if(moveCooldown>0)return true;
+        if(!centered(here,from))return canStand(from.at(w))&&center(body,from);
+        if(!canTravel(here))return false;
         if(!homeward.isEmpty()){
             Cell next=homeward.peekFirst();
             if(legal(w,from,next)&&safeHomewardStep(w,from,next,threat)&&move(body,from,next,"escaping water or cliff")){
@@ -3553,7 +3621,7 @@ final class WanderController {
         homeward.addAll(unwind(best));
         clearRoute();rescueRoute.clear();crossing.clear();climbRoute.clear();explorationRoute.clear();cancelSurvey("committed home return");dropFocus();
         Cell next=homeward.peekFirst();
-        if(next!=null&&move(body,from,next,"escaping water or cliff")){
+        if(next!=null&&legal(w,from,next)&&safeHomewardStep(w,from,next,threat)&&move(body,from,next,"escaping water or cliff")){
             homeward.removeFirst();rememberReturn(from);homewardState="planned homeward segment";return true;
         }
         homeward.clear();return false;
