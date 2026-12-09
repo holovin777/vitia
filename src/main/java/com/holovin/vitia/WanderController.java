@@ -558,12 +558,15 @@ final class WanderController {
     private long groundsSurveyUntil,nextGroundsSurvey,nextShoreProbe;
     private int groundsSurveys,shoreFills;
     private boolean groundsExcursion;
+    private int localProjectChoice,localProjectActions;
+    private long nextLocalProject;
+    private int currentGroundsRadius=24;
     private long nextHousekeeping,housekeepingUntil,nextTopsoil,nextGroundsShift,groundsShiftUntil;
     private int groundsShifts,groundsEdits;
     private boolean groundsCell(Location p,Location site){
         if(site==null||!site.getWorld().equals(p.getWorld()))return false;
         int dx=p.getBlockX()-site.getBlockX(),dz=p.getBlockZ()-site.getBlockZ();
-        return Math.max(Math.abs(dx),Math.abs(dz))>=5&&dx*dx+dz*dz<=GROUNDS_RADIUS*GROUNDS_RADIUS;
+        return Math.max(Math.abs(dx),Math.abs(dz))>=5&&dx*dx+dz*dz<=currentGroundsRadius*currentGroundsRadius;
     }
     void groundsEdited(Block block){groundsEdits++;gardenEdited(block);penTerrainChanged();clearRoute();explorationRoute.clear();}
     boolean entranceCapVisible(Location eye,Block block){return landscapeVisible(eye,block,block.getType().isAir());}
@@ -580,7 +583,7 @@ final class WanderController {
     private Material landscapeTool;
     Material landscapeTool(){return landscapeTool;}
     private String landscapeState="idle";
-    String landscapeDescription(){return "Landscape: "+landscapeState+" | Grounds radius: "+GROUNDS_RADIUS+" | Grounds target feet Y: "+(shelterSite==null?"unknown":shelterSite.getBlockY())+" | Grounds shifts/edits: "+groundsShifts+"/"+groundsEdits+" | Outer surveys: "+groundsSurveys+" | Shore fill blocks: "+shoreFills+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+" | Shovel cuts: "+shovelCuts+" | Tool-assisted path cuts: "+toolPathCuts+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
+    String landscapeDescription(){return "Landscape: "+landscapeState+" | Grounds radius: "+GROUNDS_RADIUS+" | Grounds target feet Y: "+(shelterSite==null?"unknown":shelterSite.getBlockY())+" | Grounds shifts/edits: "+groundsShifts+"/"+groundsEdits+" | Local project actions: "+localProjectActions+" | Outer surveys: "+groundsSurveys+" | Shore fill blocks: "+shoreFills+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+" | Shovel cuts: "+shovelCuts+" | Tool-assisted path cuts: "+toolPathCuts+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
     private void interruptLandscape(){landscapeJob=null;landscapeWork=0;landscapeTool=null;}
     private long nextSupport;
     private int stepsBuilt,gapsBridged;
@@ -1184,7 +1187,8 @@ final class WanderController {
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
         if(carried>foodSurveyReserve){foodSurveyBaseline=surveysStarted;foodRestUntil=0;}
         foodSurveyReserve=carried;
-        boolean foodShort=settled&&carried<30;
+        boolean foodShort=settled&&(carried<15||needs.food()<12);
+        boolean localReserve=settled&&carried>=15&&needs.food()>=14&&needs.health()>=14;
         // Ripe crops are an observation, not an obligation when food is stocked.
         boolean harvestUrgent=foodShort&&farming.hasRipe();
         boolean wheatNeedsCooking=carried<foodTarget&&backpack.count(Material.WHEAT)>=3;
@@ -1245,7 +1249,8 @@ final class WanderController {
         long groundsNow=System.currentTimeMillis();
         boolean outerReady=settled&&carried>=StorageBrain.CARRY_FOOD&&needs.food()>=17&&needs.health()>=16
                 &&(dayTime<8500||dayTime>=23000);
-        boolean groundsAllowed=settled&&daylight&&carried>=30&&needs.food()>=16&&needs.health()>=14&&!homeEmergency
+        currentGroundsRadius=outerReady?GROUNDS_RADIUS:INNER_GROUNDS;
+        boolean groundsAllowed=localReserve&&daylight&&!homeEmergency
                 &&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
                 &&current.distanceSquared(shelter)<=(outerReady?(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2):26*26);
         if(groundsExcursion&&settled&&(!groundsAllowed||groundsNow>=groundsShiftUntil)){
@@ -1265,6 +1270,7 @@ final class WanderController {
                     groundsExcursion=true;housekeepingState="surveying outer island sector";planner.observe(LifePlanner.Goal.LANDSCAPE,true,0);return;
                 }
                 if(groundsSurvey!=null){groundsSurvey=null;nextLandscape=clock;nextTopsoil=clock;nextShoreProbe=clock;}
+                if(localProject(entity,island,backpack,woodwork,needs,farming,shelter,planner))return;
                 boolean work=mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter)
                         ||landscape(entity,shelter,backpack)||spreadTopsoil(entity,shelter,backpack)
                         ||reclaimShore(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack)
@@ -1287,7 +1293,7 @@ final class WanderController {
             }
         }
         settlementStage=development?"settlement development":"ordinary work";
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&carried>=24
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&carried>=15
                 &&needs.food()>=14&&needs.health()>=14&&current.distanceSquared(shelter)<=24*24&&clock>=nextSettlementProbe){
             nextSettlementProbe=clock+5;long before=backpack.revision();
             boolean action=false;LifePlanner.Goal project=LifePlanner.Goal.EXPAND;
@@ -1306,7 +1312,7 @@ final class WanderController {
             }
         }
         // A stocked resident reserves a bounded daylight shift for its grounds.
-        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!foodShort&&(carried>=foodTarget||mine!=null&&mine.waitingForMorning(shelter,backpack,needs))&&clock-lastDangerAt>=80){
+        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localReserve&&clock-lastDangerAt>=80){
             long now=System.currentTimeMillis();
             if(now>=nextHousekeeping){housekeepingUntil=now+50000;nextHousekeeping=now+150000;pastureShift=!pastureShift;}
             if(now<housekeepingUntil){
@@ -1705,6 +1711,7 @@ final class WanderController {
             if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
             standbyState="no verified local job; retrying";state=standbyState;decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
+        if(localReserve&&daylight&&nearGarden){cancelSurvey("local food reserve sufficient");explorationRoute.clear();}
         if(!explorationRoute.isEmpty()){
             Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
             if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,surveyDestination!=null?"surveying for food":"exploring remembered path")){
@@ -1713,7 +1720,7 @@ final class WanderController {
             if(surveyDestination!=null){markSurveyed(surveyDestination);cancelSurvey("survey path changed");}
             explorationRoute.clear();
         }
-        if(clock<nextExploreProbe){state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";return;}
+        if(clock<nextExploreProbe&&!(localReserve&&daylight&&nearGarden)){state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";return;}
         // Ordinary food jobs were tried above. Before another speculative
         // trip, an injured body may briefly conserve energy near its garden.
         // This is a timed pause, not an indefinite wait for growth.
@@ -1724,6 +1731,12 @@ final class WanderController {
                 state="conserving energy for local harvest";decision="bounded local harvest pause";
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
+        }
+        if(localReserve&&daylight&&nearGarden&&!homeEmergency&&clock-lastDangerAt>=80){
+            if(localProject(entity,island,backpack,woodwork,needs,farming,shelter,planner)
+                    ||standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
+            cancelSurvey("conserving reserve near garden");explorationRoute.clear();
+            state="waiting for renewable food or local work";decision="conserving energy near settlement";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(foodNeeded&&startFoodSurvey(entity))return;
         if (restTicks > 0) {
@@ -1799,6 +1812,29 @@ final class WanderController {
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
     }
 
+    // Continue a selected job until a real inventory change, then rotate.
+    private boolean localProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
+        if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.foodReserve()<15||needs.food()<14||needs.health()<14)return false;
+        long now=System.currentTimeMillis();if(now<nextLocalProject)return false;
+        long before=bag.revision();
+        for(int i=0;i<5;i++){
+            int job=(localProjectChoice+i)%5;
+            LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;boolean ok=false;
+            switch(job){
+                case 0 -> {ok=farming.gradeAisle(body,this,bag,site)||farming.tick(body,this,bag,needs,site);goal=LifePlanner.Goal.FARM;}
+                case 1 -> {ok=island.improveShelter(body,this,bag)||island.renovate(body,this,bag,woodwork)||island.expand(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
+                case 2 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
+                case 3 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);}
+                case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
+            }
+            if(ok){
+                localProjectActions++;if(bag.revision()!=before)localProjectChoice=(job+1)%5;else localProjectChoice=job;
+                dropFocus();cancelSurvey("local development");explorationRoute.clear();
+                planner.observe(goal,true,bag.revision()-before);return true;
+            }
+        }
+        localProjectChoice=(localProjectChoice+1)%5;nextLocalProject=now+2000;return false;
+    }
     private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner,FarmingBrain farming){
         long now=System.currentTimeMillis();Location here=body.getLocation();
         if(here.distanceSquared(site)>24*24)return false;

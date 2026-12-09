@@ -671,6 +671,48 @@ final class IslandBuilder {
         }
         return false;
     }
+    private long nextShelterImprovement;
+    boolean improveShelter(Mannequin body,WanderController nav,Backpack bag){
+        if(site==null||room==null||!complete||!secureShelter()||!site.getWorld().equals(body.getWorld()))return false;
+        long now=System.currentTimeMillis();if(now<nextShelterImprovement)return false;
+        nextShelterImprovement=now+1000;
+        Material plank=null;for(Material m:PLANKS)if(bag.count(m)>4){plank=m;break;}
+        World w=site.getWorld();int y=site.getBlockY();
+        Block target=null;Location work=null;Material replacement=null;
+        double best=Double.POSITIVE_INFINITY;
+        var reachable=nav.gardenReachable(body.getLocation());
+        for(RoomCell cell:room.cells)for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            int x=cell.x+d[0],z=cell.z+d[1];
+            if(room.cells.contains(new RoomCell(x,z))||!w.isChunkLoaded(x>>4,z>>4))continue;
+            for(int dy=0;dy<=1;dy++){
+                Block b=w.getBlockAt(x,y+dy,z);
+                if(b.getX()==room.door.getBlockX()&&b.getZ()==room.door.getBlockZ())continue;
+                Material old=b.getType(),mat=null;
+                if((old==Material.DIRT||old==Material.GRASS_BLOCK||old==Material.COARSE_DIRT)&&plank!=null)mat=plank;
+                else if(dy==1&&windows<2&&plank(old)&&bag.count(Material.GLASS)>0)mat=Material.GLASS;
+                if(mat==null||!b.getRelative(0,1,0).getType().isOccluding())continue;
+                for(Location stand:reachable){
+                    double score=body.getLocation().distanceSquared(stand);
+                    if(score>=best||!nav.repairStandSafe(stand,b)||!annexVisible(stand.clone().add(0,1.62,0),b,true))continue;
+                    best=score;target=b;work=stand;replacement=mat;
+                }
+            }
+        }
+        if(target==null)return false;
+        if(body.getLocation().distanceSquared(work)>.12){
+            if(nav.approachSupply(body,work)){nextShelterImprovement=now+100;renovation="walking to improve shelter wall";nav.setWorkState(renovation);return true;}
+            return false;
+        }
+        if(!annexVisible(body.getEyeLocation(),target,true))return false;
+        BoundingBox box=new BoundingBox(target.getX(),target.getY(),target.getZ(),target.getX()+1,target.getY()+1,target.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var entity:w.getNearbyEntities(box))if(entity instanceof org.bukkit.entity.LivingEntity)return false;
+        Material old=target.getType()==Material.GRASS_BLOCK?Material.DIRT:target.getType();
+        if(!bag.craft(Map.of(replacement,1),new ItemStack(old,1)))return false;
+        target.setType(replacement,false);nav.groundsEdited(target);body.swingMainHand();
+        renovation=replacement==Material.GLASS?"installed shelter window":"replaced earthen wall with wooden wall";
+        nav.setWorkState(renovation);return true;
+    }
     boolean wantsRenovation(Backpack bag) {
         if(adaptedRoom){
             return complete&&site!=null&&upgradeRetry==0&&(

@@ -179,7 +179,7 @@ final class PenBrain {
     boolean available(Location home,SurvivalNeeds needs,Backpack bag){
         long now=System.currentTimeMillis();
         return readable&&home!=null&&now>=retryAt&&now>=nextPlacement&&needs.food()>=15&&needs.health()>=14
-                &&!SurvivalNeeds.wantsFood(bag.foodReserve());
+                &&bag.foodReserve()>=15;
     }
     private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13},{10,8},{10,-8},{-10,8},{-10,-8},{8,10},{8,-10},{-8,10},{-8,-10},{17,0},{-17,0},{0,17},{0,-17},{17,6},{17,-6},{-17,6},{-17,-6},{6,17},{6,-17},{-6,17},{-6,-17}};
     private Plan select(Location home,Location here,WanderController nav){
@@ -449,7 +449,7 @@ final class PenBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,Location home){
         long now=System.currentTimeMillis();
         if(!readable||home==null||island==null||!body.getWorld().equals(home.getWorld())
-                ||needs.food()<15||needs.health()<14||SurvivalNeeds.wantsFood(bag.foodReserve())
+                ||needs.food()<15||needs.health()<14||bag.foodReserve()<15
                 ||now<retryAt)return false;
         World w=home.getWorld();
         if(w.getTime()>=13000&&w.getTime()<23000)return false;

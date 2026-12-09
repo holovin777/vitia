@@ -21,6 +21,7 @@ final class FarmingBrain {
     private long nextCensus,lastCensus;
     private int loadedColumns, nearlyRipe;
     private int gardenY=Integer.MIN_VALUE,levelPlots,aislesGraded,retiredPlots;
+    private boolean reorganize,retireHarvest;
     private long nextGrade,terraceDeadline;
     private int pillarsRemoved,terraceFills,terraceCuts,terraceCandidates;
     private record TerraceJob(Location block,Location stand,boolean fill,boolean pillar,Material expected,double score){}
@@ -85,6 +86,8 @@ final class FarmingBrain {
                 ||needs.recovering()&&needs.food()<18&&bag.foodReserve()==0;
         if(irrigationRetry>0)irrigationRetry--;
         if(urgent){sourceWater=null;sourceStand=null;}
+        reorganize=!urgent&&needs.food()>=15&&needs.health()>=14&&bag.foodReserve()>=25;
+        if(retireHarvest&&!reorganize)retireHarvest=false;
         // Bread is a real recipe using accumulated harvested wheat, not free food.
         // Keep wheat for breeding unless the food shortage is urgent.
         if(bag.count(Material.WHEAT)>=3&&bag.foodReserve()<foodTarget){
@@ -94,7 +97,7 @@ final class FarmingBrain {
                 breadMade++;state="crafted bread";nav.setWorkState(state);cooldown=0;return true;
             }
         }
-        if((urgent||berries+carrots+wheat>=GARDEN_TARGET)&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
+        if((urgent||berries+carrots+wheat>=GARDEN_TARGET&&(!reorganize||levelPlots>=GARDEN_TARGET||berries+carrots+wheat>=GARDEN_TARGET+20))&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
         if (cooldown>0) { cooldown--; if(crop!=null){nav.setWorkState("waiting for next garden action");return true;} return false; }
         if (crop==null) {
             if(now<nextSelection)return false;
@@ -125,18 +128,18 @@ final class FarmingBrain {
                 bestApproachDistance=distance;approachDeadline=now+20000;
             }
             boolean timedOut=now>=approachDeadline;
-            if(!timedOut&&(harvest?nav.approachSupply(body,stand):nav.approach(body,stand))) { nav.setWorkState(state); failures=0; return true; }
+            if(!timedOut&&nav.approachSupply(body,stand)) { nav.setWorkState(state); failures=0; return true; }
             if(timedOut||++failures>=2){
                 // A failed approach is evidence against this stand, not the crop.
                 if(failedStands.size()>=64)failedStands.remove(failedStands.keySet().iterator().next());
-                failedStands.put(stand.clone(),now+(harvest&&bag.foodReserve()<30?15000:180000));failedGardenRoutes++;approachStand=null;
+                failedStands.put(stand.clone(),now+90000);failedGardenRoutes++;approachStand=null;
                 crop=null;stand=null;work=0;failures=0;cooldown=0;nextSelection=now+1000;
                 state="garden stand unreachable; trying another position";
             }
             return false;
         }
         approachStand=null;
-        if (!harvest&&nav.annexReserved(crop)) { abandon(); return false; }
+        if (!harvest&&(!nav.gardenEditAllowed(crop)||!nav.gardenEditAllowed(crop.clone().add(0,-1,0)))) { abandon(); return false; }
         if (!visible(body.getEyeLocation(),crop)) { abandon(); return false; }
         boolean preparing=!harvest&&!valid(crop,type,false);
         boolean tilling=!harvest&&!preparing&&(type==Material.WHEAT||type==Material.CARROTS)
@@ -174,7 +177,11 @@ final class FarmingBrain {
                     ? bag.addAll(java.util.List.of(new ItemStack(Material.WHEAT,1),new ItemStack(Material.WHEAT_SEEDS,1)))
                     : bag.add(new ItemStack(item,2)))) {
                 // Existing lower terraces are productive; keep the plants.
-                age.setAge(type==Material.SWEET_BERRY_BUSH?1:0);block.setBlockData(age,false);
+                if(retireHarvest&&reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&crop.getBlockY()!=home.getBlockY()&&nav.gardenEditAllowed(crop)&&nav.gardenEditAllowed(crop.clone().add(0,-1,0))){
+                    block.setType(Material.AIR,true);
+                    Block soil=block.getRelative(0,-1,0);if(soil.getType()==Material.FARMLAND)soil.setType(Material.DIRT,true);
+                    retiredPlots++;nav.groundsEdited(block);nav.groundsEdited(soil);nextCensus=0;
+                }else{age.setAge(type==Material.SWEET_BERRY_BUSH?1:0);block.setBlockData(age,false);}
                 harvestedCrops++;ripeObserved=Math.max(0,ripeObserved-1);body.swingMainHand();
                 state="harvested "+(type==Material.WHEAT?Material.WHEAT:item).name();
             } else state="harvest storage unavailable";
@@ -403,9 +410,7 @@ final class FarmingBrain {
                 if(isCrop(m)&&plannedRow(x,hx,m)&&Math.max(Math.abs(dx),Math.abs(dz))>=4)organized++;
             }
         }
-        int chosen=gardenY>=hy-2&&gardenY<=hy+2?gardenY-hy+2:2;
-        for(int j=0;j<heights.length;j++)if(heights[j]>heights[chosen])chosen=j;
-        levelPlots=heights[chosen];gardenY=levelPlots>0?hy+chosen:Integer.MIN_VALUE;
+        gardenY=hy;levelPlots=heights[2];
     }
 
     private static boolean terraceSoil(Material m){
@@ -505,11 +510,11 @@ final class FarmingBrain {
         if(pillar)return !fill&&solidSides==0&&(!highCrop||oldConnections==0)&&(flat>=1&&connected>=2&&connected>oldConnections
                 ||oldConnections==0&&lowerNeighbors>=1&&terraceSoil(base.getType()));
         if(!fill&&highCrop)return false;
-        if(connected<2)return false;
-        // Only fill a genuine hollow between at least two same-level stands.
+        if(connected<1)return false;
+        // A reachable supported step beside a crop can restore access.
         // Cuts and fills must improve connectivity, not turn a path into a tower.
-        if(fill)return flat>=2&&connected>=oldConnections;
-        return flat>=2&&connected>oldConnections;
+        if(fill)return flat>=1&&connected>=oldConnections&&feet<=gardenY;
+        return flat>=1&&connected>oldConnections&&feet>=gardenY;
     }
     private void deferTerrace(long now){
         if(terraceJob!=null){
@@ -521,7 +526,7 @@ final class FarmingBrain {
     boolean gradeAisle(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>18*18)return false;
         observe(home);long now=System.currentTimeMillis();
-        if(gardenY==Integer.MIN_VALUE||!nav.mineBudgetAvailable())return false;
+        if(gardenY==Integer.MIN_VALUE)return false;
         if(terraceJob==null&&now<nextGrade)return false;
         Location here=body.getLocation();World w=here.getWorld();
         terraceDeferred.values().removeIf(t->t<=now);
@@ -578,7 +583,7 @@ final class FarmingBrain {
             if(shovel==null||!bag.useToolAll(shovel,new java.util.ArrayList<>(target.getDrops(bag.tool(shovel))))){deferTerrace(now);return false;}
             target.setType(Material.AIR,true);terraceCuts++;if(job.pillar())pillarsRemoved++;
         }
-        body.swingMainHand();aislesGraded++;nav.gardenEdited(target);nav.countMineEdit();nav.penTerrainChanged();
+        body.swingMainHand();aislesGraded++;nav.groundsEdited(target);
         Location edited=target.getLocation();failedStands.keySet().removeIf(q->q.getWorld().equals(edited.getWorld())&&q.distanceSquared(edited)<=9);
         terraceDeferred.keySet().removeIf(q->q.getWorld().equals(edited.getWorld())&&q.distanceSquared(edited)<=9);
         nextSelection=0;crop=null;stand=null;work=0;nextCensus=0;terraceJob=null;nextGrade=now+1200;
@@ -591,11 +596,12 @@ final class FarmingBrain {
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
         census(home);
         reachableGarden=nav.gardenReachable(here);reachableGardenStands=reachableGarden.size();verifiedHarvestChoices=0;
-        boolean space=berries+carrots+wheat<GARDEN_TARGET;
+        boolean space=berries+carrots+wheat<GARDEN_TARGET||reorganize&&levelPlots<GARDEN_TARGET&&berries+carrots+wheat<GARDEN_TARGET+20;
         boolean plantCarrots=!urgent && space && carrots<SECONDARY_CROP_TARGET && bag.count(Material.CARROT)>0;
         boolean plantBerries=!urgent && space && berries<SECONDARY_CROP_TARGET && bag.count(Material.SWEET_BERRIES)>0;
-        boolean plantWheat=!urgent && space && wheat<GARDEN_TARGET && bag.count(Material.WHEAT_SEEDS)>0;
+        boolean plantWheat=!urgent && space && bag.count(Material.WHEAT_SEEDS)>0;
         boolean gather=bag.foodReserve()<foodTarget;
+        retireHarvest=false;
         harvestDemand=gather;
         boolean hasHoe=CraftingBrain.bestTool(bag,"HOE")!=null;
         double best=Double.POSITIVE_INFINITY;
@@ -611,16 +617,17 @@ final class FarmingBrain {
                 Location target=block.getLocation();
                 if(target.equals(deferred)) continue;
                 Material current=block.getType();
-                if(((gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH))
-                        || (current==Material.WHEAT && gather && bag.count(Material.WHEAT)<12))
+                boolean retire=reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&y!=hy&&isCrop(current)&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0));
+                if((retire||((gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH))
+                        || (current==Material.WHEAT && gather && bag.count(Material.WHEAT)<12)))
                         && valid(target,current,true)) {
-                    best=consider(target,current,true,here,nav,best);
-                } else if(current.isAir()&&!nav.annexReserved(target)&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=4) {
+                    double previous=best;best=consider(target,current,true,here,nav,best);if(best<previous)retireHarvest=retire;
+                } else if(y==hy&&current.isAir()&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0))&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=5) {
                     Material planned=plannedCrop(x,hx);
                     if((planned==Material.CARROTS&&bag.count(Material.CARROT)==0||planned==Material.SWEET_BERRY_BUSH&&bag.count(Material.SWEET_BERRIES)==0)&&plantWheat)planned=Material.WHEAT;
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;
                     boolean canPlant=planned==Material.SWEET_BERRY_BUSH||hasHoe||block.getRelative(0,-1,0).getType()==Material.FARMLAND;
-                    if(allowed&&canPlant&&plantTerrace(target,home,nav)&&(valid(target,planned,false)||(!urgent&&canPrepare(target,planned,bag))))best=consider(target,planned,false,here,nav,best);
+                    if(allowed&&canPlant&&plantTerrace(target,home,nav)&&(valid(target,planned,false)||(!urgent&&canPrepare(target,planned,bag)))){double previous=best;best=consider(target,planned,false,here,nav,best);if(best<previous)retireHarvest=false;}
                 }
             }
         }
@@ -660,11 +667,12 @@ final class FarmingBrain {
             // work position on uneven shores; visibility and reach still apply.
             if(!harvesting&&!aisle(next,layoutHome))continue;
             boolean verified=reachableGarden.contains(next);
-            double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next)+(verified?0:10000);
+            if(!verified)continue;
+            double score=(harvesting?-1000000:20-rowBonus)+here.distanceSquared(next);
             if(score>=best&&!(harvesting&&verified))continue;
             if(failedStands.containsKey(next) || !nav.repairStandSafe(next,target.getBlock()) || nav.targetDeferred(next,false) || !visible(next.clone().add(0,1.62,0),target)) continue;
             if(harvesting&&verified)verifiedHarvestChoices++;
-            if(score>=best)continue;
+            if(score>=best||nav.timberDistance(here,next)==Integer.MAX_VALUE)continue;
             best=score; crop=target; stand=next; type=material; harvest=harvesting;
         }
         return best;

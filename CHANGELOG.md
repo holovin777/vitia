@@ -2,6 +2,10 @@
 
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
+## v1.2.84 — Balanced Homestead
+
+Separate local work reserve (15 nutrition with health and satiety checks) from the 60-nutrition expedition minimum. Prefer useful local jobs and conserving energy over repeated speculative searches when the resident has a modest reserve. Rotate garden, shelter, pen, terrain and timber jobs. Require verified reachable crop work stands and longer stand backoff. Target home-level new plots; when at least 60 replacement plots exist, total crops exceed 100 and carried food is at least 25, harvest and retire old off-level crops without losing the harvested food. Allow temporary expansion to 120 crops for migration. Grade accessible aisles toward the home level. Improve actual accepted shelter walls by paying real planks or glass without opening the shell. Local development uses a 24-block area, and 48-block outer work still requires the full reserve. Compile and in-game verification required.
+
 ## v1.2.83 — Island Development
 
 Extend development radius to 48 blocks, with reversible outer-sector surveys and longer maintenance shifts when food, health and daylight permit. Work from actual reachable land, return after outer shifts, and retain food priority. Reclaim shallow supported coves beside two dry banks using real materials, protecting irrigation, occupied cells and the active mine. Spread dirt over supported natural stone as well as sand. Remove plot-wide paving and local bridge quotas; remembered bridge projects may span up to eight blocks within the expanded estate, preserving existing format and material costs. These are bounded connected-land improvements, not ownership detection or unrestricted ocean filling. Compile and in-game verification required.
