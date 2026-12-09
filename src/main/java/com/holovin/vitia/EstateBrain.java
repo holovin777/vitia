@@ -186,7 +186,7 @@ final class EstateBrain {
         if(target==null||!loaded(target)||!here.getWorld().equals(target.getWorld()))return null;
         Location best=null;int length=Integer.MAX_VALUE;
         for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int dy=-1;dy<=1;dy++){
-            Location q=target.clone().add(d[0],dy,d[1]);
+            Location q=new Location(target.getWorld(),target.getBlockX()+d[0]+.5,target.getBlockY()+dy,target.getBlockZ()+d[1]+.5);
             if(!nav.repairStandSafe(q,target.getBlock())||!view(q,target.getBlock(),existing))continue;
             int n=nav.timberDistance(here,q);
             if(n<length){length=n;best=q;}
