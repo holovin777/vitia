@@ -1390,6 +1390,14 @@ final class WanderController {
                 }
             }
         }
+        // Repair the nearby uncovered entrance before a new deep departure.
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&mine!=null
+                &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&carried>=30){
+            Location entry=mine.entrance(shelter);
+            if(entry!=null&&current.distanceSquared(entry)<=12*12&&mine.prepareEntranceRoof(entity,this,backpack,shelter)){
+                decision="reinforcing mine access before expedition";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
+        }
         // A deep miner prepares a dedicated loadout before any entry commitment.
         if(settled&&daylight&&carried>=StorageBrain.CARRY_FOOD&&needs.food()>=16&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
             long before=backpack.revision();
@@ -3047,7 +3055,7 @@ final class WanderController {
     boolean recoverMineEntrance(Mannequin body,Location entry,Location site){
         Location here=body.getLocation();World w=here.getWorld();
         if(entry==null||site==null||!w.equals(entry.getWorld())||!w.equals(site.getWorld())
-                ||here.distanceSquared(entry)>12*12||!canStand(here)){entranceEscape.clear();entranceReturnCell=null;return false;}
+                ||here.distanceSquared(entry)>12*12||!canStand(Cell.of(here).at(w))){entranceEscape.clear();entranceReturnCell=null;return false;}
         Cell from=Cell.of(here);long now=System.currentTimeMillis();
         if(!from.equals(entranceReturnCell)){entranceReturnCell=from;entranceReturnSince=now;}
         if(moveCooldown>0)return true;
