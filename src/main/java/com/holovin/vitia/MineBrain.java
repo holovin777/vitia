@@ -83,7 +83,7 @@ final class MineBrain {
     private static final int ORE_MEMORY_LIMIT=128, ORE_MEMORY_VERSION=1;
     private final Map<Portal,java.util.LinkedHashSet<CaveCell>> rememberedOres=new java.util.LinkedHashMap<>();
     private int floorOreCuts,ceilingOreCuts,caveBerries,oreResurveys;
-    private int oreMemoryVersion=ORE_MEMORY_VERSION;
+    private final java.util.Set<Portal> oreRetryAttempted=new java.util.HashSet<>();
     private String oreState="looking for exposed ores";
     private void rememberOre(Block b){
         if(cavePortal==null)return;
@@ -248,16 +248,17 @@ final class MineBrain {
         if(!enoughDay(home.getWorld())){packState="packed; available for local work until morning";return false;}
         return deepWork()&&System.currentTimeMillis()>=nextRetry;
     }
+    private boolean hasOreRetry(Portal p){return !oreRetryAttempted.contains(p)&&!rememberedOres.getOrDefault(p,new java.util.LinkedHashSet<>()).isEmpty();}
     private Portal nextExtension(){
         if(shaft==null)return null;
         long now=System.currentTimeMillis();
         // Reopen deep remembered routes even if the old gallery algorithm
         // marked them finished. Prefer longer discovered passages, then depth.
         return mappedPassages.entrySet().stream().filter(e->e.getKey().shaft().equals(shaft)
-                &&e.getKey().step()<=frontier&&deepRegion(e.getKey())&&!deepDone.contains(e.getKey())
+                &&e.getKey().step()<=frontier&&deepRegion(e.getKey())&&(!deepDone.contains(e.getKey())||hasOreRetry(e.getKey()))
                 &&e.getValue().size()>1&&e.getValue().size()<=DEEP_ROUTE_LIMIT+1
                 &&portalRetry.getOrDefault(e.getKey(),0L)<=now)
-                .max(java.util.Comparator.<Map.Entry<Portal,List<CaveCell>>>comparingInt(e->(deepLandmarks.containsKey(e.getKey())?10000:0)+e.getValue().size()*2+e.getKey().step()))
+                .max(java.util.Comparator.<Map.Entry<Portal,List<CaveCell>>>comparingInt(e->(hasOreRetry(e.getKey())?20000:0)+(deepLandmarks.containsKey(e.getKey())?10000:0)+e.getValue().size()*2+e.getKey().step()))
                 .map(Map.Entry::getKey).orElse(null);
     }
     private int entryTrips,entryArrivals,entryTimeouts,returnRouteFailures,floorDeferrals;
@@ -447,7 +448,7 @@ final class MineBrain {
         // layer; inspect the shaft ores on the way down instead.
         for(int n=frontier;n>=24;n--)for(int sign:n==frontier?new int[]{0,1,-1}:new int[]{1,-1}){
             Portal key=new Portal(shaft,n,sign);
-            if(!deepRegion(key)||deepDone.contains(key)||mappedPassages.containsKey(key)||portalRetry.getOrDefault(key,0L)>now)continue;
+            if(!deepRegion(key)||(deepDone.contains(key)&&!hasOreRetry(key))||mappedPassages.containsKey(key)||portalRetry.getOrDefault(key,0L)>now)continue;
             Location q=firstSide(key,w);
             if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
             if(q.getBlock().isPassable()&&q.getBlock().getRelative(0,1,0).isPassable()&&dry(q.getBlock())&&dry(q.getBlock().getRelative(0,1,0)))return key;
@@ -1133,6 +1134,9 @@ final class MineBrain {
             cavePortal=portal;cavePath.clear();
             if(remembered!=null)cavePath.addAll(remembered);else cavePath.add(CaveCell.of(anchor));
             deepMode=true;deepUncertain=false;deepBacktrack=-1;caveReturning=false;caveComplete=false;caveDig=false;caveProject=false;caveExtending=false;
+            if(deepDone.contains(portal)&&hasOreRetry(portal)){
+                oreRetryAttempted.add(portal);deepDone.remove(portal);visitedDeep(portal).clear();oreResurveys++;
+            }
             var visited=visitedDeep(portal);visited.addAll(cavePath);
             deepObjective="exploring known deep passage at Y="+anchor.getBlockY();caveTrips++;dirty=true;save();
             caveMessage(nav,deepObjective);return true;
@@ -1298,6 +1302,11 @@ final class MineBrain {
         if(body.getLocation().distanceSquared(here)>.0001)return nav.treeStep(body,here);
         var visited=visitedDeep(cavePortal);
         if(index>0)observeDeepLandmark(here);
+        if(deepBacktrack>=0&&index>deepBacktrack){
+            Location previous=cavePath.get(index-1).at(w);
+            if(caveStand(previous,nav)&&nav.mineEdge(here,previous)&&nav.mineStep(body,previous))return true;
+            deepUncertain=true;caveReturning=true;return true;
+        }
         if(deepBacktrack>=0&&index==deepBacktrack){
             while(cavePath.size()>index+1)cavePath.removeLast();
             deepBacktrack=-1;deepBacktracks++;dirty=true;save();
@@ -1313,7 +1322,7 @@ final class MineBrain {
                 if(next.getBlock().getLightFromBlocks()<MIN_LIGHT){
                     if(System.currentTimeMillis()<nextEdit)return true;
                     if(caveLight(body,nav,bag,next))return true;
-                }else if(nav.mineStep(body,next)){projectRevisitSteps++;caveMessage(nav,"following saved deep route");return true;}
+                }else if(nav.mineStep(body,next)){if(branchIndex(body.getLocation())==index+1)projectRevisitSteps++;caveMessage(nav,"following saved deep route");return true;}
             }
             deepUncertain=true;caveReturning=true;return true;
         }
