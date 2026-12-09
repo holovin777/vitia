@@ -292,6 +292,7 @@ final class EstateBrain {
         Location p=composter(home);
         if(p!=null&&loaded(p)&&p.getBlock().getType()==Material.COMPOSTER)return false;
         if(!bag.has(Material.COMPOSTER)){
+            if(IslandBuilder.plankCount(bag)<3&&nav.fetchBoards(body,bag,3))return work(nav,"fetching composter materials");
             int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
             Map<Material,Integer> slabs=new EnumMap<>(Material.class);int left=7;
             for(Material m:Material.values())if(m.name().endsWith("_SLAB")&&Material.matchMaterial(m.name().replace("_SLAB","_PLANKS"))!=null){
