@@ -231,9 +231,9 @@ final class MineBrain {
         int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-bag.count(Material.COBBLESTONE)-bag.count(Material.COBBLED_DEEPSLATE));
         if(packUntil==0||deficit<bestPackingDeficit){bestPackingDeficit=deficit;packUntil=now+90000;}
         if(now>=packUntil){packingTimeouts++;packStalls++;packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;nextPack=now+60000;packState="no loadout improvement; yielding to survival and settlement";return false;}
-        if(bag.foodReserve()<DEEP_FOOD){packState="need food from garden or pantry";nextPack=now+3000;return false;}
         long before=bag.revision();
         if(nav.packMineStorage(body,bag,home,DEEP_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,false)){if(bag.revision()!=before)packActions++;packState="collecting equipment / unloading at storage";return true;}
+        if(bag.foodReserve()<DEEP_FOOD){packState="need food from garden or pantry";nextPack=now+3000;return false;}
         if(bag.usedSlots()>27-DEEP_FREE){packState="need eight free slots";nextPack=now+5000;return false;}
         if(pickLife(bag)<DEEP_PICK_LIFE){
             int access=nav.workshopAccess(body,bag);
