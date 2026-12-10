@@ -257,9 +257,9 @@ final class StorageBrain {
         if(reserveExpedition){
             if(inv==null||food<14)return null;
             // Keep the 40-nutrition expedition preference, but transfer genuine surplus to the pantry.
-            if(reserve>CARRY_FOOD&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET)for(Material m:FOODS){
+            if(reserve>CARRY_FOOD+5&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET)for(Material m:FOODS){
                 int nutrition=SurvivalNeeds.nutrition(m);if(nutrition<=0)continue;
-                int n=Math.min(Math.min(bag.count(m),(reserve-CARRY_FOOD)/nutrition),room(inv,m));
+                int n=Math.min(Math.min(bag.count(m),(reserve-CARRY_FOOD-5)/nutrition),room(inv,m));
                 if(n>0)return new Transfer(m,Math.min(n,16),false,185);
             }
             // Do not unload reserved food, pickaxes, torches, support stone or fuel.
