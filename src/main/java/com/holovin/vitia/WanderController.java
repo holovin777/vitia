@@ -690,6 +690,7 @@ final class WanderController {
     // Only ordinary planning excludes failed entries; rescue and evasion
     // retain access to every physically legal exit.
     private boolean progressEdge(World w,Cell from,Cell to){
+        if(terrain!=null&&canStand(from.at(w))&&canSwim(to.at(w))&&terrain.waterTrap(to.at(w)))return false;
         Long until=blockedEntries.get(new Entry(from,to));
         return (until==null||until<=clock)&&!deadEndDrop(w,from,to)&&!pocketEntryBlocked(from,to);
     }
@@ -715,6 +716,89 @@ final class WanderController {
     private int waterGuidePlans,waterGuideSegments,waterGuideScanned;
     private String waterGuideState="idle";
     private Cell waterGuideTarget;
+    private Cell lastWetCell;
+    private long wetCellSince,nextWaterEscapeProbe;
+    private int waterStalls,waterEscapeSteps,waterEscapeBuilds;
+    private final ArrayDeque<Cell> waterEscapeRoute=new ArrayDeque<>();
+    private boolean wetStallMarked;
+    String waterEscapeDescription(){return "Water watchdog stalls/steps/builds: "+waterStalls+"/"+waterEscapeSteps+"/"+waterEscapeBuilds;}
+    private void resetWaterWatch(){lastWetCell=null;wetCellSince=0;wetStallMarked=false;waterEscapeRoute.clear();nextWaterEscapeProbe=0;}
+    private boolean waterEmergency(Mannequin body,Backpack bag){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);Location grid=from.at(w);
+        long now=System.currentTimeMillis();
+        if(!canSwim(grid))return false;
+        if(!from.equals(lastWetCell)){lastWetCell=from;wetCellSince=now;wetStallMarked=false;}
+        boolean stalled=now-wetCellSince>=10000;
+        if(stalled&&!wetStallMarked){
+            wetStallMarked=true;waterStalls++;if(terrain!=null){terrain.markWaterTrap(grid);terrain.save();}
+            waterEscapeRoute.clear();rescueRoute.clear();crossing.clear();clearRoute();explorationRoute.clear();homeward.clear();
+            nextWaterEscapeProbe=0;
+        }
+        // A current can displace the body between every AI tick. Plan from
+        // the validated surface cell rather than repeatedly centering it.
+        if(!waterEscapeRoute.isEmpty()){
+            Cell next=waterEscapeRoute.peekFirst();
+            if(legal(w,from,next)&&move(body,from,next,"escaping water or cliff")){
+                waterEscapeRoute.removeFirst();waterEscapeSteps++;waterState="following emergency shore route";return true;
+            }
+            waterEscapeRoute.clear();
+        }
+        if(now<nextWaterEscapeProbe)return false;
+        nextWaterEscapeProbe=now+1200;
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(from,null,0,0));seen.add(from);
+        Node land=null,alternate=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<768){
+            Node n=pending.removeFirst();Cell p=n.cell();
+            if(n.cost()>0&&canStand(p.at(w))){land=n;break;}
+            if(n.cost()>0&&canSwim(p.at(w))){
+                double value=n.cost()-waterGuideVisits.getOrDefault(p,0)*5;
+                if(value>score){score=value;alternate=n;}
+            }
+            if(n.cost()>=32)continue;
+            for(Cell q:shoreNeighbors(w,p)){
+                if(Math.abs(q.x()-from.x())>24||Math.abs(q.z()-from.z())>24||Math.abs(q.y()-from.y())>4
+                        ||!seen.add(q)||!canStand(q.at(w))&&!canSwim(q.at(w)))continue;
+                pending.addLast(new Node(q,n,n.cost()+1,0));
+            }
+        }
+        if(land==null&&stalled&&buildWaterEscape(body,bag,from))return true;
+        Node chosen=land!=null?land:alternate;
+        if(chosen==null)return false;
+        List<Cell> path=unwind(chosen);if(path.isEmpty())return false;
+        if(land==null&&path.size()>8)path=path.subList(0,8);
+        waterEscapeRoute.addAll(path);
+        Cell next=waterEscapeRoute.peekFirst();
+        if(legal(w,from,next)&&move(body,from,next,"escaping water or cliff")){
+            waterEscapeRoute.removeFirst();waterEscapeSteps++;waterState="verified emergency water escape";return true;
+        }
+        waterEscapeRoute.clear();return false;
+    }
+    private boolean buildWaterEscape(Mannequin body,Backpack bag,Cell from){
+        World w=body.getWorld();Material m=supportMaterial();if(m==null)return false;
+        for(int[] d:DIRECTIONS){
+            Cell q=new Cell(from.x()+d[0],from.y()+1,from.z()+d[1]);
+            if(!w.isChunkLoaded(q.x()>>4,q.z()>>4)||!w.getWorldBorder().isInside(q.at(w))
+                    ||!clearColumn(w,q.x(),q.y(),q.z())||!clearColumn(w,from.x(),from.y()+1,from.z()))continue;
+            Block b=q.at(w).getBlock().getRelative(0,-1,0);
+            if(b.getType()!=Material.WATER||linkProtected(b)||farmArea(b.getLocation(),shelterSite)
+                    ||!solidFooting(b.getRelative(0,-1,0)))continue;
+            boolean onward=false;
+            for(int[] e:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+                Cell t=new Cell(q.x()+e[0],q.y()+dy,q.z()+e[1]);
+                if(!t.equals(from)&&canStand(t.at(w))&&legal(w,q,t))onward=true;
+            }
+            if(!onward)continue;
+            BoundingBox area=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1);
+            if(body.getBoundingBox().overlaps(area))continue;
+            boolean occupied=false;for(var e:body.getNearbyEntities(3,3,3))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(area))occupied=true;
+            if(occupied||!bag.consumePlain(m,1))continue;
+            b.setType(m,false);groundsEdited(b);body.swingMainHand();waterEscapeBuilds++;
+            if(canStand(q.at(w))&&legal(w,from,q)&&move(body,from,q,"escaping water or cliff"))waterEscapeSteps++;
+            waterState="built grounded emergency shore step";return true;
+        }
+        return false;
+    }
     private void rememberWaterStep(Cell c){
         waterGuideVisits.merge(c,1,(a,b)->Math.min(20,a+b));
         while(waterGuideVisits.size()>512)waterGuideVisits.remove(waterGuideVisits.keySet().iterator().next());
@@ -942,12 +1026,16 @@ final class WanderController {
         if(!swimming)waterState="dry";
         closeHomeDoor(entity);
         closeGardenGate(entity);
+        if(!swimming)resetWaterWatch();
+        if(swimming&&waterEmergency(entity,backpack)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
         if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
             cancelTrail();
             if(recoverSurface(entity)){
                 // Preserve a previously validated rescue step across a small
                 // water-current correction, if the corrected cell still connects.
                 Cell corrected=Cell.of(entity.getLocation());
+                moveCooldown=0;
+                if(waterEmergency(entity,backpack)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
                 if(!rescueRoute.isEmpty()&&!legal(current.getWorld(),corrected,rescueRoute.peekFirst()))rescueRoute.clear();
                 if(!crossing.isEmpty()&&!legal(current.getWorld(),corrected,crossing.peekFirst()))crossing.clear();
                 if(!route.isEmpty()&&!legal(current.getWorld(),corrected,route.peekFirst()))route.clear();
@@ -1238,6 +1326,17 @@ final class WanderController {
         }
         if(settled){int target=Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5);farming.foodTarget(target);foraging.foodTarget(target);}
         storage.reserveExpedition(settled&&backpack.foodReserve()>=StorageBrain.CARRY_FOOD&&mine!=null&&mine.wantsPreparation(shelter));
+        // Food reserve gets a dedicated early turn, before optional projects.
+        if(settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
+                &&(!curfew||island.secureInterior(current))){
+            long before=backpack.revision();
+            if(storage.stock(shelter,Material.BREAD)>0&&(!curfew||island.secureInterior(current))&&storage.takeSupply(entity,this,backpack,shelter,Material.BREAD,6)){
+                decision="emergency pantry refill";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
+            }
+            if((!curfew||backpack.count(Material.WHEAT)>=3)&&farming.tick(entity,this,backpack,needs,shelter)){
+                decision="survival harvest before optional work";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
+            }
+        }
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
@@ -1258,8 +1357,8 @@ final class WanderController {
         boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
         if(carried>foodSurveyReserve){foodSurveyBaseline=surveysStarted;foodRestUntil=0;}
         foodSurveyReserve=carried;
-        boolean foodShort=settled&&(carried<15||needs.food()<12);
-        boolean localReserve=settled&&carried>=15&&needs.food()>=14&&needs.health()>=14;
+        boolean foodShort=settled&&(carried<30||needs.food()<12);
+        boolean localReserve=settled&&carried>=30&&needs.food()>=14&&needs.health()>=14;
         // Ripe crops are an observation, not an obligation when food is stocked.
         boolean harvestUrgent=foodShort&&farming.hasRipe();
         boolean wheatNeedsCooking=carried<foodTarget&&backpack.count(Material.WHEAT)>=3;
@@ -4690,7 +4789,7 @@ final class WanderController {
             if(!body.teleport(q)){body.setGravity(true);return false;}
             body.setVelocity(new Vector(0,0,0));
             swimming=true;waterRecoveries++;waterState="surface recovered";
-            state="recovering water position";moveCooldown=4;nextCrossing=clock;
+            state="recovering water position";moveCooldown=0;nextCrossing=clock;
             return true;
         }
         return false;
