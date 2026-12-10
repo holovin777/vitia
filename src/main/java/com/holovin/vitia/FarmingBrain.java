@@ -66,11 +66,15 @@ final class FarmingBrain {
     boolean restoreFoodAccess(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24)return false;
         observe(home);long now=System.currentTimeMillis();Location here=body.getLocation();World w=here.getWorld();
-        if(!hasRipe()||verifiedHarvestChoices>0&&crop!=null){foodAccess=null;return false;}
+        if(!hasRipe()||verifiedHarvestChoices>0&&crop!=null&&harvest){foodAccess=null;return false;}
         if(foodAccess==null&&now<nextFoodAccess)return false;
         Material material=bag.count(Material.DIRT)>0?Material.DIRT:bag.count(Material.COBBLESTONE)>16?Material.COBBLESTONE:
                 bag.count(Material.COBBLED_DEEPSLATE)>16?Material.COBBLED_DEEPSLATE:null;
-        if(material==null)return false;
+        if(material==null){
+            if(nav.storedSupply(Material.DIRT)>0&&nav.fetchSupply(body,bag,Material.DIRT,8))return true;
+            for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})if(nav.storedSupply(m)+bag.count(m)>16&&nav.fetchSupply(body,bag,m,24))return true;
+            nextFoodAccess=now+10000;return false;
+        }
         if(foodAccess==null){
             nextFoodAccess=now+8000;
             java.util.List<Location> ripe=new java.util.ArrayList<>();
@@ -88,7 +92,9 @@ final class FarmingBrain {
             for(Location q:reachable){
                 // If a reachable stand can already harvest any ripe crop,
                 // avoid building an unnecessary new block.
-                for(Location p:ripe)if(q.distanceSquared(p.clone().add(.5,0,.5))<20&&nav.repairStandSafe(q,p.getBlock())
+                for(Location p:ripe)if(Math.abs(q.getBlockX()-p.getBlockX())+Math.abs(q.getBlockZ()-p.getBlockZ())>=1
+                        &&Math.abs(q.getBlockX()-p.getBlockX())+Math.abs(q.getBlockZ()-p.getBlockZ())<=4&&Math.abs(q.getBlockY()-p.getBlockY())<=2
+                        &&q.distanceSquared(p.clone().add(.5,0,.5))<20&&nav.repairStandSafe(q,p.getBlock())
                         &&cropVisible(q.clone().add(0,1.62,0),p)&&nav.timberDistance(here,q)!=Integer.MAX_VALUE){
                     nextSelection=0;failedStands.remove(q);return false;
                 }
@@ -97,7 +103,7 @@ final class FarmingBrain {
                 if(q.distanceSquared(home)>16*16)continue;
                 for(int[] d:SIDES)for(int dy=-1;dy<=1;dy++){
                     Location landing=q.clone().add(d[0],dy,d[1]);Location floor=landing.getBlock().getRelative(0,-1,0).getLocation();
-                    if(!floor.getBlock().getType().isAir()||!gardenArea(floor,home)||!aisle(landing,home))continue;
+                    if(!w.isChunkLoaded(floor.getBlockX()>>4,floor.getBlockZ()>>4)||!floor.getBlock().getType().isAir()||!gardenArea(floor,home)||!aisle(landing,home))continue;
                     for(Location p:ripe){
                         double distance=landing.distanceSquared(p.clone().add(.5,0,.5));
                         if(distance>16||distance<.5)continue;
