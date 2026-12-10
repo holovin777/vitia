@@ -1338,6 +1338,9 @@ final class WanderController {
             if((!curfew||backpack.count(Material.WHEAT)>=3)&&farming.tick(entity,this,backpack,needs,shelter)){
                 decision="survival harvest before optional work";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
             }
+            if(!curfew&&backpack.foodReserve()<15&&!farming.hasRipe()&&foraging.tick(entity,this,backpack,needs)){
+                decision="emergency real food or fishing";planner.observe(LifePlanner.Goal.FOOD,true,backpack.revision()-before);return;
+            }
         }
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
