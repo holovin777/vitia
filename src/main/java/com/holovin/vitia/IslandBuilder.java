@@ -170,7 +170,7 @@ final class IslandBuilder {
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
-                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Passage: "+passageState+" | Passages completed: "+passagesCompleted+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom+" | Upper floor: "+upperState+" | Upper blocks: "+upperPlaced;
+                + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Passage: "+passageState+" | Passages completed: "+passagesCompleted+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom+" | Upper floor: "+upperState+" | Upper blocks: "+upperPlaced+" | Upper supply withdrawals: "+upperSupplyWithdrawals+" | Upper doorway cleared: "+upperAccessCleared;
     }
 
     boolean tick(Mannequin body, WanderController wander, Backpack bag,
@@ -367,7 +367,7 @@ final class IslandBuilder {
                 if(annexPassage)valid++;
                 if(planned){
                     if(m.isAir())missing.add(block);
-                    else if(shellMaterial(m)||(window(a,b,h)&&m==Material.GLASS))valid++;
+                    else if(shellMaterial(m)||(wall&&!doorway&&h==1&&windowGlass(m)))valid++;
                     else if(issue==null)issue="shell obstruction "+m+" at "+block.getX()+","+block.getY()+","+block.getZ();
                 }else if(!m.isAir()&&!furnishing(a,b,h,m)&&!(doorway&&h<2&&validDoor(block,h))&&issue==null)
                     issue="interior obstruction "+m+" at "+block.getX()+","+block.getY()+","+block.getZ();
@@ -385,6 +385,7 @@ final class IslandBuilder {
     }
 
     // Windows are restricted to two known wall cells, preserving the doorway.
+    private static boolean windowGlass(Material m){return m==Material.GLASS||m.name().endsWith("_STAINED_GLASS");}
     private static boolean window(int a,int b,int h) {
         return h==1 && ((a==-1 && b==0) || (a==2 && b==1));
     }
@@ -419,13 +420,26 @@ final class IslandBuilder {
         floors=0;windows=0;
         for(int a=0;a<2;a++)for(int c=0;c<2;c++)
             if(shellMaterial(w.getBlockAt(x+a,y-1,z+c).getType()))floors++;
-        for(int a:new int[]{-1,2})if(w.getBlockAt(x+a,y+1,z+(a==-1?0:1)).getType()==Material.GLASS)windows++;
+        java.util.Set<Block> actualGlass=new java.util.HashSet<>();
+        if(room!=null){
+            for(RoomCell cell:room.cells)for(int[] d:ROOM_SIDES){
+                int xx=cell.x+d[0],zz=cell.z+d[1];
+                if(!room.cells.contains(new RoomCell(xx,zz))&&w.isChunkLoaded(xx>>4,zz>>4)){
+                    Block b=w.getBlockAt(xx,y+1,zz);if(windowGlass(b.getType()))actualGlass.add(b);
+                }
+            }
+        }else for(int a=-1;a<=2;a++)for(int b=-1;b<=2;b++){
+            if((a==-1||a==2||b==-1||b==2)&&!(a==0&&b==-1)){
+                Block glass=w.getBlockAt(x+a,y+1,z+b);if(windowGlass(glass.getType()))actualGlass.add(glass);
+            }
+        }
+        windows=actualGlass.size();
         door=room!=null||validDoor(w.getBlockAt(x,y,z-1),0) && validDoor(w.getBlockAt(x,y+1,z-1),1)
                 && w.getBlockAt(x,y,z-1).getType()==w.getBlockAt(x,y+1,z-1).getType();
         lit=w.getBlockAt(x,y,z+1).getType()==Material.TORCH;
         workbench=w.getBlockAt(x+1,y,z).getType()==Material.CRAFTING_TABLE;
         chest=w.getBlockAt(x+1,y,z+1).getType()==Material.CHEST;
-        if(complete&&floors==4&&windows==2&&lit&&workbench&&chest&&door)renovation="upgrades complete";
+        if(complete&&floors==4&&windows>=2&&lit&&workbench&&chest&&door)renovation="upgrades complete";
     }
 
     void damageDetected(){inspectionClock=0;cooldown=0;upgradeRetry=0;}
@@ -471,7 +485,7 @@ final class IslandBuilder {
         if(!loaded(w,x-1,z+3,x+2,z+5))return 0;
         int n=0;
         for(int a=-1;a<=2;a++)for(int b=3;b<=5;b++)for(int h=0;h<=2;h++)
-            if((h==2||annexWall(a,b))&&shellMaterial(w.getBlockAt(x+a,y+h,z+b).getType()))n++;
+            if((h==2||annexWall(a,b))&&(shellMaterial(w.getBlockAt(x+a,y+h,z+b).getType())||h==1&&annexWall(a,b)&&windowGlass(w.getBlockAt(x+a,y+h,z+b).getType())))n++;
         return n;
     }
     // Recover a half-open planned doorway from actual blocks, including
@@ -616,7 +630,7 @@ final class IslandBuilder {
                 if(!w.getWorldBorder().isInside(block.getLocation().add(.5,.5,.5))){nextExpansion=now+10000;return false;}
                 if(h==2||annexWall(a,b)){
                     if(block.getType().isAir())(h==2?roof:walls).add(block);
-                    else if(!shellMaterial(block.getType())){expansionState="annex obstructed; preserving existing blocks";nextExpansion=now+10000;return false;}
+                    else if(!shellMaterial(block.getType())&&!(h==1&&annexWall(a,b)&&windowGlass(block.getType()))){expansionState="annex obstructed; preserving existing blocks";nextExpansion=now+10000;return false;}
                 }else if(!block.getType().isAir()){
                     expansionState="annex interior obstructed";nextExpansion=now+10000;return false;
                 }
@@ -672,7 +686,9 @@ final class IslandBuilder {
         return false;
     }
     private long nextShelterImprovement,nextUpperProbe;
-    private int upperPlaced;
+    private int upperPlaced,upperSupplyWithdrawals,upperAccessCleared;
+    private long upperWorkSince;
+    private Location upperWorkTarget,upperWorkCell;
     private String upperState="not planned";
     private record UpperAccess(int side,int row){}
     private UpperAccess upperAccess;
@@ -705,7 +721,10 @@ final class IslandBuilder {
                 else if(!m.isAir())return false;
             }
         }
-        for(int h=3;h<=4;h++)if(!upperBlock(a,4,h).getType().isAir())return false;
+        for(int h=3;h<=4;h++){
+            Block b=upperBlock(a,4,h);
+            if(!b.getType().isAir()&&(!shellMaterial(b.getType())||!nav.upperBuildAllowed(b.getLocation())))return false;
+        }
         return true;
     }
     private boolean placeUpper(Mannequin body,WanderController nav,Backpack bag,Block target){
@@ -714,7 +733,17 @@ final class IslandBuilder {
         for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE})
             if(bag.count(m)>8){material=m;break;}
         if(material==null)for(Material m:PLANKS)if(bag.count(m)>4){material=m;break;}
-        if(material==null){upperState="waiting for building materials";return false;}
+        if(material==null){
+            long before=bag.revision();
+            for(Material m:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE}){
+                if(nav.storedSupply(m)>0&&bag.count(m)+nav.storedSupply(m)>8&&nav.fetchSupply(body,bag,m,Math.min(32,bag.count(m)+nav.storedSupply(m)))){
+                    if(bag.revision()!=before)upperSupplyWithdrawals++;
+                    upperState="fetching owned upper floor stone";return true;
+                }
+            }
+            if(nav.fetchBoards(body,bag,20)){if(bag.revision()!=before)upperSupplyWithdrawals++;upperState="fetching upper floor boards";return true;}
+            upperState="waiting for building materials";return false;
+        }
         Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
         for(Location stand:nav.gardenReachable(here)){
             double d=here.distanceSquared(stand);
@@ -723,9 +752,16 @@ final class IslandBuilder {
         }
         if(best==null)return false;
         if(here.distanceSquared(best)>.12){
+            long now=System.currentTimeMillis();
+            if(upperWorkTarget==null||!upperWorkTarget.equals(target.getLocation())||upperWorkCell==null
+                    ||here.getBlockX()!=upperWorkCell.getBlockX()||here.getBlockY()!=upperWorkCell.getBlockY()||here.getBlockZ()!=upperWorkCell.getBlockZ()){
+                upperWorkTarget=target.getLocation();upperWorkCell=here.clone();upperWorkSince=now;
+            }
+            if(now-upperWorkSince>12000){upperWorkTarget=null;nextUpperProbe=now+10000;upperState="upper work approach deferred";return false;}
             if(nav.approachSupply(body,best)){upperState="walking to upper construction";nextUpperProbe=System.currentTimeMillis();nav.setWorkState(upperState);return true;}
             return false;
         }
+        upperWorkTarget=null;
         if(!annexVisible(body.getEyeLocation(),target,false))return false;
         BoundingBox box=new BoundingBox(target.getX(),target.getY(),target.getZ(),target.getX()+1,target.getY()+1,target.getZ()+1);
         if(body.getBoundingBox().overlaps(box))return false;
@@ -766,6 +802,28 @@ final class IslandBuilder {
             }
             return placeUpper(body,nav,bag,b);
         }
+        // A previous upper wall may occupy the stair's planned doorway.
+        // Cut only the two designated upper wall cells, from the finished
+        // exterior staircase. Keep the lower roof/floor and all glazing.
+        Location stairTop=upperBlock(upperAccess,3,3).getLocation().add(.5,0,.5);
+        for(int h=4;h>=3;h--){
+            Block obstruction=upperBlock(upperAccess,4,h);
+            if(obstruction.getType().isAir())continue;
+            if(!shellMaterial(obstruction.getType())||!nav.upperBuildAllowed(obstruction.getLocation())||!nav.canStand(stairTop)){
+                upperState="upper doorway obstructed; preserving structure";return false;
+            }
+            if(body.getLocation().distanceSquared(stairTop)>.12){
+                if(nav.approachSupply(body,stairTop)){upperState="approaching upper doorway";return true;}
+                upperState="upper stair top unreachable";return false;
+            }
+            if(!annexVisible(body.getEyeLocation(),obstruction,true))return false;
+            BoundingBox area=new BoundingBox(obstruction.getX(),obstruction.getY(),obstruction.getZ(),obstruction.getX()+1,obstruction.getY()+1,obstruction.getZ()+1);
+            if(body.getBoundingBox().overlaps(area)||!w.getNearbyEntities(area).isEmpty())return false;
+            Material t=CraftingBrain.bestTool(bag,plank(obstruction.getType())?"AXE":"PICKAXE");
+            if(t==null||!bag.useToolAll(t,new ArrayList<>(obstruction.getDrops(bag.tool(t)))))return false;
+            obstruction.setType(Material.AIR,true);nav.groundsEdited(obstruction);body.swingMainHand();upperAccessCleared++;
+            upperState="opened upper stair doorway";nav.setWorkState(upperState);return true;
+        }
         Location landing=upperBlock(upperAccess,4,3).getLocation().add(.5,0,.5);
         if(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE){
             Location base=upperBlock(upperAccess,0,0).getLocation().add(.5,0,.5);
@@ -788,8 +846,13 @@ final class IslandBuilder {
                 }
             }
         }
-        List<Block> jobs=ceiling.isEmpty()?walls:ceiling;
-        jobs.sort(java.util.Comparator.comparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
+        if(body.getLocation().getBlockY()<y+3&&nav.approachSupply(body,landing)){
+            upperState="walking to verified second-floor landing";nextUpperProbe=now+100;return true;
+        }
+        // Build reachable walls and roof cells together rather than
+        // repeatedly selecting an inaccessible roof block.
+        List<Block> jobs=new ArrayList<>(ceiling);jobs.addAll(walls);
+        jobs.sort(java.util.Comparator.comparingDouble(b->body.getLocation().distanceSquared(b.getLocation())+(b.getY()==y+5?0:2)));
         for(Block b:jobs)if(placeUpper(body,nav,bag,b))return true;
         if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials";return false;}
         // When the lower annex extends the roof, connect the upper rooms
@@ -825,7 +888,7 @@ final class IslandBuilder {
         double best=Double.POSITIVE_INFINITY;
         var reachable=nav.gardenReachable(body.getLocation());
         java.util.Set<Block> actualWindows=new java.util.HashSet<>();
-        for(RoomCell cell:room.cells)for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){int x=cell.x+d[0],z=cell.z+d[1];if(!room.cells.contains(new RoomCell(x,z))&&w.isChunkLoaded(x>>4,z>>4)){Block b=w.getBlockAt(x,y+1,z);if(b.getType()==Material.GLASS)actualWindows.add(b);}}
+        for(RoomCell cell:room.cells)for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){int x=cell.x+d[0],z=cell.z+d[1];if(!room.cells.contains(new RoomCell(x,z))&&w.isChunkLoaded(x>>4,z>>4)){Block b=w.getBlockAt(x,y+1,z);if(windowGlass(b.getType()))actualWindows.add(b);}}
         for(RoomCell cell:room.cells)for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
             int x=cell.x+d[0],z=cell.z+d[1];
             if(room.cells.contains(new RoomCell(x,z))||!w.isChunkLoaded(x>>4,z>>4))continue;
