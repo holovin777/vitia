@@ -581,6 +581,24 @@ final class MineBrain {
                 &&now>=nextRetry&&(returning||entryCommitUntil>now);
     }
     Location entrance(Location home){return home!=null&&shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
+    List<Location> knownCorridor(Location home,Location here){
+        if(home==null||shaft==null||!shaft.matches(home)||!here.getWorld().equals(home.getWorld()))return List.of();
+        World w=home.getWorld();int length=Math.max(maxVerifiedFrontier,Math.max(frontier,inspectedThrough.getOrDefault(shaft,0)));
+        for(Portal p:mappedPassages.keySet())if(p.shaft().equals(shaft))length=Math.max(length,p.step());
+        List<Location> route=new ArrayList<>();
+        for(int i=0;i<=Math.min(shaft.limit(w),length);i++)route.add(shaft.cell(w,i));
+        List<CaveCell> branch=cavePortal!=null&&!cavePath.isEmpty()?cavePath:null;
+        if(branch==null){
+            for(var e:mappedPassages.entrySet())if(e.getKey().shaft().equals(shaft)&&e.getKey().sign()==BOTTOM_SIGN&&(branch==null||e.getValue().size()>branch.size()))branch=e.getValue();
+        }
+        if(branch!=null){
+            List<Location> cells=new ArrayList<>();
+            for(CaveCell c:branch)cells.add(c.at(w));
+            cells.sort(java.util.Comparator.comparingDouble(p->p.distanceSquared(here)));
+            route.addAll(cells);
+        }
+        return route;
+    }
     boolean surveyingEntrance(){return shaft==null&&siteCursor>0;}
     private boolean routeOf(Shaft s,Location p,int limit){
         if(s==null||!s.world().equals(p.getWorld().getUID()))return false;
