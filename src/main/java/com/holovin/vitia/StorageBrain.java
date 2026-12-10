@@ -33,7 +33,7 @@ final class StorageBrain {
             cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
             if(estate!=null)for(Location p:estate.storageSlots(home)){Chest other=chestAt(p);if(owned(other))cachedPantry+=readyNutrition(other.getBlockInventory());}
         }
-        return cachedRegistered&&cachedPantry<PANTRY_TARGET?CARRY_FOOD+5:CARRY_FOOD;
+        return cachedRegistered&&cachedPantry<PANTRY_TARGET?CARRY_FOOD+10:CARRY_FOOD+5;
     }
     int pantryNutrition(Location home){foodTarget(home);return home==null?0:cachedPantry;}
     private static int readyNutrition(Inventory inv){
@@ -275,8 +275,8 @@ final class StorageBrain {
         Transfer surplus=unload(bag,inv);
         if(surplus!=null&&(food>=14||bag.usedSlots()>=25&&food>8))return surplus;
         if(food<14)return null;
-        if(inv!=null&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET&&reserve>CARRY_FOOD)for(Material m:FOODS){
-            int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD)/SurvivalNeeds.nutrition(m));
+        if(inv!=null&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET&&reserve>CARRY_FOOD+5)for(Material m:FOODS){
+            int excess=Math.min(bag.count(m),(reserve-CARRY_FOOD-5)/SurvivalNeeds.nutrition(m));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(16,excess),false,185);
         }
@@ -285,7 +285,7 @@ final class StorageBrain {
             int limit=bag.usedSlots()>=26?Math.min(high(m),low(m)):bag.usedSlots()>=22?Math.min(high(m),low(m)+4):high(m);
             int excess=bag.count(m)-limit;
             int nutrition=SurvivalNeeds.nutrition(m);
-            if(nutrition>0)excess=Math.min(excess,Math.max(0,(reserve-CARRY_FOOD)/nutrition));
+            if(nutrition>0)excess=Math.min(excess,Math.max(0,(reserve-CARRY_FOOD-5)/nutrition));
             if(inv!=null)excess=Math.min(excess,room(inv,m));
             if(excess>0)return new Transfer(m,Math.min(32,excess),false,80);
         }
