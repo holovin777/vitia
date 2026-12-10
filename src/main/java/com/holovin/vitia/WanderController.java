@@ -1330,7 +1330,7 @@ final class WanderController {
         if(settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
                 &&(!curfew||island.secureInterior(current))){
             long before=backpack.revision();
-            if(storage.stock(shelter,Material.BREAD)>0&&(!curfew||island.secureInterior(current))&&storage.takeSupply(entity,this,backpack,shelter,Material.BREAD,6)){
+            if(!curfew&&storage.stock(shelter,Material.BREAD)>0&&storage.takeSupply(entity,this,backpack,shelter,Material.BREAD,6)){
                 decision="emergency pantry refill";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
             }
             if((!curfew||backpack.count(Material.WHEAT)>=3)&&farming.tick(entity,this,backpack,needs,shelter)){
@@ -4612,6 +4612,7 @@ final class WanderController {
     private boolean move(Mannequin entity,Cell from,Cell to,String action) {
         World w=entity.getWorld();
         if (!legal(w,from,to)) return false;
+        if(terrain!=null&&canStand(from.at(w))&&canSwim(to.at(w))&&terrain.waterTrap(to.at(w))&&!action.equals("escaping water or cliff")&&!action.equals("running from danger"))return false;
         if(!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")){
             if(deadEndDrop(w,from,to)){avoidedDeadEnds++;return false;}
             if(pocketEntryBlocked(from,to)){pocketReturnsPrevented++;return false;}
@@ -4786,6 +4787,7 @@ final class WanderController {
             if(!clear)continue;
             // Keep the correction in the same column, with no new chunk loads.
             body.setGravity(false);
+            if(p.distanceSquared(q)<.0001)return false;
             if(!body.teleport(q)){body.setGravity(true);return false;}
             body.setVelocity(new Vector(0,0,0));
             swimming=true;waterRecoveries++;waterState="surface recovered";
