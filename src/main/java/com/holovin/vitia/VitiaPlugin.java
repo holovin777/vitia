@@ -85,6 +85,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
+        out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
         Location home=island==null?null:island.site();
         if(isActive()){
@@ -139,6 +140,38 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private final RenewalBrain renewal = new RenewalBrain();
     private World ticketWorld;
     private int ticketX, ticketZ;
+    private record ChunkPos(int x,int z){}
+    private final java.util.Set<ChunkPos> corridorTickets=new java.util.LinkedHashSet<>();
+    private final java.util.Set<ChunkPos> corridorWanted=new java.util.LinkedHashSet<>();
+    private static final int MINE_CHUNK_LIMIT=10;
+    private long nextCorridorRefresh;
+    private void refreshMineCorridor(){
+        if(!isActive()||island==null||mine==null||ticketWorld==null)return;
+        long now=System.currentTimeMillis();if(now<nextCorridorRefresh)return;
+        nextCorridorRefresh=now+1000;
+        Location site=island.site(),here=vitia.getLocation();
+        corridorWanted.clear();
+        if(site!=null&&ticketWorld.equals(here.getWorld())&&
+                (mine.inMine(site,here)||mine.transitPending(site,here)||backpack.foodReserve()>=55&&here.distanceSquared(site)<=24*24)){
+            for(Location p:mine.knownCorridor(site,here)){
+                ChunkPos q=new ChunkPos(p.getBlockX()>>4,p.getBlockZ()>>4);
+                if(corridorWanted.size()>=MINE_CHUNK_LIMIT&&!corridorWanted.contains(q))continue;
+                corridorWanted.add(q);
+            }
+        }
+        var it=corridorTickets.iterator();
+        while(it.hasNext()){
+            ChunkPos p=it.next();if(corridorWanted.contains(p))continue;
+            ticketWorld.removePluginChunkTicket(p.x(),p.z(),this);it.remove();
+        }
+        int additions=0;
+        for(ChunkPos p:corridorWanted){
+            if(additions>=2||corridorTickets.size()>=MINE_CHUNK_LIMIT)break;
+            if(p.x()==ticketX&&p.z()==ticketZ||corridorTickets.contains(p))continue;
+            if(!ticketWorld.isChunkLoaded(p.x(),p.z())&&!ticketWorld.isChunkGenerated(p.x(),p.z()))continue;
+            if(ticketWorld.addPluginChunkTicket(p.x(),p.z(),this)){corridorTickets.add(p);additions++;}
+        }
+    }
     private int respawnWait;
     private boolean respawnDirty;
     private Woodwork woodwork;
@@ -172,6 +205,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
+                refreshMineCorridor();
                 wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
                 if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
                     syncEquipment();equipmentRevision=backpack.revision();
@@ -270,6 +304,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void releaseChunk() {
         if (ticketWorld != null) {
             ticketWorld.removePluginChunkTicket(ticketX, ticketZ, this);
+            for(ChunkPos p:corridorTickets)ticketWorld.removePluginChunkTicket(p.x(),p.z(),this);
+            corridorTickets.clear();corridorWanted.clear();nextCorridorRefresh=0;
             ticketWorld = null;
         }
     }
@@ -280,8 +316,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (world.equals(ticketWorld) && x == ticketX && z == ticketZ) return true;
         // Never intentionally generate new terrain for Vitia.
         if (!world.isChunkLoaded(x, z) && !world.isChunkGenerated(x, z)) return false;
-        if (!world.addPluginChunkTicket(x, z, this)) return false;
-        releaseChunk();
+        if(ticketWorld!=null&&!world.equals(ticketWorld))releaseChunk();
+        ChunkPos next=new ChunkPos(x,z);
+        if(!corridorTickets.remove(next)&&!world.addPluginChunkTicket(x,z,this))return false;
+        if(ticketWorld!=null){
+            ChunkPos old=new ChunkPos(ticketX,ticketZ);
+            if(corridorWanted.contains(old)&&corridorTickets.size()<MINE_CHUNK_LIMIT)corridorTickets.add(old);
+            else ticketWorld.removePluginChunkTicket(ticketX,ticketZ,this);
+        }
         ticketWorld = world;
         ticketX = x;
         ticketZ = z;
