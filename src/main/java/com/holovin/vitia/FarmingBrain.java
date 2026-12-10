@@ -503,7 +503,7 @@ final class FarmingBrain {
                 ||!w.getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
         // All columns between existing crops belong to the same terrace.
         if(!gardenArea(b.getLocation(),home))return false;
-        if(!pillar&&(fill?y>=gardenY-1:y<gardenY))return false;
+        if(!pillar&&(fill?y>=gardenY:y<gardenY))return false;
         Block base=b.getRelative(0,-1,0);
         if(!terraceBase(base)||!dryTerraceBlock(base))return false;
         if(fill?!b.getType().isAir():!terraceSoil(b.getType()))return false;
