@@ -84,6 +84,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
+        if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
         Location home=island==null?null:island.site();
         if(isActive()){
@@ -91,7 +92,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                .append("World time: ").append(vitia.getWorld().getTime()).append(" | Paused: ").append(wander.isPaused()).append('\n')
                .append(wander.decisionDescription()).append('\n').append(wander.physicsDescription(vitia)).append('\n')
                .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
-               .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n').append(wander.mineAccessDescription()).append('\n')
+               .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n').append(wander.mineAccessDescription()).append('\n').append(wander.waterEscapeDescription()).append('\n')
                .append(wander.surveyDescription()).append('\n').append(wander.engineeringDescription()).append('\n')
                .append(memory.describe(vitia.getLocation())).append('\n').append(gear.defenseDescription()).append('\n');
             if(vitia.getEquipment()!=null)out.append("Displayed main hand: ").append(vitia.getEquipment().getItemInMainHand().getType().name()).append('\n');
@@ -316,6 +317,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         LifeStore.State next = new LifeStore.State(savedLife.home(),savedLife.home(),
                 20.0,20.0,false,true,savedLife.site(),true);
         boolean saved = lifeStore.save(next);
+        if(terrain!=null)terrain.death(vitia.getLocation(),lastDamage);
         removeVitia();
         savedLife=next;
         respawnDirty=!saved;
