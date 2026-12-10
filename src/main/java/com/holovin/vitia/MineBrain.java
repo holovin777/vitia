@@ -45,6 +45,8 @@ final class MineBrain {
     private long nextPortalWork,nextSurfaceReturnAttempt,portalWorkSince;
     private Location portalWorkPosition,portalWorkTarget;
     private int portalReady,portalTotal,portalSupplyRequests;
+    private long nextPortalApproach;
+    private int portalApproachRepairs;
     private boolean oldShaftProtected(Location p){
         for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,p,old.limit(p.getWorld())))return true;
         return false;
@@ -67,7 +69,7 @@ final class MineBrain {
             long now=System.currentTimeMillis();Location here=body.getLocation();
             if(portalWorkPosition==null||!CaveCell.of(here).equals(CaveCell.of(portalWorkPosition))||!block.getLocation().equals(portalWorkTarget)){portalWorkSince=now;portalWorkPosition=here;portalWorkTarget=block.getLocation();}
             if(now-portalWorkSince>=12000){nextPortalWork=now+30000;portalWorkPosition=null;portalState="portal stand stalled; deferred";return false;}
-            if(nav.approachSupply(body,stand)){portalState="walking to portal construction";nav.setWorkState(portalState);return true;}
+            if(nav.approachProject(body,stand)){portalState="walking to portal construction";nav.setWorkState(portalState);return true;}
             return false;
         }
         portalWorkPosition=null;
@@ -124,6 +126,9 @@ final class MineBrain {
         frame.add(entry.clone().add(0,height,0).getBlock());
         portalReady=0;portalTotal=frame.size();
         for(Block b:frame)if(solid(b))portalReady++;
+        boolean connected=nav.timberDistance(home,entry)!=Integer.MAX_VALUE;
+        // A verified side approach is preferable to endless straightening.
+        if(portalReady==portalTotal&&connected)exterior=true;
         Material stone=bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:null;
         if(stone==null&&(!exterior||portalReady<portalTotal)){
             for(Material m:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE}){
@@ -137,6 +142,8 @@ final class MineBrain {
             portalState="waiting for reachable portal stone reserve";return false;
         }
         if(!exterior){
+            if(now<nextPortalApproach)return false;
+            nextPortalApproach=now+8000;
             // One grounded approach step where the existing bank has a
             // two-block rise. Preserve a clear route around the excavation.
             for(int dy:new int[]{1,0,-1}){
@@ -147,13 +154,13 @@ final class MineBrain {
                 if(!onward)continue;
                 Block floor=q.getBlock().getRelative(0,-1,0);
                 if(floor.getType().isAir()&&solid(floor.getRelative(0,-1,0))&&open(q.getBlock())&&open(q.getBlock().getRelative(0,1,0))
-                        &&portalEdit(body,nav,bag,floor,stone,false))return true;
+                        &&portalEdit(body,nav,bag,floor,stone,false)){nextPortalApproach=now+1200;portalApproachRepairs++;return true;}
                 if(solid(floor)){
                     for(int h=1;h>=0;h--){
                         Block b=q.clone().add(0,h,0).getBlock();
                         Material m=b.getType();
                         if(m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE||m==Material.DIRT||m==Material.STONE||m==Material.SANDSTONE)
-                            if(portalEdit(body,nav,bag,b,null,true))return true;
+                            if(portalEdit(body,nav,bag,b,null,true)){nextPortalApproach=now+1200;portalApproachRepairs++;return true;}
                     }
                 }
             }
@@ -172,7 +179,7 @@ final class MineBrain {
             if(torch.getType()==Material.TORCH||!torch.getType().isAir()||bag.count(Material.TORCH)<=requiredTorches())continue;
             if(portalEdit(body,nav,bag,torch,Material.TORCH,false))return true;
         }
-        portalState=existingLights==2?"stone portal complete; lit reversible staircase":"stone frame complete; lighting pending "+existingLights+"/2";return false;
+        portalState=existingLights==2?(connected?"stone portal complete; lit verified home approach":"stone portal complete; lit reversible staircase"):"stone frame complete; lighting pending "+existingLights+"/2";return false;
     }
     private long nextClosure,closureDeadline;
     private Shaft closureTarget;
@@ -387,12 +394,12 @@ final class MineBrain {
     // Do not invoke the exterior furnace, timber gathering or warehouse travel.
     boolean prepareNightExpedition(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
         if(!wantsPreparation(home)||!body.getWorld().equals(home.getWorld())||body.getLocation().distanceSquared(home)>.12||inMine(home,body.getLocation()))return false;
-        if(bag.foodReserve()<DEEP_FOOD){packState="night food reserve first";return false;}
         if(packed(bag,needs)){if(!expeditionPacked){expeditionPacked=true;packedTrips++;}packState="ready for morning";return false;}
         expeditionPacked=false;
         if(nav.packMineStorage(body,bag,home,DEEP_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,true)){
             nightPackActions++;packState="night expedition storage";return true;
         }
+        if(bag.foodReserve()<DEEP_FOOD&&bag.count(Material.WHEAT)<3){packState="night food reserve first";return false;}
         if(!nav.installedWorkbench())return false;
         Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
         boolean made=bag.foodReserve()<PREFERRED_FOOD&&bag.count(Material.WHEAT)>=3&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD))
@@ -1819,7 +1826,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Mine stall retreats: "+stallRetreats+" | Repaired mine floors: "+supportedFloors+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packing stagnation breaks: "+packStalls+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Bottom access: "+bottomState+" | Bottom excavation blocks: "+bottomCuts+" | Bottom supports: "+bottomSupports+" | Alternate cave lights: "+alternateCaveLights+" | Torch supports: "+caveLightSupports+" | Bottom access steps/descents: "+bottomSteps+"/"+bottomLandings+" | Target depth Y: "+(shaft==null?"not chosen":shaft.y()-descentTarget())+" | Deep objective: "+deepObjective+" | Deep passage cells/backtracks: "+deepSteps+"/"+deepBacktracks+" | Deep ore cuts: "+deepOreCuts+" | Diamond ore cuts: "+diamondOreCuts+" | Floor ore cuts: "+floorOreCuts+" | Ceiling ore cuts: "+ceilingOreCuts+" | Glow berries collected: "+caveBerries+" | Remembered ores: "+rememberedOreCount()+" | Ore resurvey migrations: "+oreResurveys+" | Ore work: "+oreState+" | Deep areas surveyed: "+deepDone.size()+" | Possible underground structures: "+deepLandmarks.values().stream().map(CaveCell::encode).toList()+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Portal approach actions: "+portalApproachRepairs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");
