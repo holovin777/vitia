@@ -687,7 +687,8 @@ final class IslandBuilder {
     }
     private long nextShelterImprovement,nextUpperProbe;
     private int upperPlaced,upperSupplyWithdrawals,upperAccessCleared;
-    private long upperWorkSince;
+    private long upperWorkSince,upperLandingSince;
+    private Location upperLandingCell;
     private Location upperWorkTarget,upperWorkCell;
     private String upperState="not planned";
     private record UpperAccess(int side,int row){}
@@ -747,7 +748,7 @@ final class IslandBuilder {
         Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
         for(Location stand:nav.gardenReachable(here)){
             double d=here.distanceSquared(stand);
-            if(d>=score||!nav.repairStandSafe(stand,target)||nav.targetDeferred(stand,false)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
+            if(d>=score||nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,target)||nav.targetDeferred(stand,false)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
             best=stand;score=d;
         }
         if(best==null)return false;
@@ -758,7 +759,7 @@ final class IslandBuilder {
                 upperWorkTarget=target.getLocation();upperWorkCell=here.clone();upperWorkSince=now;
             }
             if(now-upperWorkSince>12000){upperWorkTarget=null;nextUpperProbe=now+10000;upperState="upper work approach deferred";return false;}
-            if(nav.approachSupply(body,best)){upperState="walking to upper construction";nextUpperProbe=System.currentTimeMillis();nav.setWorkState(upperState);return true;}
+            if(nav.approachProject(body,best)){upperState="walking to upper construction";nextUpperProbe=System.currentTimeMillis();nav.setWorkState(upperState);return true;}
             return false;
         }
         upperWorkTarget=null;
@@ -813,7 +814,7 @@ final class IslandBuilder {
                 upperState="upper doorway obstructed; preserving structure";return false;
             }
             if(body.getLocation().distanceSquared(stairTop)>.12){
-                if(nav.approachSupply(body,stairTop)){upperState="approaching upper doorway";return true;}
+                if(nav.approachProject(body,stairTop)){upperState="approaching upper doorway";return true;}
                 upperState="upper stair top unreachable";return false;
             }
             if(!annexVisible(body.getEyeLocation(),obstruction,true))return false;
@@ -827,7 +828,7 @@ final class IslandBuilder {
         Location landing=upperBlock(upperAccess,4,3).getLocation().add(.5,0,.5);
         if(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE){
             Location base=upperBlock(upperAccess,0,0).getLocation().add(.5,0,.5);
-            if(body.getLocation().distanceSquared(base)>.12&&nav.approachSupply(body,base)){upperState="returning to permanent stair base";nextUpperProbe=now;return true;}
+            if(body.getLocation().distanceSquared(base)>.12&&nav.approachProject(body,base)){upperState="returning to permanent stair base";nextUpperProbe=now;return true;}
             upperState="waiting for verified roof access";return false;
         }
         List<Block> ceiling=new ArrayList<>(),walls=new ArrayList<>();
@@ -846,9 +847,17 @@ final class IslandBuilder {
                 }
             }
         }
-        if(body.getLocation().getBlockY()<y+3&&nav.approachSupply(body,landing)){
-            upperState="walking to verified second-floor landing";nextUpperProbe=now+100;return true;
-        }
+        if(body.getLocation().getBlockY()<y+3){
+            Location here=body.getLocation();
+            if(upperLandingCell==null||here.getBlockX()!=upperLandingCell.getBlockX()||here.getBlockY()!=upperLandingCell.getBlockY()||here.getBlockZ()!=upperLandingCell.getBlockZ()){
+                upperLandingCell=here.clone();upperLandingSince=now;
+            }
+            if(now-upperLandingSince<20000&&nav.approachProject(body,landing)){
+                upperState="walking to verified second-floor landing";nextUpperProbe=now+100;return true;
+            }
+            upperState="landing approach deferred; working from reachable stair";
+            upperLandingCell=null;nextUpperProbe=now+5000;
+        }else upperLandingCell=null;
         // Build reachable walls and roof cells together rather than
         // repeatedly selecting an inaccessible roof block.
         List<Block> jobs=new ArrayList<>(ceiling);jobs.addAll(walls);
