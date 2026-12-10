@@ -369,68 +369,191 @@ final class WanderController {
     private String lowGroundState="idle";
     private Cell dryWatchCell;
     private long dryWatchSince,dryWatchRevision=-1,nextDryRecovery;
-    private int dryRestRecoveries,dryRestSteps;
+    private int dryRestRecoveries,dryRestSteps,dryEmergencyBuilds,nightRescueSwitches;
+    private String dryRecoveryState="idle";
     private final ArrayDeque<Cell> dryRestRoute=new ArrayDeque<>();
-    private boolean dryRestRecovery(Mannequin body,Backpack bag,Location site,LifePlanner planner){
-        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
-        if(site==null||!w.equals(site.getWorld())||!canStand(here)||here.distanceSquared(site)>24*24)return false;
-        long now=System.currentTimeMillis();
-        if(!from.equals(dryWatchCell)||dryWatchRevision!=bag.revision()){
-            dryWatchCell=from;dryWatchRevision=bag.revision();dryWatchSince=now;
+    private record DryStep(Cell stand,Cell landing,Cell onward){}
+    private DryStep dryStep;
+    private void resetDryWatch(){
+        dryWatchCell=null;dryWatchSince=0;dryWatchRevision=-1;dryRestRoute.clear();dryStep=null;
+    }
+    private boolean dryEscapeMove(Mannequin body,Cell from,Cell to){
+        World w=body.getWorld();
+        if(!canStand(to.at(w))||!legal(w,from,to)||!legal(w,to,from))return false;
+        // Exact adjacent movement, with the same physical checks as a mine stair.
+        mineAccessMove=true;
+        try{return move(body,from,to,"escaping dry trap");}
+        finally{mineAccessMove=false;}
+    }
+    private boolean safeEmergencyFoundation(Block b){
+        return b.getType().isOccluding()&&!hazardous(b)&&(!b.getType().hasGravity()||stableSandSupport(b));
+    }
+    private boolean emergencyStepAllowed(Block b,Location site){
+        World w=b.getWorld();Location p=b.getLocation();
+        if(!b.getType().isAir()||b.getY()<=w.getMinHeight()||b.getY()+3>=w.getMaxHeight()
+                ||!w.isChunkLoaded(b.getX()>>4,b.getZ()>>4)||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5))
+                ||annexReserved(p)||scaffoldBlock(p)||farmArea(p,site)||mine!=null&&mine.protectRoute(p)
+                ||pen!=null&&pen.protects(p,site)||workshopIsland!=null&&workshopIsland.upperReserved(p))return false;
+        if(Math.abs(p.getBlockX()-home.getBlockX())<=1&&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return false;
+        int a=p.getBlockX()-site.getBlockX(),z=p.getBlockZ()-site.getBlockZ();
+        // Keep the actual house, annex, foundations and doorway intact.
+        // The general four-block no-edit buffer is not itself a building.
+        if(a>=-1&&a<=2&&z>=-1&&z<=5)return false;
+        if(homeDoor!=null&&Math.abs(p.getBlockX()-homeDoor.getBlockX())<=1&&Math.abs(p.getBlockZ()-homeDoor.getBlockZ())<=1)return false;
+        boolean supported=safeEmergencyFoundation(b.getRelative(0,-1,0));
+        for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+            if(!w.isChunkLoaded((b.getX()+dx)>>4,(b.getZ()+dz)>>4))return false;
+            for(int dy=-1;dy<=2;dy++){
+                Block near=b.getRelative(dx,dy,dz);Material m=near.getType();
+                if(m==Material.FARMLAND||m==Material.WHEAT||m==Material.CARROTS||m==Material.POTATOES
+                        ||m==Material.BEETROOTS||m==Material.SWEET_BERRY_BUSH||hazardous(near)
+                        ||near.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()
+                        ||m.hasGravity()&&!stableSandSupport(near))return false;
+                if(dy==0&&Math.abs(dx)+Math.abs(dz)==1&&safeEmergencyFoundation(near))supported=true;
+            }
         }
+        return supported;
+    }
+    private boolean validDryStep(World w,DryStep plan,Location site){
+        Cell a=plan.stand(),b=plan.landing(),c=plan.onward();
+        if(!canStand(a.at(w))||!canStand(c.at(w))||b.y()!=a.y()+1||c.y()<b.y()
+                ||Math.abs(a.x()-b.x())+Math.abs(a.z()-b.z())!=1
+                ||Math.abs(b.x()-c.x())+Math.abs(b.z()-c.z())!=1||c.y()-b.y()>1)return false;
+        Block floor=b.at(w).getBlock().getRelative(0,-1,0);
+        return emergencyStepAllowed(floor,site)&&clearColumn(w,b.x(),b.y(),b.z())
+                &&clearColumn(w,a.x(),a.y()+1,a.z())
+                &&(c.y()==b.y()||clearColumn(w,b.x(),b.y()+1,b.z()))
+                &&(c.y()==b.y()||clearColumn(w,b.x(),c.y(),b.z()));
+    }
+    private boolean executeDryStep(Mannequin body,Backpack bag,Location site,LifePlanner planner){
+        if(dryStep==null)return false;
+        World w=body.getWorld();Cell from=Cell.of(body.getLocation());DryStep plan=dryStep;
+        dryStep=null;
+        if(!from.equals(plan.stand())||!validDryStep(w,plan,site)||!mineBudgetAvailable())return false;
+        Block floor=plan.landing().at(w).getBlock().getRelative(0,-1,0);
+        Material material=supportMaterial();if(material==null)return false;
+        if(!roofPlacementVisible(body.getEyeLocation(),floor))return false;
+        BoundingBox box=new BoundingBox(floor.getX(),floor.getY(),floor.getZ(),floor.getX()+1,floor.getY()+1,floor.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getNearbyEntities(3,3,3))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return false;
+        if(!bag.consumePlain(material,1))return false;
+        floor.setType(material,false);countMineEdit();groundsEdited(floor);timberGraphUntil=0;
+        body.swingMainHand();dryEmergencyBuilds++;stepsBuilt++;homewardEdits++;
+        dryRecoveryState="built safe emergency stair from carried material";state=dryRecoveryState;
+        if(canStand(plan.landing().at(w))&&legal(w,from,plan.landing())&&legal(w,plan.landing(),from)
+                &&canStand(plan.onward().at(w))&&legal(w,plan.landing(),plan.onward())&&legal(w,plan.onward(),plan.landing())){
+            if(dryEscapeMove(body,from,plan.landing())){dryRestSteps++;dryRestRoute.addLast(plan.onward());}
+            else {dryRestRoute.addLast(plan.landing());dryRestRoute.addLast(plan.onward());}
+        }
+        homeward.clear();homewardFailures=0;nextHomeward=0;
+        planner.observe(LifePlanner.Goal.REST,true,1);return true;
+    }
+    private boolean dryRestRecovery(Mannequin body,Backpack bag,Location site,LifePlanner planner){
+        return dryRestRecovery(body,bag,site,planner,false);
+    }
+    private boolean dryRestRecovery(Mannequin body,Backpack bag,Location site,LifePlanner planner,boolean returnRequired){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(site==null||!w.equals(site.getWorld())||!canStand(from.at(w))||here.distanceSquared(site)>36*36){resetDryWatch();return false;}
+        long now=System.currentTimeMillis();
+        if(!from.equals(dryWatchCell)||!returnRequired&&dryWatchRevision!=bag.revision()){
+            dryWatchCell=from;dryWatchSince=now;
+        }
+        dryWatchRevision=bag.revision();
         if(moveCooldown>0||motion!=null)return false;
+        if(!centered(here,from)){
+            if(center(body,from)){dryRecoveryState="centering for safe dry recovery";return true;}
+            return false;
+        }
         if(!dryRestRoute.isEmpty()){
             Cell next=dryRestRoute.peekFirst();
-            if(canStand(next.at(w))&&legal(w,from,next)&&legal(w,next,from)&&move(body,from,next,"escaping dry trap")){
-                dryRestRoute.removeFirst();dryRestSteps++;decision="leaving stalled rest position";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            if(dryEscapeMove(body,from,next)){
+                dryRestRoute.removeFirst();dryRestSteps++;homewardFailures=0;nextHomeward=0;
+                dryRecoveryState="following verified emergency route";decision=dryRecoveryState;
+                planner.observe(LifePlanner.Goal.REST,true,0);return true;
             }
-            dryRestRoute.clear();
+            dryRestRoute.clear();dryStep=null;
         }
-        if(now-dryWatchSince<30000||now<nextDryRecovery)return false;
+        if(dryStep!=null&&executeDryStep(body,bag,site,planner))return true;
+        boolean forced=returnRequired&&homewardFailures>=3;
+        if(!forced&&now-dryWatchSince<30000||now<nextDryRecovery)return false;
         nextDryRecovery=now+12000;dryRestRecoveries++;
-        if(terrain!=null&&here.getBlockY()<site.getBlockY()-1){
-            terrain.incident("dry rest stalled at "+here.getBlockX()+","+here.getBlockY()+","+here.getBlockZ());
-        }
-        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
-        pending.add(new Node(from,null,0,0));seen.add(from);
+        if(forced)nightRescueSwitches++;
+        if(terrain!=null&&here.getBlockY()<site.getBlockY()-1)
+            terrain.incident("dry rest stalled at "+from.x()+","+from.y()+","+from.z());
+        ArrayDeque<Node> pending=new ArrayDeque<>();Map<Cell,Node> reached=new HashMap<>();
+        Node root=new Node(from,null,0,0);pending.add(root);reached.put(from,root);
         Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
         while(!pending.isEmpty()&&scanned++<900){
             Node n=pending.removeFirst();Cell p=n.cell();Location pos=p.at(w);
-            if(n.cost()>0&&p.y()>=site.getBlockY()-1&&pos.distanceSquared(site)<=144){
-                int exits=0;for(Cell e:neighbors(w,p))if(canStand(e.at(w))&&legal(w,e,p))exits++;
-                if(exits>=2){
+            if(n.cost()>0){
+                if(returnRequired&&p.equals(Cell.of(site))){best=n;break;}
+                if(p.y()>=site.getBlockY()-1&&pos.distanceSquared(site)<=144){
+                    int exits=0;for(Cell e:neighbors(w,p))if(canStand(e.at(w))&&legal(w,e,p))exits++;
                     double value=(p.y()-from.y())*8-Math.sqrt(pos.distanceSquared(site))*2-n.cost()*.3-Math.min(10,visitWeight(p,w))*.25;
-                    if(value>score){best=n;score=value;}
+                    boolean progress=p.y()>from.y()||homeMetric(p)<homeMetric(from)-.5;
+                    if(exits>=2&&(!returnRequired||progress)&&value>score){best=n;score=value;}
                 }
             }
-            if(n.cost()>=32)continue;
+            if(n.cost()>=40)continue;
             for(Cell q:neighbors(w,p)){
-                if(Math.abs(q.x()-from.x())>18||Math.abs(q.z()-from.z())>18||!canStand(q.at(w))
-                        ||!legal(w,q,p)||mine!=null&&mine.protectRoute(q.at(w))||!seen.add(q))continue;
-                pending.addLast(new Node(q,n,n.cost()+1,0));
+                if(reached.size()>=900||Math.abs(q.x()-from.x())>24||Math.abs(q.z()-from.z())>24
+                        ||!canStand(q.at(w))||!legal(w,q,p)||mine!=null&&mine.protectRoute(q.at(w))||reached.containsKey(q))continue;
+                Node step=new Node(q,n,n.cost()+1,0);reached.put(q,step);pending.addLast(step);
             }
         }
-        dropFocus();clearRoute();explorationRoute.clear();homeward.clear();nextHomeward=0;
-        timberGraphUntil=0;standbyRestUntil=0;harvestPauseEnd=0;nextHarvestPause=clock+450;
+        dropFocus();clearRoute();explorationRoute.clear();homeward.clear();timberGraphUntil=0;
+        standbyRestUntil=0;harvestPauseEnd=0;nextHarvestPause=clock+450;
         if(best!=null){
-            dryRestRoute.addAll(unwind(best));
-            Cell next=dryRestRoute.peekFirst();
-            if(legal(w,from,next)&&move(body,from,next,"escaping dry trap")){
-                dryRestRoute.removeFirst();dryRestSteps++;
-                if(next.y()>from.y()&&from.y()<site.getBlockY()-1){
-                    if(blockedEntries.size()>=64)blockedEntries.remove(blockedEntries.keySet().iterator().next());
-                    blockedEntries.put(new Entry(next,from),clock+2400);
-                }
-                decision="recovering access to settlement work";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            dryRestRoute.addAll(unwind(best));Cell next=dryRestRoute.peekFirst();
+            if(next!=null&&dryEscapeMove(body,from,next)){
+                dryRestRoute.removeFirst();dryRestSteps++;homewardFailures=0;nextHomeward=0;
+                dryRecoveryState="verified escape to useful ground";decision=dryRecoveryState;planner.observe(LifePlanner.Goal.REST,true,0);return true;
             }
             dryRestRoute.clear();
         }
-        if(here.getBlockY()<site.getBlockY()-1&&(buildSupport(body,site,false)||beginTrail(body,site,false,true))){
-            decision="opening access from stalled low ground";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+        // Search the entire reachable pocket for a one-block stair, not just
+        // the current cell. Stable supported sand is a legitimate foundation.
+        Node stand=null;DryStep plan=null;double stepScore=Double.NEGATIVE_INFINITY;
+        if(supportMaterial()!=null&&mineBudgetAvailable()){
+            for(Node n:reached.values()){
+                Cell a=n.cell();
+                if(n.cost()>20||a.y()>site.getBlockY()+1)continue;
+                for(int[] d:DIRECTIONS){
+                    Cell b=new Cell(a.x()+d[0],a.y()+1,a.z()+d[1]);
+                    if(reached.containsKey(b)||!w.isChunkLoaded(b.x()>>4,b.z()>>4))continue;
+                    for(int[] e:DIRECTIONS)for(int rise:new int[]{0,1}){
+                        Cell c=new Cell(b.x()+e[0],b.y()+rise,b.z()+e[1]);
+                        if(reached.containsKey(c)||!canStand(c.at(w))||homeMetric(c)>=homeMetric(a)+2)continue;
+                        DryStep candidate=new DryStep(a,b,c);
+                        if(!validDryStep(w,candidate,site)||!roofPlacementVisible(a.at(w).add(0,1.62,0),b.at(w).getBlock().getRelative(0,-1,0)))continue;
+                        double value=(c.y()-from.y())*8-homeMetric(c)*2-n.cost()*.5;
+                        if(value>stepScore){stand=n;plan=candidate;stepScore=value;}
+                    }
+                }
+            }
         }
+        if(plan!=null){
+            dryStep=plan;
+            if(stand.cell().equals(from)&&executeDryStep(body,bag,site,planner))return true;
+            dryRestRoute.addAll(unwind(stand));
+            Cell next=dryRestRoute.peekFirst();
+            if(next!=null&&dryEscapeMove(body,from,next)){
+                dryRestRoute.removeFirst();dryRestSteps++;homewardFailures=0;nextHomeward=0;
+                dryRecoveryState="walking to safe emergency stair site";decision=dryRecoveryState;planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            }
+            dryRestRoute.clear();dryStep=null;
+        }
+        if((returnRequired||here.getBlockY()<site.getBlockY()-1)&&here.distanceSquared(site)<=144
+                &&(buildSupport(body,site,false)||beginTrail(body,site,false,true))){
+            dryRecoveryState="opening material-backed dry access";decision=dryRecoveryState;
+            homewardFailures=0;nextHomeward=0;planner.observe(LifePlanner.Goal.REST,true,0);return true;
+        }
+        dryRecoveryState="no verified dry escape or safe stair; bounded retry";
+        if(returnRequired)nextHomeward=Math.max(nextHomeward,clock+60);
         return false;
     }
-    String dryRestDescription(){return "Dry rest recovery attempts/steps: "+dryRestRecoveries+"/"+dryRestSteps;}
+    String dryRestDescription(){return "Dry rest recovery attempts/steps: "+dryRestRecoveries+"/"+dryRestSteps
+            +" | Emergency dry stairs: "+dryEmergencyBuilds+" | Blocked return recovery switches: "+nightRescueSwitches+" | Dry recovery: "+dryRecoveryState;}
 
     private long recycleShiftUntil,nextRecycleShift,nextTorchReserveProbe;
     private int focusTimeouts,unavailableGoals;
@@ -1048,7 +1171,7 @@ final class WanderController {
         this.paused = paused;
         if(paused&&herd!=null)herd.interrupt(this);
         interruptLandscape();if(mine!=null)mine.interrupt();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
-        crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();
+        crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -1263,17 +1386,28 @@ final class WanderController {
         if(curfew&&!safeNightMine&&mine!=null&&mine.inMine(shelterSite,current)&&mine.leaveAtNight(entity,this,shelterSite)){
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
+        // Physical escape is a survival action, not an ordinary daytime job.
+        // Immediate threats, falling, water and the dedicated mine exit retain priority.
+        boolean dryOutside=!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null
+                &&!forestTrip&&!forestReturning&&!repairSupplyTrip&&clock-lastDangerAt>=40;
+        boolean returnRequired=curfew||homeEmergency||idleReturn;
+        boolean stalledWork=state.contains("waiting")||state.contains("conserving")||state.contains("blocked")||state.contains("rechecking");
+        if(dryOutside&&(returnRequired||current.getBlockY()<shelterSite.getBlockY()-1||stalledWork
+                ||!dryRestRoute.isEmpty()||dryStep!=null)){
+            if(dryRestRecovery(entity,backpack,shelterSite,planner,returnRequired)){
+                if(curfew)nightState="emergency dry escape before curfew return";
+                return;
+            }
+        }else resetDryWatch();
         if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
-        if(!underground&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
-                &&clock-lastDangerAt>=80&&!dryRestRoute.isEmpty()&&dryRestRecovery(entity,backpack,shelterSite,planner))return;
         // A low pocket outside the verified shaft can trap ordinary homeward/explore jobs.
         // Never interrupt the dedicated mine, water, forest or danger routines.
-        if(!underground&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
+        if(!underground&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
                 &&clock-lastDangerAt>=80&&needs.health()>=8&&needs.food()>0
                 &&recoverLowGround(entity,planner))return;
-        if(underground||curfew||homeEmergency||forestTrip||forestReturning||swimming||climbing){
+        if(underground||homeEmergency||forestTrip||forestReturning||swimming||climbing){
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="safety routine owns movement";
         }
         if(idleReturn){
@@ -2050,7 +2184,7 @@ final class WanderController {
         // trip, an injured body may briefly conserve energy near its garden.
         // This is a timed pause, not an indefinite wait for growth.
         // Search distinct areas before reusing a generic remembered path.
-        if(settled&&daylight&&!homeEmergency&&clock-lastDangerAt>=80&&dryRestRecovery(entity,backpack,shelter,planner))return;
+        if(settled&&daylight&&!homeEmergency&&!sheltered&&clock-lastDangerAt>=80&&dryRestRecovery(entity,backpack,shelter,planner))return;
         if(foodNeeded&&settled&&daylight&&needs.food()>=14&&!farming.hasRipe()&&current.getBlockY()>=shelter.getBlockY()-1&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
             if(clock>=nextHarvestPause){harvestPauseEnd=clock+150;nextHarvestPause=clock+450;}
             if(clock<harvestPauseEnd){
@@ -3770,7 +3904,7 @@ final class WanderController {
     private final java.util.LinkedHashMap<Cell,Integer> returnVisits=new java.util.LinkedHashMap<>();
     private long nextHomeward;
     private String homewardState="idle";
-    private int homewardPlans,homewardFailures,homewardDetours,homewardEdits;
+    private int homewardPlans,homewardFailures,homewardFailedPlansTotal,homewardDetours,homewardEdits;
     private long nextHomewardEdit,nextHomeSafetyCheck;
     private boolean followHomeward(Mannequin body){return followHomeward(body,null);}
     private boolean followHomeward(Mannequin body,Location threat){
@@ -3829,7 +3963,8 @@ final class WanderController {
             }
         }
         if(best==null){
-            homewardFailures++;
+            homewardFailures++;homewardFailedPlansTotal++;
+            if(homewardFailures>=3)nextHomeward=clock+60;
             if(detour==null||homewardFailures<2){homewardState="no improving home route; checking alternate routes";return false;}
             best=detour;homewardDetours++;
         }else homewardFailures=0;
@@ -3854,7 +3989,7 @@ final class WanderController {
     private Cell lastCliffCell;
     private long stillSince,nextCliffSearch,nextEmergencyReturn;
     private int cliffAttempts;
-    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Failed plans: "+homewardFailures+" | Detours: "+homewardDetours+" | Return edits: "+homewardEdits+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks+" | Guest yields: "+guestYields+" | Guest door holds: "+guestDoorHolds;}
+    String emergencyDescription(){return "Home emergency: "+homeEmergency+" | "+emergencyState+" | Cliff rescue: "+cliffState+" | Attempts: "+cliffAttempts+" | Homeward: "+homewardState+" | Steps left: "+homeward.size()+" | Plans: "+homewardPlans+" | Failed plans: "+homewardFailedPlansTotal+" | Consecutive failures: "+homewardFailures+" | Detours: "+homewardDetours+" | Return edits: "+homewardEdits+" | Safety changes: "+homeSafetyChanges+" | Unloaded home checks: "+unloadedHomeChecks+" | Guest yields: "+guestYields+" | Guest door holds: "+guestDoorHolds;}
     private int homeSafetyChanges,unloadedHomeChecks,unsafeHomeChecks;
     private void updateHomeEmergency(IslandBuilder island,Location here){
         if(clock<nextHomeSafetyCheck)return;
