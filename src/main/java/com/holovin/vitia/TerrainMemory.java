@@ -29,6 +29,24 @@ final class TerrainMemory {
     private final LinkedHashMap<Failed,Long> failures=new LinkedHashMap<>();
     private static final int FAILURE_LIMIT=128;
     private static final long RETRY_MS=120_000L;
+    private final LinkedHashMap<Point,Long> waterTraps=new LinkedHashMap<>();
+    private final ArrayDeque<String> incidents=new ArrayDeque<>();
+    private long totalDeaths;
+    private static final long TRAP_RETRY=24*60*60_000L;
+    boolean waterTrap(Location p){return waterTraps.getOrDefault(Point.of(p),0L)>System.currentTimeMillis();}
+    void markWaterTrap(Location p){
+        Point point=Point.of(p);
+        if(waterTrap(p))return;
+        waterTraps.put(point,System.currentTimeMillis()+TRAP_RETRY);
+        while(waterTraps.size()>128)waterTraps.remove(waterTraps.keySet().iterator().next());
+        incident("water trap "+point.encode());
+    }
+    void incident(String description){
+        if(incidents.size()>=64)incidents.removeFirst();
+        incidents.addLast(java.time.Instant.now()+" "+description);dirty=true;
+    }
+    void death(Location p,String cause){totalDeaths++;incident("death "+cause+" at "+Point.of(p).encode());save();}
+    String incidentReport(){return "Persistent deaths: "+totalDeaths+" | Remembered water traps: "+waterTraps.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Last incident: "+(incidents.isEmpty()?"none":incidents.peekLast());}
     private final Map<Point,Set<Point>> links=new HashMap<>();
     private final LinkedHashMap<Point,Integer> visits=new LinkedHashMap<>(16,.75f,true);
     private final Path file;
@@ -141,6 +159,14 @@ final class TerrainMemory {
                 long until=Long.parseLong(a[2]);
                 if(until>now&&until<=now+RETRY_MS)failures.put(new Failed(Point.read(a[0]),Boolean.parseBoolean(a[1])),until);
             }
+            totalDeaths=Math.max(0,y.getLong("total-deaths",0));
+            for(String row:y.getStringList("water-traps")){
+                if(waterTraps.size()>=128)break;
+                String[] parts=row.split(";",-1);if(parts.length!=2)continue;
+                long until=Long.parseLong(parts[1]);
+                if(until>now&&until<=now+TRAP_RETRY)waterTraps.put(Point.read(parts[0]),until);
+            }
+            for(String event:y.getStringList("incidents")){if(incidents.size()>=64)incidents.removeFirst();incidents.addLast(event);}
             for(String s:edges){
                 String[] a=s.split(";",-1);if(a.length!=2)throw new IllegalArgumentException("edge");
                 Point x=Point.read(a[0]),z=Point.read(a[1]);
@@ -167,6 +193,10 @@ final class TerrainMemory {
             List<String> failed=new ArrayList<>();
             for(var e:failures.entrySet())failed.add(e.getKey().point().encode()+";"+e.getKey().wood()+";"+e.getValue());
             y.set("failed-targets",failed);
+            waterTraps.values().removeIf(t->t<=System.currentTimeMillis());
+            List<String> traps=new ArrayList<>();
+            for(var e:waterTraps.entrySet())traps.add(e.getKey().encode()+";"+e.getValue());
+            y.set("water-traps",traps);y.set("total-deaths",totalDeaths);y.set("incidents",new ArrayList<>(incidents));
             Files.writeString(tmp,y.saveToString());
             Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;
         }catch(Exception e){logger.warning("Cannot save terrain: "+e);}
