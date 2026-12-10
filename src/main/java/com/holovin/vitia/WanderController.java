@@ -533,6 +533,7 @@ final class WanderController {
     boolean estateReserved(Location p){return estate!=null&&estate.reserved(p,shelterSite);}
     void penTerrainChanged(){clearRoute();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();}
     int prepareAnnexTerrain(Mannequin body,Backpack bag,Location site){return pen==null?-1:pen.prepareAnnex(body,this,bag,site);}
+    boolean entranceEditAllowed(Block b){return mineEditAllowed(b)&&!farmArea(b.getLocation(),shelterSite);}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
     boolean mineBudgetAvailable(){return mineBudgetAvailable(1);}
     boolean mineBudgetAvailable(int edits){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return edits>0&&trailBudget+edits<=6;}
@@ -1524,7 +1525,7 @@ final class WanderController {
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&mine!=null
                 &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&carried>=30){
             Location entry=mine.entrance(shelter);
-            if(entry!=null&&current.distanceSquared(entry)<=12*12&&mine.prepareEntranceRoof(entity,this,backpack,shelter)){
+            if(entry!=null&&current.distanceSquared(entry)<=12*12&&(mine.renovateEntrance(entity,this,backpack,shelter)||mine.prepareEntranceRoof(entity,this,backpack,shelter))){
                 decision="reinforcing mine access before expedition";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
         }
@@ -1581,7 +1582,7 @@ final class WanderController {
             if(now>=nextMinePreparation){minePreparationUntil=now+60000;nextMinePreparation=now+180000;}
             if(now<minePreparationUntil){
                 long before=backpack.revision();
-                if(mine.prepareEntranceRoof(entity,this,backpack,shelter)){
+                if(mine.renovateEntrance(entity,this,backpack,shelter)||mine.prepareEntranceRoof(entity,this,backpack,shelter)){
                     decision="covering existing mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
                 }
                 if(prepareMineCommute(entity,shelter,backpack)){
