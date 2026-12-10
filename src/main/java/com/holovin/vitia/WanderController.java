@@ -388,6 +388,9 @@ final class WanderController {
         }
         if(now-dryWatchSince<30000||now<nextDryRecovery)return false;
         nextDryRecovery=now+12000;dryRestRecoveries++;
+        if(terrain!=null&&here.getBlockY()<site.getBlockY()-1){
+            terrain.incident("dry rest stalled at "+here.getBlockX()+","+here.getBlockY()+","+here.getBlockZ());
+        }
         ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
         pending.add(new Node(from,null,0,0));seen.add(from);
         Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
@@ -413,7 +416,12 @@ final class WanderController {
             dryRestRoute.addAll(unwind(best));
             Cell next=dryRestRoute.peekFirst();
             if(legal(w,from,next)&&move(body,from,next,"escaping dry trap")){
-                dryRestRoute.removeFirst();dryRestSteps++;decision="recovering access to settlement work";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+                dryRestRoute.removeFirst();dryRestSteps++;
+                if(next.y()>from.y()&&from.y()<site.getBlockY()-1){
+                    if(blockedEntries.size()>=64)blockedEntries.remove(blockedEntries.keySet().iterator().next());
+                    blockedEntries.put(new Entry(next,from),clock+2400);
+                }
+                decision="recovering access to settlement work";planner.observe(LifePlanner.Goal.REST,true,0);return true;
             }
             dryRestRoute.clear();
         }
@@ -1258,6 +1266,8 @@ final class WanderController {
         if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
+        if(!underground&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
+                &&clock-lastDangerAt>=80&&!dryRestRoute.isEmpty()&&dryRestRecovery(entity,backpack,shelterSite,planner))return;
         // A low pocket outside the verified shaft can trap ordinary homeward/explore jobs.
         // Never interrupt the dedicated mine, water, forest or danger routines.
         if(!underground&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
@@ -3920,8 +3930,15 @@ final class WanderController {
             if(!lowGroundRoute.isEmpty()||lowGroundState.equals("following uphill escape"))lowGroundExits++;
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="on settlement level";return false;
         }
-        // A one-block-low terrace is safe only when it actually connects to
-        // productive ground; do not exempt a stationary isolated low pocket.
+        // A connected productive terrace may be one block below the garden.
+        // An isolated terrace with only one exit must not get that exemption.
+        if(lowGroundRoute.isEmpty()&&start.y()==targetY-1){
+            int dryExits=0;
+            for(Cell to:neighbors(w,start))if(canStand(to.at(w))&&legal(w,to,start))dryExits++;
+            if(dryExits>=2&&timberDistance(here,shelterSite)!=Integer.MAX_VALUE){
+                lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;return false;
+            }
+        }
         if(!centered(here,start)||!canStand(here))return false;
         long now=System.currentTimeMillis();
         if(!lowGroundRoute.isEmpty()){
