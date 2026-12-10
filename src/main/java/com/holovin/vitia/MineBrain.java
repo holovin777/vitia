@@ -195,7 +195,7 @@ final class MineBrain {
     private boolean caveReturning,caveDig,caveComplete,caveExtending;
     private int caveVisits,caveSteps,caveOreCuts,caveTunnelCuts,caveLights,caveMeals,caveTrips;
     private String caveState="waiting for side survey";
-    private static final int DEEP_FOOD=60, PREFERRED_FOOD=65, DEEP_TORCHES=12, DEEP_FREE=8, DEEP_PICK_LIFE=72;
+    private static final int DEEP_FOOD=65, PREFERRED_FOOD=65, DEEP_TORCHES=12, DEEP_FREE=8, DEEP_PICK_LIFE=72;
     private static final int EXTENDED_RANGE=24, PROJECT_RANGE=32, PROJECT_INCREMENT=6;
     private static final int DEEP_ROUTE_LIMIT=160, DEEP_VISIT_LIMIT=512;
     private final Map<Portal,java.util.LinkedHashSet<CaveCell>> deepVisited=new java.util.LinkedHashMap<>();
