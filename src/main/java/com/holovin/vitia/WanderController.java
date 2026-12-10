@@ -392,11 +392,11 @@ final class WanderController {
         pending.add(new Node(from,null,0,0));seen.add(from);
         Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
         while(!pending.isEmpty()&&scanned++<900){
-            Node n=pending.removeFirst();Cell p=n.cell();Location q=p.at(w);
-            if(n.cost()>0&&p.y()>=site.getBlockY()-1&&q.distanceSquared(site)<=144){
+            Node n=pending.removeFirst();Cell p=n.cell();Location pos=p.at(w);
+            if(n.cost()>0&&p.y()>=site.getBlockY()-1&&pos.distanceSquared(site)<=144){
                 int exits=0;for(Cell e:neighbors(w,p))if(canStand(e.at(w))&&legal(w,e,p))exits++;
                 if(exits>=2){
-                    double value=(p.y()-from.y())*8-Math.sqrt(q.distanceSquared(site))*2-n.cost()*.3-Math.min(10,visitWeight(p,w))*.25;
+                    double value=(p.y()-from.y())*8-Math.sqrt(pos.distanceSquared(site))*2-n.cost()*.3-Math.min(10,visitWeight(p,w))*.25;
                     if(value>score){best=n;score=value;}
                 }
             }
