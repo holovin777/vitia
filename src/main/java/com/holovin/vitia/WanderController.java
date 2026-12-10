@@ -730,6 +730,7 @@ final class WanderController {
         if(!canSwim(grid))return false;
         if(!from.equals(lastWetCell)){lastWetCell=from;wetCellSince=now;wetStallMarked=false;}
         boolean stalled=now-wetCellSince>=10000;
+        if(!stalled&&waterEscapeRoute.isEmpty()&&canSwim(here)&&centered(here,from))return false;
         if(stalled&&!wetStallMarked){
             wetStallMarked=true;waterStalls++;if(terrain!=null){terrain.markWaterTrap(grid);terrain.save();}
             waterEscapeRoute.clear();rescueRoute.clear();crossing.clear();clearRoute();explorationRoute.clear();homeward.clear();
