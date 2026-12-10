@@ -165,12 +165,14 @@ final class MineBrain {
             if(portalEdit(body,nav,bag,b,stone,false))return true;
         }
         if(portalReady<portalTotal){portalState="partial frame; safe work positions pending";return false;}
+        int existingLights=0;
         for(int sign:new int[]{-1,1}){
             Block torch=entry.clone().add(-shaft.dz()*sign,height+1,shaft.dx()*sign).getBlock();
+            if(torch.getType()==Material.TORCH)existingLights++;
             if(torch.getType()==Material.TORCH||!torch.getType().isAir()||bag.count(Material.TORCH)<=requiredTorches())continue;
             if(portalEdit(body,nav,bag,torch,Material.TORCH,false))return true;
         }
-        portalState="stone portal complete; clear reversible staircase";return false;
+        portalState=existingLights==2?"stone portal complete; lit reversible staircase":"stone frame complete; lighting pending "+existingLights+"/2";return false;
     }
     private long nextClosure,closureDeadline;
     private Shaft closureTarget;
