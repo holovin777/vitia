@@ -367,6 +367,63 @@ final class WanderController {
     private final ArrayDeque<Cell> lowGroundRoute=new ArrayDeque<>();
     private int lowGroundRecoveries,lowGroundExits;
     private String lowGroundState="idle";
+    private Cell dryWatchCell;
+    private long dryWatchSince,dryWatchRevision=-1,nextDryRecovery;
+    private int dryRestRecoveries,dryRestSteps;
+    private final ArrayDeque<Cell> dryRestRoute=new ArrayDeque<>();
+    private boolean dryRestRecovery(Mannequin body,Backpack bag,Location site,LifePlanner planner){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(site==null||!w.equals(site.getWorld())||!canStand(here)||here.distanceSquared(site)>24*24)return false;
+        long now=System.currentTimeMillis();
+        if(!from.equals(dryWatchCell)||dryWatchRevision!=bag.revision()){
+            dryWatchCell=from;dryWatchRevision=bag.revision();dryWatchSince=now;
+        }
+        if(moveCooldown>0||motion!=null)return false;
+        if(!dryRestRoute.isEmpty()){
+            Cell next=dryRestRoute.peekFirst();
+            if(canStand(next.at(w))&&legal(w,from,next)&&legal(w,next,from)&&move(body,from,next,"escaping dry trap")){
+                dryRestRoute.removeFirst();dryRestSteps++;decision="leaving stalled rest position";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            }
+            dryRestRoute.clear();
+        }
+        if(now-dryWatchSince<30000||now<nextDryRecovery)return false;
+        nextDryRecovery=now+12000;dryRestRecoveries++;
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(from,null,0,0));seen.add(from);
+        Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<900){
+            Node n=pending.removeFirst();Cell p=n.cell();Location q=p.at(w);
+            if(n.cost()>0&&p.y()>=site.getBlockY()-1&&q.distanceSquared(site)<=144){
+                int exits=0;for(Cell e:neighbors(w,p))if(canStand(e.at(w))&&legal(w,e,p))exits++;
+                if(exits>=2){
+                    double value=(p.y()-from.y())*8-Math.sqrt(q.distanceSquared(site))*2-n.cost()*.3-Math.min(10,visitWeight(p,w))*.25;
+                    if(value>score){best=n;score=value;}
+                }
+            }
+            if(n.cost()>=32)continue;
+            for(Cell q:neighbors(w,p)){
+                if(Math.abs(q.x()-from.x())>18||Math.abs(q.z()-from.z())>18||!canStand(q.at(w))
+                        ||!legal(w,q,p)||mine!=null&&mine.protectRoute(q.at(w))||!seen.add(q))continue;
+                pending.addLast(new Node(q,n,n.cost()+1,0));
+            }
+        }
+        dropFocus();clearRoute();explorationRoute.clear();homeward.clear();nextHomeward=0;
+        timberGraphUntil=0;standbyRestUntil=0;harvestPauseEnd=0;nextHarvestPause=clock+450;
+        if(best!=null){
+            dryRestRoute.addAll(unwind(best));
+            Cell next=dryRestRoute.peekFirst();
+            if(legal(w,from,next)&&move(body,from,next,"escaping dry trap")){
+                dryRestRoute.removeFirst();dryRestSteps++;decision="recovering access to settlement work";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            }
+            dryRestRoute.clear();
+        }
+        if(here.getBlockY()<site.getBlockY()-1&&(buildSupport(body,site,false)||beginTrail(body,site,false,true))){
+            decision="opening access from stalled low ground";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+        }
+        return false;
+    }
+    String dryRestDescription(){return "Dry rest recovery attempts/steps: "+dryRestRecoveries+"/"+dryRestSteps;}
+
     private long recycleShiftUntil,nextRecycleShift,nextTorchReserveProbe;
     private int focusTimeouts,unavailableGoals;
     private boolean nightFoodTrip;
@@ -1204,7 +1261,7 @@ final class WanderController {
         // A low pocket outside the verified shaft can trap ordinary homeward/explore jobs.
         // Never interrupt the dedicated mine, water, forest or danger routines.
         if(!underground&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
-                &&clock-lastDangerAt>=80&&needs.health()>=10&&needs.food()>6
+                &&clock-lastDangerAt>=80&&needs.health()>=8&&needs.food()>0
                 &&recoverLowGround(entity,planner))return;
         if(underground||curfew||homeEmergency||forestTrip||forestReturning||swimming||climbing){
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="safety routine owns movement";
@@ -1529,7 +1586,7 @@ final class WanderController {
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&mine!=null
                 &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&carried>=30){
             Location entry=mine.entrance(shelter);
-            if(entry!=null&&current.distanceSquared(entry)<=12*12&&(mine.renovateEntrance(entity,this,backpack,shelter)||mine.prepareEntranceRoof(entity,this,backpack,shelter))){
+            if(entry!=null&&current.distanceSquared(shelter)<=24*24&&(mine.renovateEntrance(entity,this,backpack,shelter)||mine.prepareEntranceRoof(entity,this,backpack,shelter))){
                 decision="reinforcing mine access before expedition";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
         }
@@ -1983,7 +2040,8 @@ final class WanderController {
         // trip, an injured body may briefly conserve energy near its garden.
         // This is a timed pause, not an indefinite wait for growth.
         // Search distinct areas before reusing a generic remembered path.
-        if(foodNeeded&&settled&&daylight&&needs.food()>=14&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
+        if(settled&&daylight&&!homeEmergency&&clock-lastDangerAt>=80&&dryRestRecovery(entity,backpack,shelter,planner))return;
+        if(foodNeeded&&settled&&daylight&&needs.food()>=14&&!farming.hasRipe()&&current.getBlockY()>=shelter.getBlockY()-1&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
             if(clock>=nextHarvestPause){harvestPauseEnd=clock+150;nextHarvestPause=clock+450;}
             if(clock<harvestPauseEnd){
                 state="conserving energy for local harvest";decision="bounded local harvest pause";
@@ -1994,7 +2052,10 @@ final class WanderController {
             if(localProject(entity,island,backpack,woodwork,needs,farming,shelter,planner)
                     ||standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
             cancelSurvey("conserving reserve near garden");explorationRoute.clear();
-            state="waiting for renewable food or local work";decision="conserving energy near settlement";planner.observe(LifePlanner.Goal.REST,true,0);return;
+            if(current.getBlockY()>=shelter.getBlockY()-1&&!farming.hasRipe()&&dryRestRoute.isEmpty()){
+                state="waiting for renewable food or local work";decision="conserving energy near settlement";planner.observe(LifePlanner.Goal.REST,true,0);return;
+            }
+            state="rechecking reachable harvest and settlement access";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         if(foodNeeded&&(!localReserve||!daylight)&&startFoodSurvey(entity))return;
         if (restTicks > 0) {
@@ -2080,7 +2141,7 @@ final class WanderController {
             LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;boolean ok=false;
             switch(job){
                 case 0 -> {ok=farming.fertilize(body,this,bag,site)||farming.gradeAisle(body,this,bag,site)||farming.tick(body,this,bag,needs,site);goal=LifePlanner.Goal.FARM;}
-                case 1 -> {ok=island.improveShelter(body,this,bag)||island.expand(body,this,bag,woodwork)||island.developUpper(body,this,bag)||island.renovate(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
+                case 1 -> {ok=island.developUpper(body,this,bag)||island.improveShelter(body,this,bag)||island.expand(body,this,bag,woodwork)||island.renovate(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
                 case 2 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
                 case 3 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);}
                 case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
@@ -3859,15 +3920,13 @@ final class WanderController {
             if(!lowGroundRoute.isEmpty()||lowGroundState.equals("following uphill escape"))lowGroundExits++;
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="on settlement level";return false;
         }
-        // Normal low garden terraces should not trigger an emergency.
-        if(lowGroundRoute.isEmpty()&&start.y()>=targetY-1){
-            lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;return false;
-        }
+        // A one-block-low terrace is safe only when it actually connects to
+        // productive ground; do not exempt a stationary isolated low pocket.
         if(!centered(here,start)||!canStand(here))return false;
         long now=System.currentTimeMillis();
         if(!lowGroundRoute.isEmpty()){
             Cell next=lowGroundRoute.peekFirst();
-            if(legal(w,start,next)&&canStand(next.at(w))&&move(body,start,next,"following uphill escape")){
+            if(legal(w,start,next)&&canStand(next.at(w))&&move(body,start,next,"escaping dry trap")){
                 lowGroundRoute.removeFirst();
                 // Only block the reverse downward edge, never the uphill exit.
                 if(next.y()>start.y()&&(mine==null||!mine.protectRoute(start.at(w))&&!mine.protectRoute(next.at(w)))){
