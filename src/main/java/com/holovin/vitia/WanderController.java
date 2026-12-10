@@ -382,11 +382,24 @@ final class WanderController {
         if(!canStand(to.at(w))||!legal(w,from,to)||!legal(w,to,from))return false;
         // Exact adjacent movement, with the same physical checks as a mine stair.
         mineAccessMove=true;
-        try{return move(body,from,to,"escaping dry trap");}
-        finally{mineAccessMove=false;}
+        try{
+            if(!move(body,from,to,"escaping dry trap"))return false;
+            if(shelterSite!=null&&from.y()<shelterSite.getBlockY()-1&&to.y()>from.y()){
+                blockedEntries.entrySet().removeIf(e->e.getValue()<=clock);
+                if(blockedEntries.size()>=64)blockedEntries.remove(blockedEntries.keySet().iterator().next());
+                blockedEntries.put(new Entry(to,from),clock+2400);
+            }
+            return true;
+        }finally{mineAccessMove=false;}
     }
     private boolean safeEmergencyFoundation(Block b){
-        return b.getType().isOccluding()&&!hazardous(b)&&(!b.getType().hasGravity()||stableSandSupport(b));
+        for(int i=0;i<12;i++){
+            Block under=b.getRelative(0,-i,0);
+            if(under.getY()<=b.getWorld().getMinHeight()||!under.getType().isOccluding()||hazardous(under)
+                    ||under.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged())return false;
+            if(!under.getType().hasGravity())return true;
+        }
+        return false;
     }
     private boolean emergencyStepAllowed(Block b,Location site){
         World w=b.getWorld();Location p=b.getLocation();
@@ -408,7 +421,7 @@ final class WanderController {
                 if(m==Material.FARMLAND||m==Material.WHEAT||m==Material.CARROTS||m==Material.POTATOES
                         ||m==Material.BEETROOTS||m==Material.SWEET_BERRY_BUSH||hazardous(near)
                         ||near.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()
-                        ||m.hasGravity()&&!stableSandSupport(near))return false;
+                        ||m.hasGravity()&&dy>=1&&!safeEmergencyFoundation(near))return false;
                 if(dy==0&&Math.abs(dx)+Math.abs(dz)==1&&safeEmergencyFoundation(near))supported=true;
             }
         }
@@ -422,8 +435,7 @@ final class WanderController {
         Block floor=b.at(w).getBlock().getRelative(0,-1,0);
         return emergencyStepAllowed(floor,site)&&clearColumn(w,b.x(),b.y(),b.z())
                 &&clearColumn(w,a.x(),a.y()+1,a.z())
-                &&(c.y()==b.y()||clearColumn(w,b.x(),b.y()+1,b.z()))
-                &&(c.y()==b.y()||clearColumn(w,b.x(),c.y(),b.z()));
+                &&(c.y()==b.y()||clearColumn(w,b.x(),b.y()+1,b.z()));
     }
     private boolean executeDryStep(Mannequin body,Backpack bag,Location site,LifePlanner planner){
         if(dryStep==null)return false;
@@ -475,7 +487,7 @@ final class WanderController {
         }
         if(dryStep!=null&&executeDryStep(body,bag,site,planner))return true;
         boolean forced=returnRequired&&homewardFailures>=3;
-        if(!forced&&now-dryWatchSince<30000||now<nextDryRecovery)return false;
+        if((!forced&&now-dryWatchSince<30000)||now<nextDryRecovery)return false;
         nextDryRecovery=now+12000;dryRestRecoveries++;
         if(forced)nightRescueSwitches++;
         if(terrain!=null&&here.getBlockY()<site.getBlockY()-1)
@@ -3920,7 +3932,7 @@ final class WanderController {
         if(!homeward.isEmpty()){
             Cell next=homeward.peekFirst();
             if(legal(w,from,next)&&safeHomewardStep(w,from,next,threat)&&move(body,from,next,"escaping water or cliff")){
-                homeward.removeFirst();rememberReturn(from);homewardState="following verified home route";return true;
+                homeward.removeFirst();rememberReturn(from);homewardFailures=0;homewardState="following verified home route";return true;
             }
             homeward.clear();
         }
@@ -3932,7 +3944,7 @@ final class WanderController {
             if(!known.isEmpty()){
                 homeward.addAll(known);Cell next=homeward.peekFirst();
                 if(next!=null&&legal(w,from,next)&&safeHomewardStep(w,from,next,null)&&move(body,from,next,"escaping water or cliff")){
-                    homeward.removeFirst();rememberReturn(from);homewardState="following persistent terrain memory";return true;
+                    homeward.removeFirst();rememberReturn(from);homewardFailures=0;homewardState="following persistent terrain memory";return true;
                 }
                 homeward.clear();
             }
@@ -3967,14 +3979,17 @@ final class WanderController {
             if(homewardFailures>=3)nextHomeward=clock+60;
             if(detour==null||homewardFailures<2){homewardState="no improving home route; checking alternate routes";return false;}
             best=detour;homewardDetours++;
-        }else homewardFailures=0;
+        }
         homeward.addAll(unwind(best));
         clearRoute();rescueRoute.clear();crossing.clear();climbRoute.clear();explorationRoute.clear();cancelSurvey("committed home return");dropFocus();
         Cell next=homeward.peekFirst();
         if(next!=null&&legal(w,from,next)&&safeHomewardStep(w,from,next,threat)&&move(body,from,next,"escaping water or cliff")){
-            homeward.removeFirst();rememberReturn(from);homewardState="planned homeward segment";return true;
+            homeward.removeFirst();rememberReturn(from);homewardFailures=0;homewardState="planned homeward segment";return true;
         }
-        homeward.clear();return false;
+        homeward.clear();
+        if(best!=detour){homewardFailures++;homewardFailedPlansTotal++;}
+        if(homewardFailures>=3)nextHomeward=clock+60;
+        return false;
     }
     private boolean safeHomewardStep(World w,Cell from,Cell to,Location threat){
         if(!progressEdge(w,from,to))return false;
@@ -4341,7 +4356,7 @@ final class WanderController {
                     nightState="inside closed shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;
                 }
             }
-            if(!island.inside(here)&&(followHomeward(body)||restAtHome(body,home,planner))){nightState="returning to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+            if(!island.inside(here)&&(followHomeward(body)||homewardFailures<3&&restAtHome(body,home,planner))){nightState="returning to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;}
         }else if(here.distanceSquared(home)<=144&&needs.health()>=10&&needs.food()>8){
             // Repair with carried supplies only when no immediate threat was detected.
             long before=bag.revision();
