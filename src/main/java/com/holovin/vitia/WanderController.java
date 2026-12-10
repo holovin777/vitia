@@ -4068,7 +4068,7 @@ final class WanderController {
     }
     String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip
             +" | Dusk return tick: "+duskReturnTick+" | Dusk risk: "+duskReason
-            +" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine preparation: "+minePreparationState+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
+            +" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine preparation: "+minePreparationState+" | Mine route paved: "+mineRoutePaved+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite){
         boolean night=nightActive||duskDue(body.getLocation(),needs);
@@ -4268,6 +4268,7 @@ final class WanderController {
         return false;
     }
     private long nextCommuteProbe;
+    private int mineRoutePaved;
     private boolean prepareMineCommute(Mannequin body,Location site,Backpack bag){
         if(clock<nextCommuteProbe||bag.count(Material.TORCH)<3)return false;
         nextCommuteProbe=clock+12;
@@ -4291,6 +4292,29 @@ final class WanderController {
             }
             if(best!=null&&approachSupply(body,best)){nextCommuteProbe=clock+1;minePreparationState="walking to light mine commute";return true;}
             minePreparationState="dark commute cell not accessible";return false;
+        }
+        // Upgrade only the actual reversible dry commute; never pave crops,
+        // foundations, the shaft floor, or a speculative straight line.
+        Material paving=bag.count(Material.COBBLED_DEEPSLATE)>24?Material.COBBLED_DEEPSLATE:
+                bag.count(Material.COBBLESTONE)>24?Material.COBBLESTONE:null;
+        if(paving!=null){
+            for(Cell cell:path){
+                Location p=cell.at(here.getWorld());
+                if(!canStand(p)||protectedGround(p)||farmArea(p,site)||mine.protectRoute(p))continue;
+                Block floor=p.getBlock().getRelative(0,-1,0);Material m=floor.getType();
+                if(m!=Material.GRASS_BLOCK&&m!=Material.DIRT&&m!=Material.COARSE_DIRT&&!(m==Material.SAND&&stableSandSupport(floor)))continue;
+                if(linkProtected(floor)||!p.getBlock().getType().isAir())continue;
+                if(here.distanceSquared(p)>.12){
+                    if(approachSupply(body,p)){minePreparationState="walking to pave verified mine commute";setWorkState(minePreparationState);return true;}
+                    continue;
+                }
+                BoundingBox area=new BoundingBox(floor.getX(),floor.getY(),floor.getZ(),floor.getX()+1,floor.getY()+2,floor.getZ()+1);
+                boolean occupied=false;
+                for(var e:body.getNearbyEntities(3,3,3))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(area))occupied=true;
+                if(occupied||!bag.craft(Map.of(paving,1),new ItemStack(m==Material.GRASS_BLOCK?Material.DIRT:m,1)))continue;
+                floor.setType(paving,false);groundsEdited(floor);penTerrainChanged();mineRoutePaved++;pavedCells++;
+                body.swingMainHand();minePreparationState="paved verified mine commute";setWorkState(minePreparationState);return true;
+            }
         }
         minePreparationState=path.stream().allMatch(c->c.at(here.getWorld()).getBlock().getLightFromBlocks()>=8)?"mine commute illuminated":"mine commute still has dark cells";return false;
     }
