@@ -726,6 +726,9 @@ final class WanderController {
     private boolean processStoredOre(Mannequin body,Backpack bag){
         long now=System.currentTimeMillis();
         if(now<nextOreProcessing||!installedFurnace())return false;
+        boolean hasOre=furnacePending();
+        if(!hasOre)for(Material m:new Material[]{Material.RAW_IRON,Material.RAW_GOLD,Material.RAW_COPPER})if(bag.count(m)>0||storage.stock(shelterSite,m)>0){hasOre=true;break;}
+        if(!hasOre){oreProcessingSince=0;nextOreProcessing=now+15000;return false;}
         if(oreProcessingRevision!=bag.revision()){oreProcessingRevision=bag.revision();oreProcessingSince=now;}
         if(oreProcessingSince==0)oreProcessingSince=now;
         if(now-oreProcessingSince>25000){oreProcessingStalls++;nextOreProcessing=now+60000;oreProcessingSince=0;return false;}
@@ -1817,7 +1820,7 @@ final class WanderController {
                 if(followHomeward(entity)){decision="returning from island maintenance";planner.observe(LifePlanner.Goal.REST,true,0);return;}
             }
         }
-        if(groundsAllowed&&carried>=65){
+        if(groundsAllowed&&carried>=65&&optionalGroundAllowed()){
             if(groundsNow>=nextGroundsShift){groundsShiftUntil=groundsNow+60000;nextGroundsShift=groundsNow+150000;groundsShifts++;}
             if(groundsNow<groundsShiftUntil){
                 long before=backpack.revision();
@@ -1876,7 +1879,7 @@ final class WanderController {
             }
         }
         // A stocked resident reserves a bounded daylight shift for its grounds.
-        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localReserve&&carried>=65&&clock-lastDangerAt>=80){
+        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localReserve&&carried>=65&&clock-lastDangerAt>=80&&optionalGroundAllowed()){
             long now=System.currentTimeMillis();
             if(now>=nextHousekeeping){housekeepingUntil=now+50000;nextHousekeeping=now+150000;pastureShift=!pastureShift;}
             if(now<housekeepingUntil){
@@ -4628,9 +4631,9 @@ final class WanderController {
         }
         // Upgrade only the actual reversible dry commute; never pave crops,
         // foundations, the shaft floor, or a speculative straight line.
-        Material paving=bag.count(Material.COBBLED_DEEPSLATE)>24?Material.COBBLED_DEEPSLATE:
-                bag.count(Material.COBBLESTONE)>24?Material.COBBLESTONE:null;
-        if(paving!=null){
+        Material paving=bag.count(Material.COBBLED_DEEPSLATE)>16?Material.COBBLED_DEEPSLATE:
+                bag.count(Material.COBBLESTONE)>16?Material.COBBLESTONE:null;
+        if(paving!=null&&bag.foodReserve()>=40){
             for(Cell cell:path){
                 Location p=cell.at(here.getWorld());
                 if(!canStand(p)||protectedGround(p)||farmArea(p,site)||mine.protectRoute(p))continue;
@@ -4638,7 +4641,7 @@ final class WanderController {
                 if(m!=Material.GRASS_BLOCK&&m!=Material.DIRT&&m!=Material.COARSE_DIRT&&!(m==Material.SAND&&stableSandSupport(floor)))continue;
                 if(linkProtected(floor)||!p.getBlock().getType().isAir())continue;
                 if(here.distanceSquared(p)>.12){
-                    if(approachSupply(body,p)){minePreparationState="walking to pave verified mine commute";setWorkState(minePreparationState);return true;}
+                    if(approachProject(body,p)){minePreparationState="walking to pave verified mine commute";setWorkState(minePreparationState);return true;}
                     continue;
                 }
                 BoundingBox area=new BoundingBox(floor.getX(),floor.getY(),floor.getZ(),floor.getX()+1,floor.getY()+2,floor.getZ()+1);
