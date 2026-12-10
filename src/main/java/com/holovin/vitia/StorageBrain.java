@@ -344,21 +344,21 @@ final class StorageBrain {
         }
         Location here=body.getLocation();
         if(compostProgressCell==null||!cellKey(here).equals(cellKey(compostProgressCell))){compostProgressCell=here.clone();compostProgressAt=now;}
-        if(compostStand!=null&&(now-compostProgressAt>=12000||!nav.canStand(compostStand))){
+        if(compostStand!=null&&(!nav.canStand(compostStand)||here.distanceSquared(compostStand)>.12&&now-compostProgressAt>=12000)){
             compostDeferred.put(cellKey(compostStand),now+90000);compostStand=null;compostAccessStalls++;
         }
-        if(compostStand==null)compostStand=compostWorkStand(body,nav,block,now);
+        if(compostStand==null){compostStand=compostWorkStand(body,nav,block,now);compostProgressCell=here.clone();compostProgressAt=now;}
         Location stand=compostStand;
         if(stand==null){compostRetry=now+30000;compostProgressCell=null;state="composter access deferred";return false;}
         if(here.distanceSquared(stand)>.12){
-            if(nav.approachSupply(body,stand))return work(nav,"walking to composter");
-            compostDeferred.put(cellKey(stand),now+90000);compostStand=null;compostAccessStalls++;return false;
+            if(nav.approachProject(body,stand))return work(nav,"walking to composter");
+            compostDeferred.put(cellKey(stand),now+90000);compostStand=null;compostAccessStalls++;compostRetry=now+5000;return false;
         }
         var eye=body.getEyeLocation();var delta=block.getLocation().add(.5,.8,.5).toVector().subtract(eye.toVector());
         if(delta.lengthSquared()>9||delta.lengthSquared()<.001)return false;
         var hit=body.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
         if(hit!=null&&!block.equals(hit.getHitBlock())){
-            compostDeferred.put(cellKey(stand),now+90000);compostStand=null;compostAccessStalls++;return false;
+            compostDeferred.put(cellKey(stand),now+90000);compostStand=null;compostAccessStalls++;compostRetry=now+5000;return false;
         }
         compostProgressAt=now;
         if(level.getLevel()==7){level.setLevel(Math.min(8,level.getMaximumLevel()));block.setBlockData(level,false);nextRecycle=now+1000;return work(nav,"compost maturing");}
