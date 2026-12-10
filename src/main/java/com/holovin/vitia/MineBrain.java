@@ -42,7 +42,8 @@ final class MineBrain {
     private String entranceRoofState="idle";
     private String portalState="not inspected";
     private int portalBlocks,portalCleared,portalLights;
-    private long nextPortalWork,nextSurfaceReturnAttempt;
+    private long nextPortalWork,nextSurfaceReturnAttempt,portalWorkSince;
+    private Location portalWorkPosition,portalWorkTarget;
     private int portalReady,portalTotal;
     private boolean oldShaftProtected(Location p){
         for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,p,old.limit(p.getWorld())))return true;
@@ -63,9 +64,13 @@ final class MineBrain {
         Location stand=portalStand(body,nav,block,cut);
         if(stand==null){portalState="no visible portal work position";return false;}
         if(body.getLocation().distanceSquared(stand)>.12){
+            long now=System.currentTimeMillis();Location here=body.getLocation();
+            if(portalWorkPosition==null||!CaveCell.of(here).equals(CaveCell.of(portalWorkPosition))||!block.getLocation().equals(portalWorkTarget)){portalWorkSince=now;portalWorkPosition=here;portalWorkTarget=block.getLocation();}
+            if(now-portalWorkSince>=12000){nextPortalWork=now+30000;portalWorkPosition=null;portalState="portal stand stalled; deferred";return false;}
             if(nav.approachSupply(body,stand)){portalState="walking to portal construction";nav.setWorkState(portalState);return true;}
             return false;
         }
+        portalWorkPosition=null;
         if(caveOccupied(body,block)||!nav.mineBudgetAvailable())return false;
         if(cut){
             Material m=block.getType(),t=tool(bag,m);
@@ -112,9 +117,31 @@ final class MineBrain {
             Location outside=entry.clone().add(-shaft.dx(),dy,-shaft.dz());
             if(nav.mineEdge(entry,outside))exterior=true;
         }
-        if(!exterior){portalState="preserving side access; no straight exterior approach";return false;}
         Material stone=bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:null;
         if(stone==null){portalState="waiting for portal stone reserve";return false;}
+        if(!exterior){
+            // One grounded approach step where the existing bank has a
+            // two-block rise. Preserve a clear route around the excavation.
+            for(int dy:new int[]{1,0,-1}){
+                Location q=entry.clone().add(-shaft.dx(),dy,-shaft.dz());
+                if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
+                boolean onward=false;
+                for(int h:new int[]{0,1,-1})if(nav.canStand(q.clone().add(-shaft.dx(),h,-shaft.dz())))onward=true;
+                if(!onward)continue;
+                Block floor=q.getBlock().getRelative(0,-1,0);
+                if(floor.getType().isAir()&&solid(floor.getRelative(0,-1,0))&&open(q.getBlock())&&open(q.getBlock().getRelative(0,1,0))
+                        &&portalEdit(body,nav,bag,floor,stone,false))return true;
+                if(solid(floor)){
+                    for(int h=1;h>=0;h--){
+                        Block b=q.clone().add(0,h,0).getBlock();
+                        Material m=b.getType();
+                        if(m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE||m==Material.DIRT||m==Material.STONE||m==Material.SANDSTONE)
+                            if(portalEdit(body,nav,bag,b,null,true))return true;
+                    }
+                }
+            }
+            portalState="preserving side access; no safe straight approach";return false;
+        }
         List<Block> frame=new ArrayList<>();
         int height=shaft.slope()==0?2:3;
         for(int sign:new int[]{-1,1})for(int h=0;h<=height;h++)
@@ -856,6 +883,13 @@ final class MineBrain {
     // water, construction, deeper shafts or unloaded areas reject the plan.
     private boolean activeRouteProtected(Location p){
         if(routeOf(shaft,p,Math.max(3,frontier+2)))return true;
+        if(shaft!=null&&shaft.world().equals(p.getWorld().getUID())&&loaded(p.getWorld(),p.getBlockX(),p.getBlockY(),p.getBlockZ())){
+            int dx=p.getBlockX()-shaft.x(),dz=p.getBlockZ()-shaft.z(),dy=p.getBlockY()-shaft.y();
+            int along=dx*shaft.dx()+dz*shaft.dz(),side=-dx*shaft.dz()+dz*shaft.dx();
+            Material m=p.getBlock().getType();
+            if((along==0&&Math.abs(side)==1&&dy>=0&&dy<=4||along==-1&&side==0&&dy>=-2&&dy<=0)
+                    &&(m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE||m==Material.TORCH))return true;
+        }
         for(var e:mappedPassages.entrySet())if(e.getKey().shaft().equals(shaft)&&e.getKey().shaft().world().equals(p.getWorld().getUID()))
             for(CaveCell c:e.getValue())if(c.x()==p.getBlockX()&&c.z()==p.getBlockZ()&&p.getBlockY()>=c.y()-1&&p.getBlockY()<=c.y()+2)return true;
         if(cavePortal!=null&&cavePortal.shaft().world().equals(p.getWorld().getUID()))
