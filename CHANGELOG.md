@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.104 — Tactical Defense
+
+- Evaluate underground threats by species, number, health, hunger, sword durability and armor. Attempt bounded combat against manageable hostiles, including skeletons, instead of always evacuating before melee distance.
+- Approach only along adjacent, verified, lit, reversible mine or saved branch cells. Short hold for one approaching melee enemy. Retreat from creepers, high-risk mobs, crowds or expired combat windows. Preserve return reserves and danger cooldown.
+- Record underground combat decisions, engagements and approach calls. Existing sword wear, damage, loot and PvP rules remain unchanged. Compile and live-world testing required.
+
 ## v1.2.103 — Project Intelligence
 
 - Track a selected settlement project, its physical progress and reported blocker. Give a bounded shift to one project, rotate on completion or lack of progress, and prevent fallback planners from immediately retrying its deferred pen/upper-floor work. Preserve survival and return priority.

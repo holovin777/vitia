@@ -50,6 +50,9 @@ final class GearBrain {
     private Location combatOrigin;
     private long combatUntil,combatDeferredUntil;
     private int combatStrikes,mobKills,mobLootItems,mobLootLeft,combatPursuits,combatAborts;
+    private int mineEngagements,mineCombatApproaches;
+    private long mineHoldSince;
+    private String mineCombatDecision="not evaluated";
     private final Map<org.bukkit.entity.EntityType,Integer> killsByType=new EnumMap<>(org.bukkit.entity.EntityType.class);
     private LivingEntity lastAttacker, nearbyThreat;
     private long attackerUntil, threatScanAt;
@@ -63,7 +66,7 @@ final class GearBrain {
 
     String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks+" | Loose string: "+looseStringCollected;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
-            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType;}
+            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType+" | Mine engagements: "+mineEngagements+" | Mine combat approaches: "+mineCombatApproaches+" | Mine combat decision: "+mineCombatDecision;}
     void recordAttempt(Player player){
         attackAttempts++;attemptedPlayer=player;attemptUntil=System.currentTimeMillis()+4_000L;
         defenseState="player attack attempt";
@@ -146,14 +149,14 @@ final class GearBrain {
         return null;
     }
     void retreat(){defenseState="retreating from threat";if(combatTarget!=null)deferCombat();}
-    private void clearCombat(){combatTarget=null;combatOrigin=null;combatUntil=0;}
+    private void clearCombat(){combatTarget=null;combatOrigin=null;combatUntil=0;mineHoldSince=0;}
     private void deferCombat(){
         if(combatTarget!=null){deferredCombat=combatTarget;combatDeferredUntil=System.currentTimeMillis()+15000;combatAborts++;}
         clearCombat();
     }
     void endCombat(){clearCombat();}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -434,36 +437,94 @@ final class GearBrain {
             default -> false;
         };
     }
+    boolean engageMineHostiles(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,MineBrain mine,Location home){
+        return engageHostiles(body,nav,bag,needs,true,mine,home);
+    }
+    private boolean mineFightDenied(String why){
+        mineCombatDecision="retreat: "+why;
+        if(combatTarget!=null)deferCombat();
+        return false;
+    }
+    private static boolean mineMelee(Monster m){
+        return switch(m.getType().name()){
+            case "ZOMBIE","HUSK","DROWNED","ZOMBIE_VILLAGER","SPIDER","SILVERFISH","ENDERMITE" -> true;
+            default -> false;
+        };
+    }
+    private static boolean mineRanged(Monster m){
+        return switch(m.getType().name()){
+            case "SKELETON","STRAY","BOGGED","PILLAGER" -> true;
+            default -> false;
+        };
+    }
     boolean engageHostiles(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean pursuit){
+        return engageHostiles(body,nav,bag,needs,pursuit,null,null);
+    }
+    private boolean engageHostiles(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean pursuit,MineBrain mine,Location home){
+        boolean underground=mine!=null;
         if(recentAttacker(body) instanceof Player||recentAttempt(body)!=null){clearCombat();return false;}
         Material weapon=sword(bag);
         Location here=body.getLocation();
         long now=System.currentTimeMillis();
+        boolean strong=weapon==Material.IRON_SWORD||weapon==Material.DIAMOND_SWORD||weapon==Material.NETHERITE_SWORD;
+        if(underground){
+            if(!strong||needs.health()<(combatTarget==null?16:12)||needs.food()<(combatTarget==null?13:10))
+                return mineFightDenied("insufficient sword tier, health or hunger");
+            ItemStack held=bag.tool(weapon);int left=weapon.getMaxDurability();
+            if(held!=null&&held.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable damage)left-=damage.getDamage();
+            if(held==null||left<12)return mineFightDenied("sword durability reserve");
+            if(!nav.canStand(here))return mineFightDenied("no stable fighting position");
+        }
         if(weapon==null||needs.health()<(combatTarget==null?14:10)||needs.food()<(combatTarget==null?10:7)
                 ||!nav.canStand(here)){
             if(combatTarget!=null)deferCombat();return false;
         }
         if(combatTarget!=null&&(now>=combatUntil||combatOrigin==null||!here.getWorld().equals(combatOrigin.getWorld())
-                ||here.distanceSquared(combatOrigin)>100)){deferCombat();return false;}
+                ||here.distanceSquared(combatOrigin)>(underground?25:100))){if(underground)return mineFightDenied("combat time or distance limit");deferCombat();return false;}
         Monster foe=null;double best=Double.POSITIVE_INFINITY;int visible=0;
         for(var e:body.getNearbyEntities(8,4,8)){
             if(!(e instanceof Monster m)||!valid(body,m)||!dangerous(body,m)||!body.hasLineOfSight(m))continue;
             double d=here.distanceSquared(m.getLocation());
             if(d>64)continue;
             visible++;
-            if(m instanceof Creeper){if(combatTarget!=null)deferCombat();return false;}
+            if(m instanceof Creeper){if(underground)return mineFightDenied("creeper nearby");if(combatTarget!=null)deferCombat();return false;}
+            if(underground&&!mineMelee(m)&&!mineRanged(m))return mineFightDenied("high-risk mob "+m.getType().name());
             if(!combatEligible(body,m)||!pursuit&&d>6.25||m.getUniqueId().equals(deferredCombat)&&now<combatDeferredUntil)continue;
             double score=d-(m.getUniqueId().equals(combatTarget)?12:0)-(m.equals(recentAttacker(body))?5:0);
             if(score<best){best=score;foe=m;}
         }
-        boolean strong=weapon==Material.IRON_SWORD||weapon==Material.DIAMOND_SWORD||weapon==Material.NETHERITE_SWORD;
+        if(underground){
+            if(foe==null)return mineFightDenied("no visible eligible target");
+            int armor=0;
+            for(Material m:new Material[]{Material.IRON_HELMET,Material.IRON_CHESTPLATE,Material.IRON_LEGGINGS,Material.IRON_BOOTS})if(bag.has(m))armor++;
+            if(visible>1&&(!(weapon==Material.DIAMOND_SWORD||weapon==Material.NETHERITE_SWORD)||needs.health()<19||armor<2||mineRanged(foe)))
+                return mineFightDenied("multiple hostiles");
+            if(mineRanged(foe)&&(visible!=1||needs.health()<16||armor<1))return mineFightDenied("ranged threat without safe advantage");
+        }
         if(foe==null||visible>(strong&&needs.health()>=18?2:1)){
             if(combatTarget!=null)deferCombat();return false;
         }
         if(!foe.getUniqueId().equals(combatTarget)){
-            combatTarget=foe.getUniqueId();combatOrigin=here.clone();combatUntil=now+18000;
+            combatTarget=foe.getUniqueId();combatOrigin=here.clone();combatUntil=now+(underground?12000:18000);mineHoldSince=0;
+            if(underground)mineEngagements++;
         }
         if(!near(body,foe)){
+            if(underground){
+                if(mine.combatStep(body,nav,home,foe.getLocation(),combatOrigin)){
+                    mineCombatApproaches++;mineHoldSince=0;
+                    mineCombatDecision="closing along verified corridor: "+foe.getType().name();
+                    state="fighting hostile: closing distance";defenseState=state+" "+foe.getType().name();nav.setWorkState(state);return true;
+                }
+                if(visible==1&&mineMelee(foe)&&body.equals(foe.getTarget())&&here.distanceSquared(foe.getLocation())<=25){
+                    if(mineHoldSince==0)mineHoldSince=now;
+                    if(now-mineHoldSince<2000){
+                        var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+                        if(delta.lengthSquared()>.001){Location look=here.setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
+                        mineCombatDecision="holding safe position for "+foe.getType().name();state="defending with sword";defenseState=mineCombatDecision;nav.setWorkState(state);return true;
+                    }
+                }
+                return mineFightDenied("no safe corridor approach");
+            }
             if(!pursuit){clearCombat();return false;}
             Location p=foe.getLocation(),stand=null;int length=Integer.MAX_VALUE;
             for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
@@ -479,6 +540,7 @@ final class GearBrain {
             }
             deferCombat();return false;
         }
+        if(underground){mineHoldSince=0;mineCombatDecision="fighting "+foe.getType().name()+" with "+weapon.name();}
         state="defending with sword";defenseState="fighting hostile "+foe.getType().name();nav.setWorkState(state);
         long tick=body.getWorld().getFullTime();
         if(tick<nextDefenseTick&&nextDefenseTick-tick<=24)return true;

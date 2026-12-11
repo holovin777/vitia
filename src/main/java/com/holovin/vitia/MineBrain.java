@@ -554,6 +554,30 @@ final class MineBrain {
         return b>0&&shaft.matches(home)?cavePortal.step():0;
     }
     boolean inMine(Location home,Location here){return home!=null&&inside(here,home)>0;}
+    // Stay on the known reversible exit route; no blind cave pursuit.
+    boolean combatStep(Mannequin body,WanderController nav,Location home,Location foe,Location origin){
+        Location here=body.getLocation();
+        if(home==null||shaft==null||returning||caveReturning||!shaft.matches(home)
+                ||!here.getWorld().equals(foe.getWorld())||!here.getWorld().equals(origin.getWorld()))return false;
+        int n=stairIndex(here,home),b=branchIndex(here);World w=here.getWorld();
+        java.util.List<Location> choices=new java.util.ArrayList<>();
+        if(b>0){
+            choices.add(cavePath.get(b-1).at(w));
+            if(b+1<cavePath.size())choices.add(cavePath.get(b+1).at(w));
+        }else if(n>0){
+            if(n>1&&readyStep(shaft,n-1,w,nav))choices.add(shaft.cell(w,n-1));
+            if(n<frontier&&readyStep(shaft,n+1,w,nav))choices.add(shaft.cell(w,n+1));
+            if(b==0&&cavePath.size()>1)choices.add(cavePath.get(1).at(w));
+        }
+        Location best=null;double score=here.distanceSquared(foe);
+        for(Location q:choices){
+            if(q.distanceSquared(origin)>25||!caveStand(q,nav)||q.getBlock().getLightFromBlocks()<MIN_LIGHT)continue;
+            double d=q.distanceSquared(foe);
+            if(d+0.5<score){score=d;best=q;}
+        }
+        return best!=null&&nav.mineStep(body,best);
+    }
+    void noteCombat(){mineProgressAt=System.currentTimeMillis();}
     private long mineProgressAt,detourAt,unsafePortalUntil;
     private final Map<Shaft,Long> dangerShafts=new java.util.HashMap<>();
     private String lastThreatCell="none";

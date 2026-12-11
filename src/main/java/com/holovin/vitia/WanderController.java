@@ -1399,12 +1399,12 @@ final class WanderController {
         boolean underground=mine!=null&&mine.inMine(shelterSite,current);
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
-        // Clear an enemy already in melee range before abandoning a safe mine shift.
-        // Never pursue deeper into a cave, override an urgent exit, or fight a creeper here.
-        if(underground&&creeper==null&&threat!=null&&needs.health()>=14&&needs.food()>=12
+        // Tactical defense precedes a non-emergency retreat, but only on the
+        // verified return corridor and never against a creeper.
+        if(underground&&creeper==null&&threat!=null
                 &&!mine.mustExit(shelterSite,current,backpack,needs)
-                &&gear.engageHostiles(entity,this,backpack,needs,false)){
-            lastDangerAt=clock;dropFocus();cancelSurvey("defending mine workplace");explorationRoute.clear();
+                &&gear.engageMineHostiles(entity,this,backpack,needs,mine,shelterSite)){
+            mine.noteCombat();lastDangerAt=clock;dropFocus();cancelSurvey("defending mine workplace");explorationRoute.clear();
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
         if(underground&&mine.checkMineSafety(entity,this,backpack,shelterSite,threat)){
