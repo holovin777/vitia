@@ -1424,6 +1424,9 @@ final class WanderController {
             mine.noteCombat();lastDangerAt=clock;dropFocus();cancelSurvey("defending mine workplace");explorationRoute.clear();
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
+        if(underground&&creeper==null&&threat==null&&mine.recoverLocally(entity,this,backpack,needs)){
+            planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
         if(underground&&mine.checkMineSafety(entity,this,backpack,shelterSite,threat)){
             if(threat!=null)lastDangerAt=clock;
             dropFocus();cancelSurvey("committed underground return");explorationRoute.clear();
@@ -1702,6 +1705,12 @@ final class WanderController {
                 decision="emergency real food or fishing";planner.observe(LifePlanner.Goal.FOOD,true,backpack.revision()-before);return;
             }
         }
+        // Give carried crafting materials an indoor preparation opportunity
+        // before a new night departure. Never fetch from outside at night.
+        if(curfew&&!homeEmergency&&settled&&island.secureInterior(current)&&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=14
+                &&crafting.protectionProject(entity,this,backpack,true)){
+            nightWorkState="preparing protective equipment";planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return;
+        }
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
@@ -1809,9 +1818,18 @@ final class WanderController {
         // A bounded local project gets a chance before a new expedition.
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
                 &&completionProject(entity,island,backpack,woodwork,needs,farming,shelter,planner))return;
+        // Equipment with available owned materials precedes a new mine trip.
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=16&&current.distanceSquared(shelter)<=24*24
+                &&clock>=nextEquipmentProject&&backpack.usedSlots()<25){
+            long before=backpack.revision();
+            if(crafting.protectionProject(entity,this,backpack,false)){
+                decision="preparing protective equipment";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
+            }
+        }
         // A ready expedition takes precedence over optional household shifts.
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=65&&needs.food()>=16&&needs.health()>=16
+                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=55&&needs.food()>=16&&needs.health()>=16
                 &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
             long before=backpack.revision();
             if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.111 — Prepared Underground Explorer
+
+- Prioritize crafting a material-backed shield and missing iron armor before mine departures; carried ingredients may be crafted indoors at night.
+- Equip the real shield in the offhand and approximate frontal melee guarding with partial damage reduction, cooldown and durability cost. No PvP or creeper damage changes.
+- Save fatal combat diagnostics before respawn resets counters. Temporarily defer the fatal portal and nearby cells while preserving retreat routes.
+- Prefer remembered ore routes, carry more torches, and allow brief recovery on a lit mapped cell when no threat is detected.
+- Reserve two loaves in the home pantry during expedition packing; minimum expedition food 55, six free slots to accommodate protection.
+- No new enclosed underground shelter construction. Requires compilation and live-world testing.
+
 ## v1.2.110 — Context-aware Underground Explorer
 
 - Stop speculative bottom-access excavation once target depth is reached or a structure indicator is detected; preserve the policy across backtracking and saved visited routes.

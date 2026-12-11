@@ -83,8 +83,32 @@ final class CraftingBrain {
 
     // Spend diamonds first on a durable mining pick, then on a sword if
     // sufficient diamonds remain. Never collect valuables without a recipe.
+    boolean protectionProject(Mannequin body,WanderController nav,Backpack bag,boolean indoorOnly){
+        if(!enabled)return false;
+        int iron=bag.count(Material.IRON_INGOT)+(indoorOnly?0:nav.storedSupply(Material.IRON_INGOT));
+        if(!bag.has(Material.SHIELD)&&iron>=1){
+            if(bag.count(Material.IRON_INGOT)<1)return !indoorOnly&&nav.fetchSupply(body,bag,Material.IRON_INGOT,1);
+            if(IslandBuilder.plankCount(bag)<6){
+                if(makePlanks(nav,bag))return true;
+                return !indoorOnly&&nav.fetchBoards(body,bag,6);
+            }
+            int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
+            if(withPlanks(nav,bag,6,Map.of(Material.IRON_INGOT,1),Material.SHIELD,1)){progressState="crafted shield from owned supplies";body.swingMainHand();return true;}
+        }
+        // Missing armor is useful now; do not reserve three extra ingots
+        // when a durable pick and sword are already owned.
+        if(level(bestTool(bag,"PICKAXE"))<3||level(bestTool(bag,"SWORD"))<3)return false;
+        for(int i=0;i<ARMOR.length;i++){
+            if(bag.has(ARMOR[i])||iron<ARMOR_COST[i])continue;
+            if(bag.count(Material.IRON_INGOT)<ARMOR_COST[i])return !indoorOnly&&nav.fetchSupply(body,bag,Material.IRON_INGOT,ARMOR_COST[i]);
+            int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
+            if(make(nav,bag,Map.of(Material.IRON_INGOT,ARMOR_COST[i]),ARMOR[i],1)){armorMade++;progressState="crafted protective armor";body.swingMainHand();return true;}
+        }
+        return false;
+    }
     boolean equipmentProject(Mannequin body,WanderController nav,Backpack bag){
         if(!enabled)return false;
+        if(protectionProject(body,nav,bag,false))return true;
         int diamonds=bag.count(Material.DIAMOND)+nav.storedSupply(Material.DIAMOND);
         Material output=null,input=null;int cost=0,sticks=0;
         int pick=level(bestTool(bag,"PICKAXE")),sword=level(bestTool(bag,"SWORD"));

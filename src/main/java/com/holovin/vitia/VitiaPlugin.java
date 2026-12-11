@@ -360,6 +360,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 20.0,20.0,false,true,savedLife.site(),true);
         boolean saved = lifeStore.save(next);
         if(terrain!=null)terrain.death(vitia.getLocation(),lastDamage);
+        if(mine!=null)mine.recordDeath(vitia.getLocation(),lastDamage,lastAttackerType,gear.defenseDescription());
         removeVitia();
         savedLife=next;
         respawnDirty=!saved;
@@ -841,6 +842,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         ItemStack held=heldType==null?null:state.startsWith("herding ")&&heldType==lure?new ItemStack(lure,1):backpack.tool(heldType);
         ItemStack desired=held==null?new ItemStack(Material.AIR):held;
         if(!desired.equals(eq.getItemInMainHand()))eq.setItemInMainHand(desired);
+        ItemStack shield=backpack.tool(Material.SHIELD);
+        ItemStack offhand=shield==null?new ItemStack(Material.AIR):shield;
+        if(!offhand.equals(eq.getItemInOffHand()))eq.setItemInOffHand(offhand);
         for(int j=0;j<IRON_ARMOR.length;j++){
             ItemStack item=backpack.tool(IRON_ARMOR[j]);
             ItemStack armor=item==null?new ItemStack(Material.AIR):item;
@@ -857,6 +861,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(player.getGameMode()!=org.bukkit.GameMode.SPECTATOR)gear.recordAttempt(player);
     }
 
+    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
+    public void onVitiaGuard(org.bukkit.event.entity.EntityDamageByEntityEvent event){
+        if(!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
+        if(event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK)return;
+        if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker&&gear.guardHit(vitia,backpack,attacker)){
+            event.setDamage(event.getDamage()*.35);
+        }
+    }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onVitiaDamage(EntityDamageEvent event){
         if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
