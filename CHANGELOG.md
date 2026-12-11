@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.114 — Homestead Order
+
+- Use house feet Y as the ground-garden crop level; plant new crops only there and retain productive legacy terraces until 80 irrigated crops exist at the new level.
+- Fetch owned buckets or available iron for contained irrigation and verify reachable water/work stands.
+- Add rotating courtyard completion project: bottom-up supported dry fills, exposed raised soil cuts and dirt topsoil within 12 blocks of home. Preserve crops, water, actual structures, storage, mine route and existing paving. Use real supplies and report courtyard progress.
+- Restrict external garden-soil borrowing to raised terrain outside the courtyard; pave useful home-level aisles.
+- Ground garden selected for now; roof garden requires completed accessible roof and separate layout. Compilation and gameplay testing required.
+
 ## v1.2.113 — Social Memory
 
 - Remember confirmed survival/adventure player attacks and repeated close attack attempts by UUID in enemies.yml, across respawn and restarts. Administrative enemy/list/forgive commands.

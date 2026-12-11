@@ -25,6 +25,8 @@ final class FarmingBrain {
     private int fertilized;private long nextFertilize;
     private static final int LEVEL_RANGE=4;
     private int irrigatedAtLevel,levelOpportunity;
+    private static final int MIGRATION_WET_MIN=80;
+    private boolean migrationReady(){return irrigatedAtLevel>=MIGRATION_WET_MIN&&levelPlots>=MIGRATION_WET_MIN;}
     private String levelState="surveying water and land";
     private long nextGrade,terraceDeadline;
     private int pillarsRemoved,terraceFills,terraceCuts,terraceCandidates;
@@ -156,7 +158,7 @@ final class FarmingBrain {
     private String state="waiting for settlement";
     private int berries, carrots, wheat, organized;
     private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled, plantedCrops;
-    int projectProgress(){return soilPrepared+tilled+plantedCrops+aislesGraded+terraceFills+terraceCuts+retiredPlots+pillarsRemoved+fertilized;}
+    int projectProgress(){return soilPrepared+tilled+plantedCrops+aislesGraded+terraceFills+terraceCuts+retiredPlots+pillarsRemoved+fertilized+irrigatedCells;}
     String projectPhase(){return state;}
     private Location layoutHome;
     private final java.util.Set<Long> gardenFootprint=new java.util.HashSet<>();
@@ -220,6 +222,7 @@ final class FarmingBrain {
         if(urgent){sourceWater=null;sourceStand=null;}
         reorganize=!urgent&&needs.food()>=15&&needs.health()>=14&&bag.foodReserve()>=25;
         if(retireHarvest&&!reorganize)retireHarvest=false;
+        if(crop!=null&&!harvest&&crop.getBlockY()!=home.getBlockY()){crop=null;stand=null;work=0;}
         // Bread is a real recipe using accumulated harvested wheat, not free food.
         // Keep wheat for breeding unless the food shortage is urgent.
         if(bag.count(Material.WHEAT)>=3&&bag.foodReserve()<foodTarget){
@@ -309,7 +312,7 @@ final class FarmingBrain {
                     ? bag.addAll(java.util.List.of(new ItemStack(Material.WHEAT,1),new ItemStack(Material.WHEAT_SEEDS,1)))
                     : bag.add(new ItemStack(item,2)))) {
                 // Existing lower terraces are productive; keep the plants.
-                if(retireHarvest&&reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&crop.getBlockY()!=gardenY&&nav.gardenEditAllowed(crop)&&nav.gardenEditAllowed(crop.clone().add(0,-1,0))){
+                if(retireHarvest&&reorganize&&migrationReady()&&crop.getBlockY()!=gardenY&&nav.gardenEditAllowed(crop)&&nav.gardenEditAllowed(crop.clone().add(0,-1,0))){
                     block.setType(Material.AIR,true);
                     Block soil=block.getRelative(0,-1,0);if(soil.getType()==Material.FARMLAND)soil.setType(Material.DIRT,true);
                     retiredPlots++;nav.groundsEdited(block);nav.groundsEdited(soil);census(home);
@@ -397,7 +400,7 @@ final class FarmingBrain {
                     if(useful<2)continue;
                     for(int side:new int[]{-1,1}){
                         Location stand=p.clone().add(side+.5,0,.5);
-                        if(!aisle(stand,home)||!nav.canStand(stand)||!visible(stand.clone().add(0,1.62,0),p.clone().add(0,-1,0)))continue;
+                        if(!aisle(stand,home)||!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE||!visible(stand.clone().add(0,1.62,0),p.clone().add(0,-1,0)))continue;
                         double score=here.distanceSquared(stand)-useful*3;
                         if(score<best){best=score;basin=p;basinStand=stand;}
                     }
@@ -406,7 +409,11 @@ final class FarmingBrain {
         }
         if(basin==null){irrigationState="no suitable dry row";irrigationRetry=100;return false;}
         if(!bag.has(Material.BUCKET)&&!bag.has(Material.WATER_BUCKET)){
-            if(bag.count(Material.IRON_INGOT)<3){irrigationState="waiting for three iron ingots";irrigationRetry=40;return false;}
+            for(Material m:new Material[]{Material.WATER_BUCKET,Material.BUCKET})if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,1)){irrigationState="fetching stored bucket";return true;}
+            if(bag.count(Material.IRON_INGOT)<3){
+                if(bag.count(Material.IRON_INGOT)+nav.storedSupply(Material.IRON_INGOT)>=3&&nav.fetchSupply(body,bag,Material.IRON_INGOT,3)){irrigationState="fetching iron for irrigation bucket";return true;}
+                irrigationState="waiting for three iron ingots";irrigationRetry=40;return false;
+            }
             int access=nav.workshopAccess(body,bag);
             if(access!=2)return access==1;
             boolean ok=bag.craft(java.util.Map.of(Material.IRON_INGOT,3),new ItemStack(Material.BUCKET,1));
@@ -425,7 +432,7 @@ final class FarmingBrain {
                         if(!refillableSource(p))continue;
                         for(int[] d:SIDES)for(int h=0;h<=1;h++){
                             Location stand=p.clone().add(d[0]+.5,h,d[1]+.5);
-                            if(!nav.canStand(stand)||!visible(stand.clone().add(0,1.62,0),p))continue;
+                            if(!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE||!visible(stand.clone().add(0,1.62,0),p))continue;
                             double score=here.distanceSquared(stand);
                             if(score<best){best=score;sourceWater=p;sourceStand=stand;}
                         }
@@ -555,19 +562,12 @@ final class FarmingBrain {
                 if(isCrop(m)&&plannedRow(x,hx,m)&&Math.max(Math.abs(dx),Math.abs(dz))>=4)organized++;
             }
         }
-        // Keep a useful existing level; move only when another level offers
-        // materially more hydrated crops and room for expansion.
-        int chosen= gardenY>=hy-LEVEL_RANGE&&gardenY<=hy+LEVEL_RANGE?gardenY-hy+LEVEL_RANGE:LEVEL_RANGE;
-        int previous=chosen;
-        int best=wet[chosen]*4+heights[chosen]*2+potential[chosen];
-        if(crop==null&&terraceJob==null||gardenY==Integer.MIN_VALUE){
-            for(int j=0;j<heights.length;j++){
-                int score=wet[j]*4+heights[j]*2+potential[j];
-                if(score>best+(gardenY==Integer.MIN_VALUE?0:12)){best=score;chosen=j;}
-            }
-        }
-        gardenY=hy+chosen-LEVEL_RANGE;levelPlots=heights[chosen];irrigatedAtLevel=wet[chosen];levelOpportunity=potential[chosen];
-        levelState=chosen==previous?"retaining productive water-side level":"selected better hydrated level";
+        // Ground garden crops are at the same feet Y as the house. The
+        // irrigating source and farmland are one block lower. Never change
+        // this target merely because an old shoreline terrace has more crops.
+        int chosen=LEVEL_RANGE;
+        gardenY=hy;levelPlots=heights[chosen];irrigatedAtLevel=wet[chosen];levelOpportunity=potential[chosen];
+        levelState=migrationReady()?"house-level garden established":"building house-level garden; preserving productive legacy crops";
     }
 
     private static boolean terraceSoil(Material m){
@@ -776,12 +776,12 @@ final class FarmingBrain {
                 Location target=block.getLocation();
                 if(target.equals(deferred)) continue;
                 Material current=block.getType();
-                boolean retire=reorganize&&levelPlots>=60&&berries+carrots+wheat>GARDEN_TARGET&&y!=gardenY&&isCrop(current)&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0));
+                boolean retire=reorganize&&migrationReady()&&y!=gardenY&&isCrop(current)&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0));
                 if((retire||((gather && (current==Material.CARROTS || current==Material.SWEET_BERRY_BUSH))
                         || (current==Material.WHEAT && gather && bag.count(Material.WHEAT)<12)))
                         && valid(target,current,true)) {
                     double previous=best;best=consider(target,current,true,here,nav,best);if(best<previous)retireHarvest=retire;
-                } else if((y==gardenY||Math.abs(y-gardenY)==1&&gardenArea(target,home)&&block.getRelative(0,-1,0).getType()==Material.FARMLAND)&&current.isAir()&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0))&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=5) {
+                } else if(y==gardenY&&current.isAir()&&nav.gardenEditAllowed(target)&&nav.gardenEditAllowed(target.clone().add(0,-1,0))&&!(dx==0&&dz<0)&&Math.max(Math.abs(dx),Math.abs(dz))>=5) {
                     Material planned=plannedCrop(x,hx);
                     if((planned==Material.CARROTS&&bag.count(Material.CARROT)==0||planned==Material.SWEET_BERRY_BUSH&&bag.count(Material.SWEET_BERRIES)==0)&&plantWheat)planned=Material.WHEAT;
                     boolean allowed=planned==Material.WHEAT?plantWheat:planned==Material.CARROTS?plantCarrots:planned==Material.SWEET_BERRY_BUSH&&plantBerries;

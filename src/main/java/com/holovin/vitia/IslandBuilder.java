@@ -1306,6 +1306,9 @@ final class IslandBuilder {
         if(soilGather){
             if(m!=Material.DIRT&&m!=Material.GRASS_BLOCK)return false;
             if(Math.max(Math.abs(x-site.getBlockX()),Math.abs(z-site.getBlockZ()))<=12)return false;
+            // Borrow only raised soil outside the home courtyard, not the
+            // normal walking surface or the bottom of a new pit.
+            if(y<site.getBlockY())return false;
             if(!w.getBlockAt(x,y+1,z).getType().isAir()||!w.getBlockAt(x,y-1,z).getType().isOccluding())return false;
             for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
                 int a=x+d[0],c=z+d[1];if(!w.isChunkLoaded(a>>4,c>>4))return false;
