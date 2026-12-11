@@ -156,6 +156,9 @@ final class WanderController {
         }
         if(!forestTrip){
             boolean needWood=logs<2&&(bag.count(Material.TORCH)<4||IslandBuilder.plankCount(bag)<16);
+            if(needWood&&distance<=24&&needs.food()>=15&&needs.health()>=16&&clock-lastDangerAt>=80&&IslandBuilder.plankCount(bag)<16&&fetchBoards(body,bag,16)){
+                forestBlocker="using carried or stored timber before expedition";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
+            }
             int harvested=woodwork.supplyHarvested();
             if(!needWood||harvested!=forestNeedHarvest){forestNeedSince=0;forestNeedHarvest=harvested;}
             if(needWood&&forestNeedSince==0)forestNeedSince=clock;
@@ -1978,6 +1981,9 @@ final class WanderController {
                 }
             }
         }
+        if(!homeEmergency&&daylight&&!forestTrip&&!forestReturning&&settled&&needs.health()>=16&&needs.food()>=15&&carried>=30&&clock-lastDangerAt>=80&&woodwork.constructionActive()){
+            long before=backpack.revision();if(woodwork.tick(entity,this,backpack)){decision="finishing journaled construction access";planner.observe(LifePlanner.Goal.BUILD,true,backpack.revision()-before);return;}
+        }
         if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort&&carried>=30
                 &&!(mine!=null&&mine.surveyingEntrance()&&System.currentTimeMillis()<minePreparationUntil))
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
@@ -3379,6 +3385,13 @@ final class WanderController {
 
     private record SupportPlan(Cell landing,Cell onward,Block block,boolean raised,double score){}
 
+    boolean penAccessSupport(Mannequin body,Location target){
+        if(!mineBudgetAvailable())return false;
+        int before=stepsBuilt+gapsBridged;
+        if(!buildSupport(body,target,true))return false;
+        if(stepsBuilt+gapsBridged>before){countMineEdit();groundsEdits++;timberGraphUntil=0;}
+        return true;
+    }
     private boolean buildSupport(Mannequin body,Location target,boolean resourceTarget){
         if(clock<nextSupport||trailBag==null||moveCooldown>0)return false;
         nextSupport=clock+60;
@@ -3475,7 +3488,7 @@ final class WanderController {
     boolean scaffoldPlacement(Mannequin body,Backpack bag,Block target,Material material){return activeWoodwork!=null&&activeWoodwork.requestPlacement(body,this,bag,target,material);}
     boolean preserveRoomOpening(Block block){return workshopIsland!=null&&workshopIsland.preserveRoomOpening(block);}
     boolean scaffoldBlock(Location p){return activeWoodwork!=null&&activeWoodwork.ownsSupport(p);}
-    void scaffoldPlacementDone(Block block,Material material){if(repair!=null)repair.scaffoldPlaced(block,material);}
+    void scaffoldPlacementDone(Block block,Material material){if(repair!=null)repair.scaffoldPlaced(block,material);if(workshopIsland!=null)workshopIsland.upperScaffoldDone(block);}
     private boolean treeApproach;
     // Bounded exact dry routes, shared by every candidate at the current
     // position. No partial approach to an unverified remote timber stand.

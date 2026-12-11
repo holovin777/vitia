@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.105 — Adaptive Engineering
+
+- Mine: prepare an anchored dry foundation at an unfinished descending face, including one lower support if feasible. Sample reachable placement points and clear safe visible upper-face obstructions without entering the unsupported cell. Retain normal stair verification and survival/defense constraints.
+- Upper floor: improve visibility and reachable work positions; request journaled temporary stairs if direct construction fails. Finish active construction access before optional timber expeditions without erasing the tree journal.
+- Pen: expose precise earthwork blockers and try bounded one-block access engineering. After sustained failure, survey a strictly easier alternative only when the old plot is loaded and entirely unfenced. Never demolish the abandoned plot or move a partially built pen.
+- Fetch existing wood supplies before unnecessary forest travel. Report actual engineering edits separately from approach attempts. Compilation and in-world testing required.
+
 ## v1.2.104 — Tactical Defense
 
 - Evaluate underground threats by species, number, health, hunger, sword durability and armor. Attempt bounded combat against manageable hostiles, including skeletons, instead of always evacuating before melee distance.

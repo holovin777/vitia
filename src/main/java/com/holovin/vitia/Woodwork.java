@@ -104,6 +104,7 @@ final class Woodwork {
     private long nextAlternateTree;
     int projectProgress(){return harvested+trees+placed+reclaimed;}
     String projectPhase(){return state;}
+    boolean constructionActive(){return readable&&constructionMaterial!=null&&stair!=null;}
     boolean recoveringStairs(){return readable&&cleaning&&stair!=null;}
     boolean cleanupDeferred(){return recoveringStairs()&&System.currentTimeMillis()<cleanupRetry;}
     private String state="idle";

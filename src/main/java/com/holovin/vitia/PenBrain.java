@@ -38,9 +38,15 @@ final class PenBrain {
     private long retryAt,nextPlacement;
     private String state="waiting for settlement";
     private int placed, cuts, fills, borrowed, pastureSoil;
-    int projectProgress(){return placed+cuts+fills+pastureSoil;}
+    int projectProgress(){return placed+cuts+fills+pastureSoil+penAccessBlocks+siteChanges;}
     String projectPhase(){return state;}
     private long nextPenSupply;
+    private int terrainFailures,penAccessBlocks,siteChanges;
+    private long firstTerrainFailure,nextRelocation;
+    private boolean relocating;
+    private int relocationLimit;
+    private final java.util.Set<Plan> rejectedSites=new java.util.HashSet<>();
+    private String earthBlocker="none";
     private long nextSoil;
     private Location soilTarget;
     private static final int DEPTH=5;
@@ -69,7 +75,7 @@ final class PenBrain {
         }
         return "Pen: "+state+" | Center: "+plan.x+","+plan.y+","+plan.z+
                 " | Perimeter: "+(loaded?n+"/16":"not fully loaded")+" | Placed this session: "+placed+
-                " | Terrain cuts/fills: "+cuts+"/"+fills+" | Borrowed soil: "+borrowed+" | Pasture soil placed: "+pastureSoil;
+                " | Terrain cuts/fills: "+cuts+"/"+fills+" | Borrowed soil: "+borrowed+" | Pasture soil placed: "+pastureSoil+" | Pen access blocks: "+penAccessBlocks+" | Site changes: "+siteChanges+" | Earth blocker: "+earthBlocker;
     }
 
     private static boolean edge(int a,int b){return Math.max(Math.abs(a),Math.abs(b))==2;}
@@ -193,8 +199,9 @@ final class PenBrain {
             int[] d=SITES[siteCursor/7];int dy=siteCursor%7-3;
             Plan p=new Plan(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),
                     home.getBlockX()+d[0],home.getBlockY()+dy,home.getBlockZ()+d[1]);
+            if(rejectedSites.contains(p)||relocating&&p.equals(plan))continue;
             List<Earth> jobs=survey(p,home,false,nav);
-            if(jobs==null)continue;
+            if(jobs==null||relocating&&jobs.size()>=relocationLimit)continue;
             boolean accessible=false;
             for(int a=-4;a<=4&&!accessible;a++)for(int b=-4;b<=4&&!accessible;b++)if(Math.max(Math.abs(a),Math.abs(b))>=3){
                 for(int h=-1;h<=1;h++){Location stand=p.cell(home.getWorld(),a,b).add(0,h,0);if(loaded(stand)&&nav.canStand(stand)&&nav.timberDistance(here,stand)!=Integer.MAX_VALUE){accessible=true;break;}}
@@ -334,6 +341,18 @@ final class PenBrain {
             activeEarth=null;earthCursor=0;nextSurvey=0;body.swingMainHand();nav.penTerrainChanged();nextPlacement=System.currentTimeMillis()+900;nav.setWorkState(state);return true;
         }
         activeEarth=null;
+        if(!annexEarthMode&&!jobs.isEmpty()){
+            Earth nearest=jobs.stream().min(java.util.Comparator.comparingDouble(j->here.distanceSquared(j.block().getLocation()))).orElseThrow();
+            Block b=nearest.block();
+            earthBlocker=(nearest.fill()?"fill ":"cut ")+b.getType()+" at "+b.getX()+","+b.getY()+","+b.getZ();
+            if(!nearest.fill()&&!safeCut(b))earthBlocker+="; unsafe cut";
+            else if(nearest.fill()&&fill==null)earthBlocker+="; missing fill";
+            else if(nearest.fill()&&!supportedFloor(b.getRelative(0,-1,0)))earthBlocker+="; lower support not ready";
+            else earthBlocker+="; no reachable visible stand";
+            if(penAccessBlocks<8&&here.distanceSquared(b.getLocation())<=144&&nav.penAccessSupport(body,b.getLocation())){
+                penAccessBlocks++;state="engineering approach to pen earthwork";nav.setWorkState(state);return true;
+            }
+        }
         state=fill==null&&jobs.stream().anyMatch(Earth::fill)?"need soil or accessible borrow bank":"terrain work blocked or needs tools";
         retryAt=System.currentTimeMillis()+2000;return false;
     }
@@ -454,6 +473,37 @@ final class PenBrain {
         }
         soilTarget=null;state="no reachable safe pasture soil cell";return -1;
     }
+    private boolean unfenced(Plan p,Location home){
+        if(p==null||placed>0)return false;World w=home.getWorld();
+        for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++){
+            Location q=p.cell(w,a,b);if(!loaded(q))return false;
+            if(fence(q.getBlock().getType())||gate(q.getBlock().getType()))return false;
+        }
+        Location center=p.cell(w,0,0);
+        for(var e:w.getNearbyEntities(center,3,3,3))if(e instanceof org.bukkit.entity.Animals)return false;
+        return true;
+    }
+    private boolean reconsiderSite(Mannequin body,WanderController nav,Location home,List<Earth> jobs,long now){
+        if(!unfenced(plan,home)||now<nextRelocation||siteChanges>=2)return false;
+        if(!relocating){
+            if(firstTerrainFailure==0)firstTerrainFailure=now;
+            if(++terrainFailures<12||now-firstTerrainFailure<120000)return false;
+            relocationLimit=jobs==null?Integer.MAX_VALUE:jobs.size();
+            if(relocationLimit<=0)return false;
+            relocating=true;siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;
+        }
+        Plan replacement=select(home,body.getLocation(),nav);
+        if(replacement!=null){
+            List<Earth> verified=survey(replacement,home,false,nav);
+            if(verified!=null&&verified.size()<relocationLimit&&unfenced(plan,home)&&save(replacement)){
+                rejectedSites.add(plan);plan=replacement;siteChanges++;activeEarth=null;earthCursor=0;nextSurvey=0;cachedEarth=null;
+                relocating=false;terrainFailures=0;firstTerrainFailure=0;nextRelocation=now+180000;
+                state="selected easier pen site; old ground preserved";nav.penTerrainChanged();nav.setWorkState(state);return true;
+            }
+        }
+        if(siteCursor==0){relocating=false;terrainFailures=0;firstTerrainFailure=0;nextRelocation=now+180000;return false;}
+        state="surveying easier pen site; retaining old plan";retryAt=now+300;nav.setWorkState(state);return true;
+    }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,Location home){
         long now=System.currentTimeMillis();
         if(!readable||home==null||island==null||!body.getWorld().equals(home.getWorld())
@@ -472,7 +522,7 @@ final class PenBrain {
         if(now<nextPlacement)return false;
         if(now>=nextSurvey){cachedEarth=survey(plan,home,true,nav);nextSurvey=now+1000;}
         List<Earth> earth=cachedEarth;
-        if(earth==null){state="site obstructed, unsafe or unloaded";retryAt=now+5000;return false;}
+        if(earth==null){if(reconsiderSite(body,nav,home,null,now))return true;state="site obstructed, unsafe or unloaded";retryAt=now+5000;return false;}
         if(!earth.isEmpty()){
             // A missing material or tool is a dependency, not a reason to
             // wander around a blocked construction site.
@@ -487,8 +537,15 @@ final class PenBrain {
                     if(nav.restoreStoredTool(body,bag,Material.STONE_PICKAXE,false)>0){state="fetching foundation pickaxe";return true;}
                 }
             }
-            return earthwork(body,nav,bag,earth,home);
+            if(relocating&&reconsiderSite(body,nav,home,earth,now))return true;
+            int before=cuts+fills;
+            if(earthwork(body,nav,bag,earth,home)){
+                if(cuts+fills>before){terrainFailures=0;firstTerrainFailure=0;earthBlocker="none";}
+                return true;
+            }
+            return reconsiderSite(body,nav,home,earth,now);
         }
+        relocating=false;terrainFailures=0;firstTerrainFailure=0;earthBlocker="none";
         activeEarth=null;
         if(!suitable(plan,home,nav,true)){
             state="waiting for safe footing";retryAt=now+5000;return false;
