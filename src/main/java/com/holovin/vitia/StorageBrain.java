@@ -63,6 +63,152 @@ final class StorageBrain {
     void attachEstate(EstateBrain e){estate=e;}
     private int priority,stored,taken,spareToolsStored,pressureDeposits,projectWithdrawals,projectItems,bonesRecycled;
     private final Map<Material,Long> projectReserve=new EnumMap<>(Material.class);
+    private long nextToolCleanup,toolCleanupDeadline;
+    private int toolsRecovered,toolsDiscarded,woodFuelSubmitted;
+    private String economyState="waiting for owned surplus";
+    private record ToolRef(Location chest,int slot,ItemStack item){}
+    // Only vanilla wood/stone tools with no metadata except ordinary wear.
+    static boolean ordinaryCheapTool(ItemStack item){
+        if(empty(item)||item.getAmount()!=1||toolFamily(item.getType())==null)return false;
+        String n=item.getType().name();if(!n.startsWith("WOODEN_")&&!n.startsWith("STONE_"))return false;
+        ItemStack expected=new ItemStack(item.getType());
+        if(item.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable actual
+                &&expected.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable meta){
+            meta.setDamage(actual.getDamage());expected.setItemMeta(meta);
+        }
+        return item.isSimilar(expected);
+    }
+    private java.util.List<ToolRef> toolRefs(Location home,Backpack bag,boolean indoorOnly){
+        var out=new java.util.ArrayList<ToolRef>();
+        for(ItemStack item:bag.snapshot())if(toolFamily(item.getType())!=null)out.add(new ToolRef(null,-1,item));
+        if(home==null)return out;
+        var places=indoorOnly?java.util.List.of(position(home)):ownedSlots(home);
+        for(Location p:places){
+            Chest c=chestAt(p);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();
+            for(int i=0;i<inv.getSize();i++){ItemStack item=inv.getItem(i);if(!empty(item)&&toolFamily(item.getType())!=null)out.add(new ToolRef(p,i,item.clone()));}
+        }
+        return out;
+    }
+    private Location toolStand(Mannequin body,WanderController nav,Location home,Location p,boolean indoorOnly){
+        if(p.equals(position(home))&&nav.canStand(home)&&nav.timberDistance(body.getLocation(),home)!=Integer.MAX_VALUE)return home;
+        return indoorOnly||estate==null?null:estate.workStand(p,body.getLocation(),nav,true);
+    }
+    // Return 1 when moving/transferring, -1 when a suitable tool exists but
+    // cannot currently be reached, 0 when no suitable stored tool is known.
+    int restoreTool(Mannequin body,WanderController nav,Backpack bag,Location home,Material desired,boolean indoorOnly){
+        String family=toolFamily(desired);if(family==null||home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24)return 0;
+        var refs=toolRefs(home,bag,indoorOnly);
+        int current=0;for(ToolRef t:refs)if(t.chest()==null&&family.equals(toolFamily(t.item().getType())))current=Math.max(current,toolTier(t.item().getType()));
+        int minimum=current==0?1:Math.max(current+1,toolTier(desired));
+        // A spare pickaxe requested for mining durability may be the same tier.
+        if(current>0&&desired==Material.STONE_PICKAXE&&MineBrain.pickLife(bag)<72)minimum=toolTier(desired);
+        final int threshold=minimum;
+        var choices=refs.stream().filter(t->t.chest()!=null&&family.equals(toolFamily(t.item().getType()))&&toolTier(t.item().getType())>=threshold)
+                .sorted(java.util.Comparator.comparingInt((ToolRef t)->toolQuality(t.item())).reversed()).toList();
+        if(choices.isEmpty())return 0;
+        if(movingStock()||bag.usedSlots()>=27)return -1;
+        for(ToolRef t:choices){
+            Location p=t.chest(),stand=toolStand(body,nav,home,p,indoorOnly);if(stand==null)continue;
+            if(body.getLocation().distanceSquared(stand)>.12){
+                if(!indoorOnly&&nav.approachSupply(body,stand)){economyState="fetching stored "+t.item().getType();return work(nav,economyState)?1:0;}
+                continue;
+            }
+            Chest c=chestAt(p);if(!owned(c)||!visible(body,c.getBlock()))continue;
+            Inventory inv=c.getBlockInventory();ItemStack item=inv.getItem(t.slot());
+            if(empty(item)||!item.equals(t.item()))continue;
+            if(System.currentTimeMillis()<nextTransfer)return -1;
+            if(!bag.add(item.clone()))return -1;
+            inv.setItem(t.slot(),null);taken++;toolsRecovered++;nextProbe=0;planned=null;nextTransfer=System.currentTimeMillis()+700;
+            projectReserve.put(item.getType(),System.currentTimeMillis()+90000);
+            economyState="reused stored "+item.getType();body.swingMainHand();work(nav,economyState);return 1;
+        }
+        economyState="stored tool access deferred";return -1;
+    }
+    private record FuelJob(Material raw,Material output){}
+    private FuelJob usefulFuelJob(Backpack bag,Location home){
+        Material[] raw={Material.RAW_IRON,Material.RAW_GOLD,Material.RAW_COPPER};
+        Material[] output={Material.IRON_INGOT,Material.GOLD_INGOT,Material.COPPER_INGOT};
+        for(int i=0;i<raw.length;i++)if(bag.count(raw[i])>0)return new FuelJob(raw[i],output[i]);
+        for(Material m:new Material[]{Material.COD,Material.SALMON,Material.BEEF,Material.PORKCHOP,Material.CHICKEN,Material.MUTTON})
+            if(bag.count(m)>0)return new FuelJob(m,SurvivalNeeds.cookedVersion(m));
+        if(bag.count(Material.CHARCOAL)<8)for(Material m:Material.values())
+            if(m.name().endsWith("_LOG")&&bag.count(m)>0)return new FuelJob(m,Material.CHARCOAL);
+        for(int i=0;i<raw.length;i++)if(stock(home,raw[i])>0)return new FuelJob(raw[i],output[i]);
+        return null;
+    }
+    boolean recycleTools(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(home==null||estate==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>18*18||movingStock())return false;
+        long now=System.currentTimeMillis();if(now<nextToolCleanup)return false;
+        if(toolCleanupDeadline!=0&&now>=toolCleanupDeadline){toolCleanupDeadline=0;nextToolCleanup=now+60000;economyState="cleanup route deferred";return false;}
+        nextToolCleanup=now+500;
+        var refs=toolRefs(home,bag,false);
+        var surplus=new java.util.ArrayList<ToolRef>();
+        for(String family:new String[]{"_PICKAXE","_AXE","_SWORD","_SHOVEL","_HOE"}){
+            var group=refs.stream().filter(t->family.equals(toolFamily(t.item().getType())))
+                    .sorted(java.util.Comparator.comparingInt((ToolRef t)->toolQuality(t.item())).reversed()).toList();
+            // The best working tool and a reserve are not disposable. Every
+            // custom or high-tier tool remains protected even beyond that.
+            for(int i=2;i<group.size();i++)if(ordinaryCheapTool(group.get(i).item()))surplus.add(group.get(i));
+        }
+        if(surplus.isEmpty()){toolCleanupDeadline=0;nextToolCleanup=now+15000;economyState="no surplus ordinary tools";return false;}
+        surplus.sort(java.util.Comparator.comparingInt((ToolRef t)->toolQuality(t.item())));
+        int cap=estate.capacity(home);boolean pressure=cap>0&&estate.totalUsed(home)*100>=cap*70;
+        boolean furnaceBusy=nav.furnacePending();
+        FuelJob job=!furnaceBusy&&nav.installedFurnace()?usefulFuelJob(bag,home):null;
+        for(ToolRef t:surplus){
+            ItemStack item=t.item();boolean wood=item.getType().name().startsWith("WOODEN_");
+            boolean burn=wood&&job!=null&&job.output()!=null;
+            // Do not discard usable fuel while a real furnace job is pending.
+            if(wood&&!burn&&(!pressure||furnaceBusy))continue;
+            if(toolCleanupDeadline==0)toolCleanupDeadline=now+25000;
+            if(burn&&bag.count(job.raw())==0){
+                if(takeSupply(body,nav,bag,home,job.raw(),1)){nextToolCleanup=now+100;economyState="fetching material for surplus tool fuel";return true;}
+                continue;
+            }
+            if(t.chest()==null){
+                // Keep at least one carried tool of every family.
+                long carried=refs.stream().filter(x->x.chest()==null&&toolFamily(item.getType()).equals(toolFamily(x.item().getType()))).count();
+                if(carried<=1)continue;
+                if(burn){
+                    long rev=bag.revision();
+                    if(nav.smeltRecycled(body,bag,job.raw(),item,job.output())){
+                        if(bag.revision()!=rev){woodFuelSubmitted++;toolCleanupDeadline=0;}
+                        nextToolCleanup=now+100;economyState="using surplus wooden tool as furnace fuel";return true;
+                    }
+                    continue;
+                }
+                if(bag.takeExact(item,1)==null)continue;
+            }else{
+                Location stand=toolStand(body,nav,home,t.chest(),false);if(stand==null)continue;
+                if(body.getLocation().distanceSquared(stand)>.12){
+                    if(nav.approachSupply(body,stand)){nextToolCleanup=now+100;return work(nav,"walking to surplus tool chest");}
+                    continue;
+                }
+                Chest c=chestAt(t.chest());if(!owned(c)||!visible(body,c.getBlock()))continue;
+                Inventory inv=c.getBlockInventory();ItemStack live=inv.getItem(t.slot());
+                if(empty(live)||!live.equals(item)||!ordinaryCheapTool(live))continue;
+                if(burn){
+                    // Don't take an inferior fuel tool if it would become the
+                    // only carried tool of that family; retrieve a useful one first.
+                    boolean hasWorking=refs.stream().anyMatch(x->x.chest()==null&&toolFamily(item.getType()).equals(toolFamily(x.item().getType())));
+                    if(hasWorking&&bag.add(live.clone())){
+                        inv.setItem(t.slot(),null);nextProbe=0;planned=null;projectReserve.put(item.getType(),now+90000);
+                        toolCleanupDeadline=0;nextToolCleanup=now+100;body.swingMainHand();return work(nav,"collected surplus wooden tool for fuel");
+                    }
+                    // If the backpack cannot carry it safely, leave usable fuel.
+                    continue;
+                }
+                inv.setItem(t.slot(),null);
+            }
+            toolsDiscarded++;toolCleanupDeadline=0;nextProbe=0;planned=null;nextPantryScan=0;
+            economyState="discarded surplus "+item.getType();
+            org.bukkit.Bukkit.getLogger().info("[Vitia] "+economyState+" (two better or equal tools retained)");
+            body.swingMainHand();return work(nav,economyState);
+        }
+        toolCleanupDeadline=0;nextToolCleanup=now+15000;economyState="surplus awaiting safe access or fuel input";return false;
+    }
+    String economyDescription(){return " | Economy: "+economyState+" | Tools recovered: "+toolsRecovered+" | Surplus tools discarded: "+toolsDiscarded+" | Wooden tools submitted as fuel: "+woodFuelSubmitted;}
     private boolean reservedSupply(Material m){return projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
     int stock(Location home,Material m){
         if(home==null)return 0;
@@ -228,7 +374,7 @@ final class StorageBrain {
         }
         for(int i=0;i<items.size();i++){
             ItemStack a=items.get(i);String family=toolFamily(a.getType());
-            if(family!=null&&best.get(family)!=i&&exactRoom(inv,a)>0)
+            if(family!=null&&best.get(family)!=i&&!reservedSupply(a.getType())&&exactRoom(inv,a)>0)
                 return new Transfer(a.getType(),1,false,bag.usedSlots()>=23?230:155,a);
         }
         if(bag.usedSlots()<23)return null;
@@ -599,7 +745,7 @@ final class StorageBrain {
                     for(ItemStack item:bag.snapshot()){
                         Material m=item.getType();String name=m.name();
                         boolean spare=name.endsWith("_FENCE")||name.endsWith("_FENCE_GATE")||name.endsWith("_SLAB")
-                                ||name.endsWith("_HOE")||m==Material.CLAY_BALL||m==Material.BONE_MEAL
+                                ||m==Material.CLAY_BALL||m==Material.BONE_MEAL
                                 ||m==Material.GOLD_INGOT||m==Material.IRON_INGOT
                                 ||m==Material.WHEAT_SEEDS&&stock(home,m)>=64;
                         if(spare&&!reservedSupply(m)&&exactRoom(inv,item)>=item.getAmount()){deposit=item;break;}
@@ -608,7 +754,7 @@ final class StorageBrain {
                 if(deposit==null){
                     for(ItemStack item:bag.snapshot()){
                         String family=toolFamily(item.getType());
-                        if(family==null||exactRoom(inv,item)<item.getAmount())continue;
+                        if(family==null||reservedSupply(item.getType())||exactRoom(inv,item)<item.getAmount())continue;
                         boolean better=false;int count=0;
                         for(ItemStack other:bag.snapshot())if(family.equals(toolFamily(other.getType()))){count++;if(toolQuality(other)>toolQuality(item))better=true;}
                         if(count>1&&better&&(family.equals(toolFamily(Material.STONE_PICKAXE))?MineBrain.pickLife(bag)-item.getType().getMaxDurability()>=durability:true)){deposit=item;break;}
@@ -694,13 +840,13 @@ final class StorageBrain {
     private boolean work(WanderController nav){nav.setWorkState(state);return true;}
     String describe(Location home){
         Chest c=chest(home);
-        if(!owned(c))return "Storage: "+state+" | Registered chest: false";
+        if(!owned(c))return "Storage: "+state+" | Registered chest: false"+economyDescription();
         Inventory inv=c.getBlockInventory();int used=0,food=0;
         for(ItemStack s:inv.getStorageContents())if(!empty(s)){
             used++;if(!s.hasItemMeta())food+=SurvivalNeeds.nutrition(s.getType())*s.getAmount();
         }
         return "Storage: "+state+" | Chest: "+c.getX()+","+c.getY()+","+c.getZ()+
                 " | Slots: "+used+"/"+inv.getSize()+" | Stored nutrition: "+food+" | Ready pantry: "+readyNutrition(inv)+"/"+PANTRY_TARGET+
-                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Stored diamonds: "+stock(home,Material.DIAMOND)+" | Stored iron: "+stock(home,Material.IRON_INGOT)+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Composter access stalls: "+compostAccessStalls+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
+                " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Stored diamonds: "+stock(home,Material.DIAMOND)+" | Stored iron: "+stock(home,Material.IRON_INGOT)+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Composter access stalls: "+compostAccessStalls+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+economyDescription()+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }

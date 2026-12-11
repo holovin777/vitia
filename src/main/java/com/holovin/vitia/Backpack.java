@@ -175,6 +175,19 @@ final class Backpack {
         return exchange(ingredients,outputs);
     }
 
+    boolean consumeWithFuel(Material raw,ItemStack fuel){
+        if(!available||raw==fuel.getType()||fuel.getAmount()!=1)return false;
+        List<ItemStack> next=copy();boolean gotRaw=false,gotFuel=false;
+        for(var it=next.iterator();it.hasNext();){
+            ItemStack item=it.next();
+            if(!gotRaw&&item.getType()==raw&&!item.hasItemMeta()){
+                if(item.getAmount()==1)it.remove();else item.setAmount(item.getAmount()-1);gotRaw=true;
+            }else if(!gotFuel&&item.isSimilar(fuel)){
+                if(item.getAmount()==1)it.remove();else item.setAmount(item.getAmount()-1);gotFuel=true;
+            }
+        }
+        return gotRaw&&gotFuel&&commit(next);
+    }
     boolean consumeMaterials(Map<Material,Integer> ingredients){
         return exchange(ingredients,List.of());
     }

@@ -844,6 +844,8 @@ final class WanderController {
     boolean entranceCapVisible(Location eye,Block block){return landscapeVisible(eye,block,block.getType().isAir());}
     int storedSupply(Material m){return storage.stock(shelterSite,m);}
     boolean fetchSupply(Mannequin body,Backpack bag,Material m,int target){return storage.takeSupply(body,this,bag,shelterSite,m,target);}
+    int restoreStoredTool(Mannequin body,Backpack bag,Material desired,boolean indoorOnly){return storage.restoreTool(body,this,bag,shelterSite,desired,indoorOnly);}
+    boolean smeltRecycled(Mannequin body,Backpack bag,Material raw,ItemStack fuel,Material output){return furnace.submitRecycled(body,this,bag,shelterSite,raw,fuel,output);}
     boolean fetchBoards(Mannequin body,Backpack bag,int target){return storage.takeBoards(body,this,bag,shelterSite,target);}
     private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
@@ -1725,6 +1727,14 @@ final class WanderController {
             long before=backpack.revision();
             if(farming.restoreFoodAccess(entity,this,backpack,shelter)){
                 decision="opening verified access to ripe crops";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
+            }
+        }
+        // Reclaim useful storage before spending resources on more chests.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
+                &&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()){
+            long before=backpack.revision();if(storage.recycleTools(entity,this,backpack,shelter)){
+                decision="resource economy: surplus tools";dropFocus();cancelSurvey(decision);explorationRoute.clear();
+                planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
             }
         }
         // A full warehouse is a concrete blocker, not cosmetic work.
@@ -4577,6 +4587,12 @@ final class WanderController {
         if(here.distanceSquared(site)>.12){
             if(indoorStep(body,island,site)){nightWorkState="returning to indoor workshop";nightState=nightWorkState;planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
             return false;
+        }
+        if(prep){
+            for(Material m:new Material[]{Material.STONE_PICKAXE,Material.STONE_SHOVEL}){
+                String family=m==Material.STONE_PICKAXE?"PICKAXE":"SHOVEL";
+                if(CraftingBrain.bestTool(bag,family)==null&&restoreStoredTool(body,bag,m,true)>0){nightStorageActions++;planner.observe(LifePlanner.Goal.STORAGE,true,bag.revision()-before);return true;}
+            }
         }
         if(island.installedWorkbench()&&(bread&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))
                 ||torch&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))

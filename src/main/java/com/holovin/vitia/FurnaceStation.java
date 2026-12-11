@@ -32,6 +32,7 @@ final class FurnaceStation {
     private int submitted,collected;
     private static boolean empty(ItemStack s){return s==null||s.getType().isAir()||s.getAmount()==0;}
     private static boolean exact(ItemStack s,Material m){return !empty(s)&&s.getType()==m&&s.getAmount()==1&&!s.hasItemMeta();}
+    private static boolean exactFuel(ItemStack item,Material type){return exact(item,type)||!empty(item)&&item.getType()==type&&type.name().startsWith("WOODEN_")&&StorageBrain.ordinaryCheapTool(item);}
     private static boolean loaded(Location p){return p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4);}
     private static Location slot(Location home,int[] offset){return home.clone().add(offset[0],0,offset[1]);}
     private static Furnace find(Location home){
@@ -135,7 +136,15 @@ final class FurnaceStation {
     // The native furnace cooks while other NPC jobs continue.
     boolean submit(Mannequin body,WanderController nav,Backpack bag,Location home,
                    Material raw,Material fuel,Material output){
-        if(raw==fuel||bag.count(raw)<1||bag.count(fuel)<1)return false;
+        return submitExact(body,nav,bag,home,raw,new ItemStack(fuel),output,false);
+    }
+    boolean submitRecycled(Mannequin body,WanderController nav,Backpack bag,Location home,Material raw,ItemStack fuel,Material output){
+        if(!StorageBrain.ordinaryCheapTool(fuel)||!fuel.getType().name().startsWith("WOODEN_"))return false;
+        return submitExact(body,nav,bag,home,raw,fuel,output,true);
+    }
+    private boolean submitExact(Mannequin body,WanderController nav,Backpack bag,Location home,Material raw,ItemStack fuelItem,Material output,boolean recycled){
+        Material fuel=fuelItem.getType();
+        if(raw==fuel||bag.count(raw)<1||bag.snapshot().stream().noneMatch(i->i.isSimilar(fuelItem)))return false;
         Furnace existing=find(home);
         if(existing!=null){
             var inv=existing.getSnapshotInventory();
@@ -151,13 +160,13 @@ final class FurnaceStation {
         var inv=f.getSnapshotInventory();
         if(!empty(inv.getSmelting())||!empty(inv.getFuel())||!empty(inv.getResult())
                 ||f.getPersistentDataContainer().has(JOB,PersistentDataType.STRING))return false;
-        if(!bag.consumeMaterials(Map.of(raw,1,fuel,1)))return false;
+        if(!bag.consumeWithFuel(raw,fuelItem))return false;
         inv.setSmelting(new ItemStack(raw));
-        inv.setFuel(new ItemStack(fuel));
+        inv.setFuel(fuelItem.clone());
         f.getPersistentDataContainer().set(JOB,PersistentDataType.STRING,raw.name()+","+fuel.name()+","+output.name());
         if(!f.update(false,false)){
             // Best-effort refund on a failed block-state commit.
-            if(!bag.addAll(List.of(new ItemStack(raw),new ItemStack(fuel))))state="furnace write and refund failed";
+            if(!bag.addAll(List.of(new ItemStack(raw),fuelItem.clone())))state="furnace write and refund failed";
             else state="furnace write failed; ingredients refunded";
             return false;
         }
@@ -180,7 +189,7 @@ final class FurnaceStation {
             state="previous contents removed externally";return false;
         }
         if(!empty(snapshot.getSmelting())&&!exact(snapshot.getSmelting(),raw)
-                ||!empty(snapshot.getFuel())&&!exact(snapshot.getFuel(),fuel)
+                ||!empty(snapshot.getFuel())&&!exactFuel(snapshot.getFuel(),fuel)
                 ||!empty(snapshot.getResult())&&!exact(snapshot.getResult(),output)){
             state="furnace contents changed externally; leaving untouched";return false;
         }
@@ -192,7 +201,7 @@ final class FurnaceStation {
         f=find(home);if(f==null)return false;
         var live=f.getInventory();
         if(!empty(live.getSmelting())||!exact(live.getResult(),output)
-                ||!empty(live.getFuel())&&!exact(live.getFuel(),fuel))return false;
+                ||!empty(live.getFuel())&&!exactFuel(live.getFuel(),fuel))return false;
         // Transfer only this job's expected output and any unspent fuel.
         // Synchronous main-thread operations; disk/world saves are not atomic.
         List<ItemStack> items=new ArrayList<>();

@@ -61,6 +61,7 @@ final class CookingBrain {
         boolean pick=false;
         for(Material m:PICKS) if(bag.has(m)) { pick=true; break; }
         if(!readyToCook&&!pick) {
+            int recovered=nav.restoreStoredTool(body,bag,Material.WOODEN_PICKAXE,false);if(recovered!=0)return recovered>0;
             if(bag.count(Material.STICK)<2)
                 return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             return recipe(body,nav,bag,woodwork,3,Map.of(Material.STICK,2),Material.WOODEN_PICKAXE,1);
@@ -71,6 +72,7 @@ final class CookingBrain {
         }
         // A stone-tier pickaxe is required before iron mining; never mine ore with wood.
         if(!readyToCook&&ironPick(bag)==null && needs.food()>12){
+            int recovered=nav.restoreStoredTool(body,bag,Material.STONE_PICKAXE,false);if(recovered!=0)return recovered>0;
             if(bag.count(Material.STICK)<2)
                 return recipe(body,nav,bag,woodwork,2,Map.of(),Material.STICK,4);
             if(bag.count(Material.COBBLESTONE)<3)return mine(body,nav,bag,false);

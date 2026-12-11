@@ -386,6 +386,7 @@ final class MineBrain {
         if(bag.foodReserve()<DEEP_FOOD){packState="need food from garden or pantry";nextPack=now+3000;return false;}
         if(bag.usedSlots()>27-DEEP_FREE){packState="need eight free slots";nextPack=now+5000;return false;}
         if(pickLife(bag)<DEEP_PICK_LIFE){
+            int recovered=nav.restoreStoredTool(body,bag,Material.STONE_PICKAXE,false);if(recovered!=0)return recovered>0;
             int access=nav.workshopAccess(body,bag);
             if(access==1){packState="walking to make spare pickaxe";return true;}
             if(access==2&&bag.craft(Map.of(Material.COBBLESTONE,3,Material.STICK,2),new ItemStack(Material.STONE_PICKAXE))){packActions++;packState="crafted spare stone pickaxe";return true;}
@@ -410,6 +411,7 @@ final class MineBrain {
         }
         if(bag.foodReserve()<DEEP_FOOD&&bag.count(Material.WHEAT)<3){packState="night food reserve first";return false;}
         if(!nav.installedWorkbench())return false;
+        if(pickLife(bag)<DEEP_PICK_LIFE&&nav.restoreStoredTool(body,bag,Material.STONE_PICKAXE,true)>0){nightPackActions++;return true;}
         Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
         boolean made=bag.foodReserve()<PREFERRED_FOOD&&bag.count(Material.WHEAT)>=3&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD))
                 ||bag.count(Material.TORCH)<requiredTorches()&&bag.count(fuel)>0&&bag.count(Material.STICK)>0&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))

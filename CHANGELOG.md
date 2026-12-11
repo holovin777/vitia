@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.102 — Resource Economy
+
+- Rank tools across carried inventory and marked owned chests by tier and remaining durability. Keep the two best per family, never automatically dispose of metal/diamond/netherite or custom items. Reuse stored tools before ordinary crafting and mine preparation; retain the sole carried hoe during packing.
+- Recycle surplus ordinary wooden tools as real furnace fuel when useful smeltable inputs are carried. Under storage pressure, explicitly discard only surplus ordinary wood/stone tools, one at a time at a reachable owned chest or from the backpack. Never clear whole chests, touch unmarked storage, or fabricate sale revenue. Track recovered tools, fuel submissions and discarded surplus in debug output.
+- Give cleanup a bounded daylight shift and respect emergency food, return and defense priorities. Composting remains restricted to its existing seed recipe.
+- Trade, repair recipes and metal-tool recycling are not implemented in this release. Compile and in-world testing required.
+
 ## v1.2.101 — Result-oriented projects
 
 - Persist exhausted bottom-route budgets immediately, including migration of previously mapped routes at the cap; preserve completion during a forced retreat and restart. Try two bounded alternative bottom branches from a saved deep approach without erasing the original route. Reject unsupported side entrances and persist temporary portal cooldowns.

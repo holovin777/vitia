@@ -100,6 +100,9 @@ final class CraftingBrain {
             }
         }
         if(output==null)return false;
+        if(output.name().endsWith("_PICKAXE")||output.name().endsWith("_SWORD")){
+            int recovered=nav.restoreStoredTool(body,bag,output,false);if(recovered!=0)return recovered>0;
+        }
         if(bag.count(Material.STICK)<sticks){
             if(nav.fetchSupply(body,bag,Material.STICK,sticks))return true;
             if(IslandBuilder.plankCount(bag)<2&&nav.fetchBoards(body,bag,2))return true;
@@ -133,6 +136,9 @@ final class CraftingBrain {
         for(int i=0;i<TOOLS.length;i++){
             Material output=desired(bag,i);
             if(output==null)continue;
+            int recovered=nav.restoreStoredTool(body,bag,output,false);
+            if(recovered>0){progressState="reusing stored "+TOOLS[i];return true;}
+            if(recovered<0)continue;
             int cost=COST[i],sticks=TOOLS[i].equals("SWORD")?1:2;
             if(bag.count(Material.STICK)<sticks){
                 if(nav.fetchSupply(body,bag,Material.STICK,sticks))return true;
@@ -160,6 +166,8 @@ final class CraftingBrain {
         // Once the wooden kit exists, obtain real stone for the next
         // missing upgrade rather than treating a wooden tool as finished.
         for(int i=0;i<TOOLS.length;i++)if(level(bestTool(bag,TOOLS[i]))<2){
+            int recovered=nav.restoreStoredTool(body,bag,Material.valueOf("STONE_"+TOOLS[i]),false);
+            if(recovered>0)return true;if(recovered<0)continue;
             progressState="gathering stone for "+TOOLS[i];
             if(nav.fetchSupply(body,bag,Material.COBBLESTONE,COST[i]))return true;
             return cooking.gatherWorkshopStone(body,nav,bag);
