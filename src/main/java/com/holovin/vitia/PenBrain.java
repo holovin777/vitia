@@ -38,6 +38,9 @@ final class PenBrain {
     private long retryAt,nextPlacement;
     private String state="waiting for settlement";
     private int placed, cuts, fills, borrowed, pastureSoil;
+    int projectProgress(){return placed+cuts+fills+pastureSoil;}
+    String projectPhase(){return state;}
+    private long nextPenSupply;
     private long nextSoil;
     private Location soilTarget;
     private static final int DEPTH=5;
@@ -272,7 +275,7 @@ final class PenBrain {
         if(activeEarth!=null){
             Earth j=activeEarth.job();
             boolean stillNeeded=jobs.contains(j)||(j.borrow()&&fill==null&&jobs.stream().anyMatch(Earth::fill));
-            if(stillNeeded&&nav.canStand(activeEarth.stand())&&!nav.targetDeferred(activeEarth.stand(),false)
+            if(stillNeeded&&nav.canStand(activeEarth.stand())
                     &&(j.fill()?fill!=null&&vacant(j.block())&&supportedFloor(j.block().getRelative(0,-1,0)):safeCut(j.block())
                     &&(!rock(j.block().getType())||tool(bag,j.block())!=null)))
                 candidates.add(activeEarth);
@@ -292,7 +295,7 @@ final class PenBrain {
             for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{2,0},{-2,0},{0,2},{0,-2}})
                 for(int h=-1;h<=2;h++){
                     Location stand=b.getLocation().add(d[0]+.5,h,d[1]+.5);
-                    if(!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE||nav.targetDeferred(stand,false)||
+                    if(!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,b)||
                             !visible(stand.clone().add(0,1.62,0),b,j.fill()))continue;
                     double score=here.distanceSquared(stand)+(j.borrow()?35:j.fill()?5:0);
                     candidates.add(new EarthWork(j,stand,score));
@@ -304,7 +307,7 @@ final class PenBrain {
         for(EarthWork candidate:candidates){
             Earth j=candidate.job();Block b=j.block();
             if(here.distanceSquared(candidate.stand())>.12){
-                if(nav.approachSupply(body,candidate.stand())){activeEarth=candidate;state="walking to terrain work";nav.setWorkState(state);return true;}
+                if(nav.approachProject(body,candidate.stand())){activeEarth=candidate;state="walking to terrain work";nav.setWorkState(state);return true;}
                 continue;
             }
             if(!visible(body.getEyeLocation(),b,j.fill())||j.borrow()&&!nav.gardenEditAllowed(b.getLocation())||!annexEarthMode&&!nav.pastureEditAllowed(b.getLocation()))continue;
@@ -345,7 +348,7 @@ final class PenBrain {
             if(Math.abs(a)==2)stands.add(plan.cell(w,a+Integer.signum(a),b));
             if(Math.abs(b)==2)stands.add(plan.cell(w,a,b+Integer.signum(b)));
             for(Location stand:stands){
-                if(!loaded(stand)||!nav.canStand(stand)||nav.targetDeferred(stand,false))continue;
+                if(!loaded(stand)||!nav.canStand(stand)||!nav.repairStandSafe(stand,block)||nav.timberDistance(body.getLocation(),stand)==Integer.MAX_VALUE)continue;
                 double score=body.getLocation().distanceSquared(stand);
                 jobs.add(new Work(block,stand,gateOnly,score));
             }
@@ -378,6 +381,8 @@ final class PenBrain {
                 return false;
             }
         }
+        if(nav.fetchBoards(body,bag,boards+6)){state="fetching stored pen boards";return true;}
+        if(nav.fetchSupply(body,bag,Material.STICK,sticks)){state="fetching stored pen sticks";return true;}
         state="gathering wood for pen";
         if(island.gather(body.getLocation(),nav,bag,woodwork))return true;
         retryAt=System.currentTimeMillis()+2000;return false;
@@ -423,6 +428,7 @@ final class PenBrain {
         if(System.currentTimeMillis()<nextSoil)return -1;
         nextSoil=System.currentTimeMillis()+800;
         if(bag.count(Material.DIRT)<=4){
+            if(nav.fetchGroundDirt(body,bag,home)){state="fetching stored pasture soil";return 1;}
             List<Earth> supply=borrow(home,here,nav,bag).stream().filter(j->j.block().getType()==Material.DIRT||j.block().getType()==Material.GRASS_BLOCK).limit(12).toList();
             state="pasture needs dirt";
             return !supply.isEmpty()&&earthwork(body,nav,bag,supply,home)?1:-1;
@@ -438,7 +444,9 @@ final class PenBrain {
                 if(nav.approachSupply(body,q)){soilTarget=q;nextSoil=System.currentTimeMillis()+100;state="walking to planned pasture soil";nav.setWorkState(state);return 1;}
                 continue;
             }
-            BoundingBox area=new BoundingBox(floor.getX(),floor.getY(),floor.getZ(),floor.getX()+1,floor.getY()+2,floor.getZ()+1);
+            // The solid floor is replaced atomically by another solid block.
+            // A body standing above it must not count as occupying the floor itself.
+            BoundingBox area=new BoundingBox(floor.getX(),floor.getY(),floor.getZ(),floor.getX()+1,floor.getY()+1,floor.getZ()+1);
             boolean occupied=false;
             for(var entity:body.getNearbyEntities(3,3,3))if(entity instanceof LivingEntity&&entity.getBoundingBox().overlaps(area)){occupied=true;break;}
             if(occupied||!nav.mineBudgetAvailable()||!bag.craft(Map.of(Material.DIRT,1),new ItemStack(floor.getType(),1)))continue;
@@ -465,7 +473,22 @@ final class PenBrain {
         if(now>=nextSurvey){cachedEarth=survey(plan,home,true,nav);nextSurvey=now+1000;}
         List<Earth> earth=cachedEarth;
         if(earth==null){state="site obstructed, unsafe or unloaded";retryAt=now+5000;return false;}
-        if(!earth.isEmpty())return earthwork(body,nav,bag,earth,home);
+        if(!earth.isEmpty()){
+            // A missing material or tool is a dependency, not a reason to
+            // wander around a blocked construction site.
+            if(now>=nextPenSupply){
+                nextPenSupply=now+1000;
+                if(fillMaterial(bag)==null&&earth.stream().anyMatch(Earth::fill)){
+                    if(nav.fetchGroundDirt(body,bag,home)||nav.fetchSupply(body,bag,Material.COBBLED_DEEPSLATE,16)||nav.fetchSupply(body,bag,Material.COBBLESTONE,16)){
+                        state="fetching foundation materials";return true;
+                    }
+                }
+                if(CraftingBrain.bestTool(bag,"PICKAXE")==null&&earth.stream().anyMatch(j->!j.fill()&&rock(j.block().getType()))){
+                    if(nav.restoreStoredTool(body,bag,Material.STONE_PICKAXE,false)>0){state="fetching foundation pickaxe";return true;}
+                }
+            }
+            return earthwork(body,nav,bag,earth,home);
+        }
         activeEarth=null;
         if(!suitable(plan,home,nav,true)){
             state="waiting for safe footing";retryAt=now+5000;return false;
@@ -482,7 +505,7 @@ final class PenBrain {
         if(item==null)return prepare(body,nav,bag,island,woodwork,gateOnly);
         for(Work job:candidates(body,nav,home,gateOnly)){
             if(body.getLocation().distanceSquared(job.stand())>.12){
-                if(nav.approachSupply(body,job.stand())){state="walking to pen";nav.setWorkState(state);return true;}
+                if(nav.approachProject(body,job.stand())){state="walking to pen";nav.setWorkState(state);return true;}
                 continue;
             }
             if(now<nextPlacement)return true;

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.103 — Project Intelligence
+
+- Track a selected settlement project, its physical progress and reported blocker. Give a bounded shift to one project, rotate on completion or lack of progress, and prevent fallback planners from immediately retrying its deferred pen/upper-floor work. Preserve survival and return priority.
+- Pen: separate terrain, soil, materials and fence stages. Fetch missing soil/boards from owned storage before gathering; avoid stale resource-target deferrals on verified construction stands. Fix the pasture floor replacement collision check. Do not abandon or destroy an existing enclosure.
+- Upper floor: try local verified positions and center on the selected stand; require real forward progress when approaching the landing, avoid restarting the approach on every moved cell, and report blocked target coordinates. Retain the existing roof and access safeguards.
+- Garden: count planting, tilling, irrigation, grading and harvest separately from unrelated inventory changes. Attempt growth even when food reserve is adequate, while preserving survival food work.
+- Mine: persist a five-minute per-shaft danger cooldown after a detected threat, defer the affected branch and preserve the safe return. Do not lower night/food/health safety requirements.
+- Reports now distinguish actual project progress, current phase and deferred work. Maven and live-world tests remain required.
+
 ## v1.2.102 — Resource Economy
 
 - Rank tools across carried inventory and marked owned chests by tier and remaining durability. Keep the two best per family, never automatically dispose of metal/diamond/netherite or custom items. Reuse stored tools before ordinary crafting and mine preparation; retain the sole carried hoe during packing.

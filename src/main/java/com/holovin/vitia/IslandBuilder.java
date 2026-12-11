@@ -692,6 +692,12 @@ final class IslandBuilder {
     private Location upperLandingCell;
     private Location upperWorkTarget,upperWorkCell;
     private String upperState="not planned";
+    int upperProgress(){return upperPlaced+upperAccessCleared;}
+    String upperPhase(){return upperState;}
+    boolean upperFinished(){return upperState.equals("upper floor built with exterior access");}
+    private double upperLandingBest=Double.POSITIVE_INFINITY;
+    private long upperLandingRetry;
+    private Location blockedUpperTarget;
     private record UpperAccess(int side,int row){}
     private UpperAccess upperAccess;
     boolean upperReserved(Location p){
@@ -756,7 +762,7 @@ final class IslandBuilder {
             if(d>=score||d>.12&&nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,target)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
             best=stand;score=d;
         }
-        if(best==null)return false;
+        if(best==null){blockedUpperTarget=target.getLocation();return false;}
         if(here.distanceSquared(best)>.12){
             long now=System.currentTimeMillis();
             double distance=here.distanceSquared(best);
@@ -768,13 +774,13 @@ final class IslandBuilder {
             return false;
         }
         upperWorkTarget=null;
-        if(!annexVisible(body.getEyeLocation(),target,false))return false;
+        if(!annexVisible(body.getEyeLocation(),target,false)){blockedUpperTarget=target.getLocation();return false;}
         BoundingBox box=new BoundingBox(target.getX(),target.getY(),target.getZ(),target.getX()+1,target.getY()+1,target.getZ()+1);
         if(body.getBoundingBox().overlaps(box))return false;
         for(var e:body.getWorld().getNearbyEntities(box))if(e instanceof LivingEntity)return false;
         if(!bag.consumePlain(material,1))return false;
         target.setType(material,false);nav.groundsEdited(target);body.swingMainHand();upperPlaced++;
-        upperState="building second level";nav.setWorkState(upperState);nextUpperProbe=System.currentTimeMillis()+650;return true;
+        blockedUpperTarget=null;upperState="building second level";nav.setWorkState(upperState);nextUpperProbe=System.currentTimeMillis()+650;return true;
     }
     boolean developUpper(Mannequin body,WanderController nav,Backpack bag){
         if(site==null||!complete||!site.getWorld().equals(body.getWorld())||!secureShelter())return false;
@@ -854,21 +860,22 @@ final class IslandBuilder {
         }
         if(body.getLocation().getBlockY()<y+3){
             Location here=body.getLocation();
-            if(upperLandingCell==null||here.getBlockX()!=upperLandingCell.getBlockX()||here.getBlockY()!=upperLandingCell.getBlockY()||here.getBlockZ()!=upperLandingCell.getBlockZ()){
-                upperLandingCell=here.clone();upperLandingSince=now;
-            }
-            if(now-upperLandingSince<20000&&nav.approachProject(body,landing)){
+            double distance=here.distanceSquared(landing);
+            if(upperLandingCell==null||!upperLandingCell.equals(landing)){
+                upperLandingCell=landing.clone();upperLandingSince=now;upperLandingBest=distance;
+            }else if(distance+1<upperLandingBest){upperLandingBest=distance;upperLandingSince=now;}
+            if(now>=upperLandingRetry&&now-upperLandingSince<20000&&nav.approachProject(body,landing)){
                 upperState="walking to verified second-floor landing";nextUpperProbe=now+100;return true;
             }
+            if(now>=upperLandingRetry){upperLandingRetry=now+30000;upperLandingSince=now;upperLandingBest=distance;}
             upperState="landing approach deferred; working from reachable stair";
-            upperLandingCell=null;nextUpperProbe=now+5000;
-        }else upperLandingCell=null;
+        }else {upperLandingCell=null;upperLandingRetry=0;}
         // Build reachable walls and roof cells together rather than
         // repeatedly selecting an inaccessible roof block.
         List<Block> jobs=new ArrayList<>(walls);jobs.addAll(ceiling);
         jobs.sort(java.util.Comparator.<Block>comparingInt(b->b.getY()==y+5?1:0).thenComparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
         for(Block b:jobs)if(placeUpper(body,nav,bag,b))return true;
-        if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials";return false;}
+        if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials"+(blockedUpperTarget==null?"":" at "+blockedUpperTarget.getBlockX()+","+blockedUpperTarget.getBlockY()+","+blockedUpperTarget.getBlockZ());return false;}
         // When the lower annex extends the roof, connect the upper rooms
         // only after the new exterior shell is in place.
         if(end==5){

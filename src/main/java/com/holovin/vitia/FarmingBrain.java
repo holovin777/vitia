@@ -156,6 +156,8 @@ final class FarmingBrain {
     private String state="waiting for settlement";
     private int berries, carrots, wheat, organized;
     private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled, plantedCrops;
+    int projectProgress(){return soilPrepared+tilled+plantedCrops+aislesGraded+terraceFills+terraceCuts+retiredPlots+pillarsRemoved+fertilized;}
+    String projectPhase(){return state;}
     private Location layoutHome;
     private final java.util.Set<Long> gardenFootprint=new java.util.HashSet<>();
     private static long column(int x,int z){return ((long)x<<32)^(z&0xffffffffL);}

@@ -623,7 +623,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Low ground recovery: "+lowGroundState+" | Low ground recoveries/exits: "+lowGroundRecoveries+"/"+lowGroundExits+" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Expedition standby: "+standbyState+" | Standby work/inspections/pauses: "+standbyWorkActions+"/"+standbyInspections+"/"+standbyPauses+" | Housekeeping: "+housekeepingState+" | Completion actions/deferrals: "+completionActions+"/"+completionDeferrals+" | Optional grounds budget skips: "+groundBudgetSkips+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Expedition standby: "+standbyState+" | Standby work/inspections/pauses: "+standbyWorkActions+"/"+standbyInspections+"/"+standbyPauses+" | Housekeeping: "+housekeepingState+" | Completion actions/deferrals: "+completionActions+"/"+completionDeferrals+projectDescription()+" | Optional grounds budget skips: "+groundBudgetSkips+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -855,6 +855,33 @@ final class WanderController {
     private static final int COMPLETION_JOBS=5;
     private final long[] completionRetry=new long[COMPLETION_JOBS];
     private final long[] completionDeadline=new long[COMPLETION_JOBS];
+    private final int[] completionProgress=new int[COMPLETION_JOBS];
+    private final int[] completionFailures=new int[COMPLETION_JOBS];
+    private final String[] completionBlockers=new String[COMPLETION_JOBS];
+    private static final String[] PROJECT_NAMES={"garden","upper floor","mine access","livestock pen","tree cleanup"};
+    private int committedProject=-1,projectResults,projectRotations;
+    private long projectShiftEnd;
+    private String projectPhase="selecting";
+    private int projectMetric(int job,IslandBuilder island,FarmingBrain farm,Woodwork wood){
+        return switch(job){case 0->farm.projectProgress();case 1->island.upperProgress();case 2->mine==null?0:mine.projectProgress();
+            case 3->pen==null?0:pen.projectProgress();case 4->wood.projectProgress();default->0;};
+    }
+    private String projectStatus(int job,IslandBuilder island,FarmingBrain farm,Woodwork wood){
+        return switch(job){case 0->farm.projectPhase();case 1->island.upperPhase();case 2->mine==null?"no mine":mine.projectPhase();
+            case 3->pen==null?"no pen":pen.projectPhase();case 4->wood.projectPhase();default->"unknown";};
+    }
+    private void deferProject(int job,long now,String reason,long delay){
+        completionRetry[job]=now+delay;completionDeadline[job]=0;completionFailures[job]=0;
+        completionBlockers[job]=reason;completionChoice=(job+1)%COMPLETION_JOBS;
+        if(committedProject==job){committedProject=-1;projectRotations++;}
+    }
+    private boolean projectAvailable(int job){return System.currentTimeMillis()>=completionRetry[job]&&(committedProject<0||committedProject==job);}
+    private String projectDescription(){
+        var waiting=new java.util.ArrayList<String>();long now=System.currentTimeMillis();
+        for(int i=0;i<COMPLETION_JOBS;i++)if(completionRetry[i]>now)waiting.add(PROJECT_NAMES[i]+": "+completionBlockers[i]);
+        return " | Active project: "+(committedProject<0?"none":PROJECT_NAMES[committedProject])+" | Project phase: "+projectPhase+
+                " | Verified project results: "+projectResults+" | Project rotations: "+projectRotations+" | Deferred projects: "+waiting;
+    }
     private boolean optionalGroundAllowed(){
         long now=System.currentTimeMillis();
         if(optionalGroundWindow==0||now-optionalGroundWindow>=120000){
@@ -869,17 +896,29 @@ final class WanderController {
     }
     private boolean completionProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
         long now=System.currentTimeMillis();
-        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<30||needs.food()<15)return false;
-        // Hold one verified project long enough to reach its work position,
-        // but rotate away from an approach that never changes real blocks/items.
-        for(int job=0;job<COMPLETION_JOBS;job++)if(completionDeadline[job]!=0&&now>=completionDeadline[job]){
-            completionRetry[job]=now+90000;completionDeadline[job]=0;completionDeferrals++;
-            if(completionChoice==job)completionChoice=(job+1)%COMPLETION_JOBS;
+        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<30||needs.food()<15||needs.health()<16)return false;
+        if(committedProject>=0){
+            int job=committedProject;
+            if(now>=projectShiftEnd||now>=completionDeadline[job]){
+                boolean stalled=now>=completionDeadline[job];
+                if(stalled)completionDeferrals++;
+                deferProject(job,now,stalled?projectPhase:"completed bounded work shift",stalled?90000:20000);
+            }
         }
+        // Keep one project across its short placement/crafting cooldowns.
+        // An unsuccessful probe yields to survival/other work without
+        // resetting the deadline or selecting another construction target.
         for(int i=0;i<COMPLETION_JOBS;i++){
-            int job=(completionChoice+i)%COMPLETION_JOBS;
-            if(now<completionRetry[job])continue;
-            long before=bag.revision();int edits=groundsEdits;
+            int job=committedProject>=0?committedProject:(completionChoice+i)%COMPLETION_JOBS;
+            if(now<completionRetry[job]){if(committedProject>=0)return false;continue;}
+            if(job==1&&island.upperFinished()||job==3&&pen!=null&&pen.completedCenter(site)!=null||job==4&&!woodwork.recoveringStairs()){
+                deferProject(job,now,"stage complete or not needed",120000);return false;
+            }
+            if(committedProject<0){
+                committedProject=job;completionDeadline[job]=now+45000;projectShiftEnd=now+90000;
+                completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;
+            }
+            int beforeMetric=projectMetric(job,island,farming,woodwork);long before=bag.revision();
             boolean ok=false;LifePlanner.Goal goal=LifePlanner.Goal.BUILD;
             switch(job){
                 case 0 -> {goal=LifePlanner.Goal.FARM;ok=farming.restoreFoodAccess(body,this,bag,site)||farming.tick(body,this,bag,needs,site)||farming.gradeAisle(body,this,bag,site)||farming.fertilize(body,this,bag,site);}
@@ -888,14 +927,18 @@ final class WanderController {
                 case 3 -> {goal=LifePlanner.Goal.PEN;ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);}
                 case 4 -> {goal=LifePlanner.Goal.WOOD;ok=woodwork.recoveringStairs()&&woodwork.tick(body,this,bag);}
             }
+            projectPhase=projectStatus(job,island,farming,woodwork);
+            int after=projectMetric(job,island,farming,woodwork);
+            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+45000;completionFailures[job]=0;}
             if(ok){
-                if(completionDeadline[job]==0||edits!=groundsEdits||(job==0||job==3||job==4)&&before!=bag.revision())completionDeadline[job]=now+35000;
-                completionChoice=job;
-                completionActions++;decision="finishing "+goal.name().toLowerCase(java.util.Locale.ROOT)+" project";
+                completionActions++;completionFailures[job]=0;decision="project "+PROJECT_NAMES[job]+": "+projectPhase;
                 dropFocus();cancelSurvey(decision);explorationRoute.clear();
                 planner.observe(goal,true,bag.revision()-before);return true;
             }
-            completionRetry[job]=now+6000;
+            completionFailures[job]++;
+            nextCompletionProbe=now+1500;
+            if(completionFailures[job]>=5){completionDeferrals++;deferProject(job,now,projectPhase,90000);}
+            return false;
         }
         nextCompletionProbe=now+1500;return false;
     }
@@ -1904,7 +1947,7 @@ final class WanderController {
             if(now>=nextHousekeeping){housekeepingUntil=now+50000;nextHousekeeping=now+150000;pastureShift=!pastureShift;}
             if(now<housekeepingUntil){
                 long before=backpack.revision();
-                if(pastureShift&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter)){housekeepingState="working on persistent pasture project";pastureWorkActions++;}
+                if(pastureShift&&projectAvailable(3)&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter)){housekeepingState="working on persistent pasture project";pastureWorkActions++;}
                 else if(mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter))housekeepingState="reclaiming abandoned mine entrance";
                 else if(landscape(entity,shelter,backpack))housekeepingState="clearing and grading settlement grounds";
                 else if(spreadTopsoil(entity,shelter,backpack))housekeepingState="preparing dirt for garden or pasture";
@@ -2176,7 +2219,7 @@ final class WanderController {
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
                 case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
                 case HERD -> settled&&herd!=null&&pen!=null&&herd.tick(entity,this,pen,shelter,backpack,needs);
-                case PEN -> settled&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter);
+                case PEN -> settled&&projectAvailable(3)&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter);
                 case ESTATE -> settled&&estate!=null&&estate.tick(entity,this,backpack,island,woodwork,needs);
                 case EXPAND -> settled&&island.expand(entity,this,backpack,woodwork);
                 case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
@@ -2419,8 +2462,8 @@ final class WanderController {
             LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;boolean ok=false;
             switch(job){
                 case 0 -> {ok=farming.restoreFoodAccess(body,this,bag,site)||farming.fertilize(body,this,bag,site)||farming.gradeAisle(body,this,bag,site)||farming.tick(body,this,bag,needs,site);goal=LifePlanner.Goal.FARM;}
-                case 1 -> {ok=now>=completionRetry[1]&&island.developUpper(body,this,bag)||island.improveShelter(body,this,bag)||island.expand(body,this,bag,woodwork)||island.renovate(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
-                case 2 -> {ok=now>=completionRetry[3]&&pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
+                case 1 -> {ok=projectAvailable(1)&&island.developUpper(body,this,bag)||island.improveShelter(body,this,bag)||island.expand(body,this,bag,woodwork)||island.renovate(body,this,bag,woodwork);goal=LifePlanner.Goal.BUILD;}
+                case 2 -> {ok=projectAvailable(3)&&pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;if(ok)pastureWorkActions++;}
                 case 3 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);}
                 case 4 -> {ok=woodwork.supplyTimber(body,this,bag);goal=LifePlanner.Goal.WOOD;}
                 case 5 -> {ok=storage.movingStock()&&storage.organize(body,this,bag,site)||storage.recycle(body,this,bag,site)||storage.organize(body,this,bag,site)||estate!=null&&estate.tick(body,this,bag,island,woodwork,needs);goal=LifePlanner.Goal.STORAGE;}
@@ -2451,7 +2494,7 @@ final class WanderController {
             boolean ok=false;LifePlanner.Goal goal=LifePlanner.Goal.LANDSCAPE;
             switch(job){
                 case 0 -> {ok=landscape(body,site,bag)||spreadTopsoil(body,site,bag);standbyState="grading settlement grounds";}
-                case 1 -> {ok=pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;standbyState="working on pasture";}
+                case 1 -> {ok=projectAvailable(3)&&pen!=null&&pen.tick(body,this,bag,island,woodwork,needs,site);goal=LifePlanner.Goal.PEN;standbyState="working on pasture";}
                 case 2 -> {ok=homeAccessStep(body,bag,site)||farming.gradeAisle(body,this,bag,site);standbyState="improving home and garden access";}
                 case 3 -> {ok=storage.tick(body,this,bag,island,needs,false);goal=LifePlanner.Goal.STORAGE;standbyState="storing surplus materials";}
                 case 4 -> {ok=mine!=null&&mine.reclaimEntrance(body,this,bag,site);standbyState="closing retired mine entrance";}
