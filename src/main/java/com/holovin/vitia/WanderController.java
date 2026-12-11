@@ -1537,7 +1537,8 @@ final class WanderController {
             decision="committed mine surface return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
         boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
-                &&(mine.inMine(shelterSite,current)||nightMineShift);
+                &&(mine.inMine(shelterSite,current)||nightMineShift||clock-lastDangerAt>=80&&System.currentTimeMillis()>=nightMineRetry
+                &&shelterSite!=null&&current.distanceSquared(shelterSite)<=24*24);
         if(mine!=null&&mine.mustExit(shelterSite,current,backpack,needs)&&moveCooldown<=0){
             if(mine.exitForFood(entity,this,shelterSite)){
                 survivalPolicy="leaving mine for food";planner.observe(LifePlanner.Goal.MINE,true,0);return;
@@ -1550,7 +1551,7 @@ final class WanderController {
         // Immediate threats, falling, water and the dedicated mine exit retain priority.
         boolean dryOutside=!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null
                 &&!forestTrip&&!forestReturning&&!repairSupplyTrip&&clock-lastDangerAt>=40;
-        boolean returnRequired=curfew||homeEmergency||idleReturn;
+        boolean returnRequired=curfew&&!safeNightMine||homeEmergency||idleReturn;
         if(dryOutside){
             if(dryRestRecovery(entity,backpack,shelterSite,planner,returnRequired)){
                 if(curfew)nightState="emergency dry escape before curfew return";
@@ -1977,7 +1978,7 @@ final class WanderController {
         }
         // Give the future night workplace a bounded daylight preparation shift.
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localWork&&carried>=20
-                &&clock-lastDangerAt>=80&&mine!=null&&current.getWorld().getTime()<9500){
+                &&clock-lastDangerAt>=80&&mine!=null&&current.getWorld().getTime()<12500){
             long now=System.currentTimeMillis();
             if(now>=nextMinePreparation){minePreparationUntil=now+60000;nextMinePreparation=now+180000;}
             if(now<minePreparationUntil){
@@ -4529,11 +4530,11 @@ final class WanderController {
             nightMineShift=false;litMineRoute.clear();nightState="committed emergency food search";return false;}
         boolean ready=mine!=null&&mine.nightReady(home,here,bag,needs,this)&&clock-lastDangerAt>=80;
         if(!ready){nightMineShift=false;litMineRoute.clear();}
-        if(ready&&now>=nightMineRetry&&(nightMineShift||island.inside(here)||mine.inMine(home,here))){
+        if(ready&&now>=nightMineRetry&&(nightMineShift||island.inside(here)||mine.inMine(home,here)||here.distanceSquared(home)<=24*24)){
             Location entrance=mine.entrance(home);
             if(!mine.inMine(home,here)&&entrance!=null&&here.distanceSquared(entrance)>.12){
                 if(followLitMineRoute(body,entrance)){
-                    nightMineShift=true;nightState="following lit route to mine";planner.observe(LifePlanner.Goal.MINE,true,0);return true;
+                    nightMineShift=true;nightState="following lit route to mine";nightWorkState=nightState;planner.observe(LifePlanner.Goal.MINE,true,0);return true;
                 }
                 nightMineShift=false;litMineRoute.clear();nightMineRetry=now+30000;nightWorkState="waiting for a fully illuminated reversible mine commute";
             }else{
@@ -4710,12 +4711,24 @@ final class WanderController {
         Location entry=mine.entrance(site),here=body.getLocation();
         if(entry==null||entry.distanceSquared(site)>24*24)return false;
         buildTimberGraph(site);Node end=timberGraph.get(Cell.of(entry));
-        if(end==null){minePreparationState="no verified reversible mine commute";return false;}
+        if(end==null){
+            minePreparationState="no verified reversible mine commute; checking local access construction";
+            if(here.distanceSquared(site)<=24*24&&startTerrainLink(body,entry,true)){minePreparationState="building reversible mine approach";return true;}
+            return false;
+        }
         List<Cell> path=unwind(end);
         for(Cell cell:path){
             Location target=cell.at(here.getWorld());Block block=target.getBlock();
             if(block.getLightFromBlocks()>=8)continue;
-            if(!torchPosition(block)||isHomeDoorCell(target)||!canStand(target))continue;
+            // A door or occupied walking cell may need an adjacent light.
+            if(!torchPosition(block)||isHomeDoorCell(target)||!canStand(target)){
+                Block alternate=null;
+                for(int[] d:DIRECTIONS){Location p=target.clone().add(d[0],0,d[1]);
+                    if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||!canStand(p)||isHomeDoorCell(p)||protectedGround(p))continue;
+                    if(torchPosition(p.getBlock())){alternate=p.getBlock();break;}}
+                if(alternate==null){minePreparationState="dark commute cell has no suitable light position";continue;}
+                block=alternate;target=block.getLocation().add(.5,0,.5);
+            }
             if(placeWorkTorch(body,bag,block)){
                 mineRouteLights++;minePreparationState="lighting daytime mine commute";setWorkState(minePreparationState);return true;
             }
@@ -4756,17 +4769,18 @@ final class WanderController {
     // Never initiate a night commute across unlit land or water.
     private boolean followLitMineRoute(Mannequin body,Location entrance){
         Location here=body.getLocation();World world=here.getWorld();Cell from=Cell.of(here),target=Cell.of(entrance);
-        if(!centered(here,from)||!canStand(here)||here.distanceSquared(entrance)>24*24)return false;
+        if(!canStand(from.at(world))||here.distanceSquared(entrance)>24*24)return false;
+        if(!centered(here,from))return center(body,from);
         if(litMineRoute.isEmpty()){
             ArrayDeque<Node> pending=new ArrayDeque<>();java.util.HashSet<Cell> seen=new java.util.HashSet<>();
             pending.add(new Node(from,null,0,0));seen.add(from);int scanned=0;
-            while(!pending.isEmpty()&&scanned++<512){
+            while(!pending.isEmpty()&&scanned++<1600){
                 Node n=pending.removeFirst();
                 if(n.cell().equals(target)){litMineRoute.addAll(unwind(n));break;}
                 if(n.cost()>=48)continue;
                 for(Cell q:neighbors(world,n.cell())){
                     Location pos=q.at(world);
-                    if(!canStand(pos)||pos.getBlock().getLightFromBlocks()<8||!legal(world,q,n.cell())||!progressEdge(world,n.cell(),q)||!seen.add(q))continue;
+                    if(!canStand(pos)||pos.getBlock().getLightFromBlocks()<8||!legal(world,q,n.cell())||!legal(world,n.cell(),q)||!progressEdge(world,n.cell(),q)||!seen.add(q))continue;
                     pending.addLast(new Node(q,n,n.cost()+1,0));
                 }
             }

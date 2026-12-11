@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.109 — All-day Mine Access
+
+- Permit prepared deep departures throughout daylight instead of requiring an early morning start. Night departure still uses the verified illuminated commute.
+- Allow a nearby packed miner to join the night commute without first returning home; expand route search and center before walking. Validate both directions of every commute step.
+- Continue active underground work after sunset under normal mining survival and defense rules, rather than rechecking every surface departure requirement on every underground step.
+- Accept open deep ceilings without sky light; retain entrance coverage and lighting requirements for new night departures.
+- Extend daylight access preparation; try bounded terrain links when no verified commute exists, and use adjacent lighting positions for otherwise unsuitable dark route cells.
+- Compilation and live-world testing required.
+
 ## v1.2.108 — Mine Water Control
 
 - Before a fluid-blocked excavation, try sealing adjacent visible water with carried cobblestone or cobbled deepslate, then reevaluate the face before cutting.

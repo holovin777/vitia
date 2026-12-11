@@ -384,9 +384,11 @@ final class MineBrain {
         return bag.foodReserve()>=DEEP_FOOD&&needs.food()>=16&&needs.health()>=16&&bag.count(Material.TORCH)>=requiredTorches()
                 &&bag.usedSlots()<=27-DEEP_FREE&&pickLife(bag)>=DEEP_PICK_LIFE&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)>=16;
     }
+    // Ordinary departures may start throughout daylight; curfew dispatch
+    // separately verifies the night commute. Do not impose a morning-only shift.
     private boolean enoughDay(World w){
         long time=w.getTime();
-        return time<6500||time>=23000;
+        return time<13000||time>=23000;
     }
     private boolean deepWork(){
         return bottomPortal()!=null||descentPending()||pendingSideSurvey()||nextExtension()!=null
@@ -424,7 +426,7 @@ final class MineBrain {
     // Do not invoke the exterior furnace, timber gathering or warehouse travel.
     boolean prepareNightExpedition(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
         if(!wantsPreparation(home)||!body.getWorld().equals(home.getWorld())||body.getLocation().distanceSquared(home)>.12||inMine(home,body.getLocation()))return false;
-        if(packed(bag,needs)){if(!expeditionPacked){expeditionPacked=true;packedTrips++;}packState="ready for morning";return false;}
+        if(packed(bag,needs)){if(!expeditionPacked){expeditionPacked=true;packedTrips++;}packState="ready for verified night or day departure";return false;}
         expeditionPacked=false;
         if(nav.packMineStorage(body,bag,home,DEEP_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,true)){
             nightPackActions++;packState="night expedition storage";return true;
@@ -442,7 +444,7 @@ final class MineBrain {
     boolean readyDeparture(Location home,Location here,Backpack bag,SurvivalNeeds needs){
         if(!expeditionPacked||home==null||!deep()||returning||dangerDeferred()||inMine(home,here)||entryCommitUntil>System.currentTimeMillis())return false;
         if(!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";return false;}
-        if(!enoughDay(home.getWorld())){packState="packed; available for local work until morning";return false;}
+        if(!enoughDay(home.getWorld())){packState="packed; awaiting verified night commute";return false;}
         return deepWork()&&System.currentTimeMillis()>=nextRetry;
     }
     private boolean hasOreRetry(Portal p){return !oreRetryAttempted.contains(p)&&!rememberedOres.getOrDefault(p,new java.util.LinkedHashSet<>()).isEmpty();}
@@ -839,10 +841,14 @@ final class MineBrain {
     }
     boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())){nightBlocker="no verified mine entrance";return false;}
-        if(!lighting(bag)||needs.food()<16||needs.health()<16||bag.foodReserve()<20||bag.usedSlots()>=24){nightBlocker="need food, health, light or backpack space";return false;}
+        boolean alreadyInside=inMine(home,here);
+        if(!alreadyInside&&(!lighting(bag)||needs.food()<16||needs.health()<16||bag.foodReserve()<20||bag.usedSlots()>=24)){nightBlocker="need food, health, light or backpack space";return false;}
         int workPriority;boolean old=verifiedNightShift;verifiedNightShift=true;
         try{workPriority=priority(home,here,bag,needs);}finally{verifiedNightShift=old;}
         if(workPriority==0||workPriority>=240||returning){nightBlocker="mine not eligible: "+eligibility;return false;}
+        // Once underground, the normal mining survival and defense rules
+        // govern the shift; darkness at a new frontier is a lighting job.
+        if(alreadyInside){nightBlocker="continuing active underground shift";return true;}
         World w=home.getWorld();
         if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0))){nightBlocker="entrance blocked";return false;}
         int checked=Math.max(3,frontier);
@@ -852,7 +858,7 @@ final class MineBrain {
             if(!readyStep(shaft,n,w,nav)){nightBlocker="shaft step "+n+" not traversable";return false;}
             if(p.getBlock().getLightFromBlocks()<MIN_LIGHT){nightBlocker="shaft step "+n+" too dark";return false;}
             Block roof=p.clone().add(0,shaft.slope()==0?2:3,0).getBlock();
-            if(!solid(roof)&&!(n>8&&p.getBlockY()<0&&roof.getType().isAir())){nightBlocker="shaft step "+n+" roof "+roof.getType();return false;}
+            if(!solid(roof)&&!(n>8&&roof.getType().isAir()&&p.getBlock().getLightFromSky()==0)){nightBlocker="shaft step "+n+" roof "+roof.getType();return false;}
         }
         nightBlocker="ready; commute checked separately";return true;
     }
@@ -988,7 +994,7 @@ final class MineBrain {
         if(n==0&&deep()&&!returning&&bag.foodReserve()<DEEP_FOOD){entryCommitUntil=0;expeditionPacked=false;eligibility="survival reserve below departure minimum";return 0;}
         if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&expeditionPacked&&!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";}
         if(n==0&&deep()&&!returning&&!expeditionPacked){eligibility="deep expedition must be packed first";return 0;}
-        if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!verifiedNightShift&&!enoughDay(here.getWorld())){eligibility="too late for deep departure";return 0;}
+        if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!verifiedNightShift&&!enoughDay(here.getWorld())){eligibility="night departure requires verified commute";return 0;}
         if(now<floorRetryUntil&&n==0&&bottomPortal()==null&&!pendingSideSurvey()&&nextExtension()==null&&cavePortal==null){eligibility="unsupported mine face deferred";return 0;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=(n>0?10:15)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
