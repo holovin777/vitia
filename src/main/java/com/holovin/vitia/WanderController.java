@@ -775,6 +775,9 @@ final class WanderController {
     int prepareAnnexTerrain(Mannequin body,Backpack bag,Location site){return pen==null?-1:pen.prepareAnnex(body,this,bag,site);}
     boolean entranceEditAllowed(Block b){return mineEditAllowed(b)&&!farmArea(b.getLocation(),shelterSite);}
     boolean mineEditAllowed(Block block){return !protectedGround(block.getLocation())&&!hazardous(block)&&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4);}
+    // Narrow exception: displace ordinary water only, not lava, waterlogged
+    // structures, or protected settlement blocks. MineBrain checks reach and routes.
+    boolean mineWaterPlugAllowed(Block b){return b.getType()==Material.WATER&&!protectedGround(b.getLocation())&&b.getWorld().isChunkLoaded(b.getX()>>4,b.getZ()>>4);}
     boolean mineBudgetAvailable(){return mineBudgetAvailable(1);}
     boolean mineBudgetAvailable(int edits){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return edits>0&&trailBudget+edits<=6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}

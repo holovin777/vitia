@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.108 — Mine Water Control
+
+- Before a fluid-blocked excavation, try sealing adjacent visible water with carried cobblestone or cobbled deepslate, then reevaluate the face before cutting.
+- Consider lateral access candidates adjacent to water if plugs can be placed outside the walking corridor and protected routes. Unreachable plugs still defer the candidate.
+- Limit plugs to twelve per expedition, require solid anchoring, loaded chunks, reach, material and occupancy checks, and keep lava and waterlogged blocks protected.
+- Report actual water plugs and the latest water-control decision. Compilation and live-world testing required.
+
 ## v1.2.107 — Adaptive Miner
 
 - On unsupported deep stair faces, defer the straight descent and choose a different verified anchor for lateral engineering without returning home when an alternative is available. Preserve existing mapped passages and record blocked coordinates/diversions.
