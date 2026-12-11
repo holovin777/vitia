@@ -53,15 +53,137 @@ final class GearBrain {
     private int mineEngagements,mineCombatApproaches;
     private long mineHoldSince;
     private long shieldReadyAt;
+    // Social memory is independent of the temporary combat state and survives
+    // both respawn and server restart. UUID works for Java and Floodgate users.
+    private record Enemy(String name,int incidents,long lastAttack,long truceUntil){}
+    private final Map<UUID,Enemy> enemies=new java.util.LinkedHashMap<>();
+    private final Map<UUID,Long> playerAttemptTimes=new java.util.HashMap<>();
+    private java.io.File enemyFile;
+    private java.util.logging.Logger enemyLogger;
+    private UUID enemyTarget,enemyDeferred;
+    private Location enemyOrigin;
+    private long enemyUntil,enemyRetryAt,nextEnemyScan;
+    private int enemyNoDamage,enemyStrikes,enemyVictories;
+    void loadEnemies(java.io.File file,java.util.logging.Logger logger){
+        enemyFile=file;enemyLogger=logger;enemies.clear();
+        var y=org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
+        var section=y.getConfigurationSection("enemies");
+        if(section==null)return;
+        for(String key:section.getKeys(false))try{
+            UUID id=UUID.fromString(key);
+            enemies.put(id,new Enemy(section.getString(key+".name",key),Math.max(1,section.getInt(key+".incidents",1)),
+                    section.getLong(key+".lastAttack",0),section.getLong(key+".truceUntil",0)));
+        }catch(IllegalArgumentException ex){logger.warning("Ignoring invalid enemy UUID: "+key);}
+    }
+    void saveEnemies(){
+        if(enemyFile==null)return;
+        var y=new org.bukkit.configuration.file.YamlConfiguration();
+        for(var e:enemies.entrySet()){
+            String key="enemies."+e.getKey();Enemy v=e.getValue();
+            y.set(key+".name",v.name());y.set(key+".incidents",v.incidents());
+            y.set(key+".lastAttack",v.lastAttack());y.set(key+".truceUntil",v.truceUntil());
+        }
+        try{y.save(enemyFile);}catch(java.io.IOException ex){if(enemyLogger!=null)enemyLogger.warning("Cannot save enemy memory: "+ex.getMessage());}
+    }
+    private static boolean playable(Player p){
+        return p.isOnline()&&!p.isDead()&&(p.getGameMode()==org.bukkit.GameMode.SURVIVAL||p.getGameMode()==org.bukkit.GameMode.ADVENTURE);
+    }
+    void markEnemy(Player p){
+        UUID id=p.getUniqueId();Enemy old=enemies.get(id);long now=System.currentTimeMillis();
+        if(old!=null&&now-old.lastAttack()<1500&&old.truceUntil()==0)return;
+        enemies.put(id,new Enemy(p.getName(),old==null?1:old.incidents()+1,now,0));
+        if(id.equals(enemyDeferred)){enemyDeferred=null;enemyRetryAt=0;}
+        nextEnemyScan=0;saveEnemies();
+    }
+    boolean forgiveEnemy(String name){
+        UUID id=null;
+        for(var e:enemies.entrySet())if(e.getValue().name().equalsIgnoreCase(name)||e.getKey().toString().equalsIgnoreCase(name)){id=e.getKey();break;}
+        if(id==null)return false;
+        enemies.remove(id);playerAttemptTimes.remove(id);
+        if(id.equals(enemyTarget))clearEnemyCombat();
+        if(id.equals(confirmedPlayer)){confirmedPlayer=null;playerHits=0;lastPlayerHit=0;}
+        if(lastAttacker!=null&&id.equals(lastAttacker.getUniqueId()))lastAttacker=null;
+        if(attemptedPlayer!=null&&id.equals(attemptedPlayer.getUniqueId()))attemptedPlayer=null;
+        saveEnemies();return true;
+    }
+    String enemyDescription(){
+        return "Remembered enemies: "+enemies.size()+" | "+enemies.values().stream().map(e->e.name()+" ("+e.incidents()+")").toList()
+                +" | Enemy strikes: "+enemyStrikes+" | Enemy victories: "+enemyVictories
+                +" | Active enemy: "+(enemyTarget==null?"none":enemies.containsKey(enemyTarget)?enemies.get(enemyTarget).name():enemyTarget.toString());
+    }
+    private void clearEnemyCombat(){enemyTarget=null;enemyOrigin=null;enemyUntil=0;enemyNoDamage=0;}
+    private void deferEnemy(long delay){
+        enemyDeferred=enemyTarget;enemyRetryAt=System.currentTimeMillis()+delay;clearEnemyCombat();
+    }
+    private void playerDefeated(Player p){
+        Enemy old=enemies.get(p.getUniqueId());if(old==null)return;
+        // Remain hostile in memory, but do not camp the respawn location.
+        enemies.put(p.getUniqueId(),new Enemy(old.name(),old.incidents(),old.lastAttack(),System.currentTimeMillis()+120000));
+        enemyVictories++;clearEnemyCombat();saveEnemies();
+    }
+    boolean engageEnemy(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean pursuit){
+        long now=System.currentTimeMillis();Location here=body.getLocation();
+        if(enemies.isEmpty()||needs.health()<10||needs.food()<7||sword(bag)==null||!nav.canStand(here)){
+            if(enemyTarget!=null)deferEnemy(15000);return false;
+        }
+        if(enemyTarget!=null&&(enemyOrigin==null||!here.getWorld().equals(enemyOrigin.getWorld())
+                ||here.distanceSquared(enemyOrigin)>144||now>=enemyUntil)){deferEnemy(15000);return false;}
+        if(enemyTarget==null&&now<nextEnemyScan)return false;
+        nextEnemyScan=now+400;
+        Player foe=null;double best=Double.POSITIVE_INFINITY;
+        for(var e:body.getNearbyEntities(10,4,10)){
+            if(!(e instanceof Player p)||!playable(p)||!valid(body,p)||!body.hasLineOfSight(p))continue;
+            Enemy memory=enemies.get(p.getUniqueId());double d=here.distanceSquared(p.getLocation());
+            if(memory==null||now<memory.truceUntil()||d>100||!pursuit&&d>6.25
+                    ||p.getUniqueId().equals(enemyDeferred)&&now<enemyRetryAt)continue;
+            if(enemyTarget!=null&&!enemyTarget.equals(p.getUniqueId()))continue;
+            if(d<best){best=d;foe=p;}
+        }
+        if(foe==null){if(enemyTarget!=null)deferEnemy(4000);return false;}
+        if(enemyTarget==null){
+            enemyTarget=foe.getUniqueId();enemyOrigin=here.clone();enemyUntil=now+30000;enemyNoDamage=0;
+        }
+        if(!near(body,foe)){
+            if(!pursuit){deferEnemy(4000);return false;}
+            Location p=foe.getLocation(),stand=null;int length=Integer.MAX_VALUE;
+            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}})for(int h=-1;h<=1;h++){
+                Location q=new Location(here.getWorld(),p.getBlockX()+d[0]+.5,p.getBlockY()+h,p.getBlockZ()+d[1]+.5);
+                if(q.distanceSquared(p)>6.25||q.distanceSquared(enemyOrigin)>144||q.distanceSquared(here)<.12||!nav.canStand(q))continue;
+                int distance=nav.timberDistance(here,q);
+                if(distance<length){length=distance;stand=q;}
+            }
+            if(stand!=null&&length<=12&&nav.approachSupply(body,stand)){
+                state="fighting hostile: pursuing remembered player";defenseState="pursuing remembered enemy "+foe.getName();
+                nav.setWorkState(state);combatPursuits++;return true;
+            }
+            deferEnemy(6000);return false;
+        }
+        var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>.001){Location look=here.setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
+        state="defending with sword";defenseState="attacking remembered enemy "+foe.getName();nav.setWorkState(state);
+        long tick=body.getWorld().getFullTime();
+        if(tick<nextDefenseTick&&nextDefenseTick-tick<=24)return true;
+        nextDefenseTick=tick+16;double before=foe.getHealth()+foe.getAbsorptionAmount();
+        body.swingMainHand();foe.damage(attackDamage(bag),body);enemyStrikes++;playerCounters++;combatStrikes++;
+        // Normal server damage rules and other plugins remain authoritative.
+        // Do not set player health directly or collect player death drops.
+        if(foe.isDead()||foe.getHealth()<=0){playerDefeated(foe);return true;}
+        if(foe.getHealth()+foe.getAbsorptionAmount()>=before-.001){
+            if(++enemyNoDamage>=3){defenseState="player damage blocked or ineffective; deferring";deferEnemy(15000);}
+        }else enemyNoDamage=0;
+        return true;
+    }
     private int shieldBlocks;
     int shieldBlocks(){return shieldBlocks;}
     // Mannequin defense approximation: frontal ordinary hostile hits only,
     // actual carried shield durability, bounded cooldown, no PvP changes.
     boolean guardHit(Mannequin body,Backpack bag,LivingEntity attacker){
-        if(!(attacker instanceof Monster m)||m instanceof Creeper||!combatEligible(body,m)||!bag.has(Material.SHIELD))return false;
-        long now=System.currentTimeMillis();if(now<shieldReadyAt||body.getLocation().distanceSquared(m.getLocation())>9||!body.hasLineOfSight(m))return false;
+        if(!bag.has(Material.SHIELD)||!valid(body,attacker))return false;
+        if(attacker instanceof Player p){if(!playable(p))return false;}
+        else if(!(attacker instanceof Monster m)||m instanceof Creeper||!combatEligible(body,m))return false;
+        long now=System.currentTimeMillis();if(now<shieldReadyAt||body.getLocation().distanceSquared(attacker.getLocation())>9||!body.hasLineOfSight(attacker))return false;
         var direction=body.getLocation().getDirection();direction.setY(0);
-        var incoming=m.getLocation().toVector().subtract(body.getLocation().toVector());incoming.setY(0);
+        var incoming=attacker.getLocation().toVector().subtract(body.getLocation().toVector());incoming.setY(0);
         if(direction.lengthSquared()<.001||incoming.lengthSquared()<.001||direction.normalize().dot(incoming.normalize())<.4)return false;
         if(!bag.useTool(Material.SHIELD,null))return false;
         shieldReadyAt=now+750;shieldBlocks++;return true;
@@ -80,10 +202,15 @@ final class GearBrain {
 
     String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks+" | Loose string: "+looseStringCollected;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
-            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType+" | Mine engagements: "+mineEngagements+" | Mine combat approaches: "+mineCombatApproaches+" | Shield blocks: "+shieldBlocks+" | Mine combat decision: "+mineCombatDecision;}
+            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType+" | Mine engagements: "+mineEngagements+" | Mine combat approaches: "+mineCombatApproaches+" | Shield blocks: "+shieldBlocks+" | Mine combat decision: "+mineCombatDecision+" | "+enemyDescription();}
     void recordAttempt(Player player){
         attackAttempts++;attemptedPlayer=player;attemptUntil=System.currentTimeMillis()+4_000L;
         defenseState="player attack attempt";
+        if(playable(player)){
+            long now=System.currentTimeMillis();playerAttemptTimes.entrySet().removeIf(e->now-e.getValue()>8000);
+            Long previous=playerAttemptTimes.put(player.getUniqueId(),now);
+            if(previous!=null&&now-previous>=100&&now-previous<=8000)markEnemy(player);
+        }
     }
     private Player recentAttempt(Mannequin body){
         if(attemptedPlayer!=null&&(!attemptedPlayer.isOnline()||System.currentTimeMillis()>attemptUntil
@@ -94,6 +221,7 @@ final class GearBrain {
         long now=System.currentTimeMillis();
         lastAttacker=attacker;attackerUntil=now+12_000L;hitsReceived++;
         if(attacker instanceof Player p){
+            if(playable(p))markEnemy(p);
             if(!p.getUniqueId().equals(confirmedPlayer)||now-lastPlayerHit>8000){
                 playerHits=0;
             }
@@ -170,7 +298,7 @@ final class GearBrain {
     }
     void endCombat(){clearCombat();}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){shieldReadyAt=0;shieldBlocks=0;interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){clearEnemyCombat();enemyDeferred=null;enemyRetryAt=0;nextEnemyScan=0;playerAttemptTimes.clear();shieldReadyAt=0;shieldBlocks=0;interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())
@@ -604,6 +732,7 @@ final class GearBrain {
     // attacker in melee range. Never chase, retaliate against a cancelled
     // attempt, bypass disabled PvP, or collect a player's death drops.
     private boolean defendPlayer(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,Player player){
+        if(enemies.containsKey(player.getUniqueId()))return false; // handled by persistent enemy combat
         if(playerRetaliated||playerHits<2||!player.getUniqueId().equals(confirmedPlayer)
                 ||System.currentTimeMillis()-lastPlayerHit>3000||!player.isOnline()
                 ||!body.getWorld().getPVP()||!valid(body,player)||!nav.canStand(body.getLocation()))return false;
@@ -629,6 +758,7 @@ final class GearBrain {
     }
 
     void collectDeath(EntityDeathEvent event,Backpack bag){
+        if(event.getEntity() instanceof Player)return;
         if(attacking==null||!attacking.equals(event.getEntity().getUniqueId()))return;
         boolean hostile=event.getEntity() instanceof Monster;
         if(hostile){mobKills++;killsByType.merge(event.getEntityType(),1,Integer::sum);}

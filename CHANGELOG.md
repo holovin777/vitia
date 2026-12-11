@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.113 — Social Memory
+
+- Remember confirmed survival/adventure player attacks and repeated close attack attempts by UUID in enemies.yml, across respawn and restarts. Administrative enemy/list/forgive commands.
+- Initiate bounded sword combat with remembered enemies on sight, including without a fresh attack. Use normal entity damage, shield wear, stable approaches, and a two-minute truce after victory. No player loot collection or forced damage bypass.
+- Guard against frontal player melee with a carried shield; preserve creeper and underground survival priority.
+- Return from deep mining with two or fewer torches to resupply.
+- Fortress construction and Bedrock chat configuration remain separate. Requires compilation and live testing.
+
 ## v1.2.112 — Burial Escape
 
 - Give genuinely enclosed dry pockets and obstructed body cells emergency priority before routine tasks.

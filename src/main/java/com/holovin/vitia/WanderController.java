@@ -1598,6 +1598,15 @@ final class WanderController {
         boolean underground=mine!=null&&mine.inMine(shelterSite,current);
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
+        // A remembered enemy can be attacked on sight, not only after a new hit.
+        // Creepers, falling/water and committed underground survival exits win priority.
+        if(creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
+                &&gear.engageEnemy(entity,this,backpack,needs,!underground)){
+            lastDangerAt=clock;dropFocus();cancelSurvey("remembered enemy encounter");cancelTrail();cancelTerrainLink();
+            explorationRoute.clear();homeward.clear();
+            if(!underground)interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
+            decision="fighting remembered enemy";planner.observe(LifePlanner.Goal.SUPPLY,true,0);return;
+        }
         // Tactical defense precedes a non-emergency retreat, but only on the
         // verified return corridor and never against a creeper.
         if(underground&&creeper==null&&threat!=null

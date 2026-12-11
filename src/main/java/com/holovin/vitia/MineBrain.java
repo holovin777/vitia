@@ -1015,6 +1015,7 @@ final class MineBrain {
                 ||(!starterTrip&&bag.foodReserve()<(deep()?Math.max(25,(int)Math.ceil(exitBudget+15)):10));
         if(n>0&&low&&!returning){foodRetreats++;returnReason="food return reserve";returning=true;}
         if(n>0&&!returning&&pickLife(bag)<12){returnReason="preserving pickaxe for safe return";returning=true;}
+        if(n>0&&!returning&&deep()&&bag.count(Material.TORCH)<=2){returnReason="torch reserve exhausted; resupply";returning=true;expeditionPacked=false;}
         return n>0&&(returning||low||needs.health()<12);
     }
     boolean exitForFood(Mannequin body,WanderController nav,Location home){

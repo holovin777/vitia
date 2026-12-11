@@ -180,6 +180,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
+        gear.loadEnemies(new java.io.File(getDataFolder(),"enemies.yml"),getLogger());
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
         woodwork = new Woodwork(getDataFolder().toPath().resolve("woodwork.yml"),getLogger());
         lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
@@ -260,6 +261,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        gear.saveEnemies();
         if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) beginRespawn();
         else if (isActive()) saveLife();
         if (respawnDirty && savedLife != null) lifeStore.save(savedLife);
@@ -464,6 +466,15 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
+        if(action.equals("enemies")||action.equals("enemy")||action.equals("forgive")){
+            if(!sender.hasPermission("vitia.manage"))return true;
+            if(action.equals("enemies")){sender.sendMessage(gear.enemyDescription());return true;}
+            if(args.length!=2)return false;
+            if(action.equals("forgive")){sender.sendMessage(gear.forgiveEnemy(args[1])?"Vitia: enemy forgiven.":"No remembered enemy with that name or UUID.");return true;}
+            Player player=getServer().getPlayerExact(args[1]);
+            if(player==null){sender.sendMessage("Player must be online (exact Java/Floodgate name).");return true;}
+            gear.markEnemy(player);sender.sendMessage("Vitia: remembered enemy "+player.getName());return true;
+        }
         if(args.length!=1&&!action.equals("take"))return false;
         if (action.equals("plan")) {
             if (!sender.hasPermission("vitia.manage")) {
@@ -858,7 +869,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     public void onVitiaAttackAttempt(io.papermc.paper.event.player.PrePlayerAttackEntityEvent event){
         if(vitia==null||!event.getAttacked().getUniqueId().equals(vitia.getUniqueId()))return;
         Player player=event.getPlayer();
-        if(player.getGameMode()!=org.bukkit.GameMode.SPECTATOR)gear.recordAttempt(player);
+        if(player.getGameMode()!=org.bukkit.GameMode.SPECTATOR&&near(player,4.0))gear.recordAttempt(player);
     }
 
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
