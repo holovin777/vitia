@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.112 — Burial Escape
+
+- Give genuinely enclosed dry pockets and obstructed body cells emergency priority before routine tasks.
+- Search for reversible exits, cut reachable ordinary obstruction blocks with real tools, and climb a column of carried blocks one adjacent vertical step at a time even without an existing upper landing.
+- Keep real tool wear, consume support materials, and leave excess drops in the world if inventory is full.
+- Preserve actual settlement structures, protected mine routes, containers, and fluid/gravity safety checks; report burial cuts, pillars and escapes.
+- Focused emergency recovery change; mine route recovery and fortress upgrades remain separate work. Compilation and live-world testing required.
+
 ## v1.2.111 — Prepared Underground Explorer
 
 - Prioritize crafting a material-backed shield and missing iron armor before mine departures; carried ingredients may be crafted indoors at night.
