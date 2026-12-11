@@ -295,17 +295,32 @@ final class WorldMemory {
     boolean queueWood(Location here,WanderController nav,Woodwork woodwork){return queueWood(here,nav,woodwork,false);}
     boolean queueWood(Location here,WanderController nav,Woodwork woodwork,boolean supply){
         World w=here.getWorld();
-        Seen best=null;double score=Double.POSITIVE_INFINITY;
+        long now=System.currentTimeMillis();
+        List<Seen> candidates=new ArrayList<>();
+        int radius=supply?24:48;
         for(Seen s:entries.values()){
             Key k=s.key();
-            if(k.kind()!=Kind.WOOD||!k.world().equals(w.getUID())||!fresh(s,System.currentTimeMillis())
+            if(k.kind()!=Kind.WOOD||!k.world().equals(w.getUID())||!fresh(s,now)
                     ||k.y()<w.getMinHeight()||k.y()>=w.getMaxHeight()||!w.isChunkLoaded(k.x()>>4,k.z()>>4))continue;
-            double d=distance(here,k);
-            if(d>48*48||d>=score||retryAfter.containsKey(k)||!knownPresent(s,w))continue;
-            var block=w.getBlockAt(k.x(),k.y(),k.z());
-            if(!nav.inWorkArea(block.getLocation())||woodwork.isDeferred(block)||supply&&!woodwork.supplyCandidate(block,here,nav))continue;
+            if(distance(here,k)>radius*radius||retryAfter.getOrDefault(k,0L)>now||!knownPresent(s,w))continue;
             if(k.x()==here.getBlockX()&&k.z()==here.getBlockZ()&&k.y()==here.getBlockY()-1)continue;
-            best=s;score=d;
+            candidates.add(s);
+        }
+        candidates.sort(Comparator.comparingDouble(s->distance(here,s.key())));
+        Seen best=null;
+        int checked=0;
+        for(Seen s:candidates){
+            Key k=s.key();
+            var block=w.getBlockAt(k.x(),k.y(),k.z());
+            if(!nav.inWorkArea(block.getLocation())||woodwork.isDeferred(block))continue;
+            if(supply){
+                if(++checked>12)break;
+                if(!woodwork.supplyCandidate(block,here,nav)){
+                    retryAfter.put(k,now+30000);
+                    continue;
+                }
+            }
+            best=s;break;
         }
         if(best==null)return false;
         Key k=best.key();

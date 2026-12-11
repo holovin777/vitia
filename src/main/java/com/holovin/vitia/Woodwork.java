@@ -31,6 +31,12 @@ import java.util.logging.Logger;
 /** Finish a connected natural log cluster and dismantle only our recorded temporary stairs. */
 final class Woodwork {
     private static final int LIMIT=384, MAX_RISE=16;
+    static final List<Material> LOG_TYPES=java.util.Arrays.stream(Material.values()).filter(Woodwork::log).toList();
+    static final List<Material> BOARD_TYPES=java.util.Arrays.stream(Material.values()).filter(m->m.name().endsWith("_PLANKS")).toList();
+    static Material carried(Backpack bag,List<Material> types){
+        for(Material m:types)if(bag.count(m)>0)return m;
+        return null;
+    }
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private record Pos(UUID world,int x,int y,int z){
         static Pos of(Location p){return new Pos(p.getWorld().getUID(),p.getBlockX(),p.getBlockY(),p.getBlockZ());}
@@ -518,11 +524,18 @@ final class Woodwork {
             Pos origin=Pos.of(here);List<Pos> seeds=new ArrayList<>();
             for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++)for(int dy=-2;dy<=3;dy++){
                 Pos q=origin.add(dx,dy,dz);
-                if(!editable(q,nav)||!log(q.block().getType())||!supplyCandidate(q.block(),here,nav))continue;
+                if(!q.loaded()||!log(q.block().getType()))continue;
                 seeds.add(q);
             }
             seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*4));
-            for(Pos q:seeds.stream().limit(4).toList())if(markSupply(q.block(),nav))break;
+            // Bound expensive stand and reachability checks in dense forests.
+            int checked=0;
+            for(Pos q:seeds){
+                if(isDeferred(q.block())||alreadyQueued(q.block())||supplyDeferred.containsKey(q))continue;
+                if(++checked>12)break;
+                if(!supplyCandidate(q.block(),here,nav)){deferSupply(q);continue;}
+                if(markSupply(q.block(),nav))break;
+            }
             if(supplyLogs.isEmpty())nav.queueSupplyWood(here,this);
             if(supplyLogs.isEmpty()){nextSupplyScan=now+30000;supplyUnavailable=true;state="no independent timber site; retry delayed";return false;}
         }

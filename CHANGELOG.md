@@ -7,7 +7,12 @@
 - Continue committed projects before starting another supply trip. Rotate courtyard surveys through reachable stands and retain a fill target while fetching materials.
 - Attempt irrigation sooner for dry plots, use the existing furnace for bucket iron and allow farmland alongside a contained basin.
 - Continue approaches for upstairs supplies and the doorway. Require an open two-block passage before declaring the expanded upper floor complete.
-- Live-world yield, hydration and construction progress still require verification.
+- Track mine progress by travel direction, including backtracking to the staircase and switching to a shallower passage. Record new cave cells only on arrival.
+- Account for interrupted supply shifts once. Separate requested fuel/iron gains from incidental ore and stone. Retry after 3, 6 or 10 minutes without requested drops. After a miss, allow enclosed side prospects within the existing four-block budget.
+- Check owned supplies, bread and furnace output before departure. Keep two emergency loaves at home, respect the exit reserve and avoid restarting ordinary pursuit during underground retreats.
+- Count completed harvests as garden progress. Preserve food priority, validate water collection and reconsider obstructed unfenced pens after repeated checks. Skip pen cooldowns when counting project failures.
+- Bound log reachability checks and reuse material lists. Serialize and atomically replace mine memory on a single worker, keeping only the latest pending snapshot and flushing on disable. The YAML format stays unchanged.
+- Run supply, survival, progress, persistence and version checks automatically in Maven verify. Live-world yield, hydration and construction progress still require verification.
 
 ## v1.2.116 — Productive Resource Expeditions
 

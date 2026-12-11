@@ -85,7 +85,7 @@ final class WanderController {
     // A survey is a bounded trip to another six-block region. Known ground
     // remains useful because crops mature and animals change position.
     private static int timberCount(Backpack bag){
-        int count=0;for(Material m:Material.values())if(m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_"))count+=bag.count(m);
+        int count=0;for(Material m:Woodwork.LOG_TYPES)count+=bag.count(m);
         return count;
     }
     private void beginForestReturn(String reason){
@@ -928,7 +928,7 @@ final class WanderController {
         if(raw==null){nextOreProcessing=now+15000;return false;}
         if(bag.count(raw)==0){if(fetchSupply(body,bag,raw,1))return true;nextOreProcessing=now+15000;return false;}
         Material fuel=null;
-        for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0){fuel=m;break;}
+        for(Material m:Woodwork.BOARD_TYPES)if(bag.count(m)>0){fuel=m;break;}
         if(fuel==null){if(fetchBoards(body,bag,2))return true;nextOreProcessing=now+15000;return false;}
         if(smelt(body,bag,raw,fuel,output))return true;
         nextOreProcessing=now+3000;return false;
@@ -1112,6 +1112,10 @@ final class WanderController {
             if(committedProject<0){
                 committedProject=job;completionDeadline[job]=now+45000;projectShiftEnd=now+90000;
                 completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;projectShiftProgress=false;
+            }
+            if(job==3&&pen!=null&&pen.cooling(now)){
+                nextCompletionProbe=now+300;
+                return false;
             }
             int beforeMetric=projectMetric(job,island,farming,woodwork);long before=bag.revision();
             boolean ok=false;LifePlanner.Goal goal=LifePlanner.Goal.BUILD;
@@ -1641,7 +1645,9 @@ final class WanderController {
             if(!curfew||creeper!=null)homeward.clear();
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
-            if(creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!underground&&!sheltered&&!swimming&&!climbing)){
+            // Underground tactics already declined this encounter or committed to an exit.
+            // Keep close self-defense below, without restarting an ordinary pursuit.
+            if(!underground&&creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!sheltered&&!swimming&&!climbing)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 decision="engaging hostile mob";planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;
@@ -1653,7 +1659,7 @@ final class WanderController {
                     planner.observe(LifePlanner.Goal.EVADE,true,0);return;
                 }
             }
-            if(creeper==null&&(gear.defend(entity,this,backpack,needs)||(!curfew&&gear.spiderThreat(entity,this,backpack,needs)))){
+            if(creeper==null&&(gear.defend(entity,this,backpack,needs)||(!underground&&!curfew&&gear.spiderThreat(entity,this,backpack,needs)))){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;

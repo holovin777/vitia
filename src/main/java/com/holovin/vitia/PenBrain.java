@@ -185,9 +185,10 @@ final class PenBrain {
         }
         return true;
     }
+    boolean cooling(long now){return now<retryAt||now<nextPlacement;}
     boolean available(Location home,SurvivalNeeds needs,Backpack bag){
         long now=System.currentTimeMillis();
-        return readable&&home!=null&&now>=retryAt&&now>=nextPlacement&&needs.food()>=15&&needs.health()>=14
+        return readable&&home!=null&&!cooling(now)&&needs.food()>=15&&needs.health()>=14
                 &&bag.foodReserve()>=15;
     }
     private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13},{10,8},{10,-8},{-10,8},{-10,-8},{8,10},{8,-10},{-8,10},{-8,-10},{17,0},{-17,0},{0,17},{0,-17},{17,6},{17,-6},{-17,6},{-17,-6},{6,17},{6,-17},{-6,17},{-6,-17}};
@@ -496,7 +497,7 @@ final class PenBrain {
         if(!unfenced(plan,home)||now<nextRelocation||siteChanges>=2)return false;
         if(!relocating){
             if(firstTerrainFailure==0)firstTerrainFailure=now;
-            if(++terrainFailures<12||now-firstTerrainFailure<120000)return false;
+            if(++terrainFailures<(jobs==null?3:12)||now-firstTerrainFailure<120000)return false;
             relocationLimit=jobs==null?Integer.MAX_VALUE:jobs.size();
             if(relocationLimit<=0)return false;
             relocating=true;siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;
