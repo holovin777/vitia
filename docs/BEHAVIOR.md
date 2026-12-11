@@ -1,0 +1,26 @@
+# Vitia behavior and design priorities
+
+These are goals, not claims that all behavior is implemented or verified.
+
+## World and resources
+- Vitia lives independently in a shared survival world while the server is ticking. Use actual world blocks, actual inventory, realistic crafting costs, tool wear and item drops.
+- Prefer remembered reachable routes, adapt when a route fails, and defer failed targets. Preserve knowledge across restart and respawn. Avoid teleporting through solid blocks, creating free items or repeatedly walking the same unproductive route.
+- Recovery from water, falling, burial and trapped terrain takes priority over ordinary goals. Keep safe exits and real support blocks. Health and food outrank optional work.
+- Defense should distinguish threats, use carried gear and remember confirmed hostile players. Hostile player behavior is limited to the game, follows server damage rules, and can be forgiven by the owner. Never globally enable PvP or bypass another plugin's permissions.
+
+## Settlement
+- Maintain a safe house, coherent materials, usable access and storage; finish ongoing construction before unnecessary expansion.
+- Ground garden plants should be at house feet Y, with farmland below and correctly placed water. Preserve productive old crops until replacement plots are established. A roof garden is optional only after safe access and a completed roof.
+- Level the courtyard with real dirt and stone foundation fills, preserve useful structures, avoid new pits beside home, and pave practical connections to the garden, mine, storage and pen. Do not destroy player builds or occupied cells.
+- Prefer real resource supply work when blocked: timber, coal/charcoal, iron, dirt, replacement tools. Avoid repeated unsuccessful stock requests. Manage surplus stock without discarding valuable equipment.
+- Livestock pen, useful storage, protected valuables and a finished second floor are longer-term objectives.
+
+## Mining
+- Follow already verified shaft and mapped passages, including night shifts where the commute and work route are suitable.
+- Do not abandon an otherwise productive expedition merely because an arbitrary short survey limit was reached. Seek useful ore, remember unreachable resources, try alternative areas, and return with resources when possible. No guarantee of mineral yield.
+- Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
+- Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
+
+## Current review priorities (1.2.116)
+The latest source expands resource expeditions beyond the old 40-step cap and follows remembered passages. Compilation and live behavior still require verification. Review supply-run route recovery, resource yield, wood acquisition, irrigation dependency, courtyard work, upper-floor access, and combat before expanding features.
+Use the report's actual measurements (supply runs/cuts, empty runs, path steps, inventory, farm level, courtyard fills, roof progress, deaths) to establish whether a change worked. Do not confuse a planned task or route with completed work.

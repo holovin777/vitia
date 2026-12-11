@@ -25,3 +25,13 @@ replay_pid*
 
 # Maven build output
 /target/
+
+# Private local diagnostics and credentials
+/reports/
+/debug-report*.txt
+.env
+.env.*
+*.pem
+*.key
+/id_ed25519*
+/id_rsa*

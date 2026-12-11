@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for explicitly published Vitia production releases
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+Unit=vitia-deploy.service
+
+[Install]
+WantedBy=timers.target
