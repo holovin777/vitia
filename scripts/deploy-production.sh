@@ -8,6 +8,8 @@ state=/var/lib/vitia-deploy
 install -d -o root -g root -m 755 "$state"
 exec 9>"$state/lock"
 flock -n 9 || exit 0
+# Respect maintenance shutdowns; a release must not restart a deliberately stopped server.
+systemctl is-active --quiet "$service" || { echo "Minecraft is not running; deployment postponed."; exit 0; }
 user=$(systemctl show "$service" -p User --value)
 [[ -n "$user" && $(id -u "$user") != 0 ]] || { echo "Refusing deployment: minecraft must use a non-root service account." >&2; exit 1; }
 work=$(systemctl show "$service" -p WorkingDirectory --value)
@@ -64,22 +66,23 @@ chmod 644 "$tmp/$name"
 backup_root=/var/backups/vitia-deploy
 install -d -o root -g root -m 700 "$backup_root"
 backup=$(mktemp -d "$backup_root/$current-to-$version.XXXXXX")
-cp -a -- "$old" "$backup/$oldname"
-chmod 755 "$backup"
-# Only the public old JAR may be read by the service account via a staging copy.
-cp -- "$old" "$tmp/previous.jar"
+# Read the old JAR with the service account, not with elevated file access.
+runuser -u "$user" -- cat -- "$old" > "$tmp/previous.jar"
+test -s "$tmp/previous.jar"
+cp -- "$tmp/previous.jar" "$backup/$oldname"
 chmod 644 "$tmp/previous.jar"
-chmod 700 "$backup"
+stage="$plugins/.vitia-deploy-$version.tmp"
 stopped=0
 changed=0
 rollback() {
-  local rc=$?
+  local rc="${1:-$?}"
   trap - ERR INT TERM
   set +e
   touch "$state/failed-$version"
   echo "Deployment failed; backup: $backup" >&2
   if (( stopped )); then
     systemctl stop "$service"
+    runuser -u "$user" -- rm -f -- "$stage"
     if (( changed )); then
       runuser -u "$user" -- rm -f -- "$plugins/$name"
       runuser -u "$user" -- cp -- "$tmp/previous.jar" "$old"
@@ -92,13 +95,14 @@ rollback() {
   fi
   exit "${rc:-1}"
 }
-trap rollback ERR INT TERM
-systemctl stop "$service"
+trap 'rollback $?' ERR
+trap 'rollback 130' INT
+trap 'rollback 143' TERM
 stopped=1
+systemctl stop "$service"
 if [[ -d "$plugins/Vitia" && ! -L "$plugins/Vitia" ]]; then cp -a -- "$plugins/Vitia" "$backup/"; fi
 [[ ! -e "$plugins/$name" && ! -L "$plugins/$name" ]]
 # Stage outside the .jar pattern so Paper cannot load a half-copied JAR.
-stage="$plugins/.vitia-deploy-$version.tmp"
 runuser -u "$user" -- bash -c 'set -e; test ! -e "$2" && test ! -L "$2"; (set -o noclobber; cat "$1" > "$2"); chmod 644 "$2"' _ "$tmp/$name" "$stage"
 changed=1
 runuser -u "$user" -- rm -- "$old"
