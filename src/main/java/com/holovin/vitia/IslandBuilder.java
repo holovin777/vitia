@@ -1227,7 +1227,7 @@ final class IslandBuilder {
 
     private boolean soilGather;
     boolean gatherGardenSoil(Mannequin body,WanderController nav,Backpack bag){
-        if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.count(Material.DIRT)>=8||!nav.mineBudgetAvailable())return false;
+        if(site==null||body.getLocation().distanceSquared(site)>24*24||bag.count(Material.DIRT)>=12||!nav.mineBudgetAvailable())return false;
         if(System.currentTimeMillis()<nextRepairSupplySearch)return false;
         soilGather=true;repairGather=true;long before=bag.revision();
         try{boolean ok=gatherSand(body,nav,bag);if(ok&&bag.revision()!=before)nav.countMineEdit();if(!ok)nextRepairSupplySearch=System.currentTimeMillis()+3000;return ok;}
@@ -1302,13 +1302,22 @@ final class IslandBuilder {
         if(Math.abs(x-site.getBlockX())<=4&&Math.abs(z-site.getBlockZ())<=4)return false;
         if(x==here.getBlockX()&&z==here.getBlockZ()&&y<=here.getBlockY())return false;
         Material m=p.getBlock().getType();
-        if(repairGather&&p.distanceSquared(site)>(soilGather?18*18:11*11))return false;
+        if(repairGather&&p.distanceSquared(site)>(soilGather?24*24:11*11))return false;
         if(soilGather){
             if(m!=Material.DIRT&&m!=Material.GRASS_BLOCK)return false;
             if(Math.max(Math.abs(x-site.getBlockX()),Math.abs(z-site.getBlockZ()))<=12)return false;
             // Borrow only raised soil outside the home courtyard, not the
             // normal walking surface or the bottom of a new pit.
-            if(y<site.getBlockY())return false;
+            // A shallow, supported borrow terrace outside the courtyard is
+            // also useful when no raised hill exists; never deepen it below
+            // one block under the planned settlement ground.
+            if(y<site.getBlockY()-1)return false;
+            int exits=0;
+            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+                int a=x+d[0],c=z+d[1];if(!w.isChunkLoaded(a>>4,c>>4))return false;
+                if(w.getBlockAt(a,y-1,c).getType().isOccluding()&&w.getBlockAt(a,y,c).getType().isAir()&&w.getBlockAt(a,y+1,c).getType().isAir())exits++;
+            }
+            if(y<site.getBlockY()&&exits==0)return false;
             if(!w.getBlockAt(x,y+1,z).getType().isAir()||!w.getBlockAt(x,y-1,z).getType().isOccluding())return false;
             for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
                 int a=x+d[0],c=z+d[1];if(!w.isChunkLoaded(a>>4,c>>4))return false;

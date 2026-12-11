@@ -632,6 +632,7 @@ final class MineBrain {
     private long fatalUntil,localRecoveryUntil,localRecoveryRetry;
     private int localRecoveryActions;
     void recordDeath(Location location,String cause,String attacker,String combat){
+        resourceRun=false;nextResourceRun=System.currentTimeMillis()+180000;
         lastFatalCombat=java.time.Instant.now()+" | "+cause+" | attacker="+attacker+" | "+location.getBlockX()+","+location.getBlockY()+","+location.getBlockZ()+" | "+combat;
         if(shaft!=null&&shaft.world().equals(location.getWorld().getUID())&&(cavePortal!=null||location.getBlockY()<shaft.y()-8)){
             long now=System.currentTimeMillis();fatalCell=CaveCell.of(location);fatalWorld=location.getWorld().getUID();fatalUntil=now+600000;
@@ -847,7 +848,7 @@ final class MineBrain {
     boolean transitPending(Location home,Location here){
         long now=System.currentTimeMillis();
         return readable&&shaft!=null&&shaft.matches(home)&&here.getWorld().equals(home.getWorld())
-                &&now>=nextRetry&&(returning||entryCommitUntil>now);
+                &&now>=nextRetry&&(returning||resourceRun||entryCommitUntil>now);
     }
     Location entrance(Location home){return home!=null&&shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
     List<Location> knownCorridor(Location home,Location here){
@@ -996,6 +997,83 @@ final class MineBrain {
         if(!returning)returnReason="dusk / night workplace unsafe: "+nightBlocker;
         returning=true;return retreat(body,nav,home);
     }
+    private boolean resourceRun;
+    private long resourceRunUntil,nextResourceRun;
+    private int resourceRunTrips,resourceRunCuts,resourceRunLimit,resourceRunCoal,resourceRunIron;
+    private boolean resourceNeedsCoal,resourceNeedsIron;
+    private String resourceRunState="idle";
+    private int fuelCount(Backpack b){return b.count(Material.COAL)+b.count(Material.CHARCOAL);}
+    boolean supplyRun(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
+        long now=System.currentTimeMillis();Location here=body.getLocation();
+        if(resourceRun)return resourceRunTick(body,nav,bag,home,needs);
+        if(home==null||shaft==null||!shaft.matches(home)||!deep()||returning||cavePortal!=null||dangerDeferred()
+                ||now<nextRetry||now<nextResourceRun||!enoughDay(home.getWorld())||home.getWorld().getTime()>10500&&home.getWorld().getTime()<23000
+                ||!home.getWorld().equals(here.getWorld())||here.distanceSquared(home)>24*24||needs.health()<18||needs.food()<16
+                ||bag.foodReserve()<40||bag.usedSlots()>23||pickLife(bag)<32)return false;
+        int iron=bag.count(Material.IRON_INGOT)+bag.count(Material.RAW_IRON)+nav.storedSupply(Material.IRON_INGOT)+nav.storedSupply(Material.RAW_IRON);
+        boolean bucket=bag.has(Material.BUCKET)||bag.has(Material.WATER_BUCKET)||nav.storedSupply(Material.BUCKET)>0||nav.storedSupply(Material.WATER_BUCKET)>0;
+        resourceNeedsCoal=bag.count(Material.TORCH)<requiredTorches()&&fuelCount(bag)+nav.storedSupply(Material.COAL)+nav.storedSupply(Material.CHARCOAL)<3;
+        resourceNeedsIron=!bucket&&iron<3;
+        if(!resourceNeedsCoal&&!resourceNeedsIron)return false;
+        World w=home.getWorld();Location entry=shaft.cell(w,0);
+        if(!nav.canStand(entry)||nav.timberDistance(here,entry)==Integer.MAX_VALUE){nextResourceRun=now+30000;resourceRunState="no reachable supply entrance";return false;}
+        resourceRunLimit=0;
+        for(int n=1;n<=Math.min(frontier,40);n++){
+            Location q=shaft.cell(w,n);
+            if(!readyStep(shaft,n,w,nav)||q.getBlock().getLightFromBlocks()<MIN_LIGHT)break;
+            resourceRunLimit=n;
+        }
+        if(resourceRunLimit<3){nextResourceRun=now+120000;resourceRunState="no verified lit supply corridor";return false;}
+        resourceRun=true;resourceRunTrips++;resourceRunUntil=now+150000;resourceRunCuts=0;tripCuts=0;
+        resourceRunCoal=fuelCount(bag);resourceRunIron=bag.count(Material.RAW_IRON)+bag.count(Material.IRON_INGOT);
+        entryCommitUntil=now+45000;resourceRunState="short lit shaft supply expedition";
+        return resourceRunTick(body,nav,bag,home,needs);
+    }
+    private boolean finishResourceRun(Mannequin body,WanderController nav,Location home,String reason){
+        resourceRun=false;nextResourceRun=System.currentTimeMillis()+180000;
+        returning=true;returnReason=reason;resourceRunState=reason;
+        return retreat(body,nav,home);
+    }
+    private boolean resourceRunTick(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs){
+        if(!resourceRun)return false;
+        Location here=body.getLocation();World w=here.getWorld();long now=System.currentTimeMillis();
+        if(home==null||shaft==null||!shaft.matches(home)||!w.equals(home.getWorld())){resourceRun=false;return false;}
+        int n=stairIndex(here,home);
+        if(returning||now>=resourceRunUntil||needs.health()<16||needs.food()<12||bag.foodReserve()<25||bag.usedSlots()>=25||pickLife(bag)<16
+                ||resourceRunCuts>=8||(!resourceNeedsCoal||fuelCount(bag)>=resourceRunCoal+3)&&(!resourceNeedsIron||bag.count(Material.RAW_IRON)+bag.count(Material.IRON_INGOT)>resourceRunIron))
+            return finishResourceRun(body,nav,home,returning?returnReason:"supply run complete or reserve limit");
+        Location entry=shaft.cell(w,0);
+        if(n==0&&here.distanceSquared(entry)>.12){
+            if(now>=entryCommitUntil||!nav.approachMineAccess(body,entry)){
+                resourceRun=false;entryCommitUntil=0;nextResourceRun=now+60000;resourceRunState="supply entrance approach failed";return false;
+            }
+            nav.setWorkState("walking to lit mine supply corridor");return true;
+        }
+        if(n==0&&here.distanceSquared(entry)>.0001)return nav.treeStep(body,entry);
+        if(n>0&&here.getBlock().getLightFromBlocks()<MIN_LIGHT)return finishResourceRun(body,nav,home,"supply corridor light changed");
+        // Look only at real, visible fuel/iron ore from verified stairs.
+        Block best=null;double score=Double.POSITIVE_INFINITY;
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int h=0;h<=3;h++){
+            int x=here.getBlockX()+dx,y=here.getBlockY()+h,z=here.getBlockZ()+dz;
+            if(!loaded(w,x,y,z))continue;
+            Block b=w.getBlockAt(x,y,z);Material m=b.getType();
+            boolean coal=m==Material.COAL_ORE||m==Material.DEEPSLATE_COAL_ORE;
+            boolean iron=m==Material.IRON_ORE||m==Material.DEEPSLATE_IRON_ORE;
+            if(!(coal&&resourceNeedsCoal||iron&&resourceNeedsIron)||!canHarvestOre(body,nav,bag,b)||!visible(body.getEyeLocation(),b))continue;
+            double d=body.getEyeLocation().distanceSquared(b.getLocation().add(.5,.5,.5));
+            if(b.getLocation().equals(workBlock))d-=100;
+            if(d<score){score=d;best=b;}
+        }
+        if(best!=null){
+            int before=mined;
+            if(caveCut(body,nav,bag,best,false)){resourceRunCuts+=mined-before;resourceRunState="collecting visible supply ore";return true;}
+        }
+        if(n>=resourceRunLimit)return finishResourceRun(body,nav,home,"lit supply corridor surveyed; returning");
+        Location next=shaft.cell(w,n+1);
+        if(!readyStep(shaft,n+1,w,nav)||next.getBlock().getLightFromBlocks()<MIN_LIGHT||!nav.mineStep(body,next))
+            return finishResourceRun(body,nav,home,"supply corridor obstructed");
+        state="walking to lit mine supply corridor";nav.setWorkState(state);return true;
+    }
     private int foodRetreats;
     private double exitBudget;
     private boolean starterAllowed(Backpack bag){
@@ -1123,7 +1201,7 @@ final class MineBrain {
             shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
             nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
         }
-        returning=false;expeditionPacked=false;packUntil=0;tripCuts=0;waterPlugsThisTrip=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;transitState="return completed";nextSurfaceReturnAttempt=0;nav.clearEntranceRecovery();
+        resourceRun=false;returning=false;expeditionPacked=false;packUntil=0;tripCuts=0;waterPlugsThisTrip=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;transitState="return completed";nextSurfaceReturnAttempt=0;nav.clearEntranceRecovery();
         state=deferAfterExit?"blocked mine preserved; seeking alternate entrance":"home; restock and resume";
         deferAfterExit=false;return false;
     }
@@ -1362,6 +1440,7 @@ final class MineBrain {
             return woodwork.supplyTimber(body,nav,bag);
         }
         if(nav.furnaceAvailable(bag)&&island!=null){
+            if(log==null)for(Material m:Material.values())if(m.name().endsWith("_LOG")&&nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,Math.min(4,nav.storedSupply(m)))){state="fetching stored charcoal timber";return true;}
             // Gather timber for charcoal rather than repeatedly probing the empty furnace.
             if(log==null&&woodwork.supplyTimber(body,nav,bag)){state="gathering independent charcoal timber";return true;}
             if(island.gather(body.getLocation(),nav,bag,woodwork))return true;
@@ -1370,6 +1449,7 @@ final class MineBrain {
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){
         if(home==null||!home.getWorld().equals(body.getWorld())||!readable)return false;
+        if(resourceRun)return resourceRunTick(body,nav,bag,home,needs);
         if(inMine(home,body.getLocation())&&needs.food()<=15&&bag.count(Material.BREAD)>0&&bag.consumePlain(Material.BREAD,1)){needs.eat(5);caveMeals++;}
         if(shaft!=null&&!shaft.matches(home)){finishCave(false);shaft=null;returning=false;replaceAfterExit=false;deferAfterExit=false;frontier=0;nextSurvey=0;nextLightCheck=0;dirty=true;}
         int priority=priority(home,body.getLocation(),bag,needs);
@@ -2264,7 +2344,7 @@ final class MineBrain {
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
                 " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Mine stall retreats: "+stallRetreats+" | Repaired mine floors: "+supportedFloors+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packing stagnation breaks: "+packStalls+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Bottom access: "+bottomState+" | Bottom excavation blocks: "+bottomCuts+" | Bottom supports: "+bottomSupports+" | Alternate cave lights: "+alternateCaveLights+" | Torch supports: "+caveLightSupports+" | Bottom access steps/descents: "+bottomSteps+"/"+bottomLandings+" | Target depth Y: "+(shaft==null?"not chosen":shaft.y()-descentTarget())+" | Deep objective: "+deepObjective+" | Deep passage cells/backtracks: "+deepSteps+"/"+deepBacktracks+" | Deep ore cuts: "+deepOreCuts+" | Diamond ore cuts: "+diamondOreCuts+" | Floor ore cuts: "+floorOreCuts+" | Ceiling ore cuts: "+ceilingOreCuts+" | Glow berries collected: "+caveBerries+" | Remembered ores: "+rememberedOreCount()+" | Ore resurvey migrations: "+oreResurveys+" | Ore work: "+oreState+" | Deep areas surveyed: "+deepDone.size()+" | Possible underground structures: "+deepLandmarks.values().stream().map(CaveCell::encode).toList()+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
-                " | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Portal approach actions: "+portalApproachRepairs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Threat retreats: "+dangerRetreats+" | Last threat cell: "+lastThreatCell+" | Danger cooldown ms: "+(shaft==null?0:Math.max(0,dangerShafts.getOrDefault(shaft,0L)-System.currentTimeMillis()))+" | Last fatal combat: "+lastFatalCombat+" | Fatal area cooldown ms: "+Math.max(0,fatalUntil-System.currentTimeMillis())+" | Local recovery actions: "+localRecoveryActions+" | Underground policy: "+undergroundPolicy+" | Distant ores observed: "+distantOresSeen+" | Ore approach steps: "+oreApproachSteps+" | Natural access steps: "+naturalAccessSteps+" | Open survey steps: "+protectedSurveySteps+" | Water plugs: "+waterPlugs+" | Water plugs this trip: "+waterPlugsThisTrip+" | Water control: "+waterControl+" | Face diversions: "+faceDiversions+" | Blocked face cell: "+blockedFaceCell+" | Face engineering: "+faceEngineering+" | Face support blocks: "+faceSupports+" | Face preparation cuts: "+facePreparationCuts+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
+                " | Supply runs/cuts: "+resourceRunTrips+"/"+resourceRunCuts+" | Supply run: "+resourceRunState+" | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Portal approach actions: "+portalApproachRepairs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Threat retreats: "+dangerRetreats+" | Last threat cell: "+lastThreatCell+" | Danger cooldown ms: "+(shaft==null?0:Math.max(0,dangerShafts.getOrDefault(shaft,0L)-System.currentTimeMillis()))+" | Last fatal combat: "+lastFatalCombat+" | Fatal area cooldown ms: "+Math.max(0,fatalUntil-System.currentTimeMillis())+" | Local recovery actions: "+localRecoveryActions+" | Underground policy: "+undergroundPolicy+" | Distant ores observed: "+distantOresSeen+" | Ore approach steps: "+oreApproachSteps+" | Natural access steps: "+naturalAccessSteps+" | Open survey steps: "+protectedSurveySteps+" | Water plugs: "+waterPlugs+" | Water plugs this trip: "+waterPlugsThisTrip+" | Water control: "+waterControl+" | Face diversions: "+faceDiversions+" | Blocked face cell: "+blockedFaceCell+" | Face engineering: "+faceEngineering+" | Face support blocks: "+faceSupports+" | Face preparation cuts: "+facePreparationCuts+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");

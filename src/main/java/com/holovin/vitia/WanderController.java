@@ -2007,6 +2007,16 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
             }
         }
+        // Resolve resource bottlenecks before repeatedly attempting blocked projects.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
+            long before=backpack.revision();
+            if(crafting.renewShovel(entity,this,backpack)){
+                decision="renewing worn soil tool";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
+            }
+            if(mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
+                decision="short resource supply run";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
         // A bounded local project gets a chance before a new expedition.
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
                 &&completionProject(entity,island,backpack,woodwork,needs,farming,shelter,planner))return;
@@ -2897,7 +2907,8 @@ final class WanderController {
                     int kind=m.isAir()?0:b.getY()>=site.getBlockY()?1:2;
                     if(!yardValid(b,site,kind,m)||!repairStandSafe(stand,b)||!landscapeVisible(stand.clone().add(0,1.62,0),b,kind==0))continue;
                     double radius=Math.max(Math.abs(b.getX()-site.getBlockX()),Math.abs(b.getZ()-site.getBlockZ()));
-                    double score=radius*3+here.distanceSquared(stand)*.15+(kind==2?30:kind==1?3:0);
+                    boolean available=kind==1||bag.count(Material.DIRT)>0||kind==0&&b.getY()<site.getBlockY()-1&&(bag.count(Material.COBBLESTONE)>8||bag.count(Material.COBBLED_DEEPSLATE)>8);
+                    double score=radius*3+here.distanceSquared(stand)*.15+(kind==2?30:kind==1?3:0)+(available?0:1000);
                     if(kind==1&&bag.count(Material.DIRT)<8&&(m==Material.DIRT||m==Material.GRASS_BLOCK))score-=25;
                     if(best==null||score<best.score())best=new YardJob(b.getLocation(),stand,m,kind,score);
                 }
@@ -2911,13 +2922,16 @@ final class WanderController {
         if(!yardValid(b,site,job.kind(),job.expected())||!repairStandSafe(job.stand(),b)){yardJob=null;return false;}
         Material fill=null;
         if(job.kind()!=1){
-            if(bag.count(Material.DIRT)>0)fill=Material.DIRT;
-            else if(job.kind()==0&&b.getY()<site.getBlockY()-1){
-                if(bag.count(Material.COBBLESTONE)>16)fill=Material.COBBLESTONE;
-                else if(bag.count(Material.COBBLED_DEEPSLATE)>16)fill=Material.COBBLED_DEEPSLATE;
+            if(job.kind()==0&&b.getY()<site.getBlockY()-1){
+                if(bag.count(Material.COBBLESTONE)>8)fill=Material.COBBLESTONE;
+                else if(bag.count(Material.COBBLED_DEEPSLATE)>8)fill=Material.COBBLED_DEEPSLATE;
             }
+            if(fill==null&&bag.count(Material.DIRT)>0)fill=Material.DIRT;
             if(fill==null){
                 yardJob=null;yardState="collecting soil outside courtyard";
+                if(job.kind()==0&&b.getY()<site.getBlockY()-1){
+                    for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})if(storedSupply(m)+bag.count(m)>8&&fetchSupply(body,bag,m,Math.min(32,storedSupply(m)+bag.count(m))))return true;
+                }
                 if(fetchSupply(body,bag,Material.DIRT,8)||island.gatherGardenSoil(body,this,bag))return true;
                 nextYardSurvey=now+8000;return false;
             }

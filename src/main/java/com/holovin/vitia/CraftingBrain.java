@@ -106,6 +106,16 @@ final class CraftingBrain {
         }
         return false;
     }
+    boolean renewShovel(Mannequin body,WanderController nav,Backpack bag){
+        if(!enabled)return false;
+        Material old=bestTool(bag,"SHOVEL");ItemStack worn=old==null?null:bag.tool(old);
+        if(worn==null||!(worn.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable damage)||old.getMaxDurability()-damage.getDamage()>10)return false;
+        if(bag.count(Material.COBBLESTONE)<1){if(nav.storedSupply(Material.COBBLESTONE)>0)return nav.fetchSupply(body,bag,Material.COBBLESTONE,1);return false;}
+        if(bag.count(Material.STICK)<2){if(nav.fetchSupply(body,bag,Material.STICK,2))return true;return withPlanks(nav,bag,2,Map.of(),Material.STICK,4);}
+        int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
+        if(!bag.replaceWornTool(old,Map.of(Material.COBBLESTONE,1,Material.STICK,2),Material.STONE_SHOVEL,10))return false;
+        toolsMade++;stoneMade++;progressState="renewed worn shovel from real materials";nav.setWorkState(progressState);body.swingMainHand();return true;
+    }
     boolean equipmentProject(Mannequin body,WanderController nav,Backpack bag){
         if(!enabled)return false;
         if(protectionProject(body,nav,bag,false))return true;

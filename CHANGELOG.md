@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.115 — Resource Independence
+
+- Add a bounded daytime supply expedition through up to 40 already verified lit shaft steps for visible coal and iron ore without requiring full deep expedition torch packing. No speculative cuts or cave branches; ordinary return safety remains active.
+- Fetch owned timber for charcoal before repeating empty supply probes.
+- Prefer executable courtyard jobs, reserve dirt for the surface, and use carried or stored stone for supported deep fills. Permit a shallow supported borrow terrace outside the courtyard.
+- Renew a worn shovel atomically from a real crafting recipe when at most ten durability remains.
+- Existing house staircase and roof completion remain separate unfinished work. Requires compile and live-world testing.
+
 ## v1.2.114 — Homestead Order
 
 - Use house feet Y as the ground-garden crop level; plant new crops only there and retain productive legacy terraces until 80 irrigated crops exist at the new level.

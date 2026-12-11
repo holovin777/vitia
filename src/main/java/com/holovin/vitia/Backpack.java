@@ -215,6 +215,29 @@ final class Backpack {
         return commit(next);
     }
 
+    // Atomic renewal: retire only a nearly exhausted tool, pay the actual
+    // recipe and insert the replacement without needing a spare slot.
+    boolean replaceWornTool(Material old,Map<Material,Integer> recipe,Material replacement,int remainingLimit){
+        if(!available)return false;
+        List<ItemStack> next=copy();boolean removed=false;
+        for(var it=next.iterator();it.hasNext();){
+            ItemStack item=it.next();
+            if(item.getType()==old&&item.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable d
+                    &&old.getMaxDurability()-d.getDamage()<=remainingLimit){it.remove();removed=true;break;}
+        }
+        if(!removed)return false;
+        for(var e:recipe.entrySet()){
+            int need=e.getValue();
+            for(var it=next.iterator();it.hasNext()&&need>0;){
+                ItemStack item=it.next();if(item.getType()!=e.getKey()||item.hasItemMeta())continue;
+                int used=Math.min(need,item.getAmount());need-=used;
+                if(used==item.getAmount())it.remove();else item.setAmount(item.getAmount()-used);
+            }
+            if(need>0)return false;
+        }
+        if(next.size()>=27)return false;
+        next.add(new ItemStack(replacement,1));return commit(next);
+    }
     boolean consumePlain(Material material, int amount) {
         if (!available || amount <= 0) return false;
         List<ItemStack> next = copy();
