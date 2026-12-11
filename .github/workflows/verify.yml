@@ -1,0 +1,101 @@
+name: Verify Vitia
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_production:
+        description: Publish a production release (may trigger a configured server)
+        type: boolean
+        default: false
+      version:
+        description: Exact Maven version, required for production publication
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Validate release version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish_production }}
+        run: |
+          set -euo pipefail
+          version=$(python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          print(ET.parse('pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version'))
+          PY
+          )
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$PUBLISH" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$REQUESTED" == "$version" ]]
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Build and verify
+        run: mvn -B -ntp clean verify
+      - name: Check deployment script syntax
+        run: bash -n scripts/deploy-production.sh
+      - name: Prepare verified artifact
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "target/vitia-$VERSION.jar" dist/
+          cd dist
+          sha256sum "vitia-$VERSION.jar" > "vitia-$VERSION.jar.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vitia-${{ steps.version.outputs.value }}-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_production && github.ref == 'refs/heads/main' && inputs.version == needs.verify.outputs.version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: vitia-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitia-${{ needs.verify.outputs.version }}-${{ github.sha }}
+          path: dist
+      - name: Publish explicitly approved release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd dist
+          sha256sum -c "vitia-$VERSION.jar.sha256"
+          gh release create "production-v$VERSION" "vitia-$VERSION.jar" "vitia-$VERSION.jar.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Vitia $VERSION — Production" --notes "Owner-dispatched production build verified from commit $GITHUB_SHA."
