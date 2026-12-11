@@ -1,0 +1,103 @@
+package com.holovin.vitia;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SupplyPolicyTest {
+    @Test void onlyMissingBucketIron() {
+        assertEquals(3, SupplyPolicy.ironGoal(0,0,false));
+        assertEquals(2, SupplyPolicy.ironGoal(1,1,false));
+        assertEquals(1, SupplyPolicy.ironGoal(1,2,false));
+        assertEquals(0, SupplyPolicy.ironGoal(0,0,true));
+        assertEquals(0, SupplyPolicy.ironGoal(0,3,false));
+    }
+
+    @Test void timberForBoardsOrCharcoal() {
+        assertTrue(SupplyPolicy.needsLogs(0,16,5,12,0));
+        assertFalse(SupplyPolicy.needsLogs(0,16,5,12,1));
+        assertFalse(SupplyPolicy.needsLogs(2,0,0,12,0));
+        assertTrue(SupplyPolicy.needsLogs(0,4,12,12,1));
+    }
+
+    @Test void movedScansAreStillRateLimited() {
+        assertFalse(SupplyPolicy.retryScan(5999,31000,1000,100));
+        assertFalse(SupplyPolicy.retryScan(6000,31000,1000,63));
+        assertTrue(SupplyPolicy.retryScan(6000,31000,1000,64));
+        assertTrue(SupplyPolicy.retryScan(31000,31000,1000,0));
+    }
+
+    @Test void fuelCoversOnlyMissingFourTorchBatches() {
+        assertEquals(3, SupplyPolicy.fuelGoal(6,16,0));
+        assertEquals(1, SupplyPolicy.fuelGoal(6,16,2));
+        assertEquals(4, SupplyPolicy.fuelGoal(0,16,0));
+        assertEquals(0, SupplyPolicy.fuelGoal(15,16,1));
+        assertEquals(0, SupplyPolicy.fuelGoal(20,16,1));
+    }
+
+    @Test void homeKeepsEmergencyBread() {
+        assertEquals(1, SupplyPolicy.breadToPack(23,true,60,65));
+        assertEquals(0, SupplyPolicy.breadToPack(2,true,40,65));
+        assertEquals(2, SupplyPolicy.breadToPack(2,false,40,65));
+        assertEquals(0, SupplyPolicy.breadToPack(12,true,70,65));
+    }
+
+    @Test void exitReserveScalesWithRouteAndPreservesStarterException() {
+        assertFalse(SupplyPolicy.lowReserve(17,40,25,false,true));
+        assertTrue(SupplyPolicy.lowReserve(17,40,25.1,false,true));
+        assertTrue(SupplyPolicy.lowReserve(17,24,1,false,true));
+        assertFalse(SupplyPolicy.lowReserve(18,5,3,true,false));
+        assertTrue(SupplyPolicy.lowReserve(10,4,1,true,false));
+    }
+
+    @Test void onlyRealInventoryGainsWithinTheDeficitCount() {
+        assertEquals(0, SupplyPolicy.gain(1,1,2));
+        assertEquals(0, SupplyPolicy.gain(1,0,2));
+        assertEquals(1, SupplyPolicy.gain(1,4,2));
+        assertEquals(0, SupplyPolicy.gain(3,4,2));
+    }
+
+    @Test void secondaryProspectingRequiresAnEarlierMissAndStopsAtTheBudgetOrYield() {
+        var run = new SupplyRun();
+        run.start();
+        assertFalse(run.tryBay(16,0));
+        run.finish(1000);
+        run.start();
+        assertFalse(run.tryBay(8,0));
+        assertFalse(run.tryBay(17,0));
+        assertTrue(run.tryBay(24,3));
+        assertFalse(run.tryBay(24,4));
+        run.oreCut(1);
+        assertFalse(run.tryBay(24,1));
+    }
+
+    @Test void emptyExitIsAccountedOnceEvenWhenRetreatRepeats() {
+        var run = new SupplyRun();
+        run.start();
+        run.finish(1000);
+        run.finish(9000);
+        assertFalse(run.active());
+        assertEquals(1, run.empty());
+        assertEquals(172000, run.remaining(9000));
+        assertEquals(0, run.remaining(181000));
+    }
+
+    @Test void unrelatedOreStillBacksOffAndRequestedDropsResetTheStreak() {
+        var run = new SupplyRun();
+        long now = 1;
+        for (long delay : new long[]{180000,360000,600000,600000}) {
+            run.start();
+            run.oreCut(0);
+            run.finish(now);
+            assertEquals(delay, run.remaining(now));
+            now += delay;
+        }
+        run.start();
+        assertEquals(0, run.cuts());
+        run.oreCut(1);
+        run.finish(now);
+        assertEquals(60000, run.remaining(now));
+        assertEquals(0, run.empty());
+        assertEquals(5, run.sessionCuts());
+        assertEquals(1, run.cuts());
+    }
+}

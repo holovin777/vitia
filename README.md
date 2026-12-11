@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version: 1.2.116 — Productive Resource Expeditions.** Source changes require compilation and in-game verification before deployment.
+**Current experimental version: 1.2.117 — Supply and Settlement Progress.** Supply expeditions track actual ore cuts and requested item gains. Empty trips trigger longer pauses while Vitia can work on food, timber and settlement projects. Live-world verification is pending.
 
 ## Features
 
@@ -24,8 +24,10 @@ Vitia is a player-shaped mannequin with an independent life planner. He attempts
 ## Build and install
 
 ```sh
-mvn clean verify
+mvn -B -ntp clean verify
 ```
+
+Verification runs JUnit tests for mine progress, supply and survival decisions, mine memory persistence and plugin version alignment. Tests use synthetic data and temporary files. They require no production credentials or Minecraft server.
 
 Back up the server and plugin data, stop the server, replace the previous Vitia JAR in the plugins directory with `target/vitia-<version>.jar`, and restart. Test on a separate world before using on a valued world. Do not delete the plugin data directory during an ordinary upgrade.
 

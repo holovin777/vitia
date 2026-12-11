@@ -767,8 +767,7 @@ final class StorageBrain {
                 int available=amount(inv,Material.BREAD);
                 // Keep two emergency loaves in the home chest if the
                 // expedition can already leave with its safe minimum.
-                int reserve=location.equals(position(home))?2:0;
-                int take=Math.min(Math.max(0,available-reserve),(food-bag.foodReserve()+4)/5);
+                int take=SupplyPolicy.breadToPack(available,location.equals(position(home)),bag.foodReserve(),food);
                 if(take>0)for(int j=0;j<inv.getSize();j++){ItemStack item=inv.getItem(j);if(!plain(item,Material.BREAD))continue;withdraw=j;qty=Math.min(item.getAmount(),take);break;}
             }
             if(deposit==null&&withdraw<0&&bag.count(Material.TORCH)<torches){

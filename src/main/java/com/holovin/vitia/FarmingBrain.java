@@ -158,7 +158,7 @@ final class FarmingBrain {
     private String state="waiting for settlement";
     private int berries, carrots, wheat, organized;
     private int breadMade, soilPrepared, ripeObserved, harvestedCrops, tilled, plantedCrops;
-    int projectProgress(){return soilPrepared+tilled+plantedCrops+aislesGraded+terraceFills+terraceCuts+retiredPlots+pillarsRemoved+fertilized+irrigatedCells;}
+    int projectProgress(){return harvestedCrops+soilPrepared+tilled+plantedCrops+aislesGraded+terraceFills+terraceCuts+retiredPlots+pillarsRemoved+fertilized+irrigatedCells;}
     String projectPhase(){return state;}
     private Location layoutHome;
     private final java.util.Set<Long> gardenFootprint=new java.util.HashSet<>();
@@ -243,7 +243,9 @@ final class FarmingBrain {
                     nextSelection=now+3000;return false; // retain the specific result from choose()
                 }
             }
-            if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
+            if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=25
+                    &&(!hasRipe()||bag.foodReserve()>=foodTarget)
+                    &&(basin!=null||levelPlots==0||irrigatedAtLevel<levelPlots||bag.has(Material.WATER_BUCKET))
                     &&irrigationRetry==0&&irrigate(body,nav,bag,home))return true;
             if (crop==null&&!choose(home,here,nav,bag,urgent)) {
                 if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&irrigationRetry==0
@@ -393,7 +395,7 @@ final class FarmingBrain {
                         Block ground=w.getBlockAt(x,y-1,z+offset);
                         Material soil=ground.getType();
                         if((soil==Material.DIRT||soil==Material.GRASS_BLOCK||soil==Material.FARMLAND)
-                                &&w.getBlockAt(x,y,z+offset).getType().isAir()
+                                &&(w.getBlockAt(x,y,z+offset).getType().isAir()||isCrop(w.getBlockAt(x,y,z+offset).getType()))
                                 &&w.getBlockAt(x,y+1,z+offset).getType().isAir()
                                 &&!waterNearby(w,x,y-1,z+offset))useful++;
                     }
@@ -412,6 +414,10 @@ final class FarmingBrain {
             for(Material m:new Material[]{Material.WATER_BUCKET,Material.BUCKET})if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,1)){irrigationState="fetching stored bucket";return true;}
             if(bag.count(Material.IRON_INGOT)<3){
                 if(bag.count(Material.IRON_INGOT)+nav.storedSupply(Material.IRON_INGOT)>=3&&nav.fetchSupply(body,bag,Material.IRON_INGOT,3)){irrigationState="fetching iron for irrigation bucket";return true;}
+                if((bag.has(Material.RAW_IRON)||nav.storedSupply(Material.RAW_IRON)>0||nav.furnacePending())
+                        &&nav.processStoredOre(body,bag)){
+                    irrigationState="processing ore for irrigation bucket";return true;
+                }
                 irrigationState="waiting for three iron ingots";irrigationRetry=40;return false;
             }
             int access=nav.workshopAccess(body,bag);
@@ -429,7 +435,7 @@ final class FarmingBrain {
                     if(!w.isChunkLoaded(x>>4,z>>4))continue;
                     for(int dy=-2;dy<=1;dy++){
                         Location p=new Location(w,x,here.getBlockY()+dy,z);
-                        if(!refillableSource(p))continue;
+                        if(!refillableSource(p)||!nav.gardenEditAllowed(p))continue;
                         for(int[] d:SIDES)for(int h=0;h<=1;h++){
                             Location stand=p.clone().add(d[0]+.5,h,d[1]+.5);
                             if(!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE||!visible(stand.clone().add(0,1.62,0),p))continue;
@@ -444,7 +450,7 @@ final class FarmingBrain {
                 if(nav.approach(body,sourceStand)){irrigationState="walking to fill bucket";nav.setWorkState(irrigationState);return true;}
                 sourceWater=null;sourceStand=null;irrigationRetry=80;return false;
             }
-            if(!refillableSource(sourceWater)||!visible(body.getEyeLocation(),sourceWater)){sourceWater=null;sourceStand=null;irrigationRetry=40;return false;}
+            if(!refillableSource(sourceWater)||!nav.gardenEditAllowed(sourceWater)||!visible(body.getEyeLocation(),sourceWater)){sourceWater=null;sourceStand=null;irrigationRetry=40;return false;}
             if(!bag.craft(java.util.Map.of(Material.BUCKET,1),new ItemStack(Material.WATER_BUCKET,1))){
                 irrigationRetry=40;return false;
             }
@@ -495,7 +501,7 @@ final class FarmingBrain {
         int dx=x-home.getBlockX(),dz=z-home.getBlockZ();
         if(!w.equals(home.getWorld())||Math.max(Math.abs(dx),Math.abs(dz))<5||Math.max(Math.abs(dx),Math.abs(dz))>RADIUS
                 ||y!=(gardenY==Integer.MIN_VALUE?home.getBlockY():gardenY)||plannedCrop(x,home.getBlockX())==null
-                ||!nav.irrigationAllowed(p)||y-2<w.getMinHeight()||y+1>=w.getMaxHeight()
+                ||!nav.irrigationAllowed(p)||!nav.gardenEditAllowed(p.clone().add(0,-1,0))||y-2<w.getMinHeight()||y+1>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
         if(!w.getBlockAt(x,y,z).getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir())return false;
         Material soil=w.getBlockAt(x,y-1,z).getType();
@@ -506,7 +512,7 @@ final class FarmingBrain {
             int a=x+d[0],c=z+d[1];
             if(!w.isChunkLoaded(a>>4,c>>4))return false;
             Block side=w.getBlockAt(a,y-1,c);
-            if(!side.getType().isOccluding()||side.getType().hasGravity())return false;
+            if(side.getType()!=Material.FARMLAND&&(!side.getType().isOccluding()||side.getType().hasGravity()))return false;
         }
         return true;
     }

@@ -270,7 +270,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (memory != null) memory.save();
         if (planner != null) planner.save();
         if (repair != null) repair.save();
-        if (mine != null) mine.save();
+        if (mine != null) mine.close();
         if(woodwork!=null)woodwork.save();
         removeVitia();
     }

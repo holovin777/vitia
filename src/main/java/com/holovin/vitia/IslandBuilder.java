@@ -691,6 +691,7 @@ final class IslandBuilder {
     private double upperBestDistance=Double.POSITIVE_INFINITY;
     private Location upperLandingCell;
     private Location upperWorkTarget,upperWorkCell;
+    private boolean upperNeedsMaterials;
     private String upperState="not planned";
     int upperProgress(){return upperPlaced+upperAccessCleared+upperScaffoldBlocks;}
     String upperPhase(){return upperState;}
@@ -776,11 +777,11 @@ final class IslandBuilder {
             for(Material m:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE}){
                 if(nav.storedSupply(m)>0&&bag.count(m)+nav.storedSupply(m)>8&&nav.fetchSupply(body,bag,m,Math.min(32,bag.count(m)+nav.storedSupply(m)))){
                     if(bag.revision()!=before)upperSupplyWithdrawals++;
-                    upperState="fetching owned upper floor stone";return true;
+                    nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching owned upper floor stone";return true;
                 }
             }
-            if(nav.fetchBoards(body,bag,20)){if(bag.revision()!=before)upperSupplyWithdrawals++;upperState="fetching upper floor boards";return true;}
-            upperState="waiting for building materials";return false;
+            if(nav.fetchBoards(body,bag,20)){if(bag.revision()!=before)upperSupplyWithdrawals++;nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching upper floor boards";return true;}
+            upperNeedsMaterials=true;upperState="waiting for building materials";return false;
         }
         Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
         java.util.Set<Location> stands=nav.gardenReachable(here);
@@ -859,7 +860,7 @@ final class IslandBuilder {
                 upperState="upper doorway obstructed; preserving structure";return false;
             }
             if(body.getLocation().distanceSquared(stairTop)>.12){
-                if(nav.approachProject(body,stairTop)){upperState="approaching upper doorway";return true;}
+                if(nav.approachProject(body,stairTop)){nextUpperProbe=now+100;upperState="approaching upper doorway";return true;}
                 upperState="upper stair top unreachable";return false;
             }
             if(!annexVisible(body.getEyeLocation(),obstruction,true))return false;
@@ -908,7 +909,12 @@ final class IslandBuilder {
         // repeatedly selecting an inaccessible roof block.
         List<Block> jobs=new ArrayList<>(walls);jobs.addAll(ceiling);
         jobs.sort(java.util.Comparator.<Block>comparingInt(b->b.getY()==y+5?1:0).thenComparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
-        for(Block b:jobs)if(placeUpper(body,nav,bag,b))return true;
+        upperNeedsMaterials=false;
+        for(Block b:jobs){
+            if(placeUpper(body,nav,bag,b))return true;
+            // All shell cells use the same material budget.
+            if(upperNeedsMaterials)return false;
+        }
         if(!jobs.isEmpty()&&upperScaffold(body,nav,bag,jobs))return true;
         if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials"+(blockedUpperTarget==null?"":" at "+blockedUpperTarget.getBlockX()+","+blockedUpperTarget.getBlockY()+","+blockedUpperTarget.getBlockZ());return false;}
         // When the lower annex extends the roof, connect the upper rooms
@@ -929,7 +935,12 @@ final class IslandBuilder {
                 if(body.getBoundingBox().overlaps(box)||!w.getNearbyEntities(box).isEmpty())continue;
                 Material tool=CraftingBrain.bestTool(bag,plank(seam.getType())?"AXE":"PICKAXE");
                 if(tool==null||!bag.useToolAll(tool,new ArrayList<>(seam.getDrops(bag.tool(tool)))))continue;
-                seam.setType(Material.AIR,true);nav.groundsEdited(seam);upperState="connecting expanded upper rooms";return true;
+                seam.setType(Material.AIR,true);nav.groundsEdited(seam);upperAccessCleared++;upperState="connecting expanded upper rooms";return true;
+            }
+            for(int j=3;j<=4;j++){
+                if(!w.getBlockAt(x,y+j,z+2).getType().isAir()){
+                    upperState="upper room connection still blocked";return false;
+                }
             }
         }
         upperState="upper floor built with exterior access";return false;

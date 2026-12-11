@@ -31,6 +31,12 @@ import java.util.logging.Logger;
 /** Finish a connected natural log cluster and dismantle only our recorded temporary stairs. */
 final class Woodwork {
     private static final int LIMIT=384, MAX_RISE=16;
+    static final List<Material> LOG_TYPES=java.util.Arrays.stream(Material.values()).filter(Woodwork::log).toList();
+    static final List<Material> BOARD_TYPES=java.util.Arrays.stream(Material.values()).filter(m->m.name().endsWith("_PLANKS")).toList();
+    static Material carried(Backpack bag,List<Material> types){
+        for(Material m:types)if(bag.count(m)>0)return m;
+        return null;
+    }
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private record Pos(UUID world,int x,int y,int z){
         static Pos of(Location p){return new Pos(p.getWorld().getUID(),p.getBlockX(),p.getBlockY(),p.getBlockZ());}
@@ -70,7 +76,8 @@ final class Woodwork {
     boolean supplyUnavailable(){return supplyUnavailable;}
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
     private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
-    private long nextSupplyScan,supplyDeadline;
+    private long nextSupplyScan,supplyDeadline,lastSupplyScan;
+    private Location supplyScanOrigin;
     private record SupplySector(UUID world,int x,int z){}
     private final Map<SupplySector,Long> supplySectors=new LinkedHashMap<>();
     private int supplyAreaDeferrals;
@@ -509,16 +516,26 @@ final class Woodwork {
         if(dirty)save();
         supplyDeferred.values().removeIf(t->t<=now);
         if(supplyLogs.isEmpty()){
-            if(now<nextSupplyScan)return false;
+            double moved=supplyScanOrigin==null||!here.getWorld().equals(supplyScanOrigin.getWorld())
+                    ?Double.POSITIVE_INFINITY:here.distanceSquared(supplyScanOrigin);
+            if(!SupplyPolicy.retryScan(now,nextSupplyScan,lastSupplyScan,moved))return false;
+            lastSupplyScan=now;supplyScanOrigin=here.clone();
             nextSupplyScan=now+5000;
             Pos origin=Pos.of(here);List<Pos> seeds=new ArrayList<>();
             for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++)for(int dy=-2;dy<=3;dy++){
                 Pos q=origin.add(dx,dy,dz);
-                if(!editable(q,nav)||!log(q.block().getType())||!supplyCandidate(q.block(),here,nav))continue;
+                if(!q.loaded()||!log(q.block().getType()))continue;
                 seeds.add(q);
             }
             seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*4));
-            for(Pos q:seeds.stream().limit(4).toList())if(markSupply(q.block(),nav))break;
+            // Bound expensive stand and reachability checks in dense forests.
+            int checked=0;
+            for(Pos q:seeds){
+                if(isDeferred(q.block())||alreadyQueued(q.block())||supplyDeferred.containsKey(q))continue;
+                if(++checked>12)break;
+                if(!supplyCandidate(q.block(),here,nav)){deferSupply(q);continue;}
+                if(markSupply(q.block(),nav))break;
+            }
             if(supplyLogs.isEmpty())nav.queueSupplyWood(here,this);
             if(supplyLogs.isEmpty()){nextSupplyScan=now+30000;supplyUnavailable=true;state="no independent timber site; retry delayed";return false;}
         }

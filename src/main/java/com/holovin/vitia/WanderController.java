@@ -85,7 +85,7 @@ final class WanderController {
     // A survey is a bounded trip to another six-block region. Known ground
     // remains useful because crops mature and animals change position.
     private static int timberCount(Backpack bag){
-        int count=0;for(Material m:Material.values())if(m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_"))count+=bag.count(m);
+        int count=0;for(Material m:Woodwork.LOG_TYPES)count+=bag.count(m);
         return count;
     }
     private void beginForestReturn(String reason){
@@ -155,7 +155,8 @@ final class WanderController {
             state="retrying timber return";planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
         }
         if(!forestTrip){
-            boolean needWood=logs<2&&(bag.count(Material.TORCH)<4||IslandBuilder.plankCount(bag)<16);
+            boolean needWood=SupplyPolicy.needsLogs(logs,IslandBuilder.plankCount(bag),bag.count(Material.TORCH),
+                    mine==null?4:mine.torchSupplyTarget(),bag.count(Material.COAL)+bag.count(Material.CHARCOAL));
             if(needWood&&distance<=24&&needs.food()>=15&&needs.health()>=16&&clock-lastDangerAt>=80&&IslandBuilder.plankCount(bag)<16&&fetchBoards(body,bag,16)){
                 forestBlocker="using carried or stored timber before expedition";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
             }
@@ -907,7 +908,7 @@ final class WanderController {
     private final FurnaceStation furnace=new FurnaceStation();
     private long nextOreProcessing,oreProcessingSince,oreProcessingRevision=-1;
     private int oreProcessingStalls;
-    private boolean processStoredOre(Mannequin body,Backpack bag){
+    boolean processStoredOre(Mannequin body,Backpack bag){
         long now=System.currentTimeMillis();
         if(now<nextOreProcessing||!installedFurnace())return false;
         boolean hasOre=furnacePending();
@@ -927,7 +928,7 @@ final class WanderController {
         if(raw==null){nextOreProcessing=now+15000;return false;}
         if(bag.count(raw)==0){if(fetchSupply(body,bag,raw,1))return true;nextOreProcessing=now+15000;return false;}
         Material fuel=null;
-        for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>0){fuel=m;break;}
+        for(Material m:Woodwork.BOARD_TYPES)if(bag.count(m)>0){fuel=m;break;}
         if(fuel==null){if(fetchBoards(body,bag,2))return true;nextOreProcessing=now+15000;return false;}
         if(smelt(body,bag,raw,fuel,output))return true;
         nextOreProcessing=now+3000;return false;
@@ -1111,6 +1112,10 @@ final class WanderController {
             if(committedProject<0){
                 committedProject=job;completionDeadline[job]=now+45000;projectShiftEnd=now+90000;
                 completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;projectShiftProgress=false;
+            }
+            if(job==3&&pen!=null&&pen.cooling(now)){
+                nextCompletionProbe=now+300;
+                return false;
             }
             int beforeMetric=projectMetric(job,island,farming,woodwork);long before=bag.revision();
             boolean ok=false;LifePlanner.Goal goal=LifePlanner.Goal.BUILD;
@@ -1640,7 +1645,9 @@ final class WanderController {
             if(!curfew||creeper!=null)homeward.clear();
             dropFocus();interruptLandscape();if(mine!=null)mine.interrupt();if(repair!=null)repair.interrupt();cancelSurvey("interrupted by danger");decision="danger interrupts current goal";
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
-            if(creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!underground&&!sheltered&&!swimming&&!climbing)){
+            // Underground tactics already declined this encounter or committed to an exit.
+            // Keep close self-defense below, without restarting an ordinary pursuit.
+            if(!underground&&creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!sheltered&&!swimming&&!climbing)){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 decision="engaging hostile mob";planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;
@@ -1652,7 +1659,7 @@ final class WanderController {
                     planner.observe(LifePlanner.Goal.EVADE,true,0);return;
                 }
             }
-            if(creeper==null&&(gear.defend(entity,this,backpack,needs)||(!curfew&&gear.spiderThreat(entity,this,backpack,needs)))){
+            if(creeper==null&&(gear.defend(entity,this,backpack,needs)||(!underground&&!curfew&&gear.spiderThreat(entity,this,backpack,needs)))){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;
@@ -2013,7 +2020,7 @@ final class WanderController {
             if(crafting.renewShovel(entity,this,backpack)){
                 decision="renewing worn soil tool";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
             }
-            if(mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
+            if(committedProject<0&&mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
                 decision="short resource supply run";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
         }
@@ -2846,6 +2853,7 @@ final class WanderController {
     private YardJob yardJob;
     private long nextYardSurvey,yardDeadline;
     private int yardFills,yardCuts,yardTopsoil;
+    private int yardSurveyOffset;
     private String yardState="surveying home-level courtyard";
     private boolean yardColumn(Block b,Location site){
         int dx=b.getX()-site.getBlockX(),dz=b.getZ()-site.getBlockZ();
@@ -2898,9 +2906,12 @@ final class WanderController {
             nextYardSurvey=now+2500;yardState="surveying dry courtyard hollows and ridges";
             java.util.List<Location> stands=new ArrayList<>(gardenReachable(here));
             stands.sort(Comparator.comparingDouble(q->q.distanceSquared(here)));
-            int checked=0;YardJob best=null;
-            for(Location stand:stands){
-                if(++checked>200)break;
+            // Rotate through the reachable set without increasing the per-probe budget.
+            if(yardSurveyOffset>=stands.size())yardSurveyOffset=0;
+            int start=yardSurveyOffset;
+            yardSurveyOffset=Math.min(start+200,stands.size());
+            YardJob best=null;
+            for(Location stand:stands.subList(start,yardSurveyOffset)){
                 if(targetDeferred(stand,false)||stand.getBlockY()<site.getBlockY()-2)continue;
                 for(int[] d:DIRECTIONS)for(int h=-3;h<=2;h++){
                     Block b=stand.getBlock().getRelative(d[0],h,d[1]);Material m=b.getType();
@@ -2928,12 +2939,12 @@ final class WanderController {
             }
             if(fill==null&&bag.count(Material.DIRT)>0)fill=Material.DIRT;
             if(fill==null){
-                yardJob=null;yardState="collecting soil outside courtyard";
+                yardState="collecting soil outside courtyard";
                 if(job.kind()==0&&b.getY()<site.getBlockY()-1){
                     for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})if(storedSupply(m)+bag.count(m)>8&&fetchSupply(body,bag,m,Math.min(32,storedSupply(m)+bag.count(m))))return true;
                 }
                 if(fetchSupply(body,bag,Material.DIRT,8)||island.gatherGardenSoil(body,this,bag))return true;
-                nextYardSurvey=now+8000;return false;
+                yardJob=null;nextYardSurvey=now+8000;return false;
             }
         }
         if(here.distanceSquared(job.stand())>.12){
