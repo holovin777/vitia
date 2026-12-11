@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.110 — Context-aware Underground Explorer
+
+- Stop speculative bottom-access excavation once target depth is reached or a structure indicator is detected; preserve the policy across backtracking and saved visited routes.
+- Prefer existing reversible dry passages over new excavation during descent. Use ordinary open-space survey at the target, rather than endlessly engineering more bottom access.
+- Recognize more underground structure indicators and protect nearby architecture from excavation. Replace supported ore instead of leaving holes near landmarks.
+- Throttled seven-block ray-verified ore observations, unchanged three-block mining reach, and bounded open-path search toward remembered ores at exploration frontiers.
+- Report underground policy, distant ore observations, ore approach steps, natural access steps, and open survey steps. Retains 1.2.109 night access changes.
+- No new underground base or loot handling; requires compilation and live-world testing.
+
 ## v1.2.109 — All-day Mine Access
 
 - Permit prepared deep departures throughout daylight instead of requiring an early morning start. Night departure still uses the verified illuminated commute.
