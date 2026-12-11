@@ -367,7 +367,7 @@ final class FarmingBrain {
         if(basin==null||!validBasin(basin,home,nav)||!nav.canStand(basinStand)){
             basin=null;basinStand=null;sourceWater=null;sourceStand=null;
             double best=Double.POSITIVE_INFINITY;
-            for(int dx=-7;dx<=7;dx++)for(int dz=-7;dz<=7;dz++){
+            for(int dx=-Math.min(RADIUS,12);dx<=Math.min(RADIUS,12);dx++)for(int dz=-Math.min(RADIUS,12);dz<=Math.min(RADIUS,12);dz++){
                 if(Math.max(Math.abs(dx),Math.abs(dz))<5||plannedCrop(home.getBlockX()+dx,home.getBlockX())==null)continue;
                 int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
                 if(!w.isChunkLoaded(x>>4,z>>4))continue;
@@ -376,6 +376,7 @@ final class FarmingBrain {
                     Location p=new Location(w,x,y,z);
                     if(!validBasin(p,home,nav))continue;
                     Material type=plannedCrop(x,home.getBlockX());
+                    if(type==Material.CARROTS&&bag.count(Material.CARROT)==0&&bag.count(Material.WHEAT_SEEDS)>0)type=Material.WHEAT;
                     if(type!=Material.WHEAT&&type!=Material.CARROTS)continue;
                     if(type==Material.WHEAT&&bag.count(Material.WHEAT_SEEDS)==0||
                             type==Material.CARROTS&&bag.count(Material.CARROT)==0)continue;

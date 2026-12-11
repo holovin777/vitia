@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.101 — Result-oriented projects
+
+- Persist exhausted bottom-route budgets immediately, including migration of previously mapped routes at the cap; preserve completion during a forced retreat and restart. Try two bounded alternative bottom branches from a saved deep approach without erasing the original route. Reject unsupported side entrances and persist temporary portal cooldowns.
+- Repair visible, supported missing roof cells from the verified staircase during daytime mining, without weakening night safety.
+- Upper construction: reject stands occupied by the planned block, use a verified reachable stand and build walls before the ceiling; avoid returning to the stair base when already on the upper floor.
+- Run a bounded local completion shift before optional expedition preparation, including pen and old tree cleanup; prioritize garden access and irrigation beyond the initial small search area.
+- Back up mine memory before upgrading: older versions do not recognize the new branch identifiers. Maven compilation and live-world regression tests remain required.
+
 ## v1.2.100 — Productive autonomy
 
 - Add a third, marked single chest inside the existing warehouse when storage reaches 85% occupancy; preserve the central exit and never scatter exterior chests. Prioritize urgent storage expansion over ordinary project retries.

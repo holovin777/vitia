@@ -688,6 +688,7 @@ final class IslandBuilder {
     private long nextShelterImprovement,nextUpperProbe;
     private int upperPlaced,upperSupplyWithdrawals,upperAccessCleared;
     private long upperWorkSince,upperLandingSince;
+    private double upperBestDistance=Double.POSITIVE_INFINITY;
     private Location upperLandingCell;
     private Location upperWorkTarget,upperWorkCell;
     private String upperState="not planned";
@@ -751,16 +752,17 @@ final class IslandBuilder {
         for(Location stand:stands){
             double d=here.distanceSquared(stand);
             // Old resource-search deferrals must not reject a verified construction stand.
+            if(stand.getBlockX()==target.getX()&&stand.getBlockZ()==target.getZ()&&target.getY()>=stand.getBlockY()&&target.getY()<=stand.getBlockY()+1)continue;
             if(d>=score||d>.12&&nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,target)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
             best=stand;score=d;
         }
         if(best==null)return false;
         if(here.distanceSquared(best)>.12){
             long now=System.currentTimeMillis();
-            if(upperWorkTarget==null||!upperWorkTarget.equals(target.getLocation())||upperWorkCell==null
-                    ||here.getBlockX()!=upperWorkCell.getBlockX()||here.getBlockY()!=upperWorkCell.getBlockY()||here.getBlockZ()!=upperWorkCell.getBlockZ()){
-                upperWorkTarget=target.getLocation();upperWorkCell=here.clone();upperWorkSince=now;
-            }
+            double distance=here.distanceSquared(best);
+            if(upperWorkTarget==null||!upperWorkTarget.equals(target.getLocation())||upperWorkCell==null||!upperWorkCell.equals(best)){
+                upperWorkTarget=target.getLocation();upperWorkCell=best.clone();upperWorkSince=now;upperBestDistance=distance;
+            }else if(distance+1<upperBestDistance){upperWorkSince=now;upperBestDistance=distance;}
             if(now-upperWorkSince>12000){upperWorkTarget=null;nextUpperProbe=now+10000;upperState="upper work approach deferred";return false;}
             if(nav.approachProject(body,best)){upperState="walking to upper construction";nextUpperProbe=System.currentTimeMillis();nav.setWorkState(upperState);return true;}
             return false;
@@ -829,7 +831,7 @@ final class IslandBuilder {
             upperState="opened upper stair doorway";nav.setWorkState(upperState);return true;
         }
         Location landing=upperBlock(upperAccess,4,3).getLocation().add(.5,0,.5);
-        if(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE){
+        if(body.getLocation().getBlockY()<y+3&&(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE)){
             Location base=upperBlock(upperAccess,0,0).getLocation().add(.5,0,.5);
             if(body.getLocation().distanceSquared(base)>.12&&nav.approachProject(body,base)){upperState="returning to permanent stair base";nextUpperProbe=now;return true;}
             upperState="waiting for verified roof access";return false;
@@ -863,8 +865,8 @@ final class IslandBuilder {
         }else upperLandingCell=null;
         // Build reachable walls and roof cells together rather than
         // repeatedly selecting an inaccessible roof block.
-        List<Block> jobs=new ArrayList<>(ceiling);jobs.addAll(walls);
-        jobs.sort(java.util.Comparator.comparingDouble(b->body.getLocation().distanceSquared(b.getLocation())+(b.getY()==y+5?0:2)));
+        List<Block> jobs=new ArrayList<>(walls);jobs.addAll(ceiling);
+        jobs.sort(java.util.Comparator.<Block>comparingInt(b->b.getY()==y+5?1:0).thenComparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
         for(Block b:jobs)if(placeUpper(body,nav,bag,b))return true;
         if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials";return false;}
         // When the lower annex extends the roof, connect the upper rooms
