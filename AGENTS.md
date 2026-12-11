@@ -2,6 +2,18 @@
 
 Vitia is an autonomous Minecraft Paper companion, not an external LLM agent. Read README.md, ROADMAP.md, docs/BEHAVIOR.md and the current CHANGELOG.md before substantial changes.
 
+## Project language rules
+
+Apply these rules to every current and future Vitia task.
+
+- Communicate with the project owner in Ukrainian, including questions, progress updates and final summaries.
+- Write pull request titles and descriptions in English.
+- Write Git commit messages in English.
+- Write README.md, CHANGELOG.md and all technical documentation in English.
+- Use English for code comments and for class, method and variable names.
+- Write plugin messages, log messages and debug reports in English.
+- Write GitHub issues and release notes in English.
+
 ## Working agreement
 - Use JDK 25 and Maven 3.9+. Run `mvn -B -ntp clean verify` and report the actual result. Paper API version comes from pom.xml. Do not silently downgrade Java or Paper.
 - Diagnose the supplied report against the exact running version. Distinguish current-session counters from durable memory and historical values. Report timestamps are UTC. A walking attempt is not a successful edit or harvest.
