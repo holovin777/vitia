@@ -847,6 +847,15 @@ final class MineBrain {
         if(step<=0||step>frontier||verifiedNightShift||System.currentTimeMillis()<nextEdit)return false;
         World w=body.getWorld();Location p=shaft.cell(w,step);
         if(!readyStep(shaft,step,w,nav)||body.getLocation().distanceSquared(p)>.12)return false;
+        // A neighboring verified stair may provide a better placement angle.
+        for(int candidate:new int[]{step,step-1,step+1}){
+            if(candidate<=0||candidate>frontier||!readyStep(shaft,candidate,w,nav))continue;
+            if(coverVerifiedRoof(body,nav,bag,candidate))return true;
+        }
+        return false;
+    }
+    private boolean coverVerifiedRoof(Mannequin body,WanderController nav,Backpack bag,int step){
+        World w=body.getWorld();Location p=shaft.cell(w,step);
         Block roof=p.clone().add(0,shaft.slope()==0?2:3,0).getBlock();
         if(!roof.getType().isAir()||!nav.mineEditAllowed(roof)||!roofSupport(roof)||!nav.roofPlacementVisible(body.getEyeLocation(),roof)||caveOccupied(body,roof))return false;
         for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,roof.getLocation(),old.limit(w)))return false;

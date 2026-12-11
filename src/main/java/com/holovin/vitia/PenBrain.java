@@ -202,6 +202,8 @@ final class PenBrain {
             if(rejectedSites.contains(p)||relocating&&p.equals(plan))continue;
             List<Earth> jobs=survey(p,home,false,nav);
             if(jobs==null||relocating&&jobs.size()>=relocationLimit)continue;
+            // Avoid choosing a new plot whose excavation already borders liquid.
+            if(jobs.stream().anyMatch(j->!j.fill()&&wetCutNeighbor(j.block())))continue;
             boolean accessible=false;
             for(int a=-4;a<=4&&!accessible;a++)for(int b=-4;b<=4&&!accessible;b++)if(Math.max(Math.abs(a),Math.abs(b))>=3){
                 for(int h=-1;h<=1;h++){Location stand=p.cell(home.getWorld(),a,b).add(0,h,0);if(loaded(stand)&&nav.canStand(stand)&&nav.timberDistance(here,stand)!=Integer.MAX_VALUE){accessible=true;break;}}
@@ -223,6 +225,13 @@ final class PenBrain {
                 if(!w.isChunkLoaded(x,z))return false;
         var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
         return hit==null||!fill&&b.equals(hit.getHitBlock());
+    }
+    private static boolean wetCutNeighbor(Block b){
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            Block n=b.getRelative(d[0],0,d[1]);
+            if(!loadedBlock(n)||n.isLiquid()||n.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged())return true;
+        }
+        return false;
     }
     private static boolean safeCut(Block b){
         if(!loadedBlock(b)||b.getType()==Material.FARMLAND||!cuttable(b.getType()))return false;
@@ -495,7 +504,7 @@ final class PenBrain {
         Plan replacement=select(home,body.getLocation(),nav);
         if(replacement!=null){
             List<Earth> verified=survey(replacement,home,false,nav);
-            if(verified!=null&&verified.size()<relocationLimit&&unfenced(plan,home)&&save(replacement)){
+            if(verified!=null&&verified.size()<relocationLimit&&verified.stream().noneMatch(j->!j.fill()&&wetCutNeighbor(j.block()))&&unfenced(plan,home)&&save(replacement)){
                 rejectedSites.add(plan);plan=replacement;siteChanges++;activeEarth=null;earthCursor=0;nextSurvey=0;cachedEarth=null;
                 relocating=false;terrainFailures=0;firstTerrainFailure=0;nextRelocation=now+180000;
                 state="selected easier pen site; old ground preserved";nav.penTerrainChanged();nav.setWorkState(state);return true;

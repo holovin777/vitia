@@ -135,6 +135,8 @@ final class StorageBrain {
         if(bag.count(Material.CHARCOAL)<8)for(Material m:Material.values())
             if(m.name().endsWith("_LOG")&&bag.count(m)>0)return new FuelJob(m,Material.CHARCOAL);
         for(int i=0;i<raw.length;i++)if(stock(home,raw[i])>0)return new FuelJob(raw[i],output[i]);
+        if(bag.count(Material.CHARCOAL)<8)for(Material m:Material.values())
+            if(m.name().endsWith("_LOG")&&stock(home,m)>0)return new FuelJob(m,Material.CHARCOAL);
         return null;
     }
     boolean recycleTools(Mannequin body,WanderController nav,Backpack bag,Location home){

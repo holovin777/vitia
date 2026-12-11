@@ -520,7 +520,7 @@ final class Woodwork {
             seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*4));
             for(Pos q:seeds.stream().limit(4).toList())if(markSupply(q.block(),nav))break;
             if(supplyLogs.isEmpty())nav.queueSupplyWood(here,this);
-            if(supplyLogs.isEmpty()){supplyUnavailable=true;state="no independent timber site";return false;}
+            if(supplyLogs.isEmpty()){nextSupplyScan=now+30000;supplyUnavailable=true;state="no independent timber site; retry delayed";return false;}
         }
         List<Pos> candidates=new ArrayList<>();
         for(Pos q:supplyLogs.keySet())if(q.loaded()&&q.world.equals(here.getWorld().getUID())&&!isDeferred(q.block())
@@ -589,7 +589,7 @@ final class Woodwork {
             }
         }
         if(System.currentTimeMillis()<nextAlternateTree||logs.size()>=32)return false;
-        nextAlternateTree=System.currentTimeMillis()+5000;
+        nextAlternateTree=System.currentTimeMillis()+20000;
         // Nearby new trunks only; use mark's normal natural-tree validation.
         var trunks=new ArrayList<Pos>();
         Pos origin=Pos.of(here);

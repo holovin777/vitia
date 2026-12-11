@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.106 — Intelligent Productivity
+
+- Back off stalled completion projects progressively (90, 180, 360, 600 seconds), reset on verified edits, report remaining cooldowns.
+- Reduce repeated independent timber scans without abandoning the saved cleanup journal.
+- Attempt safe shaft roof placement from adjacent verified steps while working underground in daylight; retain night safety checks.
+- Exclude liquid-adjacent cuts when selecting or revalidating a new pen plot. Preserve existing structures.
+- Use stored logs for charcoal production when surplus wooden tools can supply furnace fuel.
+- Report observed world time, unchanged duration and dawn releases; clear stale night mine routes at dawn. No time or gamerule changes.
+- Compilation and live-world validation required.
+
 ## v1.2.105 — Adaptive Engineering
 
 - Mine: prepare an anchored dry foundation at an unfinished descending face, including one lower support if feasible. Sample reachable placement points and clear safe visible upper-face obstructions without entering the unsupported cell. Retain normal stair verification and survival/defense constraints.

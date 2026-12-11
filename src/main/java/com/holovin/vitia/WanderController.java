@@ -860,6 +860,8 @@ final class WanderController {
     private final long[] completionDeadline=new long[COMPLETION_JOBS];
     private final int[] completionProgress=new int[COMPLETION_JOBS];
     private final int[] completionFailures=new int[COMPLETION_JOBS];
+    private final int[] projectStalls=new int[COMPLETION_JOBS];
+    private boolean projectShiftProgress;
     private final String[] completionBlockers=new String[COMPLETION_JOBS];
     private static final String[] PROJECT_NAMES={"garden","upper floor","mine access","livestock pen","tree cleanup"};
     private int committedProject=-1,projectResults,projectRotations;
@@ -878,10 +880,15 @@ final class WanderController {
         completionBlockers[job]=reason;completionChoice=(job+1)%COMPLETION_JOBS;
         if(committedProject==job){committedProject=-1;projectRotations++;}
     }
+    private void deferStalledProject(int job,long now,String reason){
+        int streak=projectStalls[job]=Math.min(4,projectStalls[job]+1);
+        long delay=Math.min(600000L,90000L*(1L<<(streak-1)));
+        completionDeferrals++;deferProject(job,now,reason,delay);
+    }
     private boolean projectAvailable(int job){return System.currentTimeMillis()>=completionRetry[job]&&(committedProject<0||committedProject==job);}
     private String projectDescription(){
         var waiting=new java.util.ArrayList<String>();long now=System.currentTimeMillis();
-        for(int i=0;i<COMPLETION_JOBS;i++)if(completionRetry[i]>now)waiting.add(PROJECT_NAMES[i]+": "+completionBlockers[i]);
+        for(int i=0;i<COMPLETION_JOBS;i++)if(completionRetry[i]>now)waiting.add(PROJECT_NAMES[i]+": "+completionBlockers[i]+" ("+((completionRetry[i]-now+999)/1000)+"s; stalls="+projectStalls[i]+")");
         return " | Active project: "+(committedProject<0?"none":PROJECT_NAMES[committedProject])+" | Project phase: "+projectPhase+
                 " | Verified project results: "+projectResults+" | Project rotations: "+projectRotations+" | Deferred projects: "+waiting;
     }
@@ -903,9 +910,9 @@ final class WanderController {
         if(committedProject>=0){
             int job=committedProject;
             if(now>=projectShiftEnd||now>=completionDeadline[job]){
-                boolean stalled=now>=completionDeadline[job];
-                if(stalled)completionDeferrals++;
-                deferProject(job,now,stalled?projectPhase:"completed bounded work shift",stalled?90000:20000);
+                boolean stalled=now>=completionDeadline[job]||!projectShiftProgress;
+                if(stalled)deferStalledProject(job,now,projectPhase);
+                else deferProject(job,now,"completed bounded work shift",20000);
             }
         }
         // Keep one project across its short placement/crafting cooldowns.
@@ -919,7 +926,7 @@ final class WanderController {
             }
             if(committedProject<0){
                 committedProject=job;completionDeadline[job]=now+45000;projectShiftEnd=now+90000;
-                completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;
+                completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;projectShiftProgress=false;
             }
             int beforeMetric=projectMetric(job,island,farming,woodwork);long before=bag.revision();
             boolean ok=false;LifePlanner.Goal goal=LifePlanner.Goal.BUILD;
@@ -932,7 +939,7 @@ final class WanderController {
             }
             projectPhase=projectStatus(job,island,farming,woodwork);
             int after=projectMetric(job,island,farming,woodwork);
-            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+45000;completionFailures[job]=0;}
+            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+45000;completionFailures[job]=0;projectStalls[job]=0;projectShiftProgress=true;}
             if(ok){
                 completionActions++;completionFailures[job]=0;decision="project "+PROJECT_NAMES[job]+": "+projectPhase;
                 dropFocus();cancelSurvey(decision);explorationRoute.clear();
@@ -940,7 +947,7 @@ final class WanderController {
             }
             completionFailures[job]++;
             nextCompletionProbe=now+1500;
-            if(completionFailures[job]>=5){completionDeferrals++;deferProject(job,now,projectPhase,90000);}
+            if(completionFailures[job]>=5)deferStalledProject(job,now,projectPhase);
             return false;
         }
         nextCompletionProbe=now+1500;return false;
@@ -1334,10 +1341,14 @@ final class WanderController {
         if(island!=null)island.refresh();
         homeDoor=island==null?null:island.doorway();
         long dayTime=current.getWorld().getTime();
+        long timeNow=System.currentTimeMillis();
+        if(!current.getWorld().getUID().equals(observedDayWorld)||dayTime!=observedDayTime){
+            observedDayWorld=current.getWorld().getUID();observedDayTime=dayTime;dayTimeChangedAt=timeNow;
+        }
         // A dusk return is a commitment, not a threshold that moves as we
         // approach home. Release it at dawn; start it according to actual distance.
         if(!duskWindow(dayTime)&&nightActive){
-            nightActive=false;dropFocus();clearRoute();homeward.clear();nextHomeward=0;
+            dawnReleases++;nightActive=false;nightMineShift=false;litMineRoute.clear();dropFocus();clearRoute();homeward.clear();nextHomeward=0;
         }
         boolean nightWindow=nightActive||duskDue(current,needs);
         if(!nightWindow||shelterSite==null||backpack.foodReserve()>0||needs.food()>=14)nightFoodTrip=false;
@@ -4453,6 +4464,9 @@ final class WanderController {
     }
     private static boolean duskWindow(long time){return time>=10500&&time<23000;}
     private boolean nightActive;
+    private java.util.UUID observedDayWorld;
+    private long observedDayTime=-1,dayTimeChangedAt;
+    private int dawnReleases;
     private long nightMineRetry,lastDangerAt=-1000,nextStarterMine;
     private long nextNightWork,nextMinePreparation,minePreparationUntil;
     private int nightCrafts,nightStorageActions,nightRoomLights,mineRouteLights,nightMineActions,forestStationaryReturns;
@@ -4480,7 +4494,7 @@ final class WanderController {
     }
     String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip
             +" | Dusk return tick: "+duskReturnTick+" | Dusk risk: "+duskReason
-            +" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine preparation: "+minePreparationState+" | Mine route paved: "+mineRoutePaved+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
+            +" | World time observed: "+observedDayTime+" | World time unchanged seconds: "+(dayTimeChangedAt==0?0:Math.max(0,System.currentTimeMillis()-dayTimeChangedAt)/1000)+" | Dawn releases: "+dawnReleases+" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine preparation: "+minePreparationState+" | Mine route paved: "+mineRoutePaved+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite){
         boolean night=nightActive||duskDue(body.getLocation(),needs);
