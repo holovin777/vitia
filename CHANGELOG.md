@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.116 — Productive Resource Expeditions
+
+- Remove 40-step supply shaft cap; choose actual remembered passages with ore priority, survey multiple eligible routes, and defer checked passages for ten minutes. Keep a seven-minute maximum shift and normal emergency retreat.
+- Collect visible useful ores including other minerals instead of ignoring them while looking for iron/coal; use available torches above a two-torch reserve for mapped dark sections. Permit a small natural-rock prospect only outside protected routes and structures.
+- Continue active supply work underground at night, eat during the run, and report empty trips, mapped passage steps and prospect cuts. Real mineral yield is not guaranteed. Requires compile and gameplay verification.
+
 ## v1.2.115 — Resource Independence
 
 - Add a bounded daytime supply expedition through up to 40 already verified lit shaft steps for visible coal and iron ore without requiring full deep expedition torch packing. No speculative cuts or cave branches; ordinary return safety remains active.
