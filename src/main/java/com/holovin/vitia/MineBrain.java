@@ -330,7 +330,7 @@ final class MineBrain {
                         .thenComparingInt(p->mappedPassages.get(p).size()).thenComparingInt(Portal::step)).orElse(new Portal(shaft,frontier,BOTTOM_SIGN));
         for(int sign=BOTTOM_SIGN;sign<=LAST_BOTTOM_SIGN;sign++){
             Portal p=new Portal(shaft,original.step(),sign);
-            if(deepDone.contains(p)&&!hasOreRetry(p)||portalRetry.getOrDefault(p,0L)>now)continue;
+            if(deepDone.contains(p)&&!hasOreRetry(p)||portalRetry.getOrDefault(p,0L)>now||fatalMappedRoute(p))continue;
             if(sign>BOTTOM_SIGN&&(!deepDone.contains(original)||mappedPassages.getOrDefault(original,List.of()).size()<40))continue;
             return p;
         }
@@ -459,10 +459,14 @@ final class MineBrain {
         return deepWork()&&System.currentTimeMillis()>=nextRetry;
     }
     private boolean hasOreRetry(Portal p){return !oreRetryAttempted.contains(p)&&!rememberedOres.getOrDefault(p,new java.util.LinkedHashSet<>()).isEmpty();}
+    private boolean fatalMappedRoute(Portal p){
+        World w=shaft==null?null:shaftWorld();return w!=null&&fatalCell!=null&&System.currentTimeMillis()<fatalUntil
+                &&mappedPassages.getOrDefault(p,List.of()).stream().anyMatch(c->fatalNearby(c.at(w)));
+    }
     private Portal rememberedOrePortal(){
-        if(shaft==null)return null;long now=System.currentTimeMillis();
-        return mappedPassages.keySet().stream().filter(p->p.shaft().equals(shaft)&&p.step()<=frontier&&hasOreRetry(p)
-                &&portalRetry.getOrDefault(p,0L)<=now&&mappedPassages.get(p).stream().noneMatch(c->fatalNearby(c.at(shaftWorld()))))
+        if(shaft==null||shaftWorld()==null)return null;long now=System.currentTimeMillis();
+        return mappedPassages.keySet().stream().filter(p->p.shaft().equals(shaft)&&p.step()<=frontier&&deepRegion(p)&&hasOreRetry(p)
+                &&portalRetry.getOrDefault(p,0L)<=now&&!fatalMappedRoute(p))
                 .max(java.util.Comparator.comparingInt(p->rememberedOres.get(p).size())).orElse(null);
     }
     private Portal nextExtension(){
@@ -473,7 +477,7 @@ final class MineBrain {
         return mappedPassages.entrySet().stream().filter(e->e.getKey().shaft().equals(shaft)
                 &&!bottomPortalKey(e.getKey())&&e.getKey().step()<=frontier&&deepRegion(e.getKey())&&(!deepDone.contains(e.getKey())||hasOreRetry(e.getKey()))
                 &&e.getValue().size()>1&&e.getValue().size()<=DEEP_ROUTE_LIMIT+1
-                &&portalRetry.getOrDefault(e.getKey(),0L)<=now)
+                &&portalRetry.getOrDefault(e.getKey(),0L)<=now&&!fatalMappedRoute(e.getKey()))
                 .max(java.util.Comparator.<Map.Entry<Portal,List<CaveCell>>>comparingInt(e->(hasOreRetry(e.getKey())?20000:0)+(deepLandmarks.containsKey(e.getKey())?10000:0)+e.getValue().size()*2+e.getKey().step()))
                 .map(Map.Entry::getKey).orElse(null);
     }
@@ -642,7 +646,7 @@ final class MineBrain {
     // Do not wall in the NPC, alter a structure or block the exit route.
     boolean recoverLocally(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
         long now=System.currentTimeMillis();Location here=body.getLocation();
-        if(returning||caveReturning||needs.health()<12||needs.health()>=18||needs.food()<17||bag.foodReserve()<30
+        if((returning&&!returnReason.equals("retreat from underground threat"))||(caveReturning&&!returning)||needs.health()<12||needs.health()>=18||needs.food()<17||bag.foodReserve()<30
                 ||here.getBlock().getLightFromBlocks()<MIN_LIGHT||!nav.canStand(here)||fatalNearby(here)){
             localRecoveryUntil=0;return false;
         }

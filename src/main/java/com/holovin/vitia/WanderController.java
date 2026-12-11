@@ -1424,7 +1424,7 @@ final class WanderController {
             mine.noteCombat();lastDangerAt=clock;dropFocus();cancelSurvey("defending mine workplace");explorationRoute.clear();
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
-        if(underground&&creeper==null&&threat==null&&mine.recoverLocally(entity,this,backpack,needs)){
+        if(underground&&creeper==null&&threat==null&&clock-lastDangerAt>=40&&mine.recoverLocally(entity,this,backpack,needs)){
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
         if(underground&&mine.checkMineSafety(entity,this,backpack,shelterSite,threat)){

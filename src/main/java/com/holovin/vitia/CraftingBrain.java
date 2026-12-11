@@ -84,7 +84,7 @@ final class CraftingBrain {
     // Spend diamonds first on a durable mining pick, then on a sword if
     // sufficient diamonds remain. Never collect valuables without a recipe.
     boolean protectionProject(Mannequin body,WanderController nav,Backpack bag,boolean indoorOnly){
-        if(!enabled)return false;
+        if(!enabled||indoorOnly&&!nav.installedWorkbench())return false;
         int iron=bag.count(Material.IRON_INGOT)+(indoorOnly?0:nav.storedSupply(Material.IRON_INGOT));
         if(!bag.has(Material.SHIELD)&&iron>=1){
             if(bag.count(Material.IRON_INGOT)<1)return !indoorOnly&&nav.fetchSupply(body,bag,Material.IRON_INGOT,1);
