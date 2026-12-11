@@ -232,7 +232,7 @@ final class FarmingBrain {
                 breadMade++;state="crafted bread";nav.setWorkState(state);cooldown=0;return true;
             }
         }
-        if((urgent||berries+carrots+wheat>=GARDEN_TARGET&&(!reorganize||levelPlots>=GARDEN_TARGET||berries+carrots+wheat>=GARDEN_TARGET+20))&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
+        if((urgent||levelPlots>=GARDEN_TARGET||!reorganize&&berries+carrots+wheat>=GARDEN_TARGET)&&crop!=null&&!harvest){crop=null;stand=null;work=0;failures=0;}
         if (cooldown>0) { cooldown--; if(crop!=null){nav.setWorkState("waiting for next garden action");return true;} return false; }
         if (crop==null) {
             if(now<nextSelection)return false;
@@ -755,7 +755,8 @@ final class FarmingBrain {
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
         census(home);
         reachableGarden=nav.gardenReachable(here);reachableGardenStands=reachableGarden.size();verifiedHarvestChoices=0;
-        boolean space=berries+carrots+wheat<GARDEN_TARGET||reorganize&&levelPlots<GARDEN_TARGET&&berries+carrots+wheat<GARDEN_TARGET+20;
+        // Legacy crops do not consume the new level's capacity during migration.
+        boolean space=levelPlots<GARDEN_TARGET&&(berries+carrots+wheat<GARDEN_TARGET||reorganize);
         boolean plantCarrots=!urgent && space && carrots<SECONDARY_CROP_TARGET && bag.count(Material.CARROT)>0;
         boolean plantBerries=!urgent && space && berries<SECONDARY_CROP_TARGET && bag.count(Material.SWEET_BERRIES)>0;
         boolean plantWheat=!urgent && space && bag.count(Material.WHEAT_SEEDS)>0;
