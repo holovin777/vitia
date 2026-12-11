@@ -320,20 +320,22 @@ final class MineBrain {
     private String bottomState="waiting for deep staircase";
     private Portal bottomPortal(){
         if(shaft==null||shaft.slope()!=1||frontier<BOTTOM_START||shaftWorld()==null)return null;
-        if(System.currentTimeMillis()<floorRetryUntil){Portal alternate=alternativeBottomPortal();if(alternate!=null)return alternate;}
+        boolean mappedTarget=hasMappedTargetAccess();
+        if(!mappedTarget&&System.currentTimeMillis()<floorRetryUntil){Portal alternate=alternativeBottomPortal();if(alternate!=null)return alternate;}
         // A separate reserved portal preserves the engineered entrance, even
         // when an ordinary side passage at the same stair was marked surveyed.
         long now=System.currentTimeMillis();
         Portal original=mappedPassages.keySet().stream().filter(k->k.shaft().equals(shaft)&&k.sign()==BOTTOM_SIGN&&k.step()<=frontier)
-                .min(java.util.Comparator.comparingInt(Portal::step)).orElse(new Portal(shaft,frontier,BOTTOM_SIGN));
+                .max(java.util.Comparator.<Portal>comparingInt(p->mappedPassages.get(p).stream().anyMatch(c->c.y()<=Math.max(shaftWorld().getMinHeight()+3,-54))?10000:0)
+                        .thenComparingInt(p->mappedPassages.get(p).size()).thenComparingInt(Portal::step)).orElse(new Portal(shaft,frontier,BOTTOM_SIGN));
         for(int sign=BOTTOM_SIGN;sign<=LAST_BOTTOM_SIGN;sign++){
             Portal p=new Portal(shaft,original.step(),sign);
-            if(deepDone.contains(p)||portalRetry.getOrDefault(p,0L)>now)continue;
+            if(deepDone.contains(p)&&!hasOreRetry(p)||portalRetry.getOrDefault(p,0L)>now)continue;
             if(sign>BOTTOM_SIGN&&(!deepDone.contains(original)||mappedPassages.getOrDefault(original,List.of()).size()<40))continue;
             return p;
         }
         Portal deeper=new Portal(shaft,frontier,BOTTOM_SIGN);
-        return frontier>original.step()&&!deepDone.contains(deeper)&&portalRetry.getOrDefault(deeper,0L)<=now?deeper:null;
+        return !mappedTarget&&frontier>original.step()&&!deepDone.contains(deeper)&&portalRetry.getOrDefault(deeper,0L)<=now?deeper:null;
     }
     private boolean bottomMode(){return cavePortal!=null&&bottomPortalKey(cavePortal);}
     private boolean deepMode,deepUncertain;
@@ -351,8 +353,14 @@ final class MineBrain {
         return shaft!=null&&mappedPassages.entrySet().stream().anyMatch(e->e.getKey().shaft().equals(shaft)
                 &&e.getKey().step()<=frontier&&deepRegion(e.getKey())&&!deepDone.contains(e.getKey())&&e.getValue().size()>1);
     }
+    private boolean hasMappedTargetAccess(){
+        World w=shaft==null?null:shaftWorld();if(w==null)return false;
+        int target=Math.max(w.getMinHeight()+3,-54);
+        return mappedPassages.entrySet().stream().anyMatch(e->e.getKey().shaft().equals(shaft)
+                &&e.getValue().stream().anyMatch(c->c.y()<=target));
+    }
     private boolean descentPending(){return shaft!=null&&shaft.slope()==1&&shaftWorld()!=null&&frontier<descentTarget()
-            &&System.currentTimeMillis()>=floorRetryUntil;}
+            &&!hasMappedTargetAccess()&&System.currentTimeMillis()>=floorRetryUntil;}
     private final java.util.Set<Portal> finishedProjects=new java.util.HashSet<>();
     private boolean caveProject;
     private int projectStartLength,projectLimit,projectRevisitSteps,projectNewCells,projectCompleted;
@@ -1558,8 +1566,9 @@ final class MineBrain {
         if(cavePortal!=null){
             completed=completed||deepMode&&!deepUncertain&&(caveComplete||deepDone.contains(cavePortal));
             if(deepMode){
-                // Keep the last actual frontier on an interrupted expedition.
-                if(cavePath.size()>1){mappedPassages.put(cavePortal,List.copyOf(cavePath));surveyedPortals.add(cavePortal);while(mappedPassages.size()>512)mappedPassages.remove(mappedPassages.keySet().iterator().next());}
+                // Keep an unfinished frontier, but do not replace the longer
+                // verified target route with a short completed backtrack.
+                if(cavePath.size()>1&&(!completed||cavePath.size()>=mappedPassages.getOrDefault(cavePortal,List.of()).size())){mappedPassages.put(cavePortal,List.copyOf(cavePath));surveyedPortals.add(cavePortal);while(mappedPassages.size()>512)mappedPassages.remove(mappedPassages.keySet().iterator().next());}
                 if(completed&&!deepUncertain){
                     deepDone.add(cavePortal);surveyedPortals.add(cavePortal);
                     deepObjective=rememberedOres.getOrDefault(cavePortal,new java.util.LinkedHashSet<>()).isEmpty()
@@ -1609,6 +1618,7 @@ final class MineBrain {
             }else cavePath.add(CaveCell.of(anchor));
             deepMode=true;deepUncertain=false;deepBacktrack=-1;caveReturning=false;caveComplete=false;caveDig=false;caveProject=false;caveExtending=false;
             bottomTarget=null;bottomTripCuts=0;visitedDeep(portal).addAll(cavePath);
+            if(deepDone.contains(portal)&&hasOreRetry(portal)){oreRetryAttempted.add(portal);deepDone.remove(portal);oreResurveys++;}
             bottomState="engineering access from deepest staircase";caveTrips++;dirty=true;save();caveMessage(nav,bottomState);return true;
         }
         boolean project=surveyedPortals.contains(portal)&&!finishedProjects.contains(portal);
@@ -1890,6 +1900,11 @@ final class MineBrain {
             deepUncertain=true;caveReturning=true;return true;
         }
         if(deepBacktrack>=0&&index==deepBacktrack){
+            List<CaveCell> previous=mappedPassages.getOrDefault(cavePortal,List.of());
+            if(cavePath.size()>1&&(cavePath.size()>previous.size()||cavePath.stream().mapToInt(CaveCell::y).min().orElse(Integer.MAX_VALUE)<previous.stream().mapToInt(CaveCell::y).min().orElse(Integer.MAX_VALUE))){
+                mappedPassages.put(cavePortal,List.copyOf(cavePath));surveyedPortals.add(cavePortal);
+                while(mappedPassages.size()>512)mappedPassages.remove(mappedPassages.keySet().iterator().next());
+            }
             while(cavePath.size()>index+1)cavePath.removeLast();
             deepBacktrack=-1;deepBacktracks++;dirty=true;save();
         }
