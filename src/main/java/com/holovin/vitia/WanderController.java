@@ -530,7 +530,12 @@ final class WanderController {
         // Never open a fluid pocket or undermine an unsupported falling column.
         for(int[] d:new int[][]{{0,1,0},{0,2,0},{0,-1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
             Block n=b.getRelative(d[0],d[1],d[2]);
-            if(!burialDry(n)||d[1]>0&&n.getType().hasGravity())return false;
+            if(!burialDry(n))return false;
+            // A pile of ordinary sand or gravel may settle as its bottom
+            // block is excavated. Keep normal gravity and clear it again if
+            // needed; never undermine gravity blocks while cutting stone.
+            if(d[1]>0&&n.getType().hasGravity()&&(!(m==Material.SAND||m==Material.RED_SAND||m==Material.GRAVEL)
+                    ||!(n.getType()==Material.SAND||n.getType()==Material.RED_SAND||n.getType()==Material.GRAVEL)))return false;
         }
         return true;
     }
@@ -623,7 +628,7 @@ final class WanderController {
             dropFocus();cancelSurvey("burial escape");cancelTrail();cancelTerrainLink();clearRoute();
             homeward.clear();explorationRoute.clear();dryRestRoute.clear();lowGroundRoute.clear();
         }
-        if(standing&&from.y()>=burialGoalY&&!neighbors(w,from).isEmpty()){
+        if(standing&&!neighbors(w,from).isEmpty()&&(from.y()>=burialGoalY||Math.abs(from.x()-burialOrigin.x())+Math.abs(from.z()-burialOrigin.z())>=8)){
             burialEscapes++;burialOrigin=null;burialCutTarget=null;burialState="escaped enclosure";return false;
         }
         if(standing&&from.y()>=burialGoalY)burialGoalY=from.y()+1;
@@ -651,11 +656,15 @@ final class WanderController {
             if(burialPillar(body,bag,from)){planner.observe(LifePlanner.Goal.REST,true,1);return true;}
             // If the overhead column is unsuitable, open a nearby upward
             // passage through ordinary terrain, without touching containers.
-            for(int[] d:DIRECTIONS){
-                Cell q=new Cell(from.x()+d[0],from.y()+1,from.z()+d[1]);Block lower=q.at(w).getBlock();
+            for(int rise:new int[]{1,0})for(int[] d:DIRECTIONS){
+                Cell q=new Cell(from.x()+d[0],from.y()+rise,from.z()+d[1]);Block lower=q.at(w).getBlock();
                 if(!burialLoaded(lower)||!solidFooting(lower.getRelative(0,-1,0)))continue;
-                if(!passable(ceiling))continue;
+                if(rise==1&&!passable(ceiling))continue;
+                if(burialProtected(lower)||burialProtected(lower.getRelative(0,1,0)))continue;
                 for(Block b:new Block[]{lower.getRelative(0,1,0),lower})if(!passable(b)&&burialCut(body,bag,b)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+                // A just-cleared intermediate cell can be used without an
+                // already verified complete exit, but avoid lateral loops.
+                if(rise==1&&canStand(q.at(w))&&dryEscapeMove(body,from,q)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
             }
         }
         burialState="escape blocked by protected, wet or unreachable blocks / materials";
