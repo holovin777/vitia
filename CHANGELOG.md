@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.107 — Adaptive Miner
+
+- On unsupported deep stair faces, defer the straight descent and choose a different verified anchor for lateral engineering without returning home when an alternative is available. Preserve existing mapped passages and record blocked coordinates/diversions.
+- Prefer inexpensive horizontal access more readily; extend bottom excavation quota to 48 blocks and sample more support placement angles.
+- Recover water-adjacent visible ores by atomic solid replacement. Retain lava, ownership, occupancy and route checks.
+- Allow open ceilings in lit deep underground shaft cells at night; still require a traversable illuminated route and covered entrance.
+- Compilation and in-world testing required.
+
 ## v1.2.106 — Intelligent Productivity
 
 - Back off stalled completion projects progressively (90, 180, 360, 600 seconds), reset on verified edits, report remaining cooldowns.
