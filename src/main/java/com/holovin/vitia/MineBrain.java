@@ -299,7 +299,7 @@ final class MineBrain {
         if(shaft==null||shaft.slope()!=1||frontier<BOTTOM_START||shaftWorld()==null)return null;
         // A separate reserved portal preserves the engineered entrance, even
         // when an ordinary side passage at the same stair was marked surveyed.
-        Portal p=mappedPassages.keySet().stream().filter(k->k.shaft().equals(shaft)&&k.sign()==BOTTOM_SIGN&&k.step()<=frontier)
+        Portal p=mappedPassages.keySet().stream().filter(k->k.shaft().equals(shaft)&&k.sign()==BOTTOM_SIGN&&k.step()<=frontier&&!deepDone.contains(k))
                 .min(java.util.Comparator.comparingInt(Portal::step)).orElse(new Portal(shaft,frontier,BOTTOM_SIGN));
         return deepDone.contains(p)||portalRetry.getOrDefault(p,0L)>System.currentTimeMillis()?null:p;
     }
@@ -660,10 +660,17 @@ final class MineBrain {
     // Only an already opened, illuminated and covered mine is a night workplace.
     // Do not start a new surface excavation after sunset.
     private String nightBlocker="not checked";
+    private boolean verifiedNightShift;
+    boolean tickNight(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){
+        // Caller has verified the illuminated commute or is already underground.
+        boolean old=verifiedNightShift;verifiedNightShift=true;
+        try{return tick(body,nav,bag,home,needs,island,woodwork);}finally{verifiedNightShift=old;}
+    }
     boolean nightReady(Location home,Location here,Backpack bag,SurvivalNeeds needs,WanderController nav){
         if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld())){nightBlocker="no verified mine entrance";return false;}
         if(!lighting(bag)||needs.food()<16||needs.health()<16||bag.foodReserve()<20||bag.usedSlots()>=24){nightBlocker="need food, health, light or backpack space";return false;}
-        int workPriority=priority(home,here,bag,needs);
+        int workPriority;boolean old=verifiedNightShift;verifiedNightShift=true;
+        try{workPriority=priority(home,here,bag,needs);}finally{verifiedNightShift=old;}
         if(workPriority==0||workPriority>=240||returning){nightBlocker="mine not eligible: "+eligibility;return false;}
         World w=home.getWorld();
         if(shaft.limit(w)<3||!nav.canStand(shaft.cell(w,0))){nightBlocker="entrance blocked";return false;}
@@ -788,7 +795,7 @@ final class MineBrain {
         if(n==0&&deep()&&!returning&&bag.foodReserve()<DEEP_FOOD){entryCommitUntil=0;expeditionPacked=false;eligibility="survival reserve below departure minimum";return 0;}
         if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&expeditionPacked&&!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";}
         if(n==0&&deep()&&!returning&&!expeditionPacked){eligibility="deep expedition must be packed first";return 0;}
-        if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!enoughDay(here.getWorld())){eligibility="too late for deep departure";return 0;}
+        if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!verifiedNightShift&&!enoughDay(here.getWorld())){eligibility="too late for deep departure";return 0;}
         if(now<floorRetryUntil&&n==0&&bottomPortal()==null&&!pendingSideSurvey()&&nextExtension()==null&&cavePortal==null){eligibility="unsupported mine face deferred";return 0;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=(n>0?10:15)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
@@ -1695,7 +1702,7 @@ final class MineBrain {
         World w=here.getWorld();
         bottomDeferred.values().removeIf(t->t<=System.currentTimeMillis());
         if(index>=DEEP_ROUTE_LIMIT||visitedDeep(cavePortal).size()>=DEEP_VISIT_LIMIT){
-            bottomState="extended bottom route limit; preserved for further planning";deepUncertain=true;caveReturning=true;return true;
+            bottomState="bottom route budget complete; map preserved; selecting other work";deepUncertain=false;caveComplete=true;caveReturning=true;return true;
         }
         if(bottomTripCuts>=BOTTOM_MAX_CUTS){
             bottomState="bottom excavation shift saved";deepUncertain=true;caveReturning=true;return true;

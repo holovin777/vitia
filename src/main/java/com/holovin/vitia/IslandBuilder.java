@@ -746,9 +746,12 @@ final class IslandBuilder {
             upperState="waiting for building materials";return false;
         }
         Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
-        for(Location stand:nav.gardenReachable(here)){
+        java.util.Set<Location> stands=nav.gardenReachable(here);
+        stands.add(here.getBlock().getLocation().add(.5,0,.5));
+        for(Location stand:stands){
             double d=here.distanceSquared(stand);
-            if(d>=score||nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,target)||nav.targetDeferred(stand,false)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
+            // Old resource-search deferrals must not reject a verified construction stand.
+            if(d>=score||d>.12&&nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,target)||!annexVisible(stand.clone().add(0,1.62,0),target,false))continue;
             best=stand;score=d;
         }
         if(best==null)return false;

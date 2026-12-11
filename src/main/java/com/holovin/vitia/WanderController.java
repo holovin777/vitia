@@ -848,11 +848,10 @@ final class WanderController {
     private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
-    private long optionalGroundWindow,optionalGroundStarted,nextCompletionProbe,completionUntil;
+    private long optionalGroundWindow,optionalGroundStarted,nextCompletionProbe;
     private int optionalGroundBaseline,groundBudgetSkips,completionChoice,completionActions,completionDeferrals;
     private final long[] completionRetry=new long[3];
-    private long completionRevision=-1;
-    private int completionEdits=-1;
+    private final long[] completionDeadline=new long[3];
     private boolean optionalGroundAllowed(){
         long now=System.currentTimeMillis();
         if(optionalGroundWindow==0||now-optionalGroundWindow>=120000){
@@ -870,9 +869,9 @@ final class WanderController {
         if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<30||needs.food()<15)return false;
         // Hold one verified project long enough to reach its work position,
         // but rotate away from an approach that never changes real blocks/items.
-        if(completionUntil!=0&&now>=completionUntil){
-            completionRetry[completionChoice]=now+45000;completionChoice=(completionChoice+1)%3;
-            completionUntil=0;completionDeferrals++;
+        for(int job=0;job<3;job++)if(completionDeadline[job]!=0&&now>=completionDeadline[job]){
+            completionRetry[job]=now+90000;completionDeadline[job]=0;completionDeferrals++;
+            if(completionChoice==job)completionChoice=(job+1)%3;
         }
         for(int i=0;i<3;i++){
             int job=(completionChoice+i)%3;
@@ -885,14 +884,13 @@ final class WanderController {
                 case 2 -> {goal=LifePlanner.Goal.MINE;ok=mine!=null&&(mine.renovateEntrance(body,this,bag,site)||prepareMineCommute(body,site,bag));}
             }
             if(ok){
-                if(completionUntil==0||completionChoice!=job||before!=bag.revision()||edits!=groundsEdits
-                        ||completionRevision!=bag.revision()||completionEdits!=groundsEdits)completionUntil=now+25000;
-                completionChoice=job;completionRevision=bag.revision();completionEdits=groundsEdits;
+                if(completionDeadline[job]==0||edits!=groundsEdits||job==0&&before!=bag.revision())completionDeadline[job]=now+35000;
+                completionChoice=job;
                 completionActions++;decision="finishing "+goal.name().toLowerCase(java.util.Locale.ROOT)+" project";
                 dropFocus();cancelSurvey(decision);explorationRoute.clear();
                 planner.observe(goal,true,bag.revision()-before);return true;
             }
-            completionRetry[job]=now+6000;completionUntil=0;
+            completionRetry[job]=now+6000;
         }
         nextCompletionProbe=now+1500;return false;
     }
@@ -1724,6 +1722,14 @@ final class WanderController {
             long before=backpack.revision();
             if(farming.restoreFoodAccess(entity,this,backpack,shelter)){
                 decision="opening verified access to ripe crops";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
+            }
+        }
+        // A full warehouse is a concrete blocker, not cosmetic work.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
+                &&current.distanceSquared(shelter)<=24*24&&estate!=null&&estate.needsReserve(shelter)){
+            long before=backpack.revision();if(estate.tick(entity,this,backpack,island,woodwork,needs)){
+                dropFocus();cancelSurvey("urgent indoor storage expansion");explorationRoute.clear();decision="urgent indoor storage expansion";
+                planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
             }
         }
         // A ready expedition takes precedence over optional household shifts.
@@ -4446,7 +4452,7 @@ final class WanderController {
             }else{
                 nightMineShift=true;
             long before=bag.revision();
-            if(mine.tick(body,this,bag,home,needs,island,woodwork)){
+            if(mine.tickNight(body,this,bag,home,needs,island,woodwork)){
                 nightMineActions++;nightWorkState="mine shift";nightState="night mining";planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return true;
             }
             nightMineRetry=now+30000;nightMineShift=false;litMineRoute.clear();

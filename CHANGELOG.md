@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.100 — Productive autonomy
+
+- Add a third, marked single chest inside the existing warehouse when storage reaches 85% occupancy; preserve the central exit and never scatter exterior chests. Prioritize urgent storage expansion over ordinary project retries.
+- Give completion jobs independent no-progress deadlines and cooldowns. Only work performed by the current project renews its budget; unrelated inventory activity cannot perpetuate a walking loop.
+- Permit physically verified upper-floor work stands even if an old exploration deferral is present; prefer the current safe stand.
+- Retire a bottom branch at its verified route/visit budget instead of endlessly retracing it; retain its map and consider other branches or a deeper shaft anchor.
+- Permit a packed night expedition only through the existing verified illuminated, covered mine and reversible commute checks; retain food, health, light and return-budget constraints.
+- Maven build and live-world regression testing required.
+
 Historical release notes describe the behavior at the time of each version; later changes may supersede them.
 
 ## v1.2.86 — Safe & Circular Homestead
