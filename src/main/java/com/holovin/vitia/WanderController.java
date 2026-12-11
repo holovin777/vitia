@@ -155,7 +155,8 @@ final class WanderController {
             state="retrying timber return";planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
         }
         if(!forestTrip){
-            boolean needWood=logs<2&&(bag.count(Material.TORCH)<4||IslandBuilder.plankCount(bag)<16);
+            boolean needWood=SupplyPolicy.needsLogs(logs,IslandBuilder.plankCount(bag),bag.count(Material.TORCH),
+                    mine==null?4:mine.torchSupplyTarget(),bag.count(Material.COAL)+bag.count(Material.CHARCOAL));
             if(needWood&&distance<=24&&needs.food()>=15&&needs.health()>=16&&clock-lastDangerAt>=80&&IslandBuilder.plankCount(bag)<16&&fetchBoards(body,bag,16)){
                 forestBlocker="using carried or stored timber before expedition";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
             }
@@ -907,7 +908,7 @@ final class WanderController {
     private final FurnaceStation furnace=new FurnaceStation();
     private long nextOreProcessing,oreProcessingSince,oreProcessingRevision=-1;
     private int oreProcessingStalls;
-    private boolean processStoredOre(Mannequin body,Backpack bag){
+    boolean processStoredOre(Mannequin body,Backpack bag){
         long now=System.currentTimeMillis();
         if(now<nextOreProcessing||!installedFurnace())return false;
         boolean hasOre=furnacePending();
@@ -2013,7 +2014,7 @@ final class WanderController {
             if(crafting.renewShovel(entity,this,backpack)){
                 decision="renewing worn soil tool";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
             }
-            if(mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
+            if(committedProject<0&&mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
                 decision="short resource supply run";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
         }
@@ -2846,6 +2847,7 @@ final class WanderController {
     private YardJob yardJob;
     private long nextYardSurvey,yardDeadline;
     private int yardFills,yardCuts,yardTopsoil;
+    private int yardSurveyOffset;
     private String yardState="surveying home-level courtyard";
     private boolean yardColumn(Block b,Location site){
         int dx=b.getX()-site.getBlockX(),dz=b.getZ()-site.getBlockZ();
@@ -2898,9 +2900,12 @@ final class WanderController {
             nextYardSurvey=now+2500;yardState="surveying dry courtyard hollows and ridges";
             java.util.List<Location> stands=new ArrayList<>(gardenReachable(here));
             stands.sort(Comparator.comparingDouble(q->q.distanceSquared(here)));
-            int checked=0;YardJob best=null;
-            for(Location stand:stands){
-                if(++checked>200)break;
+            // Rotate through the reachable set without increasing the per-probe budget.
+            if(yardSurveyOffset>=stands.size())yardSurveyOffset=0;
+            int start=yardSurveyOffset;
+            yardSurveyOffset=Math.min(start+200,stands.size());
+            YardJob best=null;
+            for(Location stand:stands.subList(start,yardSurveyOffset)){
                 if(targetDeferred(stand,false)||stand.getBlockY()<site.getBlockY()-2)continue;
                 for(int[] d:DIRECTIONS)for(int h=-3;h<=2;h++){
                     Block b=stand.getBlock().getRelative(d[0],h,d[1]);Material m=b.getType();
@@ -2928,12 +2933,12 @@ final class WanderController {
             }
             if(fill==null&&bag.count(Material.DIRT)>0)fill=Material.DIRT;
             if(fill==null){
-                yardJob=null;yardState="collecting soil outside courtyard";
+                yardState="collecting soil outside courtyard";
                 if(job.kind()==0&&b.getY()<site.getBlockY()-1){
                     for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})if(storedSupply(m)+bag.count(m)>8&&fetchSupply(body,bag,m,Math.min(32,storedSupply(m)+bag.count(m))))return true;
                 }
                 if(fetchSupply(body,bag,Material.DIRT,8)||island.gatherGardenSoil(body,this,bag))return true;
-                nextYardSurvey=now+8000;return false;
+                yardJob=null;nextYardSurvey=now+8000;return false;
             }
         }
         if(here.distanceSquared(job.stand())>.12){

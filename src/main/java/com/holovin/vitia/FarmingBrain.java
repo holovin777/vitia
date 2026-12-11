@@ -243,7 +243,7 @@ final class FarmingBrain {
                     nextSelection=now+3000;return false; // retain the specific result from choose()
                 }
             }
-            if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=4&&basin!=null
+            if(crop==null&&!urgent&&needs.food()>12&&bag.foodReserve()>=4&&(basin!=null||irrigatedAtLevel<levelPlots||bag.has(Material.WATER_BUCKET))
                     &&irrigationRetry==0&&irrigate(body,nav,bag,home))return true;
             if (crop==null&&!choose(home,here,nav,bag,urgent)) {
                 if(!urgent&&needs.food()>12&&bag.foodReserve()>=4&&irrigationRetry==0
@@ -412,6 +412,10 @@ final class FarmingBrain {
             for(Material m:new Material[]{Material.WATER_BUCKET,Material.BUCKET})if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,1)){irrigationState="fetching stored bucket";return true;}
             if(bag.count(Material.IRON_INGOT)<3){
                 if(bag.count(Material.IRON_INGOT)+nav.storedSupply(Material.IRON_INGOT)>=3&&nav.fetchSupply(body,bag,Material.IRON_INGOT,3)){irrigationState="fetching iron for irrigation bucket";return true;}
+                if((bag.has(Material.RAW_IRON)||nav.storedSupply(Material.RAW_IRON)>0||nav.furnacePending())
+                        &&nav.processStoredOre(body,bag)){
+                    irrigationState="processing ore for irrigation bucket";return true;
+                }
                 irrigationState="waiting for three iron ingots";irrigationRetry=40;return false;
             }
             int access=nav.workshopAccess(body,bag);
@@ -495,7 +499,7 @@ final class FarmingBrain {
         int dx=x-home.getBlockX(),dz=z-home.getBlockZ();
         if(!w.equals(home.getWorld())||Math.max(Math.abs(dx),Math.abs(dz))<5||Math.max(Math.abs(dx),Math.abs(dz))>RADIUS
                 ||y!=(gardenY==Integer.MIN_VALUE?home.getBlockY():gardenY)||plannedCrop(x,home.getBlockX())==null
-                ||!nav.irrigationAllowed(p)||y-2<w.getMinHeight()||y+1>=w.getMaxHeight()
+                ||!nav.irrigationAllowed(p)||!nav.gardenEditAllowed(p.clone().add(0,-1,0))||y-2<w.getMinHeight()||y+1>=w.getMaxHeight()
                 ||!w.isChunkLoaded(x>>4,z>>4)||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
         if(!w.getBlockAt(x,y,z).getType().isAir()||!w.getBlockAt(x,y+1,z).getType().isAir())return false;
         Material soil=w.getBlockAt(x,y-1,z).getType();
@@ -506,7 +510,7 @@ final class FarmingBrain {
             int a=x+d[0],c=z+d[1];
             if(!w.isChunkLoaded(a>>4,c>>4))return false;
             Block side=w.getBlockAt(a,y-1,c);
-            if(!side.getType().isOccluding()||side.getType().hasGravity())return false;
+            if(side.getType()!=Material.FARMLAND&&(!side.getType().isOccluding()||side.getType().hasGravity()))return false;
         }
         return true;
     }

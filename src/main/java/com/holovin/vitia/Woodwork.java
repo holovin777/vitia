@@ -70,7 +70,8 @@ final class Woodwork {
     boolean supplyUnavailable(){return supplyUnavailable;}
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
     private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
-    private long nextSupplyScan,supplyDeadline;
+    private long nextSupplyScan,supplyDeadline,lastSupplyScan;
+    private Location supplyScanOrigin;
     private record SupplySector(UUID world,int x,int z){}
     private final Map<SupplySector,Long> supplySectors=new LinkedHashMap<>();
     private int supplyAreaDeferrals;
@@ -509,7 +510,10 @@ final class Woodwork {
         if(dirty)save();
         supplyDeferred.values().removeIf(t->t<=now);
         if(supplyLogs.isEmpty()){
-            if(now<nextSupplyScan)return false;
+            double moved=supplyScanOrigin==null||!here.getWorld().equals(supplyScanOrigin.getWorld())
+                    ?Double.POSITIVE_INFINITY:here.distanceSquared(supplyScanOrigin);
+            if(!SupplyPolicy.retryScan(now,nextSupplyScan,lastSupplyScan,moved))return false;
+            lastSupplyScan=now;supplyScanOrigin=here.clone();
             nextSupplyScan=now+5000;
             Pos origin=Pos.of(here);List<Pos> seeds=new ArrayList<>();
             for(int dx=-8;dx<=8;dx++)for(int dz=-8;dz<=8;dz++)for(int dy=-2;dy<=3;dy++){

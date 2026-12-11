@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.117 — Supply and Settlement Progress
+
+- Target the missing iron for a bucket, check visible floor ore with support replacement, skip unusable picks and avoid deferring an unvisited branch. Supply cuts, passage steps and prospect cuts now accumulate per session. Current/last cuts remain separate.
+- Recheck timber after moving eight blocks with a five-second minimum scan interval. Include charcoal demand for the mine torch target.
+- Continue committed projects before starting another supply trip. Rotate courtyard surveys through reachable stands and retain a fill target while fetching materials.
+- Attempt irrigation sooner for dry plots, use the existing furnace for bucket iron and allow farmland alongside a contained basin.
+- Continue approaches for upstairs supplies and the doorway. Require an open two-block passage before declaring the expanded upper floor complete.
+- Live-world yield, hydration and construction progress still require verification.
+
 ## v1.2.116 — Productive Resource Expeditions
 
 - Remove 40-step supply shaft cap; choose actual remembered passages with ore priority, survey multiple eligible routes, and defer checked passages for ten minutes. Keep a seven-minute maximum shift and normal emergency retreat.
