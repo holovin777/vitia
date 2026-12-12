@@ -33,11 +33,25 @@ final class StorageBrain {
             cachedPantry=cachedRegistered?readyNutrition(c.getBlockInventory()):0;
             if(estate!=null)for(Location p:estate.storageSlots(home)){Chest other=chestAt(p);if(owned(other))cachedPantry+=readyNutrition(other.getBlockInventory());}
         }
-        return cachedRegistered&&cachedPantry<PANTRY_TARGET?CARRY_FOOD+10:CARRY_FOOD+5;
+        if(!cachedRegistered||cachedPantry>=PANTRY_TARGET)return CARRY_FOOD+5;
+        // A full chest must not make the travel threshold unreachable.
+        return Math.max(CARRY_FOOD+10,SupplyPolicy.TRAVEL_NUTRITION-cachedPantry);
     }
     int pantryNutrition(Location home){foodTarget(home);return home==null?0:cachedPantry;}
+    boolean travelStock(Location home,int carried){
+        int stored=pantryNutrition(home);
+        return SupplyPolicy.travelStock(home!=null&&cachedRegistered,carried,stored);
+    }
     private static int readyNutrition(Inventory inv){
-        int n=0;for(Material m:FOODS)n+=amount(inv,m)*SurvivalNeeds.nutrition(m);return n;
+        int n=0;
+        for(ItemStack item:inv.getStorageContents()){
+            if(item==null)continue;
+            for(Material m:FOODS)if(item.getType()==m){
+                if(plain(item,m))n+=item.getAmount()*SurvivalNeeds.nutrition(m);
+                break;
+            }
+        }
+        return n;
     }
     private static final Material[] FOODS={Material.COOKED_BEEF,Material.COOKED_PORKCHOP,
         Material.COOKED_CHICKEN,Material.COOKED_MUTTON,Material.COOKED_SALMON,
@@ -404,7 +418,7 @@ final class StorageBrain {
         // Dedicated expedition packing owns non-emergency transfers until ready.
         if(reserveExpedition){
             if(inv==null||food<14)return null;
-            // Keep the 40-nutrition expedition preference, but transfer genuine surplus to the pantry.
+            // Keep the preferred travel ration and transfer genuine surplus to the pantry.
             if(reserve>CARRY_FOOD+5&&cachedPantry<PANTRY_TARGET&&readyNutrition(inv)<PANTRY_TARGET)for(Material m:FOODS){
                 int nutrition=SurvivalNeeds.nutrition(m);if(nutrition<=0)continue;
                 int n=Math.min(Math.min(bag.count(m),(reserve-CARRY_FOOD-5)/nutrition),room(inv,m));

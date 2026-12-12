@@ -686,7 +686,8 @@ final class IslandBuilder {
         return false;
     }
     private long nextShelterImprovement,nextUpperProbe;
-    private int upperPlaced,upperSupplyWithdrawals,upperAccessCleared;
+    private int upperPlaced,upperSupplyWithdrawals,upperAccessCleared,upperJobCursor;
+    boolean upperCooling(long now){return now<nextUpperProbe;}
     private long upperWorkSince,upperLandingSince;
     private double upperBestDistance=Double.POSITIVE_INFINITY;
     private Location upperLandingCell;
@@ -766,7 +767,15 @@ final class IslandBuilder {
         }
         return true;
     }
-    private boolean placeUpper(Mannequin body,WanderController nav,Backpack bag,Block target){
+    // Lower bound on eye distance to the placement volume. The actual
+    // ray to an inset point and independent exit are checked separately.
+    static boolean upperWithinReach(int dx,int dy,int dz){
+        if(dx==0&&dz==0&&(dy==0||dy==-1))return false;
+        double x=Math.max(0,Math.abs(dx)-.5),z=Math.max(0,Math.abs(dz)-.5);
+        double y=Math.max(0,Math.abs(dy+1.12)-.5);
+        return x*x+y*y+z*z<=3.5*3.5;
+    }
+    private boolean placeUpper(Mannequin body,WanderController nav,Backpack bag,Block target,List<Location> stands){
         if(!nav.upperBuildAllowed(target.getLocation())||!target.getType().isAir()&&target.getType()!=Material.WATER)return false;
         Material material=null;
         for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE})
@@ -783,19 +792,12 @@ final class IslandBuilder {
             if(nav.fetchBoards(body,bag,20)){if(bag.revision()!=before)upperSupplyWithdrawals++;nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching upper floor boards";return true;}
             upperNeedsMaterials=true;upperState="waiting for building materials";return false;
         }
-        Location here=body.getLocation(),best=null;double score=Double.POSITIVE_INFINITY;
-        java.util.Set<Location> stands=nav.gardenReachable(here);
-        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-2;dy<=1;dy++){
-            Location q=target.getLocation().add(dx+.5,dy,dz+.5);
-            if(nav.canStand(q)&&nav.timberDistance(here,q)!=Integer.MAX_VALUE)stands.add(q);
-        }
-        stands.add(here.getBlock().getLocation().add(.5,0,.5));
+        Location here=body.getLocation(),best=null;
         for(Location stand:stands){
-            double d=here.distanceSquared(stand);
-            // Old resource-search deferrals must not reject a verified construction stand.
-            if(stand.getBlockX()==target.getX()&&stand.getBlockZ()==target.getZ()&&target.getY()>=stand.getBlockY()&&target.getY()<=stand.getBlockY()+1)continue;
-            if(d>=score||d>.12&&nav.timberDistance(here,stand)==Integer.MAX_VALUE||!nav.repairStandSafe(stand,target)||!upperVisible(stand.clone().add(0,1.62,0),target))continue;
-            best=stand;score=d;
+            if(!upperWithinReach(stand.getBlockX()-target.getX(),stand.getBlockY()-target.getY(),
+                    stand.getBlockZ()-target.getZ()))continue;
+            if(!nav.repairStandSafe(stand,target)||!upperVisible(stand.clone().add(0,1.62,0),target))continue;
+            best=stand;break;
         }
         if(best==null){blockedUpperTarget=target.getLocation();return false;}
         if(here.distanceSquared(best)>.12){
@@ -847,7 +849,7 @@ final class IslandBuilder {
             if(!roomFloor(b.getRelative(0,-1,0))&&!roomFloor(b.getRelative(-upperAccess.side(),0,0))&&!roomFloor(b.getRelative(upperAccess.side(),0,0))){
                 upperState="stair base needs support";return false;
             }
-            return placeUpper(body,nav,bag,b);
+            return placeUpper(body,nav,bag,b,nav.projectStands(body.getLocation()));
         }
         // A previous upper wall may occupy the stair's planned doorway.
         // Cut only the two designated upper wall cells, from the finished
@@ -872,11 +874,6 @@ final class IslandBuilder {
             upperState="opened upper stair doorway";nav.setWorkState(upperState);return true;
         }
         Location landing=upperBlock(upperAccess,4,3).getLocation().add(.5,0,.5);
-        if(body.getLocation().getBlockY()<y+3&&(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE)){
-            Location base=upperBlock(upperAccess,0,0).getLocation().add(.5,0,.5);
-            if(body.getLocation().distanceSquared(base)>.12&&nav.approachProject(body,base)){upperState="returning to permanent stair base";nextUpperProbe=now;return true;}
-            upperState="waiting for verified roof access";return false;
-        }
         List<Block> ceiling=new ArrayList<>(),walls=new ArrayList<>();
         int entryX=upperAccess.side()<0?-1:2;
         for(int a=-1;a<=2;a++)for(int b=-1;b<=end;b++){
@@ -893,6 +890,25 @@ final class IslandBuilder {
                 }
             }
         }
+        List<Block> jobs=new ArrayList<>(walls);jobs.addAll(ceiling);
+        Location origin=body.getLocation();
+        jobs.sort(java.util.Comparator.<Block>comparingInt(b->b.getY()==y+5?1:0).thenComparingDouble(b->origin.distanceSquared(b.getLocation())));
+        upperNeedsMaterials=false;
+        // A reachable edit from a stair takes precedence over another walk
+        // to the landing. Never place into the worker or close its only exit.
+        if(origin.getBlockY()<y+3&&nav.canStand(origin)){
+            for(Block b:jobs){
+                if(!upperWithinReach(origin.getBlockX()-b.getX(),origin.getBlockY()-b.getY(),origin.getBlockZ()-b.getZ())
+                        ||!upperVisible(body.getEyeLocation(),b))continue;
+                if(placeUpper(body,nav,bag,b,List.of(origin)))return true;
+                if(upperNeedsMaterials)return false;
+            }
+        }
+        if(body.getLocation().getBlockY()<y+3&&(!nav.canStand(landing)||nav.timberDistance(body.getLocation(),landing)==Integer.MAX_VALUE)){
+            Location base=upperBlock(upperAccess,0,0).getLocation().add(.5,0,.5);
+            if(body.getLocation().distanceSquared(base)>.12&&nav.approachProject(body,base)){upperState="returning to permanent stair base";nextUpperProbe=now;return true;}
+            upperState="waiting for verified roof access";return false;
+        }
         if(body.getLocation().getBlockY()<y+3){
             Location here=body.getLocation();
             double distance=here.distanceSquared(landing);
@@ -905,15 +921,19 @@ final class IslandBuilder {
             if(now>=upperLandingRetry){upperLandingRetry=now+30000;upperLandingSince=now;upperLandingBest=distance;}
             upperState="landing approach deferred; working from reachable stair";
         }else {upperLandingCell=null;upperLandingRetry=0;}
-        // Build reachable walls and roof cells together rather than
-        // repeatedly selecting an inaccessible roof block.
-        List<Block> jobs=new ArrayList<>(walls);jobs.addAll(ceiling);
-        jobs.sort(java.util.Comparator.<Block>comparingInt(b->b.getY()==y+5?1:0).thenComparingDouble(b->body.getLocation().distanceSquared(b.getLocation())));
-        upperNeedsMaterials=false;
-        for(Block b:jobs){
-            if(placeUpper(body,nav,bag,b))return true;
-            // All shell cells use the same material budget.
-            if(upperNeedsMaterials)return false;
+        // Share one route graph across all candidates. Limit expensive
+        // placement probes and rotate past inaccessible cells.
+        List<Location> stands=nav.projectStands(origin);
+        if(!jobs.isEmpty()){
+            java.util.Collections.rotate(jobs,-(upperJobCursor%jobs.size()));
+            if(upperWorkTarget!=null)jobs.sort(java.util.Comparator.comparing(b->!upperWorkTarget.equals(b.getLocation())));
+            int probes=Math.min(8,jobs.size());
+            for(int i=0;i<probes;i++){
+                if(placeUpper(body,nav,bag,jobs.get(i),stands))return true;
+                if(upperNeedsMaterials)return false;
+            }
+            upperWorkTarget=null;
+            upperJobCursor=(upperJobCursor+probes)%jobs.size();
         }
         if(!jobs.isEmpty()&&upperScaffold(body,nav,bag,jobs))return true;
         if(!jobs.isEmpty()){upperState="upper shell awaits reachable work or materials"+(blockedUpperTarget==null?"":" at "+blockedUpperTarget.getBlockX()+","+blockedUpperTarget.getBlockY()+","+blockedUpperTarget.getBlockZ());return false;}
@@ -924,7 +944,7 @@ final class IslandBuilder {
                 Block seam=w.getBlockAt(x,y+j,z+2);
                 if(!shellMaterial(seam.getType()))continue;
                 Location here=body.getLocation(),stand=null;double score=Double.POSITIVE_INFINITY;
-                for(Location q:nav.gardenReachable(here)){
+                for(Location q:stands){
                     double d=here.distanceSquared(q);
                     if(d<score&&nav.repairStandSafe(q,seam)&&annexVisible(q.clone().add(0,1.62,0),seam,true)){score=d;stand=q;}
                 }

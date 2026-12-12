@@ -3,6 +3,33 @@ package com.holovin.vitia;
 final class SupplyPolicy {
     private SupplyPolicy() {}
 
+    static final int TRAVEL_NUTRITION = 75;
+
+    // A verified, previously seen resource outweighs distance. Unknown
+    // passages compete on travel cost rather than their maximum length.
+    static int passageCost(int stair, int current, int length, boolean requestedOre) {
+        return Math.abs(stair - current) + length - (requestedOre ? 10000 : 0);
+    }
+
+    // Keep at least a deep-trip ration plus four loaves in the settlement.
+    // An unsettled builder still needs access to starter timber and stone.
+    static boolean travelStock(boolean pantry, int carried, int stored) {
+        return !pantry || carried >= 30 && carried + stored >= TRAVEL_NUTRITION;
+    }
+
+    static boolean approachOre(double health, double hunger, int food, int branch, int limit) {
+        return branch > 0 && branch < limit && health >= 16 && hunger >= 14 && food >= 30;
+    }
+
+    static boolean batchWheat(int wheat, int reserve, int target, double hunger, double health) {
+        return wheat >= 3 && wheat < 9 && reserve >= 25 && hunger > 12 && health >= 14
+                && reserve + (wheat / 3) * 5 < target;
+    }
+
+    static int forestCooldown(int misses) {
+        return 600 << Math.clamp(misses, 0, 3);
+    }
+
     static int ironGoal(int carried, int stored, boolean bucket) {
         return bucket ? carried : Math.max(carried, 3 - stored);
     }

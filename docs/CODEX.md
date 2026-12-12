@@ -22,7 +22,7 @@ header = re.match(r"Vitia report v[0-9.]+\n[0-9T:.-]+Z\n", data)
 if not header:
     sys.exit("Missing or invalid Vitia report")
 print(header.group().strip())
-fields = r"Deaths this session|Persistent deaths|Health|Food|Food reserve|Mine stall retreats|Supply runs/cuts|Empty supply runs|Requested supply items collected|Supply logs harvested|Harvested|Irrigated cells|Upper blocks|Threat retreats"
+fields = r"Deaths this session|Persistent deaths|Health|Food|Food reserve|Mine stall retreats|Supply runs/cuts|Empty supply runs|Requested supply items collected|Supply branches without requested items|Supply ore approach steps|Supply passage steps/prospect cuts|Supply logs harvested|Unproductive forest returns|Forest trips|Ready pantry|Harvested|Bread made|Irrigated cells|Upper blocks|Site changes|Perimeter|Threat retreats"
 for line in data.splitlines():
     for key, value in re.findall(r"(?:^| \| )(" + fields + r"): ([0-9./]+)(?= \||$)", line):
         if key != "Harvested" or line.startswith("Farm:"):

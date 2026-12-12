@@ -26,6 +26,32 @@ class MinePersistenceTest {
         assertEquals(shaft+",0",result.getString("shaft"));
     }
 
+    @Test void sideApproachKeepsBothExitAndOriginalPassageAcrossRestart() throws Exception {
+        Path file = directory.resolve("mine.yml");
+        String shaft = "00000000-0000-0000-0000-000000000001,0,64,0,8,64,0,1,0,0";
+        String portal = shaft + "|4|1";
+        String mapped = portal + ";12,64,0;12,64,1;12,64,2;12,64,3";
+        var escape = java.util.List.of("12,64,0","12,64,1","13,64,1");
+        var data = new YamlConfiguration();
+        data.set("format",2);
+        data.set("shaft",shaft);
+        data.set("surveyedPortals",java.util.List.of(portal));
+        data.set("mappedPassages",java.util.List.of(mapped));
+        data.set("oreMemoryVersion",1);
+        data.set("deepDone",java.util.List.of(portal));
+        data.set("cavePortal",portal);
+        data.set("cavePath",escape);
+        data.save(file.toFile());
+        new MineBrain(file, Logger.getAnonymousLogger()).close();
+        var result = new YamlConfiguration();
+        result.load(file.toFile());
+        assertEquals(1,result.getInt("bottomRouteVersion"), "close must have written a new snapshot");
+        assertEquals(java.util.List.of(portal),result.getStringList("deepDone"));
+        assertFalse(result.getBoolean("caveComplete"), "the active escape path is not a completed survey");
+        assertEquals(escape,result.getStringList("cavePath"));
+        assertEquals(java.util.List.of(mapped),result.getStringList("mappedPassages"));
+    }
+
     @Test void unrecognizedFileIsNeverOverwrittenOnShutdown() throws Exception {
         Path file = directory.resolve("mine.yml");
         String original = "format: 999\n";
