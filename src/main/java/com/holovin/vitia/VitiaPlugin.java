@@ -58,10 +58,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(reportHistory.size()>=20)reportHistory.removeFirst();
         reportHistory.addLast(line);
     }
-    private void appendReportMap(StringBuilder out,Location home){
+    private void appendReportMap(StringBuilder out,Location home,String label){
         if(home==null)return;
         World w=home.getWorld();int x=home.getBlockX(),y=home.getBlockY(),z=home.getBlockZ();
-        out.append("\nHOME MAP: material at x,y,z (loaded cells only)\n");
+        out.append('\n').append(label).append(" MAP: material at x,y,z (loaded cells only)\n");
         for(int dy=-3;dy<=3;dy++){
             out.append("Y=").append(y+dy).append('\n');
             if(y+dy<w.getMinHeight()||y+dy>=w.getMaxHeight())continue;
@@ -105,7 +105,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(pen!=null)out.append(pen.describe(home)).append('\n').append(herd.describe()).append('\n');
         if(wander!=null)out.append(wander.landscapeDescription()).append('\n').append(wander.furnaceDescription()).append('\n');
         out.append(crafting.equipmentDescription(backpack)).append('\n').append(repair.report(home,backpack));
-        appendReportMap(out,home);
+        appendReportMap(out,home,"HOME");
+        if(isActive())appendReportMap(out,vitia.getLocation(),"VITIA LOCAL");
         out.append("\nRECENT SAMPLES (normally 30s apart, max 20)\n");
         for(String line:reportHistory)out.append(line).append('\n');
         String snapshot=out.toString();
