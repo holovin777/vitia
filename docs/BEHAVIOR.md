@@ -21,8 +21,17 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.117)
-For 1.2.117 compare `Requested supply items collected` with `Supply runs/cuts` over the same session. `Empty supply runs` counts ended trips without ore cuts, including interrupted trips. Incidental ore can still increase `Supply miss streak (capped)` if neither requested fuel nor iron was obtained. Only `Current/last supply cuts` resets each trip. Passage steps count arrivals on the outbound branch. The preferred nutrition target is 65 and the minimum for a packed deep trip is 55.
+## Current review priorities (1.2.118)
+
+### Resource expeditions
+
+Compare `Requested supply items collected` with `Supply runs/cuts` over the same session. `Empty supply runs` counts ended trips without ore cuts, including interrupted trips. Incidental ore can still increase `Supply miss streak (capped)` if neither requested fuel nor iron was obtained. Only `Current/last supply cuts` resets each trip. Passage steps count arrivals on the outbound branch. The preferred nutrition target is 65 and the minimum for a packed deep trip is 55.
+
+A settlement with a registered pantry needs at least 75 nutrition across the backpack and ready pantry, including at least 30 carried, before a new distant forest, supply or deep mining trip. Existing stricter requirements still apply, including 40 carried for a supply trip. Survival exits remain available. A healthy, fed worker can gather grain for up to three loaves within 30 seconds. Hunger, lack of another reachable crop or enough wheat for the food target ends batching.
+
+Compare `Supply branches without requested items` and `Supply ore approach steps` with actual requested items and outbound steps. An inspection without requested drops rests the passage for an hour. Two such inspections end a trip, or one after an earlier miss. An interrupted or blocked approach leaves the full-inspection counter unchanged. An unchanged empty shaft can rest after a follow-up survey. A newly eligible passage or longer lit shaft permits an earlier check. These delays are session-local.
+
+Compare `Unproductive forest returns` with `Supply logs harvested`. A return without a supply-log harvest increments the counter even when danger or hunger caused the return. Check `Harvested`, `Bread made`, `Ready pantry`, `Irrigated cells`, `Upper blocks`, `Site changes` and `Perimeter` over the same session.
 
 Live behavior still requires verification. Review supply-run route recovery, resource yield, wood acquisition, irrigation dependency, courtyard work, upper-floor access, and combat before expanding features.
 Use the report's actual measurements (supply runs/cuts, empty runs, path steps, inventory, farm level, courtyard fills, roof progress, deaths) to establish whether a change worked. Do not confuse a planned task or route with completed work.

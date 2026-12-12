@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version: 1.2.117 — Supply and Settlement Progress.** Supply expeditions track actual ore cuts and requested item gains. Empty trips trigger longer pauses while Vitia can work on food, timber and settlement projects. Live-world verification is pending.
+**Current experimental version 1.2.118 — Food reserves and resource expeditions.** Vitia checks settlement food before distant work, favors verified ore and shorter passages, and limits repeat visits to depleted areas. Garden harvests use actual crop drops. Construction can proceed from reachable stairs. Live-world verification is pending.
 
 ## Features
 

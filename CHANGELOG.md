@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.118 — Food reserves and resource expeditions
+
+- Prefer verified, usable iron or coal in loaded passages and reduce travel between inspections. Rest fully surveyed passages without requested drops for one hour per session. Give obstructed routes a shorter retry.
+- Allow one reversible, lit step per branch toward visible ore. Preserve the mapped passage and save the active escape path. Try both sides of eligible stairs after a miss within the four-cut prospecting budget.
+- Check carried and stored food before distant trips. Collect real crop drops, pay for replanting and gather up to three bread recipes during a safe daytime harvest. Resume pending irrigation when supplies become available.
+- Check for timber along forest routes. Shorten unsuccessful searches and increase the delay between empty trips. Defer a committed construction project when the movement watchdog detects a loop.
+- Share a reversible route graph across upper-floor targets, try placements from the stairs and rotate inaccessible targets. Add 16 alternative pen sites while retaining existing saved plans and relocation safeguards.
+- Add Maven regression tests for supply accounting, travel and harvest decisions, persisted exit routes, construction reach and pen offsets. Live gameplay and server performance remain unverified.
+
 ## v1.2.117 — Supply and Settlement Progress
 
 - Target the missing iron for a bucket, check visible floor ore with support replacement, skip unusable picks and avoid deferring an unvisited branch. Supply cuts, passage steps and prospect cuts now accumulate per session. Current/last cuts remain separate.

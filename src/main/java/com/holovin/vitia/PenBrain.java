@@ -64,7 +64,7 @@ final class PenBrain {
 
     String describe(Location home){
         if(!readable)return "Pen: saved plan unavailable; no edits";
-        if(plan==null||!plan.matches(home))return "Pen: "+state+" | Site survey: "+siteCursor+"/"+(SITES.length*7);
+        if(plan==null||!plan.matches(home))return "Pen: "+state+" | Site survey: "+siteCursor+"/"+(SITES.length*HEIGHTS.length);
         int n=0;boolean loaded=true;
         World w=home.getWorld();
         for(int a=-2;a<=2;a++)for(int b=-2;b<=2;b++){
@@ -191,13 +191,17 @@ final class PenBrain {
         return readable&&home!=null&&!cooling(now)&&needs.food()>=15&&needs.health()>=14
                 &&bag.foodReserve()>=15;
     }
-    private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13},{10,8},{10,-8},{-10,8},{-10,-8},{8,10},{8,-10},{-8,10},{-8,-10},{17,0},{-17,0},{0,17},{0,-17},{17,6},{17,-6},{-17,6},{-17,-6},{6,17},{6,-17},{-6,17},{-6,-17}};
+    private static final int[][] SITES={{13,0},{-13,0},{0,13},{0,-13},{13,5},{-13,5},{5,13},{5,-13},{13,-5},{-13,-5},{-5,13},{-5,-13},{10,8},{10,-8},{-10,8},{-10,-8},{8,10},{8,-10},{-8,10},{-8,-10},{17,0},{-17,0},{0,17},{0,-17},{17,6},{17,-6},{-17,6},{-17,-6},{6,17},{6,-17},{-6,17},{-6,-17},
+            {12,12},{-12,12},{12,-12},{-12,-12},{15,9},{-15,9},{15,-9},{-15,-9},
+            {9,15},{-9,15},{9,-15},{-9,-15},{14,14},{14,-14},{-14,14},{-14,-14}};
+    private static final int[] HEIGHTS={0,1,-1,2,-2,3,-3};
     private Plan select(Location home,Location here,WanderController nav){
         if(searchHome==null||!searchHome.equals(home)){
             searchHome=home.clone();siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;
         }
-        for(int i=0;i<4&&siteCursor<SITES.length*7;i++,siteCursor++){
-            int[] d=SITES[siteCursor/7];int dy=siteCursor%7-3;
+        for(int i=0;i<4&&siteCursor<SITES.length*HEIGHTS.length;i++,siteCursor++){
+            // Cover every direction at home level before expensive grading.
+            int[] d=SITES[siteCursor%SITES.length];int dy=HEIGHTS[siteCursor/SITES.length];
             Plan p=new Plan(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),
                     home.getBlockX()+d[0],home.getBlockY()+dy,home.getBlockZ()+d[1]);
             if(rejectedSites.contains(p)||relocating&&p.equals(plan))continue;
@@ -214,7 +218,7 @@ final class PenBrain {
             for(Earth j:jobs)n+=j.fill()?2:rock(j.block().getType())?2:1;
             if(n<bestSiteScore){bestSiteScore=n;bestSite=p;}
         }
-        if(siteCursor<SITES.length*7)return null;
+        if(siteCursor<SITES.length*HEIGHTS.length)return null;
         Plan result=bestSite;siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;return result;
     }
     private static boolean visible(Location eye,Block b,boolean fill){
@@ -494,13 +498,15 @@ final class PenBrain {
         return true;
     }
     private boolean reconsiderSite(Mannequin body,WanderController nav,Location home,List<Earth> jobs,long now){
-        if(!unfenced(plan,home)||now<nextRelocation||siteChanges>=2)return false;
+        if(now<nextRelocation||siteChanges>=2)return false;
+        if(!unfenced(plan,home)){earthBlocker="relocation requires loaded, empty, unfenced ground";return false;}
         if(!relocating){
             if(firstTerrainFailure==0)firstTerrainFailure=now;
             if(++terrainFailures<(jobs==null?3:12)||now-firstTerrainFailure<120000)return false;
             relocationLimit=jobs==null?Integer.MAX_VALUE:jobs.size();
             if(relocationLimit<=0)return false;
             relocating=true;siteCursor=0;bestSite=null;bestSiteScore=Double.POSITIVE_INFINITY;
+            earthBlocker="checking alternative ground";
         }
         Plan replacement=select(home,body.getLocation(),nav);
         if(replacement!=null){
@@ -508,10 +514,10 @@ final class PenBrain {
             if(verified!=null&&verified.size()<relocationLimit&&verified.stream().noneMatch(j->!j.fill()&&wetCutNeighbor(j.block()))&&unfenced(plan,home)&&save(replacement)){
                 rejectedSites.add(plan);plan=replacement;siteChanges++;activeEarth=null;earthCursor=0;nextSurvey=0;cachedEarth=null;
                 relocating=false;terrainFailures=0;firstTerrainFailure=0;nextRelocation=now+180000;
-                state="selected easier pen site; old ground preserved";nav.penTerrainChanged();nav.setWorkState(state);return true;
+                earthBlocker="none";state="selected easier pen site; old ground preserved";nav.penTerrainChanged();nav.setWorkState(state);return true;
             }
         }
-        if(siteCursor==0){relocating=false;terrainFailures=0;firstTerrainFailure=0;nextRelocation=now+180000;return false;}
+        if(siteCursor==0){earthBlocker="no verified easier site";relocating=false;terrainFailures=0;firstTerrainFailure=0;nextRelocation=now+180000;return false;}
         state="surveying easier pen site; retaining old plan";retryAt=now+300;nav.setWorkState(state);return true;
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,Location home){
@@ -599,8 +605,10 @@ final class PenBrain {
     }
     // The survey and persistence validator must accept the same sites.
     private static boolean validSavedSite(Plan p){
-        long dx=(long)p.x-p.hx,dz=(long)p.z-p.hz,dy=(long)p.y-p.hy;
-        if(Math.abs(dy)>3)return false;
+        return validOffset((long)p.x-p.hx,(long)p.y-p.hy,(long)p.z-p.hz);
+    }
+    static boolean validOffset(long dx,long dy,long dz){
+        if(dy < -3||dy > 3)return false;
         for(int[] offset:SITES)if(dx==offset[0]&&dz==offset[1])return true;
         return false;
     }
