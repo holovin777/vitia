@@ -710,7 +710,17 @@ final class MineBrain {
         if(next!=null&&!nav.canStand(next)&&repairFloor(body,nav,bag,next))return true;
         // A cave return owns its detour until arrival, not just for one tick.
         // Leave threat evasion to the existing safety controller.
-        if(b>0&&threat==null)return returnCave(body,nav,caveComplete);
+        if(b>0){
+            if(threat==null)return returnCave(body,nav,caveComplete);
+            // Do not initiate or follow a detour toward a visible threat.
+            // A direct reversible step away remains available; otherwise
+            // release control to the threat/creeper defense routine.
+            if(next!=null&&caveStand(next,nav)&&nav.mineReturnStep(body,next)){
+                caveReturnRoute.clear();caveReturnGoal=-1;caveReturnRetry=0;
+                caveMessage(nav,"retreating along cave route away from danger");return true;
+            }
+            return false;
+        }
         if(stalled>=25000&&now>=detourAt){
             detourAt=now+3000;
             for(int j=2;j<=6;j++){
