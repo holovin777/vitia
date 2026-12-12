@@ -21,11 +21,11 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.119)
+## Current review priorities (1.2.120)
 
 ### Emergency dry recovery
 
-Check recent position samples, `Burial intermediate steps/yields/torch recoveries`, `Burial cuts/pillars/escapes`, `Remembered dry traps`, food reserve and session deaths. A failed search must yield to other survival actions; a reported escape is not proof of food access. Existing protected structures, fluids, collision checks and real materials remain constraints. The bounded policy tests do not simulate Paper physics.
+Check recent position samples, `Burial intermediate steps/yields/torch recoveries`, `Burial cuts/pillars/escapes`, `Burial verified steps/stairs/hand cuts/descent blocks`, `Burial pillar`, `Burial visited`, `Remembered dry traps`, food reserve and session deaths. Inspect `VITIA LOCAL MAP` privately when the geometry is unclear. During a low-ground recovery, an intermediate descent requires a verified higher exit or an immediate hazard; cooldowns retain the visit history. A failed search must yield to other survival actions; a reported escape is not proof of food access. Existing protected structures, fluids, collision checks and real materials remain constraints. The bounded policy tests do not simulate Paper physics.
 
 
 ### Resource expeditions

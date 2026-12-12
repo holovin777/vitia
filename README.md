@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version 1.2.119 — Bounded emergency escape.** Dry recovery can use a verified intermediate step or recover a floor torch before placing a real support. Failed searches yield to survival work; escaped trap cells are remembered. Live-world verification is pending.
+**Current experimental version 1.2.120 — Directed emergency ascent.** Dry recovery follows verified exits, retains failed-route memory across retries, builds real supports and can slowly clear ordinary stone without a pickaxe or item drops. Reports include local terrain. Live-world verification is pending.
 
 ## Features
 

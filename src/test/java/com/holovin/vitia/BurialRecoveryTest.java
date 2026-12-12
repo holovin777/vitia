@@ -23,6 +23,34 @@ class BurialRecoveryTest {
         assertTrue(r.isSupport("origin"));assertFalse(r.unvisited("step"));
         r.start("new");assertFalse(r.isSupport("origin"));assertTrue(r.unvisited("step"));
     }
+    @Test void cooldownPreservesVisitedCellsAndSupports(){
+        BurialRecovery<String> r=new BurialRecovery<>();r.start("low");r.arrived("high");r.support("step");
+        for(int i=0;i<3;i++)r.failedSurvey();
+        r.retry();assertTrue(r.cooling());assertFalse(r.unvisited("low"));assertFalse(r.unvisited("high"));
+        assertTrue(r.isSupport("step"));assertFalse(r.exhausted());r.resume();assertFalse(r.cooling());
+        assertFalse(r.failedSurvey());
+    }
+    @Test void speculativeDescentIsRejectedButVerifiedEscapeAndDangerAreAllowed(){
+        assertFalse(BurialRecovery.allowsStep(61,60,false,false));
+        assertTrue(BurialRecovery.allowsStep(61,61,false,false));
+        assertTrue(BurialRecovery.allowsStep(61,62,false,false));
+        assertTrue(BurialRecovery.allowsStep(61,60,true,false));
+        assertTrue(BurialRecovery.allowsStep(61,60,false,true));
+    }
+    @Test void lowGroundNeedsHeightNotHorizontalMovement(){
+        assertFalse(BurialRecovery.reached(59,63,12,true));
+        assertTrue(BurialRecovery.reached(63,63,0,true));
+        assertTrue(BurialRecovery.reached(59,63,8,false));
+    }
+    @Test void handExcavationIsLimitedToOrdinaryStone(){
+        assertTrue(BurialRecovery.handBreakableStone("STONE"));
+        assertTrue(BurialRecovery.handBreakableStone("SANDSTONE"));
+        assertFalse(BurialRecovery.handBreakableStone("IRON_ORE"));
+        assertFalse(BurialRecovery.handBreakableStone("DIAMOND_ORE"));
+        assertFalse(BurialRecovery.handBreakableStone("BEDROCK"));
+        assertFalse(BurialRecovery.handBreakableStone("CHEST"));
+        assertTrue(BurialRecovery.HAND_STONE_WORK>=150);
+    }
     @Test void completedWorkHasFiniteBudgetEvenWithNoFailedSurveys(){
         BurialRecovery<Integer> r=new BurialRecovery<>();r.start(0);
         for(int i=1;i<BurialRecovery.MAX_ACTIONS;i++){r.arrived(i);assertFalse(r.exhausted());}

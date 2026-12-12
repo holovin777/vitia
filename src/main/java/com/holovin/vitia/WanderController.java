@@ -509,6 +509,10 @@ final class WanderController {
     private long nextBurialEdit,nextBurialSurvey;
     private final BurialRecovery<Cell> burialRecovery=new BurialRecovery<>();
     private int burialIntermediateSteps,burialYielded,burialTorchRecoveries;
+    private int burialHandCuts,burialStairSteps,burialVerifiedSteps,burialDescentBlocks;
+    private boolean burialRequiresHeight,burialVerifiedMove;
+    private String burialPillarState="not evaluated";
+    private Material burialCutType;
     private String burialState="idle";
     private Block burialCutTarget;
     private int burialCutProgress;
@@ -567,13 +571,16 @@ final class WanderController {
             if(hit==null||hit.getHitBlock()==null||!hit.getHitBlock().equals(b))return false;
         }
         Material tool=burialStone(b.getType())?CraftingBrain.bestTool(bag,"PICKAXE"):plankForBurial(b.getType())?CraftingBrain.bestTool(bag,"AXE"):softTool(bag,b.getType());
-        if(burialStone(b.getType())&&tool==null)return false;
-        if(!b.equals(burialCutTarget)){burialCutTarget=b;burialCutProgress=0;}
+        boolean bareRock=burialStone(b.getType())&&tool==null;
+        // Survival-only hand excavation of ordinary stone is slow and yields
+        // no stone or ore. No free pickaxe and no harvest of tool-gated drops.
+        if(bareRock&&!BurialRecovery.handBreakableStone(b.getType().name()))return false;
+        if(!b.equals(burialCutTarget)||burialCutType!=b.getType()){burialCutTarget=b;burialCutType=b.getType();burialCutProgress=0;}
         if(delta.lengthSquared()>.001){Location look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
         state="clearing path";trailTool=tool;burialState="digging out: "+b.getType().name();
-        if(++burialCutProgress<workDuration(tool,24,16,12,8)){if(burialCutProgress%4==0)body.swingMainHand();return true;}
+        if(++burialCutProgress<(bareRock?BurialRecovery.HAND_STONE_WORK:workDuration(tool,24,16,12,8))){if(burialCutProgress%4==0)body.swingMainHand();return true;}
         if(!burialCutAllowed(b)||burialOccupied(body,b))return false;
-        var drops=new ArrayList<>(tool==null?b.getDrops():b.getDrops(bag.tool(tool)));
+        var drops=new ArrayList<ItemStack>(bareRock?List.<ItemStack>of():tool==null?b.getDrops():b.getDrops(bag.tool(tool)));
         // In an emergency, overflow is left as actual drops rather than
         // making a full backpack a reason to remain buried.
         boolean stored=tool==null?(drops.isEmpty()||bag.addAll(drops)):bag.useToolAll(tool,drops);
@@ -582,55 +589,110 @@ final class WanderController {
             for(ItemStack item:drops)b.getWorld().dropItemNaturally(b.getLocation().add(.5,.5,.5),item);
         }
         b.setType(Material.AIR,true);groundsEdited(b);body.swingMainHand();burialCuts++;burialRecovery.progress();
-        burialCutTarget=null;burialCutProgress=0;nextBurialEdit=System.currentTimeMillis()+250;return true;
+        if(bareRock)burialHandCuts++;
+        burialCutTarget=null;burialCutType=null;burialCutProgress=0;nextBurialEdit=System.currentTimeMillis()+250;return true;
     }
-    private Node burialExit(World w,Cell from,int targetY){
+    private boolean burialReached(Cell c){
+        return BurialRecovery.reached(c.y(),burialGoalY,
+                Math.abs(c.x()-burialOrigin.x())+Math.abs(c.z()-burialOrigin.z()),burialRequiresHeight);
+    }
+    private Node burialExit(World w,Cell from,boolean allowDescent){
         ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
         pending.add(new Node(from,null,0,0));seen.add(from);
-        while(!pending.isEmpty()&&seen.size()<=96){
+        while(!pending.isEmpty()){
             Node n=pending.removeFirst();Cell c=n.cell();
-            if(n.cost()>0&&(c.y()>=targetY||Math.abs(c.x()-from.x())+Math.abs(c.z()-from.z())>=8))return n;
-            if(n.cost()>=10)continue;
+            if(n.cost()>0&&burialReached(c))return n;
+            if(n.cost()>=14)continue;
             for(Cell q:neighbors(w,c)){
-                if(seen.size()>=96||!canStand(q.at(w))||!legal(w,q,c)||q.y()<from.y()-1||!seen.add(q))continue;
+                if(seen.size()>=128||!canStand(q.at(w))||!legal(w,q,c)
+                        ||q.y()<from.y()-1||!allowDescent&&q.y()<c.y()||!seen.add(q))continue;
                 pending.addLast(new Node(q,n,n.cost()+1,0));
             }
         }
         return null;
+    }
+    private boolean followBurialExit(Mannequin body,Cell from){
+        World w=body.getWorld();Node exit=burialExit(w,from,false);
+        if(exit==null)exit=burialExit(w,from,true);
+        if(exit==null)return false;
+        List<Cell> path=unwind(exit);
+        if(path.isEmpty())return false;
+        burialVerifiedMove=true;
+        try{
+            if(!dryEscapeMove(body,from,path.getFirst()))return false;
+            burialRecovery.arrived(path.getFirst());burialVerifiedSteps++;
+            burialState="following verified uphill exit";return true;
+        }finally{burialVerifiedMove=false;}
     }
     private boolean burialPillar(Mannequin body,Backpack bag,Cell from){
         World w=body.getWorld();Block fill=w.getBlockAt(from.x(),from.y(),from.z());
         Cell up=new Cell(from.x(),from.y()+1,from.z());
         Material occupied=fill.getType();
         boolean torch=occupied==Material.TORCH||occupied==Material.SOUL_TORCH;
-        if(!BurialRecovery.replaceableFeet(occupied.isAir(),torch)||burialProtected(fill)||!burialDry(fill)||!canStand(from.at(w))
-                ||!clearColumn(w,up.x(),up.y(),up.z())||!burialDry(w.getBlockAt(up.x(),up.y(),up.z()))
-                ||!burialDry(w.getBlockAt(up.x(),up.y()+1,up.z()))
-                ||burialOccupied(body,fill)||burialOccupied(body,w.getBlockAt(up.x(),up.y(),up.z()))
-                ||burialOccupied(body,w.getBlockAt(up.x(),up.y()+1,up.z())))return false;
-        Material m=supportMaterial();if(m==null||!bag.consumePlain(m,1))return false;
+        if(!BurialRecovery.replaceableFeet(occupied.isAir(),torch)){burialPillarState="feet occupied: "+occupied;return false;}
+        if(burialProtected(fill)){burialPillarState="protected support cell";return false;}
+        if(!burialDry(fill)||!canStand(from.at(w))){burialPillarState="unsafe footing";return false;}
+        if(!clearColumn(w,up.x(),up.y(),up.z())||!burialDry(w.getBlockAt(up.x(),up.y(),up.z()))
+                ||!burialDry(w.getBlockAt(up.x(),up.y()+1,up.z()))){burialPillarState="blocked headroom: "+fill.getRelative(0,2,0).getType();return false;}
+        if(burialOccupied(body,fill)||burialOccupied(body,w.getBlockAt(up.x(),up.y(),up.z()))
+                ||burialOccupied(body,w.getBlockAt(up.x(),up.y()+1,up.z()))){burialPillarState="occupied escape column";return false;}
+        Material m=supportMaterial();if(m==null||!bag.consumePlain(m,1)){burialPillarState="no usable carried support";return false;}
         // One adjacent vertical jump, then fill the vacated feet cell in
         // the same server tick. Never teleport through a solid ceiling.
         Location destination=up.at(w);destination.setYaw(body.getLocation().getYaw());destination.setPitch(body.getLocation().getPitch());
-        if(!body.teleport(destination)){bag.add(new ItemStack(m,1));return false;}
+        if(!body.teleport(destination)){
+            ItemStack refund=new ItemStack(m,1);if(!bag.add(refund))w.dropItemNaturally(body.getLocation(),refund);
+            burialPillarState="adjacent jump rejected";return false;
+        }
         // Only recover a verified floor torch after the adjacent jump succeeds.
         fill.setType(m,false);body.setVelocity(new Vector(0,0,0));body.setGravity(true);
         if(torch){ItemStack recovered=new ItemStack(occupied,1);if(!bag.add(recovered))w.dropItemNaturally(fill.getLocation().add(.5,1.1,.5),recovered);burialTorchRecoveries++;}
         burialRecovery.support(from);burialRecovery.arrived(up);
         groundsEdited(fill);body.swingMainHand();burialPillars++;dryEmergencyBuilds++;
         moveCooldown=5;nextBurialEdit=System.currentTimeMillis()+600;
-        burialState="climbing material-backed escape column";state="escaping dry trap";return true;
+        burialPillarState="placed "+m;burialState="climbing material-backed escape column";state="escaping dry trap";return true;
+    }
+    // Build an adjacent one-block rise when the current column is unsuitable.
+    // Validate headroom, foundation, protection and reversibility; undo the
+    // tentative placement and refund the actual item if the step is rejected.
+    private boolean burialBuildStep(Mannequin body,Backpack bag,Cell from){
+        World w=body.getWorld();
+        if(!clearColumn(w,from.x(),from.y()+1,from.z()))return false;
+        Material material=supportMaterial();if(material==null)return false;
+        for(int[] d:DIRECTIONS){
+            Cell q=new Cell(from.x()+d[0],from.y()+1,from.z()+d[1]);
+            if(!burialRecovery.unvisited(q))continue;
+            Block fill=w.getBlockAt(q.x(),q.y()-1,q.z());
+            if(!burialDry(fill)||!fill.getType().isAir()||burialProtected(fill)
+                    ||!safeEmergencyFoundation(fill.getRelative(0,-1,0))
+                    ||!clearColumn(w,q.x(),q.y(),q.z())||!burialDry(fill.getRelative(0,1,0))
+                    ||!burialDry(fill.getRelative(0,2,0))||burialOccupied(body,fill)
+                    ||burialOccupied(body,fill.getRelative(0,1,0))||burialOccupied(body,fill.getRelative(0,2,0)))continue;
+            if(!bag.consumePlain(material,1))return false;
+            fill.setType(material,false);
+            if(!dryEscapeMove(body,from,q)){
+                fill.setType(Material.AIR,false);
+                ItemStack refund=new ItemStack(material,1);
+                if(!bag.add(refund))w.dropItemNaturally(body.getLocation(),refund);
+                continue;
+            }
+            burialRecovery.support(Cell.of(fill.getLocation()));burialRecovery.arrived(q);
+            groundsEdited(fill);burialStairSteps++;dryEmergencyBuilds++;stepsBuilt++;
+            burialState="built and climbed emergency stair";nextBurialEdit=System.currentTimeMillis()+600;
+            body.swingMainHand();return true;
+        }
+        return false;
     }
     // A verified, reversible dry step can reveal an exit beyond the current
     // search horizon. Prefer upward, then level, and do not revisit a cell
     // speculatively during the same emergency.
     private boolean burialIntermediate(Mannequin body,Cell from,boolean upwardOnly){
         World w=body.getWorld();
-        for(int rise:new int[]{1,0,-1}){
+        for(int rise:new int[]{1,0}){
             if(upwardOnly&&rise!=1)continue;
             for(int[] d:DIRECTIONS){
                 Cell q=new Cell(from.x()+d[0],from.y()+rise,from.z()+d[1]);
-                if(q.y()<burialOrigin.y()-1||!burialRecovery.unvisited(q)
+                if(!BurialRecovery.allowsStep(from.y(),q.y(),false,false)||!burialRecovery.unvisited(q)
                         ||Math.abs(q.x()-burialOrigin.x())+Math.abs(q.z()-burialOrigin.z())>12)continue;
                 if(dryEscapeMove(body,from,q)){
                     burialRecovery.arrived(q);burialIntermediateSteps++;
@@ -641,7 +703,12 @@ final class WanderController {
         return false;
     }
     private void clearBurial(){
-        burialOrigin=null;burialCutTarget=null;burialCutProgress=0;burialRecovery.reset();
+        burialOrigin=null;burialCutTarget=null;burialCutType=null;burialCutProgress=0;burialRecovery.reset();
+    }
+    private void yieldBurial(long now,String reason){
+        // Retry budgets reset; visited cells and placed supports do not.
+        burialRecovery.retry();burialCutTarget=null;burialCutType=null;burialCutProgress=0;
+        nextBurialSurvey=now+BurialRecovery.RETRY_MS;burialYielded++;burialState=reason;
     }
     private boolean escapeBurial(Mannequin body,Backpack bag,LifePlanner planner){
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
@@ -659,13 +726,14 @@ final class WanderController {
             if(now<nextBurialSurvey)return false;
             nextBurialSurvey=now+1500;
             int goal=low?shelterSite.getBlockY()-1:from.y()+1;
-            if(standing&&burialExit(w,from,goal)!=null)return false;
-            burialOrigin=from;burialGoalY=goal;burialCutTarget=null;burialCutProgress=0;burialRecovery.start(from);
+            burialOrigin=from;burialGoalY=goal;burialRequiresHeight=low;
+            burialCutTarget=null;burialCutProgress=0;burialRecovery.start(from);
             if(terrain!=null)terrain.incident("enclosed pocket emergency at "+from.x()+","+from.y()+","+from.z());
             dropFocus();cancelSurvey("burial escape");cancelTrail();cancelTerrainLink();clearRoute();
             homeward.clear();explorationRoute.clear();dryRestRoute.clear();lowGroundRoute.clear();
         }
-        if(standing&&!neighbors(w,from).isEmpty()&&(from.y()>=burialGoalY||Math.abs(from.x()-burialOrigin.x())+Math.abs(from.z()-burialOrigin.z())>=8)){
+        burialRecovery.note(from);
+        if(standing&&neighbors(w,from).stream().anyMatch(q->canStand(q.at(w))&&q.y()>=from.y())&&burialReached(from)){
             if(terrain!=null&&!from.equals(burialOrigin))terrain.markDryTrap(burialOrigin.at(w));
             burialEscapes++;clearBurial();burialState="escaped enclosure";return false;
         }
@@ -673,30 +741,32 @@ final class WanderController {
         if(Math.abs(from.x()-burialOrigin.x())+Math.abs(from.z()-burialOrigin.z())>12||from.y()-burialOrigin.y()>16){
             clearBurial();burialState="bounded escape; reassessing";nextBurialSurvey=now+BurialRecovery.RETRY_MS;burialYielded++;return false;
         }
+        if(now<nextBurialSurvey&&burialRecovery.cooling())return false;
+        burialRecovery.resume();
         decision="emergency burial escape";
         if(moveCooldown>0||now<nextBurialEdit)return true;
         if(burialRecovery.exhausted()){
-            clearBurial();nextBurialSurvey=now+BurialRecovery.RETRY_MS;burialYielded++;
-            burialState="escape work budget exhausted; yielding to survival";return false;
+            yieldBurial(now,"escape work budget exhausted; yielding to survival");return false;
         }
         if(standing&&!centered(here,from)){
             if(center(body,from))return true;
+        }
+        // Continue a real cut instead of running the bounded BFS every
+        // tenth of a second while mining the same ceiling.
+        if(burialCutTarget!=null){
+            if(burialCut(body,bag,burialCutTarget)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+            burialCutTarget=null;burialCutType=null;burialCutProgress=0;
         }
         if(enclosed){
             for(Block b:new Block[]{head,feet})if(!passable(b)&&burialCut(body,bag,b)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
         }
         if(standing){
-            Node exit=burialExit(w,from,burialGoalY);
-            if(exit!=null){
-                List<Cell> path=unwind(exit);
-                if(!path.isEmpty()&&dryEscapeMove(body,from,path.getFirst())){burialRecovery.arrived(path.getFirst());planner.observe(LifePlanner.Goal.REST,true,0);return true;}
-            }
-            // Clear exactly the next headroom block, then jump on a real
-            // carried block. This does not require a pre-existing upper landing.
+            if(followBurialExit(body,from)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+            // Use existing upward steps first; otherwise construct a rise.
             if(burialIntermediate(body,from,true)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+            if(burialPillar(body,bag,from)||burialBuildStep(body,bag,from)){planner.observe(LifePlanner.Goal.REST,true,1);return true;}
             Block ceiling=feet.getRelative(0,2,0);
             if(!passable(ceiling)&&burialCut(body,bag,ceiling)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
-            if(burialPillar(body,bag,from)){planner.observe(LifePlanner.Goal.REST,true,1);return true;}
             if(burialIntermediate(body,from,false)){planner.observe(LifePlanner.Goal.REST,true,0);return true;}
             // If the overhead column is unsuitable, open a nearby upward
             // passage through ordinary terrain, without touching containers.
@@ -716,8 +786,7 @@ final class WanderController {
         // A failed rescue is not productive work. Yield for a bounded interval
         // so food, equipment, other recovery routes and threat handling run.
         if(burialRecovery.failedSurvey()){
-            clearBurial();nextBurialSurvey=now+BurialRecovery.RETRY_MS;burialYielded++;
-            burialState="blocked escape; yielding to survival";return false;
+            yieldBurial(now,"blocked escape; yielding to survival");return false;
         }
         planner.observe(LifePlanner.Goal.REST,false,0);return true;
     }
@@ -833,7 +902,9 @@ final class WanderController {
     String dryRestDescription(){return "Dry rest recovery attempts/steps: "+dryRestRecoveries+"/"+dryRestSteps
             +" | Emergency dry stairs: "+dryEmergencyBuilds+" | Blocked return recovery switches: "+nightRescueSwitches+" | Dry recovery: "+dryRecoveryState
             +" | Burial escape: "+burialState+" | Burial cuts/pillars/escapes: "+burialCuts+"/"+burialPillars+"/"+burialEscapes
-             +" | Burial intermediate steps/yields/torch recoveries: "+burialIntermediateSteps+"/"+burialYielded+"/"+burialTorchRecoveries;}
+             +" | Burial intermediate steps/yields/torch recoveries: "+burialIntermediateSteps+"/"+burialYielded+"/"+burialTorchRecoveries
+             +" | Burial verified steps/stairs/hand cuts/descent blocks: "+burialVerifiedSteps+"/"+burialStairSteps+"/"+burialHandCuts+"/"+burialDescentBlocks
+             +" | Burial pillar: "+burialPillarState+" | Burial visited: "+burialRecovery.visitedCount();}
 
     private long recycleShiftUntil,nextRecycleShift,nextTorchReserveProbe;
     private int focusTimeouts,unavailableGoals;
@@ -1272,6 +1343,7 @@ final class WanderController {
     // Only ordinary planning excludes failed entries; rescue and evasion
     // retain access to every physically legal exit.
     private boolean progressEdge(World w,Cell from,Cell to){
+        if(burialOrigin!=null&&!BurialRecovery.allowsStep(from.y(),to.y(),false,false))return false;
         if(terrain!=null&&canStand(from.at(w))&&canSwim(to.at(w))&&terrain.waterTrap(to.at(w)))return false;
         Long until=blockedEntries.get(new Entry(from,to));
         return (until==null||until<=clock)&&!deadEndDrop(w,from,to)&&!pocketEntryBlocked(from,to);
@@ -5505,6 +5577,10 @@ final class WanderController {
     private boolean move(Mannequin entity,Cell from,Cell to,String action) {
         World w=entity.getWorld();
         if (!legal(w,from,to)) return false;
+        if(burialOrigin!=null&&!BurialRecovery.allowsStep(from.y(),to.y(),burialVerifiedMove,
+                action.equals("running from danger")||touchesWater(entity.getLocation()))){
+            burialDescentBlocks++;return false;
+        }
         if(terrain!=null&&canStand(from.at(w))&&canSwim(to.at(w))&&terrain.waterTrap(to.at(w))&&!action.equals("escaping water or cliff")&&!action.equals("running from danger"))return false;
         if(!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")){
             if(deadEndDrop(w,from,to)){avoidedDeadEnds++;return false;}

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.120 — Directed emergency ascent
+
+- Keep emergency visited cells and temporary support protection across cooldowns. For low-ground rescue, require height progress rather than lateral displacement; follow a verified exit instead of handing it to the ordinary planner.
+- Reject speculative descent while the emergency is active, including ordinary movement during a retry pause. Allow a shallow descent only when a verified exit requires it or immediate danger/water recovery takes priority.
+- Build and climb an adjacent supported step using actual inventory when the current pillar is unsuitable; undo rejected placement and return the item. Existing protected locations and collision checks still apply.
+- Slowly clear ordinary stone by hand in an emergency if no pickaxe is available, with no tool-gated drops. Continue an in-progress cut rather than scanning the full escape graph each tick.
+- Add a loaded-cell terrain map around Vitia and report pillar blockers, verified steps, stair steps, hand cuts, and rejected descents. Add regression tests for retry memory, ascent policy and stone eligibility.
+- No changes to starvation damage, food creation, farming yields, or production deployment. Live escape and access to food remain unverified.
+
 ## v1.2.119 — Bounded emergency escape
 
 - Recover an ordinary floor torch when a validated adjacent pillar jump succeeds, preserving its actual item and charging one carried support.
