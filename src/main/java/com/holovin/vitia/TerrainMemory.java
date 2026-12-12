@@ -30,6 +30,7 @@ final class TerrainMemory {
     private static final int FAILURE_LIMIT=128;
     private static final long RETRY_MS=120_000L;
     private final LinkedHashMap<Point,Long> waterTraps=new LinkedHashMap<>();
+    private final LinkedHashMap<Point,Long> dryTraps=new LinkedHashMap<>();
     private final ArrayDeque<String> incidents=new ArrayDeque<>();
     private long totalDeaths;
     private static final long TRAP_RETRY=24*60*60_000L;
@@ -41,12 +42,20 @@ final class TerrainMemory {
         while(waterTraps.size()>128)waterTraps.remove(waterTraps.keySet().iterator().next());
         incident("water trap "+point.encode());
     }
+    boolean dryTrap(Location p){return dryTraps.getOrDefault(Point.of(p),0L)>System.currentTimeMillis();}
+    void markDryTrap(Location p){
+        Point point=Point.of(p);
+        if(dryTrap(p))return;
+        dryTraps.put(point,System.currentTimeMillis()+TRAP_RETRY);
+        while(dryTraps.size()>128)dryTraps.remove(dryTraps.keySet().iterator().next());
+        incident("dry trap "+point.encode());
+    }
     void incident(String description){
         if(incidents.size()>=64)incidents.removeFirst();
         incidents.addLast(java.time.Instant.now()+" "+description);dirty=true;
     }
     void death(Location p,String cause){totalDeaths++;incident("death "+cause+" at "+Point.of(p).encode());save();}
-    String incidentReport(){return "Persistent deaths: "+totalDeaths+" | Remembered water traps: "+waterTraps.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Last incident: "+(incidents.isEmpty()?"none":incidents.peekLast());}
+    String incidentReport(){return "Persistent deaths: "+totalDeaths+" | Remembered water traps: "+waterTraps.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Remembered dry traps: "+dryTraps.values().stream().filter(v->v>System.currentTimeMillis()).count()+" | Last incident: "+(incidents.isEmpty()?"none":incidents.peekLast());}
     private final Map<Point,Set<Point>> links=new HashMap<>();
     private final LinkedHashMap<Point,Integer> visits=new LinkedHashMap<>(16,.75f,true);
     private final Path file;
@@ -166,6 +175,12 @@ final class TerrainMemory {
                 long until=Long.parseLong(parts[1]);
                 if(until>now&&until<=now+TRAP_RETRY)waterTraps.put(Point.read(parts[0]),until);
             }
+            for(String row:y.getStringList("dry-traps")){
+                if(dryTraps.size()>=128)break;
+                String[] parts=row.split(";",-1);if(parts.length!=2)continue;
+                long until=Long.parseLong(parts[1]);
+                if(until>now&&until<=now+TRAP_RETRY)dryTraps.put(Point.read(parts[0]),until);
+            }
             for(String event:y.getStringList("incidents")){if(incidents.size()>=64)incidents.removeFirst();incidents.addLast(event);}
             for(String s:edges){
                 String[] a=s.split(";",-1);if(a.length!=2)throw new IllegalArgumentException("edge");
@@ -196,6 +211,10 @@ final class TerrainMemory {
             waterTraps.values().removeIf(t->t<=System.currentTimeMillis());
             List<String> traps=new ArrayList<>();
             for(var e:waterTraps.entrySet())traps.add(e.getKey().encode()+";"+e.getValue());
+            dryTraps.values().removeIf(until->until<=System.currentTimeMillis());
+            List<String> dry=new ArrayList<>();
+            for(var e:dryTraps.entrySet())dry.add(e.getKey().encode()+";"+e.getValue());
+            y.set("dry-traps",dry);
             y.set("water-traps",traps);y.set("total-deaths",totalDeaths);y.set("incidents",new ArrayList<>(incidents));
             Files.writeString(tmp,y.saveToString());
             Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;
