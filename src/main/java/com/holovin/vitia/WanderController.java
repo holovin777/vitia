@@ -1808,6 +1808,12 @@ final class WanderController {
             return;
         }
         gear.endCombat();
+        // Keep the mine's return commitment ahead of surface homeward,
+        // exploration and job selection, including intermediate detour cells.
+        if(mine!=null&&!swimming&&!climbing&&mine.recoverCaveRoute(entity,this,backpack,shelterSite)){
+            idleReturn=false;harvestReturn=false;homeward.clear();
+            planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        }
         updateHomeEmergency(island,current);
         if(!homeEmergency&&!curfew&&sheltered&&clock-lastDangerAt<80&&needs.food()>5){
             closeHomeDoor(entity);clearRoute();
@@ -1854,9 +1860,6 @@ final class WanderController {
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
-        if(mine!=null&&mine.recoverCaveRoute(entity,this,shelterSite)){
-            planner.observe(LifePlanner.Goal.MINE,true,0);return;
-        }
         if(mine!=null&&!underground&&mine.transitPending(shelterSite,current)&&mine.resumeSurfaceReturn(entity,this,shelterSite)){
             decision="committed mine surface return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
@@ -4175,6 +4178,17 @@ final class WanderController {
                 ||!canStand(here)||!canStand(target)||!legal(world,from,to)||!legal(world,to,from))return false;
         clearRoute();mineAccessMove=true;try{return move(body,from,to,"walking verified mine stair");}finally{mineAccessMove=false;}
     }
+    // The committed cave bypass is already verified in both directions.
+    // Avoid ordinary target/dead-end heuristics, but never bypass collision.
+    boolean mineReturnStep(Mannequin body,Location target){
+        Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
+        if(moveCooldown>0)return true;
+        Cell from=Cell.of(here),to=Cell.of(target);World world=here.getWorld();
+        if(!centered(here,from)){mineAccessMove=true;try{return center(body,from);}finally{mineAccessMove=false;}}
+        if(!mineEdge(here,target))return false;
+        clearRoute();mineAccessMove=true;
+        try{return move(body,from,to,"walking verified cave return");}finally{mineAccessMove=false;}
+    }
     boolean treeStep(Mannequin body,Location target){
         Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
         if(moveCooldown>0)return true;
@@ -5577,12 +5591,12 @@ final class WanderController {
     private boolean move(Mannequin entity,Cell from,Cell to,String action) {
         World w=entity.getWorld();
         if (!legal(w,from,to)) return false;
-        if(burialOrigin!=null&&!BurialRecovery.allowsStep(from.y(),to.y(),burialVerifiedMove,
+        if(burialOrigin!=null&&!BurialRecovery.allowsStep(from.y(),to.y(),burialVerifiedMove||action.equals("walking verified cave return"),
                 action.equals("running from danger")||touchesWater(entity.getLocation()))){
             burialDescentBlocks++;return false;
         }
         if(terrain!=null&&canStand(from.at(w))&&canSwim(to.at(w))&&terrain.waterTrap(to.at(w))&&!action.equals("escaping water or cliff")&&!action.equals("running from danger"))return false;
-        if(!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")){
+        if(!action.equals("walking verified cave return")&&!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")){
             if(deadEndDrop(w,from,to)){avoidedDeadEnds++;return false;}
             if(pocketEntryBlocked(from,to)){pocketReturnsPrevented++;return false;}
         }
