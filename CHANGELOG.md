@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.121 — Committed cave return
+
+- Retain the full reversible detour to an earlier saved cave cell across navigation ticks, including intermediate unmapped cells. Prefer the earliest reachable index within bounded search limits.
+- Give cave return priority over ordinary surface jobs and homeward planning, including displaced branch returns. Revalidate each adjacent step; count actual arrivals, not centering or cooldown.
+- Defer rejected edges for 15 seconds and resurvey an unreachable exit after three seconds. Keep the saved route, existing safe floor repairs and normal food/threat handling. No arbitrary excavation or teleport to the surface.
+- Report the confirmed return index, detour target, remaining steps, plans, actual movement, rejections, arrivals and blocker material. Add deterministic graph tests. Live-world return remains unverified.
+
 ## v1.2.120 — Directed emergency ascent
 
 - Keep emergency visited cells and temporary support protection across cooldowns. For low-ground rescue, require height progress rather than lateral displacement; follow a verified exit instead of handing it to the ordinary planner.

@@ -21,7 +21,12 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.120)
+## Current review priorities (1.2.121)
+
+### Committed cave return
+
+Check `Cave return index/target`, `Cave return plans/steps/rejections/arrivals`, `Cave return detour left` and `Cave return blocker`. A successful return must actually reach an earlier saved index and eventually the staircase. A detour may cross cells outside the original route without switching to surface planning. A blocked or unloaded exit can still require terrain repair or assistance; the bounded search cannot guarantee a path. Food use, threats and current-session deaths remain relevant.
+
 
 ### Emergency dry recovery
 
