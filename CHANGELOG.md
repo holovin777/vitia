@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.119 — Bounded emergency escape
+
+- Recover an ordinary floor torch when a validated adjacent pillar jump succeeds, preserving its actual item and charging one carried support.
+- Prefer reversible upward intermediate steps and try unvisited level or shallow alternatives when a complete escape cannot be found. Protect freshly placed supports during the rescue.
+- Yield to survival planning after three failed surveys or 32 actual rescue actions, with a 15-second retry delay. Eating carried food remains independent of navigation.
+- Remember escaped dry trap entry cells for up to 24 hours in the existing terrain memory format; ordinary planning avoids re-entry, emergency movement remains available.
+- Add bounded recovery policy regression tests and diagnostics for intermediate steps, yields and recovered torches. Live escape and starvation prevention still require gameplay verification.
+
 ## v1.2.118 — Food reserves and resource expeditions
 
 - Prefer verified, usable iron or coal in loaded passages and reduce travel between inspections. Rest fully surveyed passages without requested drops for one hour per session. Give obstructed routes a shorter retry.
