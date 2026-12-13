@@ -3197,6 +3197,7 @@ final class MineBrain {
         if(shaft==null||!shaft.matches(home))return;
         long now=System.currentTimeMillis();if(now<nextGeometryCheck)return;nextGeometryCheck=now+10000;
         World w=home.getWorld();int n=0;
+        maxVerifiedFrontier=Math.min(maxVerifiedFrontier,shaft.limit(w));
         if(!loaded(w,shaft.x(),shaft.y(),shaft.z())){geometryKnown=false;minObservedLight=-1;adequateLightCells=0;return;}
         while(n<shaft.limit(w)){
             Location q=shaft.cell(w,n+1);
@@ -3232,7 +3233,9 @@ final class MineBrain {
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());int format=y.getInt("format",-1);
             if(format!=1&&format!=2)throw new IllegalArgumentException("mine format");
             String shaftRow=y.getString("shaft");if(shaftRow!=null&&!shaftRow.isEmpty())shaft=parse(shaftRow,format);
-            if(shaft!=null&&shaftWorld()!=null)maxVerifiedFrontier=Math.clamp(y.getInt("maxVerifiedFrontier",0),0,shaft.limit(shaftWorld()));
+            // Snapshot loading is independent of the Bukkit server and world lifecycle.
+            // Apply the actual world's height limit when its geometry is inspected.
+            if(shaft!=null)maxVerifiedFrontier=Math.clamp(y.getInt("maxVerifiedFrontier",0),0,shaft.slope()==0?64:4096);
             if(format==2)for(String old:y.getStringList("retired")){if(retired.size()>=24)break;retired.add(parse(old,2));}
             if(format==2)for(String rowBlocked:y.getStringList("blockedShafts")){
                 int sep=rowBlocked.lastIndexOf('|');if(sep<0)continue;
