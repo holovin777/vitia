@@ -745,10 +745,13 @@ final class StorageBrain {
             Chest c=chestAt(location);if(!owned(c))continue;
             Inventory inv=c.getBlockInventory();
             ItemStack deposit=null;int withdraw=-1,qty=0;
-            if(bag.usedSlots()>27-free){
+            int packingFree=SupplyPolicy.packingFreeSlots(free,bag.count(Material.TORCH),torches,
+                    bag.count(Material.COAL)+bag.count(Material.CHARCOAL),
+                    bag.snapshot().stream().anyMatch(i->Woodwork.LOG_TYPES.contains(i.getType())));
+            if(bag.usedSlots()>27-packingFree){
                 // Never deposit a stack needed by the next packing step:
                 // wheat, seeds, logs, fuel, food and sticks stay in the backpack.
-                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.RAW_COPPER,Material.RAW_GOLD,Material.GRAVEL,Material.BAMBOO,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD,Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE}){
+                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.RAW_COPPER,Material.COPPER_INGOT,Material.RAW_GOLD,Material.GRAVEL,Material.BAMBOO,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD,Material.CHEST,Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE}){
                     for(ItemStack item:bag.snapshot()){
                         if(item.getType()!=m||reservedSupply(m)||exactRoom(inv,item)<item.getAmount())continue;
                         if(m==Material.DIRT&&bag.count(m)-item.getAmount()<8)continue;

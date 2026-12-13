@@ -161,7 +161,8 @@ final class WanderController {
         if(!forestTrip){
             boolean needWood=SupplyPolicy.needsLogs(logs,IslandBuilder.plankCount(bag),bag.count(Material.TORCH),
                     mine==null?4:mine.torchSupplyTarget(),bag.count(Material.COAL)+bag.count(Material.CHARCOAL));
-            if(needWood&&distance<=24&&needs.food()>=15&&needs.health()>=16&&clock-lastDangerAt>=80&&IslandBuilder.plankCount(bag)<16&&fetchBoards(body,bag,16)){
+            boolean charcoalNeeded=mine!=null&&SupplyPolicy.fuelGoal(bag.count(Material.TORCH),mine.torchSupplyTarget(),bag.count(Material.COAL)+bag.count(Material.CHARCOAL))>0;
+            if(needWood&&!charcoalNeeded&&distance<=24&&needs.food()>=15&&needs.health()>=16&&clock-lastDangerAt>=80&&IslandBuilder.plankCount(bag)<16&&fetchBoards(body,bag,16)){
                 forestBlocker="using carried or stored timber before expedition";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;
             }
             int harvested=woodwork.supplyHarvested();
@@ -183,7 +184,7 @@ final class WanderController {
             forestTrip=true;forestTrips++;forestFarthest=distance;forestBlocker="none";forestHeading=null;forestSegmentSector=null;
             forestFootsteps.clear();forestFootsteps.add(Cell.of(here));cancelTerrainLink();
             forestStartHarvested=forestHarvestBaseline=harvested;
-            forestHarvestDeadline=now+90000/(1+forestMisses);forestLastPosition=Cell.of(here);forestLastMovement=now;workSteps.clear();
+            forestHarvestDeadline=now+SupplyPolicy.forestHarvestWindow(forestMisses);forestLastPosition=Cell.of(here);forestLastMovement=now;workSteps.clear();
             forestRoute.clear();homeward.clear();clearRoute();dropFocus();cancelSurvey("timber expedition");explorationRoute.clear();
             idleReturn=false;harvestReturn=false;forestState="searching farther for trees";woodwork.interrupt();
         }

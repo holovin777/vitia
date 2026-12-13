@@ -26,6 +26,15 @@ final class SupplyPolicy {
                 && reserve + (wheat / 3) * 5 < target;
     }
 
+    // Failed trips lengthen the cooldown, not the travel budget below a useful minimum.
+    static long forestHarvestWindow(int misses) {
+        return Math.max(60000L,90000L/(1+Math.clamp(misses,0,3)));
+    }
+
+    static int packingFreeSlots(int free,int torches,int target,int fuel,boolean hasLog) {
+        return fuelGoal(torches,target,fuel)>0&&fuel==0&&!hasLog?Math.min(26,free+1):free;
+    }
+
     static int forestCooldown(int misses) {
         return 600 << Math.clamp(misses, 0, 3);
     }

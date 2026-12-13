@@ -21,7 +21,9 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.121)
+## Current review priorities (1.2.122)
+
+- Verify that missing torch ingredients can be collected without filling the final expedition slots, that charcoal production finishes, and that timber trips gain resources before daylight retreat. Preserve the existing departure thresholds.
 
 ### Committed cave return
 
