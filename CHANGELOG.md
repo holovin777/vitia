@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.123 — Directed resource access
+
+- Use actual remembered trunk columns, not observer locations, for forest directions; favor real approach progress, direct short safe terrain links toward the resource, and defer blocked sectors.
+- Allow forest work during ordinary daylight rain; thunder, food, injury, threat and curfew guards remain.
+- Keep daytime mine access links alive across ticks. Restore access to the verified lit supply corridor with bounded existing editors and closer reachable stands before retrying a short supply run.
+- Reserve expedition torches rather than spending them on optional commute lighting. Deep expedition requirements and cave escape behavior remain unchanged.
+- Regression tests cover link ownership, weather and approach progress. Live-world verification pending.
+
 ## v1.2.122 — Resource dependencies
 
 - Craft carried torch ingredients before unloading; reserve temporary room for missing fuel/logs and store surplus copper ingots and spare chests in owned storage.

@@ -35,6 +35,16 @@ final class SupplyPolicy {
         return fuelGoal(torches,target,fuel)>0&&fuel==0&&!hasLog?Math.min(26,free+1):free;
     }
 
+    static boolean stopForestForWeather(boolean thunder) {return thunder;}
+
+    static boolean continueTerrainLink(boolean curfew,boolean returning,boolean forest,boolean mineAccess) {
+        return mineAccess?!curfew:curfew?returning:forest;
+    }
+
+    static boolean accessImproves(double current,double candidate) {
+        return current-candidate>=2;
+    }
+
     static int forestCooldown(int misses) {
         return 600 << Math.clamp(misses, 0, 3);
     }

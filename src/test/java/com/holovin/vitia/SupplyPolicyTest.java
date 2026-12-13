@@ -18,6 +18,22 @@ class SupplyPolicyTest {
         assertEquals(6,SupplyPolicy.packingFreeSlots(6,16,16,0,false));
     }
 
+    @Test void daylightMineLinksSurviveTheNextTickButNotCurfew() {
+        assertTrue(SupplyPolicy.continueTerrainLink(false,false,false,true));
+        assertFalse(SupplyPolicy.continueTerrainLink(true,false,false,true));
+        assertTrue(SupplyPolicy.continueTerrainLink(false,false,true,false));
+        assertFalse(SupplyPolicy.continueTerrainLink(false,false,false,false));
+        assertTrue(SupplyPolicy.continueTerrainLink(true,true,false,false));
+    }
+
+    @Test void directedAccessRequiresMeaningfulProgress() {
+        assertTrue(SupplyPolicy.accessImproves(15,13));
+        assertFalse(SupplyPolicy.accessImproves(15,14));
+        assertFalse(SupplyPolicy.accessImproves(15,16));
+        assertFalse(SupplyPolicy.stopForestForWeather(false));
+        assertTrue(SupplyPolicy.stopForestForWeather(true));
+    }
+
     @Test void onlyMissingBucketIron() {
         assertEquals(3, SupplyPolicy.ironGoal(0,0,false));
         assertEquals(2, SupplyPolicy.ironGoal(1,1,false));

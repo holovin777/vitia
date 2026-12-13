@@ -1140,7 +1140,10 @@ final class MineBrain {
         }
         preflightUntil=0;
         World w=home.getWorld();Location entry=shaft.cell(w,0);
-        if(!nav.canStand(entry)||nav.timberDistance(here,entry)==Integer.MAX_VALUE){nextResourceRun=now+30000;resourceRunState="no reachable supply entrance";return false;}
+        if(!nav.canStand(entry)||nav.timberDistance(here,entry)==Integer.MAX_VALUE){
+            if(nav.repairSupplyCommute(body,home,entry)){resourceRunState="restoring access to lit supply corridor";return true;}
+            nextResourceRun=now+5000;resourceRunState="no reachable supply entrance; bounded repair retry";return false;
+        }
         resourceRunLimit=0;
         for(int n=1;n<=frontier;n++){
             Location q=shaft.cell(w,n);
