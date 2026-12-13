@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version 1.2.122 — Resource dependencies.** Mine preparation prioritizes real torch ingredients and temporary packing room; timber search retains a useful time budget after failed trips. Cave-return safeguards remain in place. Live-world verification is pending.
+**Current experimental version 1.2.123 — Directed resource access.** Forest search targets observed trunk columns; daytime mine approach links persist and bounded access repairs precede supply retries. Existing survival and deep expedition safeguards remain. Live-world verification is pending.
 
 ## Features
 

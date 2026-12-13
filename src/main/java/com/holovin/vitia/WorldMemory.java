@@ -276,8 +276,10 @@ final class WorldMemory {
         for(Seen s:entries.values()){
             Key k=s.key();
             if(k.kind()!=Kind.WOOD||!k.world().equals(w.getUID())||!fresh(s,now)||!knownPresent(s,w))continue;
-            Location stand=s.stand(w);
-            if(stand.distanceSquared(home)>radius*radius||stand.distanceSquared(here)<64||deferredSector.test(stand)||dangerous(stand))continue;
+            // The observing position is not the tree. Guide the search toward
+            // the actual trunk column, using observed ground height as a hint.
+            Location stand=new Location(w,k.x()+.5,Math.min(k.y(),s.sy()),k.z()+.5);
+            if(stand.distanceSquared(home)>radius*radius||stand.distanceSquared(here)<16||deferredSector.test(stand)||dangerous(stand))continue;
             Sector sector=new Sector(Math.floorDiv(k.x(),16),Math.floorDiv(k.z(),16));
             trunks.computeIfAbsent(sector,key->new java.util.HashSet<>()).add(new Column(k.x(),k.z()));
             Location old=stands.get(sector);

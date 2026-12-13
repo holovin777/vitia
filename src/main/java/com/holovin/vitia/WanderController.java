@@ -110,7 +110,7 @@ final class WanderController {
             if(!position.equals(forestLastPosition)){forestLastPosition=position;forestLastMovement=now;}
             if(woodwork.supplyHarvested()!=forestHarvestBaseline){forestHarvestBaseline=woodwork.supplyHarvested();forestHarvestDeadline=now+90000;forestLastPosition=Cell.of(here);forestLastMovement=now;workSteps.clear();}
             String reason=needs.food()<14||bag.foodReserve()<15?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
-                    world.hasStorm()?"weather":(time<23000&&time+returnMargin>=11500)?"daylight budget":
+                    SupplyPolicy.stopForestForWeather(world.isThundering())?"thunderstorm":(time<23000&&time+returnMargin>=11500)?"daylight budget":
                     now-forestLastMovement>=15000?"stationary timber expedition":now>=forestHarvestDeadline?"no timber harvested":now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
                     logs>=forestStartLogs+6?"wood quota":bag.usedSlots()>=25?"inventory limit":null;
             if(reason!=null){
@@ -175,7 +175,7 @@ final class WanderController {
             int daylightRadius=(int)Math.max(0,Math.min(reserveRadius,(10500-day)/55));
             String blocker=!needWood?"wood supply sufficient":!failedLocal?"waiting for local timber progress":
                     clock<nextForestTrip?"expedition cooldown":!storage.travelStock(site,bag.foodReserve())?"replenishing settlement food":needs.food()<17?"low satiety":needs.health()<16?"low health":
-                    clock-lastDangerAt<80?"recent danger":world.hasStorm()?"storm":bag.usedSlots()>=25?"inventory full":
+                    clock-lastDangerAt<80?"recent danger":SupplyPolicy.stopForestForWeather(world.isThundering())?"thunderstorm":bag.usedSlots()>=25?"inventory full":
                     daylightRadius<24||daylightRadius<distance+8?"not enough daylight for return":null;
             if(blocker!=null){forestBlocker=blocker;return false;}
             forestRadius=daylightRadius;
@@ -224,9 +224,10 @@ final class WanderController {
             double d=c.at(world).distance(site);
             if(n.cost()>=4&&!forestSectors.containsKey(SurveyArea.of(c))){
                 double value=(d-distance)*1.5+n.cost()*.15-Math.min(12,visitWeight(c,world))*.6;
-                if(forestHeading!=null)value+=(here.distance(forestHeading)-c.at(world).distance(forestHeading))*3;
+                double gain=forestHeading==null?0:here.distance(forestHeading)-c.at(world).distance(forestHeading);
+                if(forestHeading!=null)value+=gain*8-(d-distance)*1.5;
                 if(unexplored(c,world))value+=8;
-                if(value>score){best=n;score=value;}
+                if((forestHeading==null||gain>=2)&&value>score){best=n;score=value;}
             }
             if(n.cost()>=20)continue;
             for(Cell q:neighbors(world,c)){
@@ -245,9 +246,15 @@ final class WanderController {
         // Do not cut an arbitrary tunnel or build a long bridge in this search.
         if(clock>=nextForestEdit&&distance<forestRadius-4&&time+returnMargin<10500){
             nextForestEdit=clock+100;
-            if(startTerrainLink(body,forestHeading,false)||beginTrail(body,null,false)||buildSupport(body,null,false)){
+            Location toward=forestHeading==null?null:localDirection(here,forestHeading);
+            if(startTerrainLink(body,forestHeading,false)||beginTrail(body,toward,false,false,true)||buildSupport(body,toward,false)){
                 forestPassages++;forestState="opening forest access";planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
             }
+        }
+        if(forestHeading!=null){
+            markForestSector(Cell.of(forestHeading));forestHeading=null;
+            forestBlocker="known timber direction blocked; selecting another sector";
+            forestState=forestBlocker;planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
         }
         forestBlocker="no reversible forest route";beginForestReturn(woodwork,"no reversible forest route; returning");return true;
     }
@@ -1565,7 +1572,7 @@ final class WanderController {
     private final ArrayList<Cell> forestFootsteps=new ArrayList<>();
     private final ArrayDeque<Cell> terrainLink=new ArrayDeque<>();
     private Cell terrainLinkFrom;
-    private boolean terrainLinkReturn;
+    private boolean terrainLinkReturn,terrainLinkMineAccess;
     private int terrainLinkBlocks,terrainLinksFinished;
     private String terrainLinkState="idle";
     private int forestNeedHarvest,forestPassages,forestRouteFailures;
@@ -1836,9 +1843,11 @@ final class WanderController {
         // Complete a small terrain edit before probing a different objective.
         if(curfew&&!trapTrail&&trailDestination!=null)cancelTrail();
         if(!terrainLink.isEmpty()){
-            if(clock-lastDangerAt<80||needs.food()<10||homeEmergency||curfew&&!terrainLinkReturn||!forestTrip&&!forestReturning&&!curfew)cancelTerrainLink();
+            boolean mineLink=terrainLinkMineAccess;
+            if(clock-lastDangerAt<80||needs.food()<10||homeEmergency
+                    ||!SupplyPolicy.continueTerrainLink(curfew,terrainLinkReturn,forestTrip||forestReturning,mineLink))cancelTerrainLink();
             else if(workTerrainLink(entity)){
-                planner.observe(terrainLinkReturn?LifePlanner.Goal.REST:LifePlanner.Goal.WOOD,true,0);return;
+                planner.observe(mineLink?LifePlanner.Goal.MINE:terrainLinkReturn?LifePlanner.Goal.REST:LifePlanner.Goal.WOOD,true,0);return;
             }
         }
         if(trailDestination!=null){
@@ -3786,7 +3795,7 @@ final class WanderController {
 
     // A short, straight, reversible link: 1-3 placed floor blocks and
     // an existing dry landing. Plan the entire link before spending materials.
-    private void cancelTerrainLink(){terrainLink.clear();terrainLinkFrom=null;}
+    private void cancelTerrainLink(){terrainLink.clear();terrainLinkFrom=null;terrainLinkMineAccess=false;}
     private boolean linkProtected(Block b){
         Location p=b.getLocation();World w=b.getWorld();
         if(protectedGround(p)||mine!=null&&mine.protectRoute(p))return true;
@@ -3831,7 +3840,7 @@ final class WanderController {
                 Block floor=w.getBlockAt(q.x(),q.y()-1,q.z());
                 candidate.add(q);
                 if(canStand(pos)){
-                    if(edits>0&&(!returning||target==null||heuristic(q,target)<heuristic(start,target))
+                    if(edits>0&&(target==null||heuristic(q,target)<heuristic(start,target))
                             &&(target!=null||visitWeight(q,w)<3)){
                         double score=edits*4+n+visitWeight(q,w)*2+(target==null?0:heuristic(q,target)*2);
                         if(score<bestScore){bestScore=score;best=new ArrayList<>(candidate);}
@@ -3877,7 +3886,7 @@ final class WanderController {
             cancelTerrainLink();terrainLinkState="link step unavailable";return false;
         }
         terrainLink.removeFirst();terrainLinkFrom=to;state=terrainLinkState;
-        if(terrainLink.isEmpty()){terrainLinksFinished++;terrainLinkState="link traversed";terrainLinkFrom=null;}
+        if(terrainLink.isEmpty()){terrainLinksFinished++;terrainLinkState="link traversed";terrainLinkFrom=null;terrainLinkMineAccess=false;timberGraphUntil=0;timberPath.clear();}
         return true;
     }
 
@@ -4283,6 +4292,10 @@ final class WanderController {
     }
 
     private boolean beginTrail(Mannequin body,Location target,boolean resourceTarget,boolean emergency){
+        return beginTrail(body,target,resourceTarget,emergency,false);
+    }
+
+    private boolean beginTrail(Mannequin body,Location target,boolean resourceTarget,boolean emergency,boolean requireExit){
         if(trailDestination!=null||trailBag==null||clock<trailRetry)return false;
         if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}
         if(trailBudget>=6)return false;
@@ -4303,7 +4316,7 @@ final class WanderController {
                     ||canStand(new Cell(beyond.x(),beyond.y()-1,beyond.z()).at(w));
             // Exploration must open onto an existing walkable area; a nearby resource
             // goal can justify a small tunnel even when no far exit is visible.
-            if(target==null&&!exit&&!emergency)continue;
+            if(!exit&&(requireExit||target==null&&!emergency))continue;
             if(target!=null&&heuristic(to,target)>=heuristic(from,target))continue;
             double s=blocks.size()*4+visits.getOrDefault(to,0)*2+(exit?0:emergency?12:4)+Math.abs(dy)
                     +(target==null?visits.getOrDefault(beyond,0)*3:heuristic(to,target));
@@ -5205,19 +5218,50 @@ final class WanderController {
         }
         return false;
     }
-    private long nextCommuteProbe;
+    private long nextCommuteProbe,nextSupplyAccessProbe;
     private int mineRoutePaved;
+    // Restore access from the settlement to a known shaft. Never excavate
+    // the shaft itself here; existing editors protect structures and crops.
+    boolean repairSupplyCommute(Mannequin body,Location site,Location entry){
+        Location here=body.getLocation();World world=here.getWorld();
+        if(site==null||entry==null||!world.equals(site.getWorld())||!world.equals(entry.getWorld())
+                ||here.distanceSquared(site)>24*24||entry.distanceSquared(site)>24*24
+                ||clock<nextSupplyAccessProbe||world.isThundering()||duskWindow(world.getTime())||!canStand(here))return false;
+        nextSupplyAccessProbe=clock+20;
+        if(!world.isChunkLoaded(entry.getBlockX()>>4,entry.getBlockZ()>>4))return false;
+        Location toward=localDirection(here,entry);
+        if(mineBudgetAvailable()&&startTerrainLink(body,entry,false)){
+            terrainLinkMineAccess=!terrainLink.isEmpty();minePreparationState="building reversible supply approach";return true;
+        }
+        if(mineBudgetAvailable()&&(beginTrail(body,toward,false,false,true)||buildSupport(body,toward,false))){
+            minePreparationState="opening bounded access toward supply entrance";return true;
+        }
+        // Move to a reachable, closer work position rather than retrying the
+        // same failed route from the house. Re-evaluate the actual terrain there.
+        Location best=null;double score=Double.POSITIVE_INFINITY;
+        for(Location stand:projectStands(here)){
+            if(stand.distanceSquared(site)>24*24||targetDeferred(stand,false)
+                    ||!SupplyPolicy.accessImproves(here.distance(entry),stand.distance(entry)))continue;
+            double value=stand.distance(entry)+timberDistance(here,stand)*.12;
+            if(value<score){score=value;best=stand;}
+        }
+        if(best!=null&&approachMineAccess(body,best)){
+            nextSupplyAccessProbe=clock+1;minePreparationState="walking to closer supply access work position";return true;
+        }
+        minePreparationState="no safe directed supply access edit or stand";return false;
+    }
     private boolean prepareMineCommute(Mannequin body,Location site,Backpack bag){
-        if(clock<nextCommuteProbe||bag.count(Material.TORCH)<3)return false;
+        if(clock<nextCommuteProbe)return false;
         nextCommuteProbe=clock+12;
         Location entry=mine.entrance(site),here=body.getLocation();
         if(entry==null||entry.distanceSquared(site)>24*24)return false;
         buildTimberGraph(site);Node end=timberGraph.get(Cell.of(entry));
         if(end==null){
             minePreparationState="no verified reversible mine commute; checking local access construction";
-            if(here.distanceSquared(site)<=24*24&&startTerrainLink(body,entry,true)){minePreparationState="building reversible mine approach";return true;}
-            return false;
+            return repairSupplyCommute(body,site,entry);
         }
+        // Do not spend the expedition's light reserve on optional road work.
+        if(!mine.canSpareTorch(bag)){minePreparationState="verified commute; preserving expedition torches";return false;}
         List<Cell> path=unwind(end);
         for(Cell cell:path){
             Location target=cell.at(here.getWorld());Block block=target.getBlock();
