@@ -4,6 +4,20 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPolicyTest {
+    @Test void failedTimberTripsRetainUsefulTravelTime() {
+        assertEquals(90000L,SupplyPolicy.forestHarvestWindow(0));
+        assertEquals(60000L,SupplyPolicy.forestHarvestWindow(1));
+        assertEquals(60000L,SupplyPolicy.forestHarvestWindow(3));
+        assertTrue(SupplyPolicy.forestCooldown(3)>SupplyPolicy.forestCooldown(0));
+    }
+
+    @Test void torchIngredientsGetTemporaryPackingHeadroom() {
+        assertEquals(7,SupplyPolicy.packingFreeSlots(6,11,16,0,false));
+        assertEquals(6,SupplyPolicy.packingFreeSlots(6,11,16,0,true));
+        assertEquals(6,SupplyPolicy.packingFreeSlots(6,11,16,1,false));
+        assertEquals(6,SupplyPolicy.packingFreeSlots(6,16,16,0,false));
+    }
+
     @Test void onlyMissingBucketIron() {
         assertEquals(3, SupplyPolicy.ironGoal(0,0,false));
         assertEquals(2, SupplyPolicy.ironGoal(1,1,false));

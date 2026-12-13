@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.122 — Resource dependencies
+
+- Craft carried torch ingredients before unloading; reserve temporary room for missing fuel/logs and store surplus copper ingots and spare chests in owned storage.
+- Fetch owned fuel and boards before charcoal work, keep the last log for charcoal, and let the native furnace cook while other tasks run.
+- Preserve a useful timber search window after failed trips; keep existing daylight, safety and cooldown checks. Avoid converting logs to boards when charcoal is the immediate dependency.
+- Add packing and forest-budget regression tests. No changes to deep expedition safety thresholds or cave-return logic. Live-world verification pending.
+
 ## v1.2.121 — Committed cave return
 
 - Retain the full reversible detour to an earlier saved cave cell across navigation ticks, including intermediate unmapped cells. Prefer the earliest reachable index within bounded search limits.

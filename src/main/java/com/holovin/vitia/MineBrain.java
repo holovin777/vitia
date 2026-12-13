@@ -417,6 +417,8 @@ final class MineBrain {
         int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-bag.count(Material.COBBLESTONE)-bag.count(Material.COBBLED_DEEPSLATE));
         if(packUntil==0||deficit<bestPackingDeficit){bestPackingDeficit=deficit;packUntil=now+90000;}
         if(now>=packUntil){packingTimeouts++;packStalls++;packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;nextPack=now+60000;packState="no loadout improvement; yielding to survival and settlement";return false;}
+        // Convert carried fuel before enforcing free expedition slots: crafting can free a slot.
+        if(craftTorchBatch(bag)){packActions++;packState="crafted expedition torches before unloading";return true;}
         long before=bag.revision();
         if(nav.packMineStorage(body,bag,home,PREFERRED_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,false)){if(bag.revision()!=before)packActions++;packState="collecting equipment / unloading at storage";return true;}
         if(bag.foodReserve()<DEEP_FOOD){packState="need food from garden or pantry";nextPack=now+3000;return false;}
@@ -442,6 +444,7 @@ final class MineBrain {
         if(!wantsPreparation(home)||!body.getWorld().equals(home.getWorld())||body.getLocation().distanceSquared(home)>.12||inMine(home,body.getLocation()))return false;
         if(packed(bag,needs)){if(!expeditionPacked){expeditionPacked=true;packedTrips++;}packState="ready for verified night or day departure";return false;}
         expeditionPacked=false;
+        if(craftTorchBatch(bag)){nightPackActions++;packState="crafted night expedition torches before unloading";body.swingMainHand();nav.setWorkState(packState);return true;}
         if(nav.packMineStorage(body,bag,home,PREFERRED_FOOD,requiredTorches(),DEEP_FREE,DEEP_PICK_LIFE,true)){
             nightPackActions++;packState="night expedition storage";return true;
         }
@@ -1702,10 +1705,14 @@ final class MineBrain {
         }
         return null;
     }
+    private boolean craftTorchBatch(Backpack bag){
+        Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
+        return bag.count(Material.TORCH)<torchSupplyTarget()&&bag.count(fuel)>0&&bag.count(Material.STICK)>0
+                &&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4));
+    }
     boolean prepareTorches(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork){
         if(bag.count(Material.TORCH)>=torchSupplyTarget())return false;
-        Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
-        if(bag.count(fuel)>0&&bag.count(Material.STICK)>0&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))){
+        if(craftTorchBatch(bag)){
             state="crafted torch supply";nav.setWorkState(state);return true;
         }
         return makeLight(body,nav,bag,island,woodwork);
@@ -1715,8 +1722,14 @@ final class MineBrain {
             for(Material m:Woodwork.BOARD_TYPES)if(bag.count(m)>=2&&bag.craft(Map.of(m,2),new ItemStack(Material.STICK,4))){
                 state="made sticks for torches";nav.setWorkState(state);return true;}
         }
-        if(nav.furnacePending())return nav.collectFurnace(body,bag);
+        if(nav.furnacePending()&&nav.collectFurnace(body,bag))return true;
         if(bag.count(Material.STICK)==0&&nav.storedSupply(Material.STICK)>0&&nav.fetchSupply(body,bag,Material.STICK,4))return true;
+        int missingFuel=SupplyPolicy.fuelGoal(bag.count(Material.TORCH),torchSupplyTarget(),fuelCount(bag));
+        if(missingFuel>0)for(Material fuel:new Material[]{Material.COAL,Material.CHARCOAL}){
+            if(nav.storedSupply(fuel)>0&&nav.fetchSupply(body,bag,fuel,bag.count(fuel)+missingFuel)){
+                state="fetching stored torch fuel";return true;
+            }
+        }
         Material log=Woodwork.carried(bag,Woodwork.LOG_TYPES);
         Material plank=Woodwork.carried(bag,Woodwork.BOARD_TYPES);
         if(log!=null&&bag.count(Material.STICK)==0&&IslandBuilder.plankCount(bag)<2
@@ -1724,10 +1737,17 @@ final class MineBrain {
             Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
             if(boards!=null&&bag.craft(Map.of(log,1),new ItemStack(boards,4))){state="making boards for torch sticks";return true;}
         }
-        if(nav.furnaceAvailable(bag)&&log!=null&&plank!=null){
+        if(bag.count(Material.STICK)==0&&plank==null&&fuelCount(bag)>0&&nav.fetchBoards(body,bag,2)){
+            state="fetching boards for torch sticks";return true;
+        }
+        if(nav.furnacePending())return false; // Native furnace processes while other jobs run.
+        if(missingFuel>0&&nav.furnaceAvailable(bag)&&log!=null&&plank!=null){
             state="making charcoal for mine";return nav.smelt(body,bag,log,plank,Material.CHARCOAL);
         }
-        if(nav.furnaceAvailable(bag)&&log!=null&&plank==null){
+        if(missingFuel>0&&nav.furnaceAvailable(bag)&&log!=null&&plank==null){
+            for(Material boards:Woodwork.BOARD_TYPES)if(nav.storedSupply(boards)>0&&nav.fetchSupply(body,bag,boards,2)){
+                state="fetching charcoal furnace fuel without consuming the last log";return true;
+            }
             Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
             if(bag.count(log)>=2&&boards!=null&&bag.craft(Map.of(log,1),new ItemStack(boards,4))){state="made charcoal fuel";return true;}
             return woodwork.supplyTimber(body,nav,bag);
