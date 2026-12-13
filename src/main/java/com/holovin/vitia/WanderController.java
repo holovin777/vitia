@@ -2173,6 +2173,16 @@ final class WanderController {
                 survivalPolicy="preparing fishing supplies";planner.observe(LifePlanner.Goal.SUPPLY,true,backpack.revision()-before);return;
             }
         }
+        // Finish the physical approach even if its final edits already made
+        // the route look connected to the planner. Survival still wins.
+        if(mineAccessPlan!=null&&mine!=null&&localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&needs.food()>=16&&needs.health()>=16&&backpack.usedSlots()<25
+                &&current.distanceSquared(shelter)<=24*24&&!current.getWorld().isThundering()&&!duskWindow(current.getWorld().getTime())){
+            Location entry=mine.entrance(shelter);
+            if(entry!=null&&workMineAccess(entity,entry)){
+                decision="finishing engineered mine approach";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
+        }
         boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
         if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
             breakWorkLoop(current,woodwork);
@@ -2223,6 +2233,17 @@ final class WanderController {
             if(mine.recoverRememberedEntrance(entity,this,backpack,shelter,needs)){
                 dropFocus();cancelSurvey("recovering remembered mine entrance");explorationRoute.clear();
                 decision="recovering remembered mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
+        // A lit existing mine is also a way to obtain coal for torches.
+        // Keep the normal deep-expedition loadout, but give the existing
+        // bounded resource run a chance before a failed timber commitment.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply){
+            nextPriorityMineSupply=clock+10;
+            if(mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
+                dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
+                decision="using existing lit shaft for resources";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
@@ -4293,7 +4314,7 @@ final class WanderController {
             Node route=mineCommuteNode(here,target);
             if(route==null)return false;
             List<Cell> steps=unwind(route);if(steps.isEmpty())return false;
-            return mineStep(body,steps.getFirst().at(here.getWorld()));
+            return mineReturnStep(body,steps.getFirst().at(here.getWorld()));
         }finally{mineAccessMove=false;}
     }
     boolean mineEdge(Location a,Location b){
@@ -5135,7 +5156,7 @@ final class WanderController {
     }
     String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip
             +" | Dusk return tick: "+duskReturnTick+" | Dusk risk: "+duskReason
-            +" | World time observed: "+observedDayTime+" | World time unchanged seconds: "+(dayTimeChangedAt==0?0:Math.max(0,System.currentTimeMillis()-dayTimeChangedAt)/1000)+" | Dawn releases: "+dawnReleases+" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine preparation: "+minePreparationState+" | Mine route paved: "+mineRoutePaved+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
+            +" | World time observed: "+observedDayTime+" | World time unchanged seconds: "+(dayTimeChangedAt==0?0:Math.max(0,System.currentTimeMillis()-dayTimeChangedAt)/1000)+" | Dawn releases: "+dawnReleases+" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine approach engineering: "+accessEngineeringState+" | Approach plans/cuts/fills/arrivals: "+accessPlans+"/"+accessCuts+"/"+accessFills+"/"+accessVerified+" | Mine preparation: "+minePreparationState+" | Mine route paved: "+mineRoutePaved+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
                                  LifePlanner planner,java.util.function.Predicate<Location> saveSite){
         boolean night=nightActive||duskDue(body.getLocation(),needs);
@@ -5368,16 +5389,186 @@ final class WanderController {
     private int mineRoutePaved;
     // Restore access from the settlement to a known shaft. Never excavate
     // the shaft itself here; existing editors protect structures and crops.
+    // A dedicated short, reversible staircase approach. Unlike generic
+    // pathwork, allow one-block DESCENTS and plan both clearance and footing
+    // all the way to the existing mouth before editing the first block.
+    private record AccessEdit(Cell block,boolean fill){}
+    private record AccessPlan(List<Cell> path,List<AccessEdit> edits,int cost){}
+    private AccessPlan mineAccessPlan;
+    private Cell mineAccessTarget;
+    private World mineAccessWorld;
+    private long mineAccessPlanUntil,nextAccessEngineering,nextPriorityMineSupply;
+    private int accessPlanIndex,accessPlans,accessCuts,accessFills,accessVerified;
+    private String accessEngineeringState="not planned";
+    private final Map<Cell,Long> accessStandRetry=new HashMap<>();
+    private boolean accessCrop(Material m){
+        return m==Material.FARMLAND||m==Material.WHEAT||m==Material.CARROTS||m==Material.POTATOES
+                ||m==Material.BEETROOTS||m==Material.SWEET_BERRY_BUSH;
+    }
+    private boolean accessEditable(Block b,Location entry,boolean fill){
+        Location p=b.getLocation();World world=b.getWorld();
+        if(Math.abs(b.getX()-entry.getBlockX())+Math.abs(b.getZ()-entry.getBlockZ())>7
+                ||Math.abs(b.getY()-entry.getBlockY())>6||!mineEditAllowed(b)
+                ||mine==null||mine.approachConstructionProtected(p)||accessCrop(b.getType())
+                ||!world.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
+        Material mat=b.getType();
+        if(fill?!mat.isAir():!SupplyPolicy.approachCutMaterial(mat.name()))return false;
+        for(int[] d:new int[][]{{0,1,0},{0,2,0},{0,-1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
+            int x=b.getX()+d[0],y=b.getY()+d[1],z=b.getZ()+d[2];
+            if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))return false;
+            Block n=world.getBlockAt(x,y,z);
+            if(hazardous(n)||accessCrop(n.getType())||d[1]>0&&n.getType().hasGravity())return false;
+            if(d[1]==1&&!fill&&!passable(n)&&!SupplyPolicy.approachCutMaterial(n.getType().name()))return false;
+        }
+        return true;
+    }
+    private boolean accessVirtualClear(World world,Cell cell,Location entry,Map<Cell,Boolean> edits){
+        if(!world.isChunkLoaded(cell.x()>>4,cell.z()>>4))return false;
+        Boolean edit=edits.get(cell);if(edit!=null)return !edit;
+        Block block=world.getBlockAt(cell.x(),cell.y(),cell.z());
+        if(passable(block))return true;
+        if(!accessEditable(block,entry,false))return false;
+        edits.put(cell,false);return true;
+    }
+    private List<AccessEdit> accessEdgeEdits(World world,Cell from,Cell to,Location entry,List<AccessEdit> previous){
+        if(!world.isChunkLoaded(to.x()>>4,to.z()>>4)||Math.abs(to.y()-from.y())>1)return null;
+        Map<Cell,Boolean> changes=new java.util.LinkedHashMap<>();
+        for(AccessEdit e:previous)changes.put(e.block(),e.fill());
+        Cell floor=new Cell(to.x(),to.y()-1,to.z());
+        if(Boolean.FALSE.equals(changes.get(floor)))return null;
+        Block footing=world.getBlockAt(floor.x(),floor.y(),floor.z());
+        if(!Boolean.TRUE.equals(changes.get(floor))&&!solidFooting(footing)){
+            if(!accessEditable(footing,entry,true))return null;
+            Block below=footing.getRelative(0,-1,0);
+            // A real, stable footing; no floating new pillar into a cave.
+            if(!solidFooting(below)&&!(from.y()==to.y()&&solidFooting(world.getBlockAt(from.x(),from.y()-1,from.z()))))return null;
+            changes.put(floor,true);
+        }
+        if(footing.getType().hasGravity()&&!solidFooting(footing.getRelative(0,-1,0)))return null;
+        // Top-down clearance; the LOWER column needs one additional block
+        // of headroom to make the step reversible in both directions.
+        int clearance=to.y()<from.y()?3:2;
+        for(int h=clearance-1;h>=0;h--)if(!accessVirtualClear(world,new Cell(to.x(),to.y()+h,to.z()),entry,changes))return null;
+        if(to.y()>from.y()&&!accessVirtualClear(world,new Cell(from.x(),from.y()+2,from.z()),entry,changes))return null;
+        if(changes.size()>10)return null;
+        List<AccessEdit> result=new ArrayList<>();changes.forEach((c,f)->result.add(new AccessEdit(c,f)));
+        return result;
+    }
+    private AccessPlan planMineAccess(Location here,Location entry){
+        World world=here.getWorld();Cell goal=Cell.of(entry);
+        long now=System.currentTimeMillis();accessStandRetry.values().removeIf(until->until<=now);
+        java.util.PriorityQueue<AccessPlan> queue=new java.util.PriorityQueue<>(java.util.Comparator.comparingInt(AccessPlan::cost));
+        Map<Cell,Integer> best=new HashMap<>();
+        for(Location stand:projectStands(here)){
+            Cell c=Cell.of(stand);
+            if(stand.distanceSquared(entry)>8*8||c.y()<goal.y()||c.y()>goal.y()+5
+                    ||accessStandRetry.containsKey(c)||!canStand(stand))continue;
+            int cost=timberDistance(here,stand);
+            queue.add(new AccessPlan(List.of(c),List.of(),cost));best.merge(c,cost,Math::min);
+        }
+        int scanned=0;
+        while(!queue.isEmpty()&&scanned++<650){
+            AccessPlan plan=queue.remove();Cell from=plan.path().getLast();
+            if(from.equals(goal)&&plan.path().size()>1)return plan;
+            if(plan.path().size()>=9)continue;
+            for(int[] d:DIRECTIONS)for(int dy:new int[]{-1,0,1}){
+                Cell q=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+                if(Math.abs(q.x()-goal.x())+Math.abs(q.z()-goal.z())>7||q.y()<goal.y()||q.y()>goal.y()+5
+                        ||plan.path().stream().anyMatch(c->c.x()==q.x()&&c.z()==q.z()))continue;
+                List<AccessEdit> edits=accessEdgeEdits(world,from,q,entry,plan.edits());
+                if(edits==null)continue;
+                int cost=plan.cost()+1+8*(edits.size()-plan.edits().size());
+                if(cost>=best.getOrDefault(q,Integer.MAX_VALUE))continue;
+                best.put(q,cost);
+                List<Cell> path=new ArrayList<>(plan.path());path.add(q);
+                queue.add(new AccessPlan(path,edits,cost));
+            }
+        }
+        return null;
+    }
+    private void resetMineAccessPlan(String reason){
+        mineAccessPlan=null;accessPlanIndex=0;accessEngineeringState=reason;
+    }
+    private boolean workMineAccess(Mannequin body,Location entry){
+        Location here=body.getLocation();World world=here.getWorld();long now=System.currentTimeMillis();
+        if(mineAccessPlan==null||!world.equals(mineAccessWorld)||!Cell.of(entry).equals(mineAccessTarget)||now>=mineAccessPlanUntil){
+            if(mineAccessPlan!=null){accessStandRetry.put(mineAccessPlan.path().getFirst(),now+20000);resetMineAccessPlan("work window ended; selecting alternate staircase");}
+            if(now<nextAccessEngineering)return false;
+            nextAccessEngineering=now+2000;
+            mineAccessPlan=planMineAccess(here,entry);
+            if(mineAccessPlan==null){accessEngineeringState="no bounded staircase plan to existing entrance";return false;}
+            mineAccessWorld=world;mineAccessTarget=Cell.of(entry);accessPlanIndex=0;mineAccessPlanUntil=now+120000;accessPlans++;
+        }
+        List<Cell> path=mineAccessPlan.path();
+        Cell from=path.get(accessPlanIndex);
+        if(!Cell.of(here).equals(from)){
+            if(approachMineAccess(body,from.at(world))){accessEngineeringState="walking to committed staircase work cell";return true;}
+            accessStandRetry.put(path.getFirst(),now+20000);resetMineAccessPlan("staircase work cell unreachable");return false;
+        }
+        if(moveCooldown>0)return true;
+        if(!centered(here,from))return center(body,from);
+        if(accessPlanIndex==path.size()-1){
+            if(mine!=null)mine.rememberSurfaceApproach(entry,path.stream().map(c->c.at(world)).toList());
+            accessVerified++;resetMineAccessPlan("reached original mine entrance by verified reversible staircase");
+            setWorkState(accessEngineeringState);return true;
+        }
+        Cell to=path.get(accessPlanIndex+1);
+        if(mineEdge(here,to.at(world))){
+            if(mineReturnStep(body,to.at(world))){
+                if(Cell.of(body.getLocation()).equals(to)){
+                    accessPlanIndex++;
+                    if(mine!=null)mine.rememberSurfaceApproach(entry,path.subList(0,accessPlanIndex+1).stream().map(c->c.at(world)).toList());
+                }
+                accessEngineeringState="traversing verified engineered mine approach";return true;
+            }
+            return false;
+        }
+        List<AccessEdit> edits=accessEdgeEdits(world,from,to,entry,List.of());
+        if(edits==null||edits.isEmpty()){
+            accessStandRetry.put(path.getFirst(),now+20000);resetMineAccessPlan("staircase geometry changed; replanning");return false;
+        }
+        if(!mineBudgetAvailable()){accessEngineeringState="waiting for safe edit budget";return true;}
+        // Execute a visible required cut before placing a new floor block.
+        List<AccessEdit> ordered=new ArrayList<>(edits);
+        ordered.sort(java.util.Comparator.comparing(AccessEdit::fill).thenComparingInt(e->-e.block().y()));
+        for(AccessEdit e:ordered){
+            Cell c=e.block();Block block=world.getBlockAt(c.x(),c.y(),c.z());
+            if(!accessEditable(block,entry,e.fill())||!landscapeVisible(body.getEyeLocation(),block,e.fill()))continue;
+            BoundingBox area=new BoundingBox(c.x(),c.y(),c.z(),c.x()+1,c.y()+1,c.z()+1);
+            if(body.getBoundingBox().overlaps(area)||world.getNearbyEntities(area).stream().anyMatch(entity->entity instanceof LivingEntity))continue;
+            if(e.fill()){
+                Material material=trailBag.count(Material.COBBLESTONE)>0?Material.COBBLESTONE:
+                        trailBag.count(Material.COBBLED_DEEPSLATE)>0?Material.COBBLED_DEEPSLATE:null;
+                if(material==null||!trailBag.consumePlain(material,1))continue;
+                block.setType(material,false);accessFills++;stepsBuilt++;
+            }else{
+                Material material=block.getType();
+                Material tool=SupplyPolicy.approachStone(material.name())?pickFor(material):CraftingBrain.bestTool(trailBag,"SHOVEL");
+                if(tool==null)continue;
+                if(!trailBag.useToolAll(tool,new ArrayList<>(block.getDrops(trailBag.tool(tool)))))continue;
+                block.setType(Material.AIR,true);accessCuts++;toolPathCuts++;
+            }
+            body.swingMainHand();countMineEdit();groundsEdited(block);
+            accessEngineeringState=(e.fill()?"building supported mine step ":"clearing staircase headroom ")+c.x()+","+c.y()+","+c.z();
+            setWorkState(accessEngineeringState);return true;
+        }
+        accessStandRetry.put(path.getFirst(),now+20000);resetMineAccessPlan("planned edit not safely visible or tool unavailable");return false;
+    }
     boolean repairSupplyCommute(Mannequin body,Location site,Location entry){
         Location here=body.getLocation();World world=here.getWorld();
         if(site==null||entry==null||!world.equals(site.getWorld())||!world.equals(entry.getWorld())
                 ||here.distanceSquared(site)>24*24||entry.distanceSquared(site)>24*24
-                ||clock<nextSupplyAccessProbe||world.isThundering()||duskWindow(world.getTime())||!canStand(here))return false;
+                ||world.isThundering()||duskWindow(world.getTime())||!canStand(here))return false;
+        // The active construction plan owns its cooldown; do not restart
+        // generic landscaping between two staircase edits.
+        if(mineAccessPlan!=null&&mineAccessTarget.equals(Cell.of(entry))&&workMineAccess(body,entry))return true;
+        if(clock<nextSupplyAccessProbe)return false;
         nextSupplyAccessProbe=clock+20;
         if(!world.isChunkLoaded(entry.getBlockX()>>4,entry.getBlockZ()>>4))return false;
         if(mineCommuteDistance(here,entry)!=Integer.MAX_VALUE&&approachMineAccess(body,entry)){
             nextSupplyAccessProbe=clock+1;minePreparationState="following verified reversible entrance approach";return true;
         }
+        if(mine!=null&&mine.isMainEntrance(site,entry)&&canStand(entry)&&workMineAccess(body,entry))return true;
         Location toward=localDirection(here,entry);
         if(mineBudgetAvailable()&&startTerrainLink(body,entry,false)){
             terrainLinkMineAccess=!terrainLink.isEmpty();minePreparationState="building reversible supply approach";return true;

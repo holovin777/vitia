@@ -45,6 +45,18 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean approachStone(String material){
+        return switch(material){
+            case "STONE","COBBLESTONE","COBBLED_DEEPSLATE","DEEPSLATE","ANDESITE","DIORITE","GRANITE","TUFF","SANDSTONE","RED_SANDSTONE" -> true;
+            default -> false;
+        };
+    }
+    static boolean approachCutMaterial(String material){
+        return approachStone(material)||switch(material){
+            case "DIRT","GRASS_BLOCK","COARSE_DIRT","ROOTED_DIRT","PODZOL","MOSS_BLOCK" -> true;
+            default -> false;
+        };
+    }
     static boolean surveyCompleted(boolean reachedEnd,boolean budgetLimited,boolean uncertain){
         return reachedEnd&&!budgetLimited&&!uncertain;
     }

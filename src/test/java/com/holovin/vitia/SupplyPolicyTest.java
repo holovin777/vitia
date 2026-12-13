@@ -34,6 +34,14 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void entranceApproachAllowsOrdinaryStoneButPreservesStructuresAndUnstableBlocks() {
+        assertTrue(SupplyPolicy.approachStone("COBBLED_DEEPSLATE"));
+        assertTrue(SupplyPolicy.approachCutMaterial("DIRT"));
+        assertFalse(SupplyPolicy.approachCutMaterial("FARMLAND"));
+        assertFalse(SupplyPolicy.approachCutMaterial("CHEST"));
+        assertFalse(SupplyPolicy.approachCutMaterial("SAND"));
+        assertFalse(SupplyPolicy.approachCutMaterial("WATER"));
+    }
     @Test void expeditionBudgetNeverMeansSurveyComplete() {
         assertTrue(SupplyPolicy.surveyCompleted(true,false,false));
         assertFalse(SupplyPolicy.surveyCompleted(true,true,false));
