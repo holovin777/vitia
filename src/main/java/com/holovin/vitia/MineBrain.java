@@ -125,7 +125,7 @@ final class MineBrain {
         frame.add(entry.clone().add(0,height,0).getBlock());
         portalReady=0;portalTotal=frame.size();
         for(Block b:frame)if(solid(b))portalReady++;
-        boolean connected=nav.timberDistance(home,entry)!=Integer.MAX_VALUE;
+        boolean connected=nav.mineCommuteDistance(home,entry)!=Integer.MAX_VALUE;
         // A verified side approach is preferable to endless straightening.
         if(portalReady==portalTotal&&connected)exterior=true;
         Material stone=bag.count(Material.COBBLED_DEEPSLATE)>8?Material.COBBLED_DEEPSLATE:bag.count(Material.COBBLESTONE)>8?Material.COBBLESTONE:null;
@@ -215,9 +215,39 @@ final class MineBrain {
     private String caveState="waiting for side survey";
     private static final int DEEP_FOOD=55, PREFERRED_FOOD=65, DEEP_TORCHES=12, DEEP_FREE=6, DEEP_PICK_LIFE=72;
     private static final int EXTENDED_RANGE=24, PROJECT_RANGE=32, PROJECT_INCREMENT=6;
-    private static final int DEEP_ROUTE_LIMIT=160, DEEP_VISIT_LIMIT=512;
+    private static final int DEEP_ROUTE_LIMIT=160, DEEP_VISIT_LIMIT=1536, DEEP_SHIFT_VISITS=384;
     private final Map<Portal,java.util.LinkedHashSet<CaveCell>> deepVisited=new java.util.LinkedHashMap<>();
-    private final java.util.Set<Portal> deepDone=new java.util.HashSet<>();
+    private final java.util.Set<Portal> deepDone=new java.util.HashSet<>(),surveyLimited=new java.util.HashSet<>();
+    private final Map<Portal,Long> surveyReviewAfter=new java.util.HashMap<>();
+    private static final long SURVEY_REVIEW_DELAY=30*60_000L;
+    private boolean deepLimitSeen;
+    private int deepVisitStart,surveyRevisits,surveyBudgetReturns,surveyFrontierPlans;
+    private String surveyFrontierState="not selected";
+    private boolean surveyDeferred(Portal p){return surveyLimited.contains(p);}
+    private Portal reviewPortal(){
+        if(shaft==null)return null;
+        long now=System.currentTimeMillis();
+        return mappedPassages.keySet().stream().filter(p->p.shaft().equals(shaft)&&p.step()<=frontier
+                &&(deepDone.contains(p)||surveyLimited.contains(p))
+                &&surveyReviewAfter.getOrDefault(p,0L)<=now&&portalRetry.getOrDefault(p,0L)<=now&&!fatalMappedRoute(p))
+                .min(java.util.Comparator.<Portal>comparingLong(p->surveyReviewAfter.getOrDefault(p,0L))
+                        .thenComparingInt(p->-knownOreCount(p)).thenComparingInt(p->deepLandmarks.containsKey(p)?0:1)
+                        .thenComparingInt(Portal::step)).orElse(null);
+    }
+    private void beginSurveyReview(Portal p){
+        if(!deepDone.contains(p)&&!surveyLimited.contains(p))return;
+        if(hasOreRetry(p))oreRetryAttempted.add(p);
+        deepDone.remove(p);surveyLimited.remove(p);
+        surveyReviewAfter.put(p,System.currentTimeMillis()+SURVEY_REVIEW_DELAY);
+        surveyRevisits++;dirty=true;save();
+    }
+    // A work limit is not geological evidence of a dead end.
+    private void markSurveyLimit(Portal p,boolean shiftOnly){
+        if(!surveyLimited.contains(p))surveyBudgetReturns++;
+        deepDone.remove(p);surveyLimited.add(p);
+        surveyReviewAfter.put(p,System.currentTimeMillis()+(shiftOnly?120000:SURVEY_REVIEW_DELAY));
+        deepLimitSeen=true;dirty=true;
+    }
     private final Map<Portal,CaveCell> deepLandmarks=new java.util.LinkedHashMap<>();
     private long nextLandmarkScan,nextDistantOreScan;
     private int distantOresSeen,oreApproachSteps,naturalAccessSteps,protectedSurveySteps;
@@ -309,7 +339,7 @@ final class MineBrain {
         long now=System.currentTimeMillis();
         for(int n=frontier;n>=Math.max(BOTTOM_START,frontier-12);n--){
             Portal p=new Portal(shaft,n,BOTTOM_SIGN);
-            if(!deepDone.contains(p)&&!mappedPassages.containsKey(p)&&portalRetry.getOrDefault(p,0L)<=now)return p;
+            if(!deepDone.contains(p)&&!surveyDeferred(p)&&!mappedPassages.containsKey(p)&&portalRetry.getOrDefault(p,0L)<=now)return p;
         }
         return null;
     }
@@ -329,12 +359,12 @@ final class MineBrain {
                         .thenComparingInt(p->mappedPassages.get(p).size()).thenComparingInt(Portal::step)).orElse(new Portal(shaft,frontier,BOTTOM_SIGN));
         for(int sign=BOTTOM_SIGN;sign<=LAST_BOTTOM_SIGN;sign++){
             Portal p=new Portal(shaft,original.step(),sign);
-            if(deepDone.contains(p)&&!hasOreRetry(p)||portalRetry.getOrDefault(p,0L)>now||fatalMappedRoute(p))continue;
-            if(sign>BOTTOM_SIGN&&(!deepDone.contains(original)||mappedPassages.getOrDefault(original,List.of()).size()<40))continue;
+            if((deepDone.contains(p)||surveyDeferred(p))&&!hasOreRetry(p)||portalRetry.getOrDefault(p,0L)>now||fatalMappedRoute(p))continue;
+            if(sign>BOTTOM_SIGN&&(!(deepDone.contains(original)||surveyDeferred(original))||mappedPassages.getOrDefault(original,List.of()).size()<40))continue;
             return p;
         }
         Portal deeper=new Portal(shaft,frontier,BOTTOM_SIGN);
-        return !mappedTarget&&frontier>original.step()&&!deepDone.contains(deeper)&&portalRetry.getOrDefault(deeper,0L)<=now?deeper:null;
+        return !mappedTarget&&frontier>original.step()&&!deepDone.contains(deeper)&&!surveyDeferred(deeper)&&portalRetry.getOrDefault(deeper,0L)<=now?deeper:null;
     }
     private boolean bottomMode(){return cavePortal!=null&&bottomPortalKey(cavePortal);}
     private boolean deepMode,deepUncertain;
@@ -348,9 +378,10 @@ final class MineBrain {
     private java.util.LinkedHashSet<CaveCell> visitedDeep(Portal p){
         return deepVisited.computeIfAbsent(p,k->new java.util.LinkedHashSet<>());
     }
+    private boolean explorationRegion(Portal p){return p.shaft().slope()==1&&p.step()>=3;}
     private boolean waitingDeepPassage(){
         return shaft!=null&&mappedPassages.entrySet().stream().anyMatch(e->e.getKey().shaft().equals(shaft)
-                &&e.getKey().step()<=frontier&&deepRegion(e.getKey())&&!deepDone.contains(e.getKey())&&e.getValue().size()>1);
+                &&e.getKey().step()<=frontier&&explorationRegion(e.getKey())&&e.getValue().size()>1);
     }
     private boolean hasMappedTargetAccess(){
         World w=shaft==null?null:shaftWorld();if(w==null)return false;
@@ -401,7 +432,7 @@ final class MineBrain {
         return time<13000||time>=23000;
     }
     private boolean deepWork(){
-        return rememberedOrePortal()!=null||bottomPortal()!=null||descentPending()||pendingSideSurvey()||nextExtension()!=null
+        return rememberedOrePortal()!=null||bottomPortal()!=null||descentPending()||pendingSideSurvey()||nextExtension()!=null||reviewPortal()!=null
                 ||shaft!=null&&shaft.slope()==0&&(frontier<64||inspectedThrough.getOrDefault(shaft,0)<frontier)||cavePortal!=null;
     }
     private boolean travelStock=true;
@@ -475,7 +506,7 @@ final class MineBrain {
     }
     private Portal rememberedOrePortal(){
         if(shaft==null||shaftWorld()==null)return null;long now=System.currentTimeMillis();
-        return mappedPassages.keySet().stream().filter(p->p.shaft().equals(shaft)&&p.step()<=frontier&&deepRegion(p)&&hasOreRetry(p)
+        return mappedPassages.keySet().stream().filter(p->p.shaft().equals(shaft)&&p.step()<=frontier&&explorationRegion(p)&&hasOreRetry(p)
                 &&portalRetry.getOrDefault(p,0L)<=now&&!fatalMappedRoute(p))
                 .max(java.util.Comparator.comparingInt(p->rememberedOres.get(p).size())).orElse(null);
     }
@@ -485,7 +516,7 @@ final class MineBrain {
         // Reopen deep remembered routes even if the old gallery algorithm
         // marked them finished. Prefer longer discovered passages, then depth.
         return mappedPassages.entrySet().stream().filter(e->e.getKey().shaft().equals(shaft)
-                &&!bottomPortalKey(e.getKey())&&e.getKey().step()<=frontier&&deepRegion(e.getKey())&&(!deepDone.contains(e.getKey())||hasOreRetry(e.getKey()))
+                &&!bottomPortalKey(e.getKey())&&e.getKey().step()<=frontier&&explorationRegion(e.getKey())&&(!(deepDone.contains(e.getKey())||surveyDeferred(e.getKey()))||hasOreRetry(e.getKey()))
                 &&e.getValue().size()>1&&e.getValue().size()<=DEEP_ROUTE_LIMIT+1
                 &&portalRetry.getOrDefault(e.getKey(),0L)<=now&&!fatalMappedRoute(e.getKey()))
                 .max(java.util.Comparator.<Map.Entry<Portal,List<CaveCell>>>comparingInt(e->(hasOreRetry(e.getKey())?20000:0)+(deepLandmarks.containsKey(e.getKey())?10000:0)+e.getValue().size()*2+e.getKey().step()))
@@ -873,14 +904,14 @@ final class MineBrain {
     private int returnDepth(Location here,int n){return n+Math.max(0,branchIndex(here));}
     private boolean pendingSideSurvey(){return nextPortal()!=null;}
     private Portal nextPortal(){
-        if(shaft==null||shaft.slope()==0||frontier<24)return null;
+        if(shaft==null||shaft.slope()==0||frontier<3)return null;
         World w=shaftWorld();if(w==null)return null;
         long now=System.currentTimeMillis();
         // Open passages only. Do not start horizontal tunnels on every old
         // layer; inspect the shaft ores on the way down instead.
-        for(int n=frontier;n>=24;n--)for(int sign:n==frontier?new int[]{0,1,-1}:new int[]{1,-1}){
+        for(int n=frontier;n>=3;n--)for(int sign:n==frontier?new int[]{0,1,-1}:new int[]{1,-1}){
             Portal key=new Portal(shaft,n,sign);
-            if(!deepRegion(key)||(deepDone.contains(key)&&!hasOreRetry(key))||mappedPassages.containsKey(key)||portalRetry.getOrDefault(key,0L)>now)continue;
+            if(!explorationRegion(key)||((deepDone.contains(key)||surveyDeferred(key))&&!hasOreRetry(key))||mappedPassages.containsKey(key)||portalRetry.getOrDefault(key,0L)>now)continue;
             Location q=firstSide(key,w);
             if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
             Block floor=q.getBlock().getRelative(0,-1,0),roof=q.getBlock().getRelative(0,2,0);
@@ -1142,7 +1173,7 @@ final class MineBrain {
         }
         preflightUntil=0;
         World w=home.getWorld();Location entry=shaft.cell(w,0);
-        if(!nav.canStand(entry)||nav.timberDistance(here,entry)==Integer.MAX_VALUE){
+        if(!nav.canStand(entry)||nav.mineCommuteDistance(here,entry)==Integer.MAX_VALUE){
             if(nav.repairSupplyCommute(body,home,entry)){resourceRunState="restoring access to lit supply corridor";return true;}
             nextResourceRun=now+5000;resourceRunState="no reachable supply entrance; bounded repair retry";return false;
         }
@@ -1408,14 +1439,14 @@ final class MineBrain {
             eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
         if(n==0&&dangerDeferred()){entryCommitUntil=0;eligibility="remembered underground danger; settlement work until cooldown";return 0;}
-        if(n>0&&deep()&&!deepWork()&&!returning){returnReason="all deep survey objectives completed";eligibility="returning safely";return 240;}
-        if(n==0&&deep()&&!deepWork()&&!returning){eligibility=waitingDeepPassage()?"deep passage deferred; returning after cooldown":"deep survey complete; no new work planned";return 0;}
+        if(n>0&&deep()&&!deepWork()&&!returning){returnReason="no currently eligible survey objective; preserve routes for later review";eligibility="returning safely";return 240;}
+        if(n==0&&deep()&&!deepWork()&&!returning){eligibility=waitingDeepPassage()?"deep passage deferred; returning after cooldown":"no currently verified open objective; recheck as conditions change";return 0;}
         if(n==0&&deep()&&!travelStock){entryCommitUntil=0;eligibility="replenishing settlement food before departure";return 0;}
         if(n==0&&deep()&&!returning&&bag.foodReserve()<DEEP_FOOD){entryCommitUntil=0;expeditionPacked=false;eligibility="survival reserve below departure minimum";return 0;}
         if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&expeditionPacked&&!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";}
         if(n==0&&deep()&&!returning&&!expeditionPacked){eligibility="deep expedition must be packed first";return 0;}
         if(n==0&&deep()&&!returning&&entryCommitUntil<=now&&!verifiedNightShift&&!enoughDay(here.getWorld())){eligibility="night departure requires verified commute";return 0;}
-        if(now<floorRetryUntil&&n==0&&bottomPortal()==null&&!pendingSideSurvey()&&nextExtension()==null&&cavePortal==null){eligibility="unsupported mine face deferred";return 0;}
+        if(now<floorRetryUntil&&n==0&&bottomPortal()==null&&!pendingSideSurvey()&&nextExtension()==null&&reviewPortal()==null&&cavePortal==null){eligibility="unsupported mine face deferred";return 0;}
         if(System.currentTimeMillis()<nextRetry){eligibility="retry cooldown";return 0;}
         if(!able){eligibility=needs.food()<=(n>0?10:15)?"low hunger / return budget":needs.health()<14?"low health":bag.foodReserve()<20?"need twenty nutrition for mining":pick(bag,Material.STONE)==null?"need pickaxe":bag.usedSlots()>=26?"backpack near full":"resource targets met";return 0;}
         eligibility=starter?"short daylight mining without pantry reserve":lighting(bag)?"ready":"shallow work / preparing light";
@@ -1629,7 +1660,7 @@ final class MineBrain {
         if(!s.matches(home)||entry.distanceSquared(home)>24*24||!loaded(w,s.x(),s.y(),s.z()))return false;
         String id=s.x()+","+s.y()+","+s.z();
         if(restoredMouth(s,w,nav,retiredCap?8:3)){
-            if(nav.timberDistance(home,entry)!=Integer.MAX_VALUE&&nav.timberDistance(here,entry)!=Integer.MAX_VALUE){
+            if(nav.mineCommuteDistance(home,entry)!=Integer.MAX_VALUE&&nav.mineCommuteDistance(here,entry)!=Integer.MAX_VALUE){
                 if(retiredCap){
                     sealed.remove(s);blockedShafts.remove(s);dirty=true;save();reopenedEntrances++;
                     reopeningState="verified reopened remembered shaft "+id;nav.setWorkState(reopeningState);return true;
@@ -1919,6 +1950,7 @@ final class MineBrain {
         if(lightAt<0&&!starterTrip){Portal orePortal=rememberedOrePortal();if(orePortal!=null)portal=orePortal;}
         if(portal==null&&lightAt<0&&!starterTrip)portal=nextExtension();
         if(portal==null&&lightAt<0&&!starterTrip)portal=nextPortal();
+        if(portal==null&&lightAt<0&&!starterTrip)portal=reviewPortal();
         // Harvest visible safe ores on the current stair rather than creating
         // extra prospecting bays or redirecting a deep expedition upstairs.
         if(portal!=null&&currentStep>0&&body.getLocation().distanceSquared(shaft.cell(w,currentStep))<=.12){
@@ -2097,17 +2129,20 @@ final class MineBrain {
     }
     private void finishCave(boolean completed){
         if(cavePortal!=null){
-            completed=completed||deepMode&&!deepUncertain&&(caveComplete||deepDone.contains(cavePortal));
+            completed=SupplyPolicy.surveyCompleted(completed||deepMode&&!deepUncertain&&(caveComplete||deepDone.contains(cavePortal)),deepMode&&(deepLimitSeen||surveyLimited.contains(cavePortal)),deepMode&&deepUncertain);
             if(deepMode){
                 // Keep an unfinished frontier, but do not replace the longer
                 // verified target route with a short completed backtrack.
                 if(cavePath.size()>1&&(!completed||cavePath.size()>=mappedPassages.getOrDefault(cavePortal,List.of()).size())){rememberPassage(cavePortal);surveyedPortals.add(cavePortal);}
                 if(completed&&!deepUncertain){
-                    deepDone.add(cavePortal);surveyedPortals.add(cavePortal);
+                    deepDone.add(cavePortal);surveyLimited.remove(cavePortal);surveyedPortals.add(cavePortal);
+                    surveyReviewAfter.put(cavePortal,System.currentTimeMillis()+SURVEY_REVIEW_DELAY);
                     deepObjective=knownOreCount(cavePortal)==0
-                            ?"deep passage surveyed to safe limits":"deep passage surveyed; inaccessible ores remembered";
+                            ?"currently reachable branches surveyed; scheduled recheck":"currently reachable branches surveyed; inaccessible ores remembered";
                 }
-                else {long pause=bottomMode()&&bottomTripCuts==0?600000:120000;portalRetry.put(cavePortal,System.currentTimeMillis()+pause);deepObjective="deep exploration saved for next expedition";}
+                else {long pause=bottomMode()&&bottomTripCuts==0&&!surveyLimited.contains(cavePortal)?600000:120000;portalRetry.put(cavePortal,System.currentTimeMillis()+pause);
+                    deepObjective=surveyLimited.contains(cavePortal)?"survey budget reached; unresolved frontier retained":"deep exploration saved for next expedition";}
+
             }
             if(caveProject&&!deepMode){
                 // Save verified progress even if a shift ends early. Do not
@@ -2127,13 +2162,54 @@ final class MineBrain {
             dirty=true;
         }
         clearCaveReturn();
-        cavePortal=null;cavePath.clear();caveReturning=false;caveDig=false;caveComplete=false;caveExtending=false;caveProject=false;deepMode=false;deepUncertain=false;deepBacktrack=-1;bottomTarget=null;bottomTripCuts=0;interrupt();save();
+        cavePortal=null;cavePath.clear();caveReturning=false;caveDig=false;caveComplete=false;caveExtending=false;caveProject=false;deepMode=false;deepUncertain=false;deepLimitSeen=false;deepVisitStart=0;deepBacktrack=-1;bottomTarget=null;bottomTripCuts=0;interrupt();save();
+    }
+    // Search the existing visited-cell graph for a reachable frontier.
+    // The returned path is rebuilt from live, reversible edges, not a teleport.
+    // A branch off an earlier path can be resumed even if it is not on the
+    // last saved longest route. No new chunks are loaded by this search.
+    private List<CaveCell> surveyFrontierRoute(Portal portal,World world,WanderController nav,Location anchor,List<CaveCell> remembered){
+        if(remembered==null||remembered.size()<2)return remembered;
+        var known=new java.util.HashSet<CaveCell>(visitedDeep(portal));known.addAll(remembered);
+        CaveCell start=CaveCell.of(anchor);
+        var parent=new java.util.HashMap<CaveCell,CaveCell>();
+        var depth=new java.util.HashMap<CaveCell,Integer>();
+        var queue=new java.util.ArrayDeque<CaveCell>();
+        queue.add(start);parent.put(start,start);depth.put(start,0);
+        CaveCell best=null;int bestScore=Integer.MIN_VALUE,scanned=0;
+        while(!queue.isEmpty()&&scanned++<DEEP_VISIT_LIMIT){
+            CaveCell c=queue.removeFirst();Location here=c.at(world);int n=depth.get(c);
+            if(n>=DEEP_ROUTE_LIMIT)continue;
+            List<Location> choices=new ArrayList<>();
+            if(n==0&&!bottomPortalKey(portal))choices.add(firstSide(portal,world));
+            else for(int[] d:SIDES)for(int dy:new int[]{0,-1,1})choices.add(here.clone().add(d[0],dy,d[1]));
+            for(Location q:choices){
+                CaveCell next=CaveCell.of(q);
+                if(parent.containsKey(next)||routeOf(shaft,q,frontier)||fatalNearby(q)
+                        ||!loaded(world,q.getBlockX(),q.getBlockY(),q.getBlockZ())||!caveStand(q,nav)||!nav.mineEdge(here,q))continue;
+                if(!known.contains(next)){
+                    int score=n*2+(deepLandmarks.containsKey(portal)?8:0);
+                    if(score>bestScore){best=c;bestScore=score;}
+                    continue;
+                }
+                parent.put(next,c);depth.put(next,n+1);queue.addLast(next);
+            }
+        }
+        if(best==null){surveyFrontierState="no additional verified frontier in bounded known graph";return remembered;}
+        List<CaveCell> route=new ArrayList<>();
+        for(CaveCell q=best;;q=parent.get(q)){route.add(q);if(q.equals(start))break;}
+        java.util.Collections.reverse(route);surveyFrontierPlans++;
+        surveyFrontierState="verified frontier at "+best.encode()+" via "+(route.size()-1)+" steps";
+        return route;
     }
     private boolean startCave(Mannequin body,WanderController nav,Backpack bag,Portal portal){
         World w=body.getWorld();Location q=firstSide(portal,w),anchor=shaft.cell(w,portal.step());
         if(body.getLocation().distanceSquared(anchor)>.0001)return nav.treeStep(body,anchor);
         if(!bottomPortalKey(portal)&&!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){portalRetry.put(portal,System.currentTimeMillis()+60000);return true;}
         List<CaveCell> remembered=mappedPassages.get(portal);
+        beginSurveyReview(portal);
+        if(explorationRegion(portal))remembered=surveyFrontierRoute(portal,w,nav,anchor,remembered);
+        deepLimitSeen=false;
         if(bottomPortalKey(portal)){
             cavePortal=portal;cavePath.clear();
             if(remembered!=null)cavePath.addAll(remembered);
@@ -2150,19 +2226,19 @@ final class MineBrain {
                 rememberPassage(portal);surveyedPortals.add(portal);
             }else cavePath.add(CaveCell.of(anchor));
             deepMode=true;deepUncertain=false;deepBacktrack=-1;caveReturning=false;caveComplete=false;caveDig=false;caveProject=false;caveExtending=false;
-            bottomTarget=null;bottomTripCuts=0;visitedDeep(portal).addAll(cavePath);
+            bottomTarget=null;bottomTripCuts=0;visitedDeep(portal).addAll(cavePath);deepVisitStart=visitedDeep(portal).size();
             if(deepDone.contains(portal)&&hasOreRetry(portal)){oreRetryAttempted.add(portal);deepDone.remove(portal);oreResurveys++;}
             bottomState="engineering access from deepest staircase";caveTrips++;dirty=true;save();caveMessage(nav,bottomState);return true;
         }
         boolean project=surveyedPortals.contains(portal)&&!finishedProjects.contains(portal);
-        if(deepRegion(portal)&&(remembered!=null||caveStand(q,nav)&&!caveProtected(q))){
+        if(explorationRegion(portal)&&(remembered!=null||caveStand(q,nav)&&!caveProtected(q))){
             cavePortal=portal;cavePath.clear();
             if(remembered!=null)cavePath.addAll(remembered);else cavePath.add(CaveCell.of(anchor));
             deepMode=true;deepUncertain=false;deepBacktrack=-1;caveReturning=false;caveComplete=false;caveDig=false;caveProject=false;caveExtending=false;
             if(deepDone.contains(portal)&&hasOreRetry(portal)){
                 oreRetryAttempted.add(portal);deepDone.remove(portal);visitedDeep(portal).clear();oreResurveys++;
             }
-            var visited=visitedDeep(portal);visited.addAll(cavePath);
+            var visited=visitedDeep(portal);visited.addAll(cavePath);deepVisitStart=visited.size();
             deepObjective="exploring known deep passage at Y="+anchor.getBlockY();caveTrips++;dirty=true;save();
             caveMessage(nav,deepObjective);return true;
         }
@@ -2174,9 +2250,9 @@ final class MineBrain {
             caveMessage(nav,"revisiting remembered passage to develop gallery");return true;
         }
         boolean open=caveStand(q,nav)&&!caveProtected(q);
-        boolean dig=!deepRegion(portal)&&!open&&project&&tunnelCandidate(q,nav,bag);
+        boolean dig=!explorationRegion(portal)&&!open&&project&&tunnelCandidate(q,nav,bag);
         if(!open&&!dig){
-            if(deepRegion(portal)){portalRetry.put(portal,System.currentTimeMillis()+600000);dirty=true;save();deepObjective="deep entrance not yet safely traversable";return true;}
+            if(explorationRegion(portal)){portalRetry.put(portal,System.currentTimeMillis()+600000);dirty=true;save();deepObjective="deep entrance not yet safely traversable";return true;}
             surveyedPortals.add(portal);if(project){finishedProjects.add(portal);projectCompleted++;projectState="gallery entrance has no verified safe cut";}dirty=true;if(project||surveyedPortals.size()%8==0)save();caveMessage(nav,"side opening checked; no safe passage at "+portal.step());return true;
         }
         cavePortal=portal;cavePath.clear();cavePath.add(CaveCell.of(anchor));caveReturning=false;caveDig=dig;caveComplete=false;caveProject=project;
@@ -2558,8 +2634,9 @@ final class MineBrain {
         if(bottomMode()&&!surveyOnly(here)){undergroundPolicy="natural passage first; engineer descent only if needed";return bottomAdvance(body,nav,bag,here,index);}
         bottomTarget=null;
         undergroundPolicy=deepLandmarks.containsKey(cavePortal)||nearLandmark(here)?"structure-aware survey; preserve architecture":"open cave survey; no speculative excavation";
-        if(visited.size()>=DEEP_VISIT_LIMIT){
-            deepObjective="safe mapped area budget reached";caveReturning=true;caveComplete=true;return true;
+        if(visited.size()>=DEEP_VISIT_LIMIT||visited.size()-deepVisitStart>=DEEP_SHIFT_VISITS){
+            markSurveyLimit(cavePortal,visited.size()<DEEP_VISIT_LIMIT);
+            deepObjective="survey memory/shift budget reached; frontier not exhausted";caveReturning=true;caveComplete=false;deepUncertain=true;return true;
         }
         List<Location> choices=new ArrayList<>();
         if(index==0&&!bottomMode())choices.add(firstSide(cavePortal,w));
@@ -2569,9 +2646,9 @@ final class MineBrain {
         choices.sort(java.util.Comparator.comparingInt((Location q)->oreStep!=null&&q.distanceSquared(oreStep)<.01?100:loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())?q.getBlock().getLightFromBlocks():-1).reversed().thenComparingInt(Location::getBlockY));
         boolean deferredHere=false;
         for(Location q:choices){
-            if(index>=DEEP_ROUTE_LIMIT)break;
             if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){deferredHere=true;continue;}
             if(fatalNearby(q)||routeOf(shaft,q,frontier)||!caveStand(q,nav)||!nav.mineEdge(here,q))continue;
+            if(index>=DEEP_ROUTE_LIMIT){deepLimitSeen=true;continue;}
             if(q.getBlock().getLightFromBlocks()<MIN_LIGHT){
                 if(System.currentTimeMillis()<nextEdit)return true;
                 if(caveLight(body,nav,bag,q))return true;
@@ -2590,7 +2667,10 @@ final class MineBrain {
         // Keep the actual route to an unresolved dark or unloaded branch.
         // On the next trip revisit this frontier rather than losing it to DFS.
         if(deferredHere){deepUncertain=true;caveReturning=true;deepObjective="deep frontier deferred; route retained";return true;}
-        if(index==0){finishCave(!deepUncertain);caveMessage(nav,"deep branch survey returned to staircase");return true;}
+        if(index==0){
+            if(deepLimitSeen)markSurveyLimit(cavePortal,false);
+            finishCave(!deepUncertain&&!deepLimitSeen);caveMessage(nav,"deep branch survey returned to staircase");return true;
+        }
         Location previous=cavePath.get(index-1).at(w);
         if(caveStand(previous,nav)&&nav.mineEdge(here,previous)&&nav.mineStep(body,previous)){
             deepBacktrack=index-1;caveMessage(nav,"backtracking to another underground branch");return true;
@@ -2693,12 +2773,13 @@ final class MineBrain {
     private boolean bottomAdvance(Mannequin body,WanderController nav,Backpack bag,Location here,int index){
         World w=here.getWorld();
         bottomDeferred.values().removeIf(t->t<=System.currentTimeMillis());
-        if(index>=DEEP_ROUTE_LIMIT||visitedDeep(cavePortal).size()>=DEEP_VISIT_LIMIT){
-            // Persist completion before a potentially interrupted retreat.
-            deepDone.add(cavePortal);surveyedPortals.add(cavePortal);
+        int visits=visitedDeep(cavePortal).size();
+        if(index>=DEEP_ROUTE_LIMIT||visits>=DEEP_VISIT_LIMIT||visits-deepVisitStart>=DEEP_SHIFT_VISITS){
+            markSurveyLimit(cavePortal,index<DEEP_ROUTE_LIMIT&&visits<DEEP_VISIT_LIMIT);
+            surveyedPortals.add(cavePortal);
             if(cavePath.size()>1)rememberPassage(cavePortal);
-            caveComplete=true;deepUncertain=false;caveReturning=true;dirty=true;save();
-            bottomState="bottom route budget complete; map preserved; selecting other work";return true;
+            caveComplete=false;deepUncertain=true;caveReturning=true;dirty=true;save();
+            bottomState="bottom survey budget reached; map retained for future work";return true;
         }
         if(bottomTripCuts>=BOTTOM_MAX_CUTS){
             bottomState="bottom excavation shift saved";deepUncertain=true;caveReturning=true;return true;
@@ -2857,7 +2938,7 @@ final class MineBrain {
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
                 " | Type: "+(shaft==null?"none":shaft.slope()==0?"legacy horizontal":"descending staircase")+
-                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Mine stall retreats: "+stallRetreats+" | Repaired mine floors: "+supportedFloors+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packing stagnation breaks: "+packStalls+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Bottom access: "+bottomState+" | Bottom excavation blocks: "+bottomCuts+" | Bottom supports: "+bottomSupports+" | Alternate cave lights: "+alternateCaveLights+" | Torch supports: "+caveLightSupports+" | Bottom access steps/descents: "+bottomSteps+"/"+bottomLandings+" | Target depth Y: "+(shaft==null?"not chosen":shaft.y()-descentTarget())+" | Deep objective: "+deepObjective+" | Deep passage cells/backtracks: "+deepSteps+"/"+deepBacktracks+" | Deep ore cuts: "+deepOreCuts+" | Diamond ore cuts: "+diamondOreCuts+" | Floor ore cuts: "+floorOreCuts+" | Ceiling ore cuts: "+ceilingOreCuts+" | Glow berries collected: "+caveBerries+" | Remembered ores: "+rememberedOreCount()+" | Ore resurvey migrations: "+oreResurveys+" | Ore work: "+oreState+" | Deep areas surveyed: "+deepDone.size()+" | Possible underground structures: "+deepLandmarks.values().stream().map(CaveCell::encode).toList()+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Cave return index/target: "+(caveReturnCeiling==Integer.MAX_VALUE?-1:caveReturnCeiling)+"/"+caveReturnGoal+" | Cave return plans/steps/rejections/arrivals: "+caveReturnPlans+"/"+caveReturnSteps+"/"+caveReturnBlocks+"/"+caveReturnArrivals+" | Cave return detour left: "+caveReturnRoute.size()+" | Cave return blocker: "+caveReturnBlocker+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
+                " | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Transit: "+transitState+" | Mine stall retreats: "+stallRetreats+" | Repaired mine floors: "+supportedFloors+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packing stagnation breaks: "+packStalls+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Bottom access: "+bottomState+" | Bottom excavation blocks: "+bottomCuts+" | Bottom supports: "+bottomSupports+" | Alternate cave lights: "+alternateCaveLights+" | Torch supports: "+caveLightSupports+" | Bottom access steps/descents: "+bottomSteps+"/"+bottomLandings+" | Target depth Y: "+(shaft==null?"not chosen":shaft.y()-descentTarget())+" | Deep objective: "+deepObjective+" | Deep passage cells/backtracks: "+deepSteps+"/"+deepBacktracks+" | Deep ore cuts: "+deepOreCuts+" | Diamond ore cuts: "+diamondOreCuts+" | Floor ore cuts: "+floorOreCuts+" | Ceiling ore cuts: "+ceilingOreCuts+" | Glow berries collected: "+caveBerries+" | Remembered ores: "+rememberedOreCount()+" | Ore resurvey migrations: "+oreResurveys+" | Ore work: "+oreState+" | Deep areas surveyed: "+deepDone.size()+" | Survey budget limited: "+surveyLimited.size()+" | Survey revisits/budget returns: "+surveyRevisits+"/"+surveyBudgetReturns+" | Survey frontier plans: "+surveyFrontierPlans+" | Survey frontier: "+surveyFrontierState+" | Possible underground structures: "+deepLandmarks.values().stream().map(CaveCell::encode).toList()+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Cave return index/target: "+(caveReturnCeiling==Integer.MAX_VALUE?-1:caveReturnCeiling)+"/"+caveReturnGoal+" | Cave return plans/steps/rejections/arrivals: "+caveReturnPlans+"/"+caveReturnSteps+"/"+caveReturnBlocks+"/"+caveReturnArrivals+" | Cave return detour left: "+caveReturnRoute.size()+" | Cave return blocker: "+caveReturnBlocker+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 supply.describe(System.currentTimeMillis())+" | Supply passage steps/prospect cuts: "+resourcePathSteps+"/"+sessionProspects+" | Supply run: "+resourceRunState+" | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Remembered entrance locations: "+retired.stream().map(s->s.x()+","+s.y()+","+s.z()+(sealed.contains(s)?" (recorded sealed)":" (not recorded sealed)")).toList()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Portal approach actions: "+portalApproachRepairs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Entrance reopening: "+reopeningState+" | Reopened entrances/cuts: "+reopenedEntrances+"/"+reopeningCuts+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Threat retreats: "+dangerRetreats+" | Last threat cell: "+lastThreatCell+" | Danger cooldown ms: "+(shaft==null?0:Math.max(0,dangerShafts.getOrDefault(shaft,0L)-System.currentTimeMillis()))+" | Last fatal combat: "+lastFatalCombat+" | Fatal area cooldown ms: "+Math.max(0,fatalUntil-System.currentTimeMillis())+" | Local recovery actions: "+localRecoveryActions+" | Underground policy: "+undergroundPolicy+" | Distant ores observed: "+distantOresSeen+" | Ore approach steps: "+oreApproachSteps+" | Natural access steps: "+naturalAccessSteps+" | Open survey steps: "+protectedSurveySteps+" | Water plugs: "+waterPlugs+" | Water plugs this trip: "+waterPlugsThisTrip+" | Water control: "+waterControl+" | Face diversions: "+faceDiversions+" | Blocked face cell: "+blockedFaceCell+" | Face engineering: "+faceEngineering+" | Face support blocks: "+faceSupports+" | Face preparation cuts: "+facePreparationCuts+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable");
     }
     private Shaft parse(String row,int format){
@@ -2951,7 +3032,21 @@ final class MineBrain {
                     if(visitedDeep(p).contains(c))deepLandmarks.put(p,c);
                 }
                 if(y.getInt("oreMemoryVersion",0)<ORE_MEMORY_VERSION){deepDone.clear();deepVisited.clear();oreResurveys++;dirty=true;}
-                for(var e:mappedPassages.entrySet())if(bottomPortalKey(e.getKey())&&e.getValue().size()-1>=DEEP_ROUTE_LIMIT&&deepDone.add(e.getKey()))dirty=true;
+                for(String row:y.getStringList("surveyLimited")){
+                    if(surveyLimited.size()>=512)break;Portal p=parsePortal(row);
+                    if(p.shaft().equals(shaft)||retired.contains(p.shaft())){surveyLimited.add(p);deepDone.remove(p);}
+                }
+                for(String row:y.getStringList("surveyReviewAfter")){
+                    if(surveyReviewAfter.size()>=512)break;int sep=row.lastIndexOf('|');if(sep<0)continue;
+                    Portal p=parsePortal(row.substring(0,sep));long until=Long.parseLong(row.substring(sep+1));
+                    if((p.shaft().equals(shaft)||retired.contains(p.shaft()))&&until>System.currentTimeMillis())
+                        surveyReviewAfter.put(p,Math.min(until,System.currentTimeMillis()+SURVEY_REVIEW_DELAY));
+                }
+                // Legacy route/visit budgets were incorrectly recorded as completion.
+                for(var e:mappedPassages.entrySet())if(e.getValue().size()-1>=DEEP_ROUTE_LIMIT
+                        ||visitedDeep(e.getKey()).size()>=512&&y.getInt("surveyPolicyVersion",0)<1){
+                    if(deepDone.remove(e.getKey())){surveyLimited.add(e.getKey());dirty=true;}
+                }
                 for(String row:y.getStringList("portalRetry")){
                     if(portalRetry.size()>=512)break;int sep=row.lastIndexOf('|');if(sep<0)continue;
                     Portal p=parsePortal(row.substring(0,sep));long until=Long.parseLong(row.substring(sep+1));
@@ -3017,7 +3112,9 @@ final class MineBrain {
             y.set("mappedPassages",mappedPassages.entrySet().stream().filter(e->e.getKey().shaft().equals(shaft)||retired.contains(e.getKey().shaft())).map(e->e.getKey().encode()+";"+String.join(";",e.getValue().stream().map(CaveCell::encode).toList())).toList());
             y.set("deepVisited",deepVisited.entrySet().stream().filter(e->e.getKey().shaft().equals(shaft)||retired.contains(e.getKey().shaft())).map(e->e.getKey().encode()+";"+String.join(";",e.getValue().stream().map(CaveCell::encode).toList())).toList());
             y.set("deepDone",deepDone.stream().filter(p->p.shaft().equals(shaft)||retired.contains(p.shaft())).map(Portal::encode).toList());
-            y.set("oreMemoryVersion",ORE_MEMORY_VERSION);y.set("bottomRouteVersion",1);
+            y.set("oreMemoryVersion",ORE_MEMORY_VERSION);y.set("bottomRouteVersion",1);y.set("surveyPolicyVersion",1);
+            y.set("surveyLimited",surveyLimited.stream().filter(p->p.shaft().equals(shaft)||retired.contains(p.shaft())).limit(512).map(Portal::encode).toList());
+            y.set("surveyReviewAfter",surveyReviewAfter.entrySet().stream().filter(e->e.getValue()>System.currentTimeMillis()&&(e.getKey().shaft().equals(shaft)||retired.contains(e.getKey().shaft()))).limit(512).map(e->e.getKey().encode()+"|"+e.getValue()).toList());
             y.set("lastThreatCell",lastThreatCell);
             y.set("lastFatalCombat",lastFatalCombat);
             if(fatalCell!=null&&fatalWorld!=null){y.set("fatalCell",fatalWorld+","+fatalCell.encode());y.set("fatalUntil",fatalUntil);}

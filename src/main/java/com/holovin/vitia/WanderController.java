@@ -4255,6 +4255,31 @@ final class WanderController {
     }
     // Exact grid transitions near a mine: do not interpolate or retain a
     // previous velocity through the entrance. All ordinary collision checks remain.
+    private Node mineCommuteNode(Location start,Location target){
+        if(!start.getWorld().equals(target.getWorld())||start.distanceSquared(target)>32*32)return null;
+        World world=start.getWorld();Cell origin=Cell.of(start),goal=Cell.of(target);
+        if(!canStand(origin.at(world))||!canStand(goal.at(world)))return null;
+        ArrayDeque<Node> pending=new ArrayDeque<>();java.util.Set<Cell> seen=new java.util.HashSet<>();
+        pending.add(new Node(origin,null,0,0));seen.add(origin);
+        int scanned=0,minY=Math.min(origin.y(),goal.y())-1,maxY=Math.max(origin.y(),goal.y())+4;
+        while(!pending.isEmpty()&&scanned++<1200){
+            Node n=pending.removeFirst();Cell from=n.cell();
+            if(from.equals(goal))return n;
+            if(n.cost()>=48)continue;
+            for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+                Cell q=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+                if(q.y()<minY||q.y()>maxY||Math.abs(q.x()-origin.x())>24||Math.abs(q.z()-origin.z())>24
+                        ||seen.contains(q)||!world.isChunkLoaded(q.x()>>4,q.z()>>4)||!mineEdge(from.at(world),q.at(world)))continue;
+                seen.add(q);pending.addLast(new Node(q,n,n.cost()+1,0));
+            }
+        }
+        return null;
+    }
+    int mineCommuteDistance(Location from,Location to){
+        int ordinary=timberDistance(from,to);
+        if(ordinary!=Integer.MAX_VALUE)return ordinary;
+        Node n=mineCommuteNode(from,to);return n==null?Integer.MAX_VALUE:n.cost();
+    }
     boolean approachMineAccess(Mannequin body,Location target){
         Location here=body.getLocation();
         if(!here.getWorld().equals(target.getWorld()))return false;
@@ -4264,7 +4289,11 @@ final class WanderController {
                 if(centered(here,Cell.of(here)))return false;
                 return center(body,Cell.of(here));
             }
-            return approachSupply(body,target);
+            if(approachSupply(body,target))return true;
+            Node route=mineCommuteNode(here,target);
+            if(route==null)return false;
+            List<Cell> steps=unwind(route);if(steps.isEmpty())return false;
+            return mineStep(body,steps.getFirst().at(here.getWorld()));
         }finally{mineAccessMove=false;}
     }
     boolean mineEdge(Location a,Location b){
@@ -5346,6 +5375,9 @@ final class WanderController {
                 ||clock<nextSupplyAccessProbe||world.isThundering()||duskWindow(world.getTime())||!canStand(here))return false;
         nextSupplyAccessProbe=clock+20;
         if(!world.isChunkLoaded(entry.getBlockX()>>4,entry.getBlockZ()>>4))return false;
+        if(mineCommuteDistance(here,entry)!=Integer.MAX_VALUE&&approachMineAccess(body,entry)){
+            nextSupplyAccessProbe=clock+1;minePreparationState="following verified reversible entrance approach";return true;
+        }
         Location toward=localDirection(here,entry);
         if(mineBudgetAvailable()&&startTerrainLink(body,entry,false)){
             terrainLinkMineAccess=!terrainLink.isEmpty();minePreparationState="building reversible supply approach";return true;
@@ -5373,6 +5405,7 @@ final class WanderController {
         Location entry=mine.entrance(site),here=body.getLocation();
         if(entry==null||entry.distanceSquared(site)>24*24)return false;
         buildTimberGraph(site);Node end=timberGraph.get(Cell.of(entry));
+        if(end==null)end=mineCommuteNode(site,entry);
         if(end==null){
             minePreparationState="no verified reversible mine commute; checking local access construction";
             return repairSupplyCommute(body,site,entry);
