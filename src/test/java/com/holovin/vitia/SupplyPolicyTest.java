@@ -34,6 +34,15 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void reopeningNeverCutsUnverifiedOldStoneOrStructures() {
+        assertTrue(SupplyPolicy.reopeningMaterial("DIRT",true));
+        assertFalse(SupplyPolicy.reopeningMaterial("STONE",true));
+        assertTrue(SupplyPolicy.reopeningMaterial("COBBLESTONE",false));
+        assertFalse(SupplyPolicy.reopeningMaterial("CHEST",false));
+        assertFalse(SupplyPolicy.reopeningMaterial("SAND",false));
+        assertFalse(SupplyPolicy.reopeningMaterial("WATER",true));
+    }
+
     @Test void storageExpansionStartsBeforeAllSlotsAreUsed() {
         assertFalse(SupplyPolicy.storagePressure(69,108));
         assertTrue(SupplyPolicy.storagePressure(87,108));

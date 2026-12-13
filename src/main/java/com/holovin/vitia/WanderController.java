@@ -2215,6 +2215,16 @@ final class WanderController {
                 &&(forestTrip||forestReturning)){
             if(forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         }
+        // Recover the existing underground infrastructure before choosing
+        // new resource projects; no entry into deep work without normal packing.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24){
+            long before=backpack.revision();
+            if(mine.recoverRememberedEntrance(entity,this,backpack,shelter,needs)){
+                dropFocus();cancelSurvey("recovering remembered mine entrance");explorationRoute.clear();
+                decision="recovering remembered mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
                 &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&travelStock
                 &&backpack.usedSlots()<25&&!storage.movingStock()

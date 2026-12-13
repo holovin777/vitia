@@ -23,7 +23,7 @@ These are goals, not claims that all behavior is implemented or verified.
 
 ## Current review priorities (1.2.124)
 
-- Preserve alternative underground entrances and mapped routes. Inspect recorded sealed entrance coordinates before attempting recovery; do not assume an unsealed remembered shaft is connected to the active network.
+- Preserve alternative underground entrances and mapped routes. Recover the active shaft mouth first, then inspect recorded dirt caps on retired shafts with mapped passages preferred. Verify actual safe stands, reversible steps beyond the cap, and surface approach before marking a shaft reopened; do not assume it connects to the same network.
 
 - Verify measurable timber/light progress, retained target during short access retries, and forest return safety. Verify storage expansion only under actual pressure, preservation of existing owned inventories across restart, and safe covered placement using real materials.
 
