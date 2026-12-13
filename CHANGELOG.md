@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.126 — Engineered access to the existing mine
+
+- Plan bounded reversible descending and ascending staircase approaches to the current entrance before editing, including three-block headroom and supported landings. Permit safe ordinary stone/cobblestone obstructions outside shaft geometry; keep protected structures, crops, fluids and unstable blocks intact.
+- Retain the access work path across edits; use actual tools and carried materials; verify each movement in both directions and journal traversed approach cells for protection against later landscaping.
+- Give existing lit-shaft resource runs priority over failed timber commitments once the entrance route is verified. Full deep expedition requirements unchanged. Live verification pending.
+
 ## v1.2.125 — Continuing underground survey
 
 - Separate a completed reachable-area survey from a route, memory or work-shift limit. Preserve unfinished routes, migrate legacy budget-completed maps, and schedule periodic reviews instead of permanently declaring caves exhausted.
