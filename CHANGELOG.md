@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.129 — Timber work positions and charcoal economy
+
+- Prioritize reachable lower logs, expand natural-tree scans, retain a committed tree through bounded work-position repair and use physically reversible short approaches when exploration heuristics reject them. Clear natural foliage or place supported work steps with real materials. Preserve structures and mine routes.
+- Prefer charcoal production from one recovered log over repeat empty supply runs. Craft sticks from two bamboo and feed four real bamboo into the native furnace per smelt. Preserve native furnace transactions and actual fuel collection.
+- Ray-test exposed ore faces, diagnose requested ore candidates and rejected cuts; prevent false pocket recovery at a live committed mine mouth. Keep full expedition packing and verified return behavior. Live verification pending.
+
 ## v1.2.128 — Resource observations and supply frontiers
 
 - Retain visible shaft ore observations, defer fully inspected barren branches by requested resource, and continue the lit shaft sweep after empty branches. Permit bounded reversible natural frontier extensions with a torch reserve, and save extended routes without claiming completion.
