@@ -52,6 +52,20 @@ class MinePersistenceTest {
         assertEquals(java.util.List.of(mapped),result.getStringList("mappedPassages"));
     }
 
+    @Test void verifiedShaftExtentSurvivesReloadWithoutBukkitServer() throws Exception {
+        Path file=directory.resolve("extent.yml");
+        String shaft="00000000-0000-0000-0000-000000000001,0,64,0,8,64,0,1,0,1";
+        Files.writeString(file,"format: 2\nshaft: '"+shaft+"'\nmaxVerifiedFrontier: 65\n");
+        new MineBrain(file,Logger.getAnonymousLogger()).close();
+        new MineBrain(file,Logger.getAnonymousLogger()).close();
+        var result=new YamlConfiguration();
+        result.load(file.toFile());
+        assertEquals(2,result.getInt("format"));
+        assertEquals(1,result.getInt("bottomRouteVersion"));
+        assertEquals(shaft,result.getString("shaft"));
+        assertEquals(65,result.getInt("maxVerifiedFrontier"));
+    }
+
     @Test void unrecognizedFileIsNeverOverwrittenOnShutdown() throws Exception {
         Path file = directory.resolve("mine.yml");
         String original = "format: 999\n";

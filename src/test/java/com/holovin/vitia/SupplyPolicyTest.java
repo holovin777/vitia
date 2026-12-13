@@ -34,6 +34,15 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void emptySurveyShiftWaitsLongerAndShorterRouteDoesNotReplaceOld() {
+        assertEquals(600000L,SupplyPolicy.surveyRetry(false));
+        assertEquals(120000L,SupplyPolicy.surveyRetry(true));
+        assertFalse(SupplyPolicy.keepSurveyRoute(80,-17,30,-10));
+        assertTrue(SupplyPolicy.keepSurveyRoute(80,-17,30,-20));
+        assertTrue(SupplyPolicy.keepSurveyRoute(80,-17,81,-17));
+        assertTrue(SupplyPolicy.shortTimberKit(96,2,3));
+        assertFalse(SupplyPolicy.shortTimberKit(95,2,3));
+    }
     @Test void longForestTripRequiresRealEmergencyKit() {
         assertTrue(SupplyPolicy.forestKit(32,true,2,3));
         assertFalse(SupplyPolicy.forestKit(31,true,2,3));
