@@ -2,6 +2,8 @@
 
 ## v1.2.124 — Committed resource targets and expandable storage
 
+- Preserve retired mine entrances and mapped passages instead of placing new dirt caps; report remembered entrance coordinates and recorded seal status. Existing caps are not removed automatically, and connectivity remains to be verified.
+
 - Give measurable timber/light objectives and existing forest trips priority over optional settlement projects. Retain the selected goal for a bounded shift and count actual inventory targets; allow other tasks when no safe action is possible.
 - Retain the forest heading between segments, replan a blocked target before returning, and allow a nearby verified natural tree with an obstructed stand to receive bounded access work.
 - Expand covered storage at 80% slot occupancy or twelve remaining slots. Install a real reserve chest first, then plan another covered module while retaining previous registered inventories and their protection in the estate journal. Up to 16 modules, subject to safe sites and real materials.

@@ -23,6 +23,8 @@ These are goals, not claims that all behavior is implemented or verified.
 
 ## Current review priorities (1.2.124)
 
+- Preserve alternative underground entrances and mapped routes. Inspect recorded sealed entrance coordinates before attempting recovery; do not assume an unsealed remembered shaft is connected to the active network.
+
 - Verify measurable timber/light progress, retained target during short access retries, and forest return safety. Verify storage expansion only under actual pressure, preservation of existing owned inventories across restart, and safe covered placement using real materials.
 
 - Verify real timber gains and an actual reversible path to the lit supply corridor. Inspect directed terrain edits, ordinary rain behavior and supply access retries; no automatic resource creation or lowered deep departure thresholds.
