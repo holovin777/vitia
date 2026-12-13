@@ -45,6 +45,9 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean supplyFrontierAllowed(int torches,double food,double health,int reserve,int steps){
+        return torches>5&&food>=14&&health>=16&&reserve>=40&&steps<12;
+    }
     static boolean adjacentReturnStep(int dx,int dy,int dz){
         return Math.abs(dx)+Math.abs(dz)==1&&Math.abs(dy)<=1;
     }

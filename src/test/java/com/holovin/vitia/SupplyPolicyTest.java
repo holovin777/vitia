@@ -34,6 +34,13 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void shortSupplyFrontierPreservesReturnReserve() {
+        assertTrue(SupplyPolicy.supplyFrontierAllowed(11,17,20,68,0));
+        assertFalse(SupplyPolicy.supplyFrontierAllowed(5,17,20,68,0));
+        assertFalse(SupplyPolicy.supplyFrontierAllowed(11,13,20,68,0));
+        assertFalse(SupplyPolicy.supplyFrontierAllowed(11,17,20,39,0));
+        assertFalse(SupplyPolicy.supplyFrontierAllowed(11,17,20,68,12));
+    }
     @Test void verifiedReturnOnlyAllowsAdjacentReversibleSteps() {
         assertTrue(SupplyPolicy.adjacentReturnStep(-1,1,0));
         assertTrue(SupplyPolicy.adjacentReturnStep(0,-1,1));

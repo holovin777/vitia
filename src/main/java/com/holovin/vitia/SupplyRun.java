@@ -77,6 +77,8 @@ final class SupplyRun {
 
     boolean active() { return active; }
     int cuts() { return cuts; }
+    int targetItems() { return targetItems; }
+    int missStreak() { return misses; }
     int empty() { return empty; }
     int sessionCuts() { return sessionCuts; }
     long remaining(long now) { return Math.max(0, retryAt - now); }
