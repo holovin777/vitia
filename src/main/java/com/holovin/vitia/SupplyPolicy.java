@@ -45,6 +45,10 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean surveyCompleted(boolean reachedEnd,boolean budgetLimited,boolean uncertain){
+        return reachedEnd&&!budgetLimited&&!uncertain;
+    }
+
     static boolean reopeningMaterial(String material,boolean recordedCap) {
         if(recordedCap)return material.equals("DIRT");
         return switch(material){

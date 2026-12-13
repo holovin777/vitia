@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.125 — Continuing underground survey
+
+- Separate a completed reachable-area survey from a route, memory or work-shift limit. Preserve unfinished routes, migrate legacy budget-completed maps, and schedule periodic reviews instead of permanently declaring caves exhausted.
+- Reconstruct a bounded reversible route to a new frontier through actually visited cells. Include natural openings on earlier staircase levels, not only the deepest region; preserve mapped routes, ore and landmark memories.
+- Reuse the active shaft, with a bounded reversible surface approach fallback when ordinary resource navigation rejects it. Keep deep expedition loadout, light, return and structure safety rules. Autonomous entrance capping remains disabled pending connectivity verification.
+- Survey memory per portal grows to 1536 cells, with a 384-new-cell shift budget and existing 160-step return-route limit. Long/unloaded/unsafe frontiers are not considered exhausted. Live-world verification pending.
+
 ## v1.2.124 — Committed resource targets and expandable storage
 
 - Preserve retired mine entrances and mapped passages instead of placing new dirt caps; report remembered entrance coordinates and recorded seal status. Prioritize recovery of the active entrance and recorded dirt caps of retired shafts with intact verified steps beyond the obstruction. Reopen only real removable blocks within the remembered mouth; clear the sealed flag only after reversible steps and a surface route are verified. No claim of connectivity to the same underground network.

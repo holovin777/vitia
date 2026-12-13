@@ -21,7 +21,9 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.124)
+## Current review priorities (1.2.125)
+
+- Inspect survey budget limits, revisits, frontier graph routes and actual mine entry/return. A completed safe survey is periodically rechecked; a limited route never proves a cave exhausted. No claim that all entrances connect to one network.
 
 - Preserve alternative underground entrances and mapped routes. Recover the active shaft mouth first, then inspect recorded dirt caps on retired shafts with mapped passages preferred. Verify actual safe stands, reversible steps beyond the cap, and surface approach before marking a shaft reopened; do not assume it connects to the same network.
 

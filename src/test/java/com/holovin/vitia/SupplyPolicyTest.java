@@ -34,6 +34,13 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void expeditionBudgetNeverMeansSurveyComplete() {
+        assertTrue(SupplyPolicy.surveyCompleted(true,false,false));
+        assertFalse(SupplyPolicy.surveyCompleted(true,true,false));
+        assertFalse(SupplyPolicy.surveyCompleted(true,false,true));
+        assertFalse(SupplyPolicy.surveyCompleted(false,false,false));
+    }
+
     @Test void reopeningNeverCutsUnverifiedOldStoneOrStructures() {
         assertTrue(SupplyPolicy.reopeningMaterial("DIRT",true));
         assertFalse(SupplyPolicy.reopeningMaterial("STONE",true));
