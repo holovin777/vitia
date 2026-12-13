@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.130 — Expedition rescue and portable workbench
+
+- Retain surface return after deadlines and dusk; preserve connected footsteps and resume distant return after restart. Require an emergency pickaxe kit before long timber trips.
+- Place and reclaim a carried crafting table, craft a real stone pickaxe, and attempt bounded dry supported return steps after failed home routes.
+- Reuse the capped generated chunk ticket pool for surface returns. Distinguish loaded mine prefix from remembered maximum and preserve known shaft protection. Live verification pending.
+
 ## v1.2.129 — Timber work positions and charcoal economy
 
 - Prioritize reachable lower logs, expand natural-tree scans, retain a committed tree through bounded work-position repair and use physically reversible short approaches when exploration heuristics reject them. Clear natural foliage or place supported work steps with real materials. Preserve structures and mine routes.
