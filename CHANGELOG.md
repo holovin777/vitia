@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.128 — Resource observations and supply frontiers
+
+- Retain visible shaft ore observations, defer fully inspected barren branches by requested resource, and continue the lit shaft sweep after empty branches. Permit bounded reversible natural frontier extensions with a torch reserve, and save extended routes without claiming completion.
+- Allow only visible ordinary rock side cuts near observed ore and fix excessive occupancy exclusion for atomic solid ore replacement. Preserve supporting floors, actual tool and drop transactions, fluid and structure checks.
+- Suppress false burial/low-ground recovery only on a live verified committed mine approach. Real enclosure and danger recovery remain active. Deep expedition packing and verified return unchanged. Live verification pending.
+
 ## v1.2.127 — Verified mine return
 
 - Use validated reversible mine return edges instead of ordinary pocket-avoidance movement for the staircase exit. Keep committed returns ahead of curfew and ordinary work; recover interrupted exits after restart. Save return status and inspect the persisted approach graph before attempting other routes.

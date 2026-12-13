@@ -738,6 +738,9 @@ final class WanderController {
         Block feet=w.getBlockAt(from.x(),from.y(),from.z()),head=feet.getRelative(0,1,0);
         boolean enclosed=!standing&&solidFooting(feet.getRelative(0,-1,0))&&(!passable(feet)||!passable(head));
         boolean mineInterior=mine!=null&&mine.inMine(shelterSite,here);
+        if(!enclosed&&standing&&mine!=null&&mine.workingMineApproach(shelterSite,here,this)){
+            clearBurial();return false;
+        }
         boolean low=!mineInterior&&shelterSite!=null&&w.equals(shelterSite.getWorld())&&here.distanceSquared(shelterSite)<=36*36&&from.y()<shelterSite.getBlockY()-1;
         long now=System.currentTimeMillis();
         if(burialOrigin==null){
@@ -1967,7 +1970,8 @@ final class WanderController {
         }
         // Physical escape is a survival action, not an ordinary daytime job.
         // Immediate threats, falling, water and the dedicated mine exit retain priority.
-        boolean dryOutside=!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null
+        boolean mineApproachOwned=mine!=null&&mine.workingMineApproach(shelterSite,current,this);
+        boolean dryOutside=!mineApproachOwned&&!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null
                 &&!forestTrip&&!forestReturning&&!repairSupplyTrip&&clock-lastDangerAt>=40;
         boolean returnRequired=curfew&&!safeNightMine||homeEmergency||idleReturn;
         if(dryOutside){
@@ -1981,7 +1985,7 @@ final class WanderController {
         }
         // A low pocket outside the verified shaft can trap ordinary homeward/explore jobs.
         // Never interrupt the dedicated mine, water, forest or danger routines.
-        if(!underground&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
+        if(!mineApproachOwned&&!underground&&!homeEmergency&&!forestTrip&&!forestReturning&&!swimming&&!climbing
                 &&clock-lastDangerAt>=80&&needs.health()>=8&&needs.food()>0
                 &&recoverLowGround(entity,planner))return;
         if(underground||homeEmergency||forestTrip||forestReturning||swimming||climbing){
