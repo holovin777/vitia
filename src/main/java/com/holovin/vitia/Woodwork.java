@@ -72,7 +72,8 @@ final class Woodwork {
     int supplyProjects(){return supplyProjects;}
     int supplyHarvested(){return supplyHarvested;}
     private Location supplyStand;
-    private long supplyStandDeadline;
+    private long supplyStandDeadline,nextSupplyAccess;
+    private int supplyAccessAttempts;
     boolean supplyUnavailable(){return supplyUnavailable;}
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
     private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
@@ -94,6 +95,10 @@ final class Woodwork {
         if(supplySectors.size()>=64)supplySectors.remove(supplySectors.keySet().iterator().next());
         supplySectors.put(supplySector(origin),now+900000);
         supplyLogs.clear();supplyTarget=null;supplyStand=null;supplyUnavailable=true;dirty=true;save();interrupt();supplyAreaDeferrals++;
+    }
+    void deferCurrentSupply(){
+        if(supplyTarget!=null){deferSupply(supplyTarget);supplyLogs.remove(supplyTarget);dirty=true;save();}
+        supplyTarget=null;supplyStand=null;interrupt();nextSupplyScan=0;
     }
     private Pos supplyTarget;
     private double supplyDistance=Double.POSITIVE_INFINITY;
@@ -134,7 +139,7 @@ final class Woodwork {
     boolean supplyCandidate(Block block,Location here,WanderController nav){
         Pos p=Pos.of(block.getLocation());
         return !alreadyQueued(block)&&!isDeferred(block)&&!supplyAreaDeferred(p,System.currentTimeMillis())&&supplyDeferred.getOrDefault(p,0L)<=System.currentTimeMillis()
-                &&editable(p,nav)&&!supplyStands(p,here,nav).isEmpty();
+                &&editable(p,nav)&&(near(p,here.clone().add(0,1.62,0),false)||!supplyStands(p,here,nav).isEmpty());
     }
     boolean alreadyQueued(Block block){Pos p=Pos.of(block.getLocation());return logs.containsKey(p)||supplyLogs.containsKey(p);}
     private boolean mark(Block block,WanderController nav,boolean supply){
@@ -529,14 +534,19 @@ final class Woodwork {
             }
             seeds.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*4));
             // Bound expensive stand and reachability checks in dense forests.
-            int checked=0;
+            int checked=0;Pos blocked=null;
             for(Pos q:seeds){
                 if(isDeferred(q.block())||alreadyQueued(q.block())||supplyDeferred.containsKey(q))continue;
                 if(++checked>12)break;
-                if(!supplyCandidate(q.block(),here,nav)){deferSupply(q);continue;}
+                if(!supplyCandidate(q.block(),here,nav)){
+                    if(blocked==null&&editable(q,nav)&&!supplyAreaDeferred(q,now)
+                            &&Math.abs(q.y-here.getBlockY())<=3&&q.center().distanceSquared(here)<=144)blocked=q;
+                    continue;
+                }
                 if(markSupply(q.block(),nav))break;
             }
             if(supplyLogs.isEmpty())nav.queueSupplyWood(here,this);
+            if(supplyLogs.isEmpty()&&blocked!=null)markSupply(blocked.block(),nav);
             if(supplyLogs.isEmpty()){nextSupplyScan=now+30000;supplyUnavailable=true;state="no independent timber site; retry delayed";return false;}
         }
         List<Pos> candidates=new ArrayList<>();
@@ -546,7 +556,7 @@ final class Woodwork {
         if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
         for(Pos q:candidates.stream().limit(12).toList()){
             double d=here.distanceSquared(q.center());
-            if(!q.equals(supplyTarget)){supplyTarget=q;supplyStand=null;supplyDeadline=now+45000;}
+            if(!q.equals(supplyTarget)){supplyTarget=q;supplyStand=null;supplyDeadline=now+45000;supplyAccessAttempts=0;nextSupplyAccess=0;}
             if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
                 if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
             }
@@ -564,6 +574,12 @@ final class Woodwork {
                     supplyStand=stand;supplyStandDeadline=Math.min(supplyDeadline,now+30000);
                     state="walking to independent timber";nav.setWorkState(state);return true;
                 }
+            }
+            if(Math.abs(q.y-here.getBlockY())<=3&&d<=144&&supplyAccessAttempts<3){
+                if(now<nextSupplyAccess){nav.setWorkState("waiting to recheck committed timber access");return true;}
+                supplyAccessAttempts++;nextSupplyAccess=now+1000;
+                if(nav.repairTimberAccess(body,q.center())){state="engineering access to committed timber";return true;}
+                nav.setWorkState("checking alternate timber approach");return true;
             }
             deferSupply(q);supplyTarget=null;supplyStand=null;
         }

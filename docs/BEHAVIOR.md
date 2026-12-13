@@ -21,7 +21,9 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.123)
+## Current review priorities (1.2.124)
+
+- Verify measurable timber/light progress, retained target during short access retries, and forest return safety. Verify storage expansion only under actual pressure, preservation of existing owned inventories across restart, and safe covered placement using real materials.
 
 - Verify real timber gains and an actual reversible path to the lit supply corridor. Inspect directed terrain edits, ordinary rain behavior and supply access retries; no automatic resource creation or lowered deep departure thresholds.
 

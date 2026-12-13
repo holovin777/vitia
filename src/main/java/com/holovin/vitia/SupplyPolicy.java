@@ -45,6 +45,10 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean storagePressure(int used,int capacity) {
+        return capacity>0&&(used*100L>=capacity*80L||capacity-used<=12);
+    }
+
     static int forestCooldown(int misses) {
         return 600 << Math.clamp(misses, 0, 3);
     }

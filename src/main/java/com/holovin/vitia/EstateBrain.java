@@ -30,7 +30,8 @@ final class EstateBrain {
     }
     private final Path file;private final Logger logger;
     private Plot plot,compost;
-    private final List<Plot> caches=new ArrayList<>();
+    private final List<Plot> caches=new ArrayList<>(),completedWarehouses=new ArrayList<>();
+    private static final int MAX_WAREHOUSES=16;
     private int cachesInstalled;
     private String cacheState="waiting for storage pressure";
     private boolean readable=true;
@@ -41,6 +42,10 @@ final class EstateBrain {
     boolean reserved(Location p,Location home){
         if(compost!=null&&compost.matches(home)&&compost.world.equals(p.getWorld().getUID())&&compost.x==p.getBlockX()&&compost.z==p.getBlockZ())return true;
         for(Plot c:caches)if(c.matches(home)&&c.world.equals(p.getWorld().getUID())&&c.x==p.getBlockX()&&c.z==p.getBlockZ())return true;
+        for(Plot old:completedWarehouses)if(reservedPlot(old,p,home))return true;
+        return reservedPlot(plot,p,home);
+    }
+    private static boolean reservedPlot(Plot plot,Location p,Location home){
         return plot!=null&&plot.matches(home)&&plot.world.equals(p.getWorld().getUID())
                 &&p.getBlockX()>=plot.x-1&&p.getBlockX()<=plot.x+2&&p.getBlockZ()>=plot.z-1&&p.getBlockZ()<=plot.z+2;
     }
@@ -90,7 +95,7 @@ final class EstateBrain {
         }
         return holes;
     }
-    private boolean choose(Location home,Mannequin body,WanderController nav){
+    private boolean choose(Location home,Mannequin body,WanderController nav,boolean expansion){
         World w=home.getWorld();double best=Double.POSITIVE_INFINITY;Plot candidate=null;
         List<int[]> sites=new ArrayList<>(java.util.Arrays.asList(SITES));
         for(int dx=-14;dx<=14;dx+=3)for(int dz=-14;dz<=14;dz+=3)
@@ -106,7 +111,11 @@ final class EstateBrain {
             best=n;candidate=p;
         }
         if(candidate==null)return false;
-        Plot old=plot;plot=candidate;if(!save()){plot=old;return false;}return true;
+        Plot old=plot;
+        if(expansion&&old!=null)completedWarehouses.add(old);
+        plot=candidate;
+        if(!save()){plot=old;if(expansion&&old!=null)completedWarehouses.removeLast();return false;}
+        built=0;chests=0;nextInspect=0;return true;
     }
     private boolean prepareFoundation(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Location home){
         List<Block> holes=foundationHoles(plot,home.getWorld(),nav,false);
@@ -150,6 +159,10 @@ final class EstateBrain {
         if(home==null)return List.of();
         List<Location> out=new ArrayList<>();
         for(Plot c:caches)if(c.matches(home)&&StorageBrain.registered(c.cell(home.getWorld(),0,0)))out.add(c.cell(home.getWorld(),0,0));
+        for(Plot old:completedWarehouses)if(old.matches(home)){
+            for(Location p:List.of(old.cell(home.getWorld(),1,0),old.cell(home.getWorld(),0,1),old.cell(home.getWorld(),1,1)))
+                if(StorageBrain.registered(p)&&!out.contains(p))out.add(p);
+        }
         for(Location p:slots(home))if(StorageBrain.registered(p)&&!out.contains(p))out.add(p);
         Location reserve=reserveSlot(home);if(reserve!=null&&StorageBrain.registered(reserve)&&!out.contains(reserve))out.add(reserve);
         return out;
@@ -160,14 +173,27 @@ final class EstateBrain {
     int capacity(Location home){return (StorageBrain.registered(home.clone().add(1,0,1))?27:0)+27*storageSlots(home).size();}
     int totalUsed(Location home){int n=StorageBrain.used(home.clone().add(1,0,1));for(Location p:storageSlots(home))n+=StorageBrain.used(p);return n;}
     private Location reserveSlot(Location home){return home!=null&&plot!=null&&plot.matches(home)?plot.cell(home.getWorld(),1,1):null;}
+    private boolean reserveAvailable(Location home){
+        Location p=reserveSlot(home);return p!=null&&loaded(p)&&p.getBlock().getType().isAir();
+    }
+    private boolean warehousesLoaded(Location home){
+        if(home==null||!loaded(home))return false;
+        List<Plot> plots=new ArrayList<>(completedWarehouses);if(plot!=null)plots.add(plot);
+        for(Plot q:plots)if(q.matches(home))for(Location p:List.of(q.cell(home.getWorld(),1,0),q.cell(home.getWorld(),0,1),q.cell(home.getWorld(),1,1)))
+            if(!loaded(p))return false;
+        for(Plot c:caches)if(c.matches(home)&&!loaded(c.cell(home.getWorld(),0,0)))return false;
+        return true;
+    }
     boolean needsReserve(Location home){
-        Location p=reserveSlot(home);if(!readable||p==null||built<TOTAL||chests<2||!loaded(p)||!p.getBlock().getType().isAir())return false;
-        int cap=capacity(home);return cap>0&&totalUsed(home)*100>=cap*85;
+        if(!readable||home==null||plot==null||!plot.matches(home)||built<TOTAL||chests<2||!warehousesLoaded(home))return false;
+        return SupplyPolicy.storagePressure(totalUsed(home),capacity(home))
+                &&(reserveAvailable(home)||completedWarehouses.size()+1<MAX_WAREHOUSES);
     }
     boolean needsCache(Location home,Backpack bag){
         if(!readable||home==null)return false;
         int capacity=capacity(home);
-        return needsReserve(home)||capacity>0&&(plot==null||chests<2||built<TOTAL)&&(capacity-totalUsed(home)<=12||!outdoorStorage(home).isEmpty()||StorageBrain.used(home.clone().add(1,0,1))>=20);
+        return needsReserve(home)||plot!=null&&plot.matches(home)&&(chests<2||built<TOTAL)
+                ||capacity>0&&(plot==null||!plot.matches(home))&&(capacity-totalUsed(home)<=12||!outdoorStorage(home).isEmpty()||StorageBrain.used(home.clone().add(1,0,1))>=20);
     }
     private static boolean supported(Block b){
         for(int n=0;n<12;n++){
@@ -239,7 +265,7 @@ final class EstateBrain {
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs){
         Location home=island.site();if(priority(home,bag,needs,nav)==0)return false;
         if(plot==null||!plot.matches(home)){
-            if(!choose(home,body,nav))return fail("no clear warehouse plot");
+            if(!choose(home,body,nav,false))return fail("no clear warehouse plot");
             nextInspect=0;
         }
         World w=home.getWorld();Location stand=plot.cell(w,0,0);
@@ -272,6 +298,7 @@ final class EstateBrain {
             if(StorageBrain.registered(p))continue;
             if(!loaded(p)||!p.getBlock().getType().isAir())return fail("warehouse chest slot occupied");
             if(!bag.has(Material.CHEST)){
+                if(nav.storedSupply(Material.CHEST)>0&&nav.fetchSupply(body,bag,Material.CHEST,1))return work(nav,"fetching stored warehouse chest");
                 if(IslandBuilder.plankCount(bag)<8){
                     if(nav.fetchBoards(body,bag,8))return work(nav,"fetching stored chest materials");
                     if(island.gather(body.getLocation(),nav,bag,woodwork))return true;return fail("gathering wood for warehouse chest");
@@ -287,13 +314,18 @@ final class EstateBrain {
             if(!clear(body,p.getBlock())||!bag.consumePlain(Material.CHEST,1))return fail("warehouse chest placement blocked");
             p.getBlock().setType(Material.CHEST,false);StorageBrain.markNew(p.getBlock());body.swingMainHand();nextInspect=0;return work(nav,"installed warehouse chest");
         }
-        if(needsReserve(home))return installIndoorReserve(body,nav,bag,home);
+        if(needsReserve(home)){
+            if(reserveAvailable(home))return installIndoorReserve(body,nav,bag,home);
+            if(!choose(home,body,nav,true))return fail("storage pressure; no safe additional warehouse plot");
+            cacheState="additional covered warehouse planned";return work(nav,"expanding warehouse capacity");
+        }
         state="warehouse complete";cacheState=StorageBrain.registered(reserveSlot(home))?"indoor reserve installed":"waiting for storage pressure";return false;
     }
     private boolean installIndoorReserve(Mannequin body,WanderController nav,Backpack bag,Location home){
         Location p=reserveSlot(home),access=storageStand(home);
         if(p==null||access==null||!loaded(p)||!loaded(access)||!nav.repairStandSafe(access,p.getBlock())||!view(access,p.getBlock(),false))return fail("indoor reserve stand unavailable");
         if(!bag.has(Material.CHEST)){
+            if(nav.storedSupply(Material.CHEST)>0&&nav.fetchSupply(body,bag,Material.CHEST,1))return work(nav,"fetching stored reserve chest");
             if(IslandBuilder.plankCount(bag)<8){if(nav.fetchBoards(body,bag,8))return work(nav,"fetching reserve chest boards");return fail("need reserve chest materials");}
             int ready=nav.workshopAccess(body,bag);if(ready!=2)return ready==1;
             Map<Material,Integer> recipe=new EnumMap<>(Material.class);int left=8;
@@ -312,7 +344,7 @@ final class EstateBrain {
         if(!bag.consumePlain(Material.CHEST,1))return fail("missing reserve chest");
         b.setBlockData(data,false);StorageBrain.markNew(b);body.swingMainHand();cachesInstalled++;nextInspect=0;cacheState="indoor reserve installed";return work(nav,"installed covered reserve chest");
     }
-    String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Foundation fills: "+foundationFills+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+" | Reserve chest state: "+cacheState+" | Reserve chests installed: "+cachesInstalled+(readable?"":" | Journal unavailable");}
+    String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Foundation fills: "+foundationFills+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+" | Reserve chest state: "+cacheState+" | Reserve chests installed: "+cachesInstalled+" | Warehouse modules: "+(completedWarehouses.size()+(plot==null?0:1))+" | Capacity expansion needed: "+needsReserve(home)+(readable?"":" | Journal unavailable");}
     Location composter(Location home){
         return compost!=null&&compost.matches(home)?compost.cell(home.getWorld(),0,0):null;
     }
@@ -360,21 +392,25 @@ final class EstateBrain {
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());if(y.getInt("format",-1)!=1)throw new IllegalArgumentException("estate format");
             for(String cache:y.getStringList("reserve-chests")){if(caches.size()>=24)break;caches.add(parse(cache,2));}
+            for(String previous:y.getStringList("completed-warehouses")){
+                if(completedWarehouses.size()>=MAX_WAREHOUSES-1)throw new IllegalArgumentException("too many warehouse records");
+                Plot old=parse(previous,1);if(!completedWarehouses.contains(old))completedWarehouses.add(old);
+            }
             String comp=y.getString("composter");if(comp!=null)compost=parse(comp,2);
             String row=y.getString("warehouse");if(row==null)return;
             plot=parse(row,1);
-        }catch(Exception e){plot=null;caches.clear();readable=false;logger.warning("Cannot load estate memory; original preserved: "+e);}
+        }catch(Exception e){plot=null;caches.clear();completedWarehouses.clear();readable=false;logger.warning("Cannot load estate memory; original preserved: "+e);}
     }
     private Plot parse(String row,int height){
             String[] a=row.split(",",-1);if(a.length!=7)throw new IllegalArgumentException("warehouse record");
             int[] p=new int[6];for(int i=0;i<6;i++)p[i]=Integer.parseInt(a[i+1]);
-            if(Math.abs((long)p[0])>30_000_000||Math.abs((long)p[2])>30_000_000||Math.abs((long)p[3])>30_000_000||Math.abs((long)p[5])>30_000_000||Math.abs((long)p[1])>4096||Math.abs((long)p[4])>4096||Math.max(Math.abs((long)p[3]-p[0]),Math.abs((long)p[5]-p[2]))>10||Math.abs((long)p[4]-p[1])>height)throw new IllegalArgumentException("warehouse bounds");
+            if(Math.abs((long)p[0])>30_000_000||Math.abs((long)p[2])>30_000_000||Math.abs((long)p[3])>30_000_000||Math.abs((long)p[5])>30_000_000||Math.abs((long)p[1])>4096||Math.abs((long)p[4])>4096||Math.max(Math.abs((long)p[3]-p[0]),Math.abs((long)p[5]-p[2]))>(height==1?14:10)||Math.abs((long)p[4]-p[1])>height)throw new IllegalArgumentException("warehouse bounds");
             return new Plot(UUID.fromString(a[0]),p[0],p[1],p[2],p[3],p[4],p[5]);
     }
     private String encode(Plot p){return p.world+","+p.hx+","+p.hy+","+p.hz+","+p.x+","+p.y+","+p.z;}
     private boolean save(){
         Path temp=null;try{
-            YamlConfiguration y=new YamlConfiguration();y.set("format",1);if(plot!=null)y.set("warehouse",encode(plot));y.set("reserve-chests",caches.stream().map(this::encode).toList());if(compost!=null)y.set("composter",encode(compost));
+            YamlConfiguration y=new YamlConfiguration();y.set("format",1);if(plot!=null)y.set("warehouse",encode(plot));y.set("reserve-chests",caches.stream().map(this::encode).toList());y.set("completed-warehouses",completedWarehouses.stream().map(this::encode).toList());if(compost!=null)y.set("composter",encode(compost));
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"estate-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);return true;
         }catch(Exception e){logger.warning("Cannot save estate: "+e);return false;}

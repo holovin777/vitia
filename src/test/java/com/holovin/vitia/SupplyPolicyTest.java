@@ -34,6 +34,15 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void storageExpansionStartsBeforeAllSlotsAreUsed() {
+        assertFalse(SupplyPolicy.storagePressure(69,108));
+        assertTrue(SupplyPolicy.storagePressure(87,108));
+        assertTrue(SupplyPolicy.storagePressure(96,108));
+        assertTrue(SupplyPolicy.storagePressure(70,81));
+        assertFalse(SupplyPolicy.storagePressure(87,162));
+        assertFalse(SupplyPolicy.storagePressure(0,0));
+    }
+
     @Test void onlyMissingBucketIron() {
         assertEquals(3, SupplyPolicy.ironGoal(0,0,false));
         assertEquals(2, SupplyPolicy.ironGoal(1,1,false));
