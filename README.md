@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version 1.2.126 — Engineered mine access.** Plan and build a bounded reversible staircase to the existing shaft, protect traversed approach cells, and prioritize lit-shaft resource runs. Existing survival safeguards remain. Live-world verification is pending.
+**Current experimental version 1.2.127 — Verified mine return.** Prioritize safe reversible exit steps and saved approach routes, repair known exit headroom, inspect upper lit stairs for coal, and recover interrupted returns after restart. Live-world verification is pending.
 
 ## Features
 
