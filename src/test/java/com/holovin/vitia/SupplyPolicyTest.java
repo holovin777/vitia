@@ -34,6 +34,13 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void verifiedReturnOnlyAllowsAdjacentReversibleSteps() {
+        assertTrue(SupplyPolicy.adjacentReturnStep(-1,1,0));
+        assertTrue(SupplyPolicy.adjacentReturnStep(0,-1,1));
+        assertFalse(SupplyPolicy.adjacentReturnStep(1,2,0));
+        assertFalse(SupplyPolicy.adjacentReturnStep(1,0,1));
+        assertFalse(SupplyPolicy.adjacentReturnStep(0,1,0));
+    }
     @Test void entranceApproachAllowsOrdinaryStoneButPreservesStructuresAndUnstableBlocks() {
         assertTrue(SupplyPolicy.approachStone("COBBLED_DEEPSLATE"));
         assertTrue(SupplyPolicy.approachCutMaterial("DIRT"));

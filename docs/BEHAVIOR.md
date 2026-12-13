@@ -21,7 +21,9 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.126)
+## Current review priorities (1.2.127)
+
+- Inspect return stair/approach/completed counts; verify that an interrupted underground trip reaches home, including at curfew or after restart. Verify upper lit stair coal collection only when safe and visible.
 
 - Verify dedicated staircase planning, actual cuts/placements and reversible arrivals at the existing mine mouth. Keep traversed access cells protected across restart. Verify lit resource runs without loosening full deep expedition preparation.
 

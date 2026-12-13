@@ -1803,6 +1803,9 @@ final class WanderController {
         entity.setGravity(!swimming&&!climbing);
 
         boolean sheltered=island!=null&&island.secureInterior(current);
+        if(mine!=null&&!mineRestartChecked&&shelterSite!=null){
+            mineRestartChecked=true;mine.recoverReturnAfterRestart(shelterSite,current);
+        }
         boolean underground=mine!=null&&mine.inMine(shelterSite,current);
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
@@ -1942,8 +1945,10 @@ final class WanderController {
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
-        if(mine!=null&&!underground&&mine.transitPending(shelterSite,current)&&mine.resumeSurfaceReturn(entity,this,shelterSite)){
-            decision="committed mine surface return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+        if(mine!=null&&mine.returnCommitted(shelterSite,current)){
+            if(!underground?mine.resumeSurfaceReturn(entity,this,shelterSite):mine.exitForFood(entity,this,shelterSite)){
+                decision="committed verified mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
         }
         // Refresh once before the day/night planners. Existing trips and
         // emergency returns always retain their own survival checks.
@@ -4209,7 +4214,7 @@ final class WanderController {
     boolean approachTree(Mannequin body,Location target){
         treeApproach=true;try{return approach(body,target,false);}finally{treeApproach=false;}
     }
-    private boolean mineAccessMove;
+    private boolean mineAccessMove,mineRestartChecked;
     private Cell entranceReturnCell;
     private long entranceReturnSince,nextEntranceRepair;
     private final ArrayDeque<Cell> entranceEscape=new ArrayDeque<>();
@@ -4333,6 +4338,63 @@ final class WanderController {
     }
     // The committed cave bypass is already verified in both directions.
     // Avoid ordinary target/dead-end heuristics, but never bypass collision.
+    boolean followSavedMineExit(Mannequin body,Location site,List<Location> saved){
+        Location here=body.getLocation();World world=here.getWorld();
+        if(site==null||!world.equals(site.getWorld()))return false;
+        if(moveCooldown>0)return true;
+        if(Cell.of(here).equals(Cell.of(site)))return false;
+        Node direct=mineCommuteNode(here,site);
+        if(direct!=null){
+            List<Cell> path=unwind(direct);
+            if(!path.isEmpty())return mineReturnStep(body,path.getFirst().at(world));
+        }
+        // Prefer saved work cells that actually connect to home and can be
+        // reached from the present location. No unsafe one-way shortcuts.
+        Node best=null;int cost=Integer.MAX_VALUE;
+        for(Location cell:saved){
+            if(!world.equals(cell.getWorld())||Cell.of(here).equals(Cell.of(cell)))continue;
+            Node first=mineCommuteNode(here,cell);
+            if(first==null)continue;
+            Node rest=mineCommuteNode(cell,site);
+            if(rest!=null&&first.cost()+rest.cost()<cost){best=first;cost=first.cost()+rest.cost();}
+        }
+        if(best==null)return false;
+        List<Cell> path=unwind(best);
+        return !path.isEmpty()&&mineReturnStep(body,path.getFirst().at(world));
+    }
+    // Emergency exit repair edits only a specific known adjacent walking
+    // edge, never the shaft floor under the body or a speculative tunnel.
+    boolean repairVerifiedMineReturn(Mannequin body,Location target,Location site){
+        Location here=body.getLocation();World world=here.getWorld();
+        if(trailBag==null||target==null||site==null||!world.equals(target.getWorld())||!world.equals(site.getWorld()))return false;
+        Cell from=Cell.of(here),to=Cell.of(target);
+        if(!SupplyPolicy.adjacentReturnStep(to.x()-from.x(),to.y()-from.y(),to.z()-from.z())
+                ||!canStand(here)||!world.isChunkLoaded(to.x()>>4,to.z()>>4))return false;
+        if(moveCooldown>0)return true;
+        if(!centered(here,from))return center(body,from);
+        if(!mineBudgetAvailable())return true;
+        List<Block> clearance=new ArrayList<>();
+        if(to.y()>from.y())clearance.add(world.getBlockAt(from.x(),from.y()+2,from.z()));
+        int height=to.y()<from.y()?3:2;
+        for(int h=height-1;h>=0;h--)clearance.add(world.getBlockAt(to.x(),to.y()+h,to.z()));
+        for(Block block:clearance){
+            if(passable(block))continue;
+            if(!mineEditAllowed(block)||!SupplyPolicy.approachCutMaterial(block.getType().name())
+                    ||!landscapeVisible(body.getEyeLocation(),block,false)||burialOccupied(body,block))return false;
+            for(int[] d:new int[][]{{0,1,0},{0,-1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
+                int x=block.getX()+d[0],y=block.getY()+d[1],z=block.getZ()+d[2];
+                if(y<=world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))return false;
+                Block neighbor=world.getBlockAt(x,y,z);
+                if(hazardous(neighbor)||accessCrop(neighbor.getType())||d[1]>0&&neighbor.getType().hasGravity())return false;
+                if(d[1]>0&&!passable(neighbor)&&!SupplyPolicy.approachCutMaterial(neighbor.getType().name()))return false;
+            }
+            Material material=block.getType(),tool=SupplyPolicy.approachStone(material.name())?pickFor(material):CraftingBrain.bestTool(trailBag,"SHOVEL");
+            if(tool==null||!trailBag.useToolAll(tool,new ArrayList<>(block.getDrops(trailBag.tool(tool)))))return false;
+            block.setType(Material.AIR,true);body.swingMainHand();countMineEdit();groundsEdited(block);accessCuts++;
+            accessEngineeringState="cleared known mine return headroom";return true;
+        }
+        return false;
+    }
     boolean mineReturnStep(Mannequin body,Location target){
         Location here=body.getLocation();if(!here.getWorld().equals(target.getWorld()))return false;
         if(moveCooldown>0)return true;

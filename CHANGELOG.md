@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.127 — Verified mine return
+
+- Use validated reversible mine return edges instead of ordinary pocket-avoidance movement for the staircase exit. Keep committed returns ahead of curfew and ordinary work; recover interrupted exits after restart. Save return status and inspect the persisted approach graph before attempting other routes.
+- Repair only visible safe headroom of the specific known adjacent exit edge, with real tools, dry stable surroundings and occupancy checks. Do not remove supporting floors or open unknown tunnels.
+- Inspect upper illuminated stair cells for visible coal before committing to distant supply branches. Keep ordinary ore support, tool and return safety rules. Report actual return stair/approach steps and completed returns. Live verification pending.
+
 ## v1.2.126 — Engineered access to the existing mine
 
 - Plan bounded reversible descending and ascending staircase approaches to the current entrance before editing, including three-block headroom and supported landings. Permit safe ordinary stone/cobblestone obstructions outside shaft geometry; keep protected structures, crops, fluids and unstable blocks intact.

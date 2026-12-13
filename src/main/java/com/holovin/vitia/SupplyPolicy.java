@@ -45,6 +45,9 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean adjacentReturnStep(int dx,int dy,int dz){
+        return Math.abs(dx)+Math.abs(dz)==1&&Math.abs(dy)<=1;
+    }
     static boolean approachStone(String material){
         return switch(material){
             case "STONE","COBBLESTONE","COBBLED_DEEPSLATE","DEEPSLATE","ANDESITE","DIORITE","GRANITE","TUFF","SANDSTONE","RED_SANDSTONE" -> true;
