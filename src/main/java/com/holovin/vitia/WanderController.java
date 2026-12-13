@@ -1945,7 +1945,7 @@ final class WanderController {
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
-        if(mine!=null&&mine.returnCommitted(shelterSite,current)){
+        if(mine!=null&&threat==null&&mine.returnCommitted(shelterSite,current)){
             if(!underground?mine.resumeSurfaceReturn(entity,this,shelterSite):mine.exitForFood(entity,this,shelterSite)){
                 decision="committed verified mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }

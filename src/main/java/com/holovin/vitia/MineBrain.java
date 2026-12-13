@@ -1240,7 +1240,7 @@ final class MineBrain {
     }
     private boolean finishResourceRun(Mannequin body,WanderController nav,Location home,String reason){
         endSupply(reason);
-        returning=true;returnReason=reason;
+        returning=true;returnReason=reason;dirty=true;save();
         return retreat(body,nav,home);
     }
     private static boolean naturalProspect(Block b){
@@ -1367,7 +1367,7 @@ final class MineBrain {
         if(best!=null&&supplyCut(body,nav,bag,best))return true;
         // First inspect the upper lit stairs (actual visible ore only).
         // Even a rich deep branch is less useful than nearby requested coal.
-        if(cavePortal==null&&n<Math.min(12,resourceRunLimit)&&needCoal){
+        if(cavePortal==null&&n<Math.min(12,resourceRunLimit)&&needCoal&&(resourcePortal==null||n<resourcePortal.step())){
             Location next=shaft.cell(w,n+1);
             if(nav.mineEdge(here,next)&&next.getBlock().getLightFromBlocks()>=MIN_LIGHT&&nav.mineReturnStep(body,next)){
                 resourceRunState="checking upper lit stairs for coal";nav.setWorkState(resourceRunState);return true;
@@ -1549,7 +1549,7 @@ final class MineBrain {
     }
     boolean recoverReturnAfterRestart(Location home,Location here){
         if(!readable||home==null||shaft==null||!shaft.matches(home)||!here.getWorld().equals(home.getWorld()))return false;
-        if(!returning&&(inMine(home,here)||cavePortal!=null)){
+        if(!returning&&inMine(home,here)){
             returning=true;returnReason="rejoining verified exit after restart";entryCommitUntil=0;dirty=true;save();
         }
         return returning;
@@ -1576,8 +1576,7 @@ final class MineBrain {
             nav.setWorkState(state);return true;
         }
         Location surface=body.getLocation();
-        boolean nearSafeHome=surface.distanceSquared(home)<=36&&nav.canStand(surface)&&nav.mineCommuteDistance(surface,home)!=Integer.MAX_VALUE;
-        if(surface.distanceSquared(home)>9&&!nearSafeHome){
+        if(surface.distanceSquared(home)>.12){
             if(System.currentTimeMillis()<nextSurfaceReturnAttempt){nav.setWorkState("holding safe position between mine exit probes");return true;}
             if(nav.followSavedMineExit(body,home,savedSurfaceApproach(home))){
                 if(!CaveCell.of(surface).equals(CaveCell.of(body.getLocation())))returnApproachSteps++;
