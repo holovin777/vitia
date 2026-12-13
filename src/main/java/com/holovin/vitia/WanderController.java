@@ -174,7 +174,16 @@ final class WanderController {
             boolean failedLocal=woodwork.supplyProjects()>forestSupplyBaseline+1||woodwork.supplyUnavailable()
                     ||forestNeedSince>0&&clock-forestNeedSince>=250;
             if(needWood&&failedLocal&&distance<=24&&needs.food()>=16&&needs.health()>=16){
-                if(!bag.has(Material.CRAFTING_TABLE)&&CraftingBrain.prepareTable(bag)){planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
+                if(!bag.has(Material.CRAFTING_TABLE)){
+                    if(CraftingBrain.prepareTable(bag)||fetchSupply(body,bag,Material.CRAFTING_TABLE,1)
+                            ||fetchBoards(body,bag,4)){
+                        forestBlocker="preparing replacement portable workbench";planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;
+                    }
+                    // If the previous workbench was lost and no boards remain,
+                    // gather timber in a short restricted trip with a durable
+                    // pick and replacement ingredients, not a long expedition.
+                    if(woodwork.supplyTimber(body,this,bag)){planner.observe(LifePlanner.Goal.WOOD,true,0);return true;}
+                }
                 if(bag.count(Material.STICK)<2){
                     for(Material board:Woodwork.BOARD_TYPES)if(bag.count(board)>=2&&bag.craft(Map.of(board,2),new ItemStack(Material.STICK,4))){planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
                 }
@@ -186,8 +195,11 @@ final class WanderController {
             long day=time>=23000?0:time;
             int reserveRadius=bag.foodReserve()>=15?128:bag.foodReserve()>=5?96:48;
             int daylightRadius=(int)Math.max(0,Math.min(reserveRadius,(10500-day)/55));
+            boolean fieldKit=SupplyPolicy.forestKit(MineBrain.pickLife(bag),bag.has(Material.CRAFTING_TABLE),bag.count(Material.STICK),Math.max(bag.count(Material.COBBLESTONE),bag.count(Material.COBBLED_DEEPSLATE)));
+            boolean replacementTrip=!bag.has(Material.CRAFTING_TABLE)&&SupplyPolicy.shortTimberKit(MineBrain.pickLife(bag),bag.count(Material.STICK),Math.max(bag.count(Material.COBBLESTONE),bag.count(Material.COBBLED_DEEPSLATE)));
+            if(replacementTrip)daylightRadius=Math.min(daylightRadius,40);
             String blocker=!needWood?"wood supply sufficient":!failedLocal?"waiting for local timber progress":
-                    clock<nextForestTrip?"expedition cooldown":!SupplyPolicy.forestKit(MineBrain.pickLife(bag),bag.has(Material.CRAFTING_TABLE),bag.count(Material.STICK),Math.max(bag.count(Material.COBBLESTONE),bag.count(Material.COBBLED_DEEPSLATE)))?"need emergency pick and portable workbench":!storage.travelStock(site,bag.foodReserve())?"replenishing settlement food":needs.food()<17?"low satiety":needs.health()<16?"low health":
+                    clock<nextForestTrip?"expedition cooldown":!fieldKit&&!replacementTrip?"need emergency pick and portable workbench":!storage.travelStock(site,bag.foodReserve())?"replenishing settlement food":needs.food()<17?"low satiety":needs.health()<16?"low health":
                     clock-lastDangerAt<80?"recent danger":SupplyPolicy.stopForestForWeather(world.isThundering())?"thunderstorm":bag.usedSlots()>=25?"inventory full":
                     daylightRadius<24||daylightRadius<distance+8?"not enough daylight for return":null;
             if(blocker!=null){forestBlocker=blocker;return false;}
@@ -2200,7 +2212,7 @@ final class WanderController {
         if(cliffRecovery(entity,planner))return;
         // Small dry pockets can have legal neighboring cells but no usable
         // land route. Check connected land before choosing normal tasks.
-        if(clock>=nextPocketProbe&&centered(current,Cell.of(current))&&canStand(current)){
+        if(!underground&&!mineApproachOwned&&clock>=nextPocketProbe&&centered(current,Cell.of(current))&&canStand(current)){
             nextPocketProbe=clock+40;
             if(findPocketExit(current)){
                 dropFocus();cancelSurvey("escaping water-enclosed pocket");
@@ -2212,7 +2224,7 @@ final class WanderController {
         }
         // An actual geometric trap must take precedence over ordinary jobs.
         // Probe infrequently; use the existing bounded material-backed editor.
-        if(clock>=nextTrapProbe&&centered(current,Cell.of(current))&&canStand(current)){
+        if(!underground&&!mineApproachOwned&&clock>=nextTrapProbe&&centered(current,Cell.of(current))&&canStand(current)){
             nextTrapProbe=clock+30;
             if(neighbors(current.getWorld(),Cell.of(current)).isEmpty()){
                 trapAttempts++;

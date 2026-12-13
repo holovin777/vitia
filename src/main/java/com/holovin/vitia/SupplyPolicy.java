@@ -45,6 +45,11 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean keepSurveyRoute(int oldSize,int oldDepth,int newSize,int newDepth){
+        return newSize>=oldSize||newDepth<oldDepth;
+    }
+    static long surveyRetry(boolean productive){return productive?120000L:600000L;}
+    static boolean shortTimberKit(int pickLife,int sticks,int stone){return pickLife>=96&&sticks>=2&&stone>=3;}
     static boolean forestKit(int pickLife,boolean table,int sticks,int stone){
         return pickLife>=32&&table&&sticks>=2&&stone>=3;
     }

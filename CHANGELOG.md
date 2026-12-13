@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.131 — Productive frontiers and replacement workbench
+
+- Commit to a survey destination while commuting; prefer nearby verified frontiers, defer blocked cells, continue other branches and delay empty survey shifts. Preserve longer/deeper mapped routes and persist maximum verified shaft extent.
+- Prepare a replacement portable workbench from real carried or stored material; permit a restricted 40-block timber expedition without a table only with at least 96 pick durability and emergency materials. Full expeditions still require the complete kit.
+- Keep live verified mine approaches out of generic trap handling. Preserve emergency escape and verified return behavior. Live verification pending.
+
 ## v1.2.130 — Expedition rescue and portable workbench
 
 - Retain surface return after deadlines and dusk; preserve connected footsteps and resume distant return after restart. Require an emergency pickaxe kit before long timber trips.
