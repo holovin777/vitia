@@ -2173,6 +2173,16 @@ final class WanderController {
                 survivalPolicy="preparing fishing supplies";planner.observe(LifePlanner.Goal.SUPPLY,true,backpack.revision()-before);return;
             }
         }
+        // Finish the physical approach even if its final edits already made
+        // the route look connected to the planner. Survival still wins.
+        if(mineAccessPlan!=null&&mine!=null&&localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&needs.food()>=16&&needs.health()>=16&&backpack.usedSlots()<25
+                &&current.distanceSquared(shelter)<=24*24&&!current.getWorld().isThundering()&&!duskWindow(current.getWorld().getTime())){
+            Location entry=mine.entrance(shelter);
+            if(entry!=null&&workMineAccess(entity,entry)){
+                decision="finishing engineered mine approach";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
+        }
         boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
         if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
             breakWorkLoop(current,woodwork);
@@ -2229,10 +2239,12 @@ final class WanderController {
         // Keep the normal deep-expedition loadout, but give the existing
         // bounded resource run a chance before a failed timber commitment.
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24
-                &&mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
-            dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
-            decision="using existing lit shaft for resources";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply){
+            nextPriorityMineSupply=clock+10;
+            if(mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
+                dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
+                decision="using existing lit shaft for resources";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
                 &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&travelStock
@@ -4302,7 +4314,7 @@ final class WanderController {
             Node route=mineCommuteNode(here,target);
             if(route==null)return false;
             List<Cell> steps=unwind(route);if(steps.isEmpty())return false;
-            return mineStep(body,steps.getFirst().at(here.getWorld()));
+            return mineReturnStep(body,steps.getFirst().at(here.getWorld()));
         }finally{mineAccessMove=false;}
     }
     boolean mineEdge(Location a,Location b){
@@ -5385,7 +5397,7 @@ final class WanderController {
     private AccessPlan mineAccessPlan;
     private Cell mineAccessTarget;
     private World mineAccessWorld;
-    private long mineAccessPlanUntil,nextAccessEngineering;
+    private long mineAccessPlanUntil,nextAccessEngineering,nextPriorityMineSupply;
     private int accessPlanIndex,accessPlans,accessCuts,accessFills,accessVerified;
     private String accessEngineeringState="not planned";
     private final Map<Cell,Long> accessStandRetry=new HashMap<>();
@@ -5502,7 +5514,7 @@ final class WanderController {
         }
         Cell to=path.get(accessPlanIndex+1);
         if(mineEdge(here,to.at(world))){
-            if(mineStep(body,to.at(world))){
+            if(mineReturnStep(body,to.at(world))){
                 if(Cell.of(body.getLocation()).equals(to)){
                     accessPlanIndex++;
                     if(mine!=null)mine.rememberSurfaceApproach(entry,path.subList(0,accessPlanIndex+1).stream().map(c->c.at(world)).toList());
