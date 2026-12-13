@@ -1583,7 +1583,8 @@ final class MineBrain {
     }
     private String reopeningState="waiting for entrance inspection";
     private int reopenedEntrances,reopeningCuts;
-    private long nextReopenProbe;
+    private long nextReopenProbe,reopenCommitUntil;
+    private Shaft reopenCommit;
     private final Map<Shaft,Long> reopenRetry=new java.util.HashMap<>();
     private boolean restoredMouth(Shaft s,World w,WanderController nav,int through){
         if(!readyStep(s,0,w,nav))return false;
@@ -1664,12 +1665,30 @@ final class MineBrain {
         if(!readable||home==null||!home.getWorld().equals(here.getWorld())||here.distanceSquared(home)>24*24
                 ||returning||cavePortal!=null||supply.active()||inMine(home,here)||dangerDeferred()
                 ||needs.health()<16||needs.food()<16||bag.foodReserve()<30||bag.usedSlots()>=25
-                ||home.getWorld().isThundering()||home.getWorld().getTime()>=10500&&home.getWorld().getTime()<23000
-                ||now<nextReopenProbe)return false;
+                ||home.getWorld().isThundering()||home.getWorld().getTime()>=10500&&home.getWorld().getTime()<23000){
+            reopenCommit=null;return false;
+        }
+        if(reopenCommit!=null&&now>=reopenCommitUntil){
+            reopenRetry.put(reopenCommit,now+30000);reopenCommit=null;
+            reopeningState="bounded reopening work window ended; retry later";
+        }
+        // A successful approach/cut retains ownership between probe cooldowns.
+        if(now<nextReopenProbe)return reopenCommit!=null;
         nextReopenProbe=now+1200;
+        if(reopenCommit!=null){
+            Shaft target=reopenCommit;
+            boolean retiredCap=sealed.contains(target);
+            if((retiredCap||target.equals(shaft))&&reopenMouth(body,nav,bag,home,target,retiredCap)){
+                if(retiredCap&&!sealed.contains(target))reopenCommit=null;
+                return true;
+            }
+            reopenRetry.put(target,now+15000);reopenCommit=null;
+        }
         if(shaft!=null&&shaft.matches(home)&&Math.max(maxVerifiedFrontier,Math.max(frontier,inspectedThrough.getOrDefault(shaft,0)))>=3){
             if(reopenRetry.getOrDefault(shaft,0L)<=now){
-                if(reopenMouth(body,nav,bag,home,shaft,false))return true;
+                if(reopenMouth(body,nav,bag,home,shaft,false)){
+                    reopenCommit=shaft;reopenCommitUntil=now+90000;return true;
+                }
                 reopenRetry.put(shaft,now+15000);
             }
         }
@@ -1679,7 +1698,10 @@ final class MineBrain {
                 .sorted(java.util.Comparator.comparingInt((Shaft s)->mappedValue(s)).reversed()
                         .thenComparingDouble(s->here.distanceSquared(s.cell(home.getWorld(),0)))).toList();
         for(Shaft old:candidates){
-            if(reopenMouth(body,nav,bag,home,old,true))return true;
+            if(reopenMouth(body,nav,bag,home,old,true)){
+                if(sealed.contains(old)){reopenCommit=old;reopenCommitUntil=now+90000;}
+                return true;
+            }
             reopenRetry.put(old,now+30000);
         }
         return false;
