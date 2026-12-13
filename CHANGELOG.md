@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.2.124 — Committed resource targets and expandable storage
+
+- Preserve retired mine entrances and mapped passages instead of placing new dirt caps; report remembered entrance coordinates and recorded seal status. Prioritize recovery of the active entrance and recorded dirt caps of retired shafts with intact verified steps beyond the obstruction. Reopen only real removable blocks within the remembered mouth; clear the sealed flag only after reversible steps and a surface route are verified. No claim of connectivity to the same underground network.
+
+- Give measurable timber/light objectives and existing forest trips priority over optional settlement projects. Retain the selected goal for a bounded shift and count actual inventory targets; allow other tasks when no safe action is possible.
+- Retain the forest heading between segments, replan a blocked target before returning, and allow a nearby verified natural tree with an obstructed stand to receive bounded access work.
+- Expand covered storage at 80% slot occupancy or twelve remaining slots. Install a real reserve chest first, then plan another covered module while retaining previous registered inventories and their protection in the estate journal. Up to 16 modules, subject to safe sites and real materials.
+- Reuse owned spare chests and preserve old estate format. Fix warehouse journal bounds to match site selection. Existing safety and mine departure rules remain unchanged. Live verification pending.
+
 ## v1.2.123 — Directed resource access
 
 - Use actual remembered trunk columns, not observer locations, for forest directions; favor real approach progress, direct short safe terrain links toward the resource, and defer blocked sectors.
