@@ -32,7 +32,7 @@ final class FurnaceStation {
     private int submitted,collected;
     private static boolean empty(ItemStack s){return s==null||s.getType().isAir()||s.getAmount()==0;}
     private static boolean exact(ItemStack s,Material m){return !empty(s)&&s.getType()==m&&s.getAmount()==1&&!s.hasItemMeta();}
-    private static boolean exactFuel(ItemStack item,Material type){return exact(item,type)||!empty(item)&&item.getType()==type&&type.name().startsWith("WOODEN_")&&StorageBrain.ordinaryCheapTool(item);}
+    private static boolean exactFuel(ItemStack item,Material type){return exact(item,type)||type==Material.BAMBOO&&!empty(item)&&item.getType()==type&&!item.hasItemMeta()&&item.getAmount()<=4||!empty(item)&&item.getType()==type&&type.name().startsWith("WOODEN_")&&StorageBrain.ordinaryCheapTool(item);}
     private static boolean loaded(Location p){return p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4);}
     private static Location slot(Location home,int[] offset){return home.clone().add(offset[0],0,offset[1]);}
     private static Furnace find(Location home){
@@ -136,7 +136,7 @@ final class FurnaceStation {
     // The native furnace cooks while other NPC jobs continue.
     boolean submit(Mannequin body,WanderController nav,Backpack bag,Location home,
                    Material raw,Material fuel,Material output){
-        return submitExact(body,nav,bag,home,raw,new ItemStack(fuel),output,false);
+        return submitExact(body,nav,bag,home,raw,new ItemStack(fuel,SupplyPolicy.furnaceFuelUnits(fuel.name())),output,false);
     }
     boolean submitRecycled(Mannequin body,WanderController nav,Backpack bag,Location home,Material raw,ItemStack fuel,Material output){
         if(!StorageBrain.ordinaryCheapTool(fuel)||!fuel.getType().name().startsWith("WOODEN_"))return false;
@@ -144,7 +144,7 @@ final class FurnaceStation {
     }
     private boolean submitExact(Mannequin body,WanderController nav,Backpack bag,Location home,Material raw,ItemStack fuelItem,Material output,boolean recycled){
         Material fuel=fuelItem.getType();
-        if(raw==fuel||bag.count(raw)<1||bag.snapshot().stream().noneMatch(i->i.isSimilar(fuelItem)))return false;
+        if(raw==fuel||bag.count(raw)<1||bag.snapshot().stream().filter(i->i.isSimilar(fuelItem)).mapToInt(ItemStack::getAmount).sum()<fuelItem.getAmount())return false;
         Furnace existing=find(home);
         if(existing!=null){
             var inv=existing.getSnapshotInventory();

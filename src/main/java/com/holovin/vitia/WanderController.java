@@ -111,7 +111,7 @@ final class WanderController {
             if(woodwork.supplyHarvested()!=forestHarvestBaseline){forestHarvestBaseline=woodwork.supplyHarvested();forestHarvestDeadline=now+90000;forestLastPosition=Cell.of(here);forestLastMovement=now;workSteps.clear();}
             String reason=needs.food()<14||bag.foodReserve()<15?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
                     SupplyPolicy.stopForestForWeather(world.isThundering())?"thunderstorm":(time<23000&&time+returnMargin>=11500)?"daylight budget":
-                    now-forestLastMovement>=15000?"stationary timber expedition":now>=forestHarvestDeadline?"no timber harvested":now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
+                    now-forestLastMovement>=15000&&!woodwork.committedTimber()?"stationary timber expedition":now>=forestHarvestDeadline&&!woodwork.committedTimber()?"no timber harvested":now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
                     logs>=forestStartLogs+(resourceGoal==ResourceGoal.TIMBER?2:6)?"wood quota":bag.usedSlots()>=25?"inventory limit":null;
             if(reason!=null){
                 if(reason.equals("no timber harvested")||reason.equals("stationary timber expedition")){deferForestArea(here,woodwork);if(reason.equals("stationary timber expedition"))forestStationaryReturns++;}
@@ -1625,7 +1625,7 @@ final class WanderController {
             if(now>=resourceGoalDeadline){resourceGoalDone(now,false);return false;}
             if(count>resourceGoalBest){resourceGoalBest=count;workSteps.clear();}
             // Newly recovered fuel can satisfy the underlying light dependency.
-            if(resourceGoal==ResourceGoal.TIMBER&&light&&fuel>0){
+            if(resourceGoal==ResourceGoal.TIMBER&&light&&(fuel>0||logs>0&&installedFurnace())){
                 resourceGoal=ResourceGoal.LIGHT;resourceGoalBest=torches;
             }
         }
@@ -1634,7 +1634,7 @@ final class WanderController {
             boolean needWood=SupplyPolicy.needsLogs(logs,IslandBuilder.plankCount(bag),torches,target,fuel);
             if(!light&&!needWood)return false;
             boolean storedFuel=storedSupply(Material.COAL)+storedSupply(Material.CHARCOAL)>0;
-            resourceGoal=light&&(fuel>0||storedFuel||logs>=2)?ResourceGoal.LIGHT:needWood?ResourceGoal.TIMBER:ResourceGoal.LIGHT;
+            resourceGoal=light&&(fuel>0||storedFuel||logs>0)?ResourceGoal.LIGHT:needWood?ResourceGoal.TIMBER:ResourceGoal.LIGHT;
             resourceGoalBest=resourceGoal==ResourceGoal.TIMBER?logs:torches;
             resourceGoalDeadline=now+120000;
             dropFocus();cancelSurvey("committed resource target");explorationRoute.clear();
@@ -2193,7 +2193,7 @@ final class WanderController {
             }
         }
         boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
-        if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&repeatedWorkMovement()){
+        if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&!woodwork.committedTimber()&&repeatedWorkMovement()){
             breakWorkLoop(current,woodwork);
         }
         // Food production and pantry deposits run before optional packing,
@@ -2248,7 +2248,17 @@ final class WanderController {
         // Keep the normal deep-expedition loadout, but give the existing
         // bounded resource run a chance before a failed timber commitment.
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply){
+                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24
+                &&mine.torchSupplyTarget()>backpack.count(Material.TORCH)
+                &&(timberCount(backpack)>0||backpack.count(Material.COAL)+backpack.count(Material.CHARCOAL)>0||furnacePending())){
+            long before=backpack.revision();
+            if(mine.prepareTorches(entity,this,backpack,island,woodwork)){
+                decision="producing light from recovered materials";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
+            }
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply
+                &&!woodwork.committedTimber()){
             nextPriorityMineSupply=clock+10;
             if(mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
                 dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
@@ -4190,6 +4200,19 @@ final class WanderController {
                 .thenComparingInt(n->n.cell().x()).thenComparingInt(n->n.cell().z()).thenComparingInt(n->n.cell().y()))
                 .map(n->n.cell().at(here.getWorld())).toList();
     }
+    int timberStandDistance(Location here,Location target){
+        int cost=timberDistance(here,target);
+        return cost!=Integer.MAX_VALUE?cost:here.distanceSquared(target)<=100?mineCommuteDistance(here,target):Integer.MAX_VALUE;
+    }
+    boolean approachTimberStand(Mannequin body,Location target){
+        if(approachSupply(body,target))return true;
+        Location here=body.getLocation();
+        if(here.distanceSquared(target)>100)return false;
+        Node route=mineCommuteNode(here,target);
+        if(route==null)return false;
+        List<Cell> path=unwind(route);
+        return !path.isEmpty()&&mineReturnStep(body,path.getFirst().at(here.getWorld()));
+    }
     boolean approachSupply(Mannequin body,Location target){
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
         if(!w.equals(target.getWorld()))return false;
@@ -5428,6 +5451,45 @@ final class WanderController {
         return false;
     }
     private long nextCommuteProbe,nextSupplyAccessProbe;
+    private int timberStandEdits;
+    int timberStandEdits(){return timberStandEdits;}
+    // Only a short adjacent work position; no floating pillars or blind
+    // tunnels. Natural leaf/vegetation clearance, or real supported step.
+    boolean prepareTimberStand(Mannequin body,Location target){
+        Location here=body.getLocation();World world=here.getWorld();
+        if(trailBag==null||shelterSite==null||!world.equals(target.getWorld())||here.distanceSquared(target)>144
+                ||world.isThundering()||duskWindow(world.getTime())||!canStand(here)||!mineBudgetAvailable())return false;
+        int radius=forestTrip?forestRadius:24;
+        if(target.distanceSquared(shelterSite)>radius*radius)return false;
+        if(moveCooldown>0)return true;
+        Cell from=Cell.of(here);
+        if(!centered(here,from))return center(body,from);
+        for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+            Cell q=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+            Location stand=q.at(world);
+            if(!world.isChunkLoaded(q.x()>>4,q.z()>>4)||stand.distanceSquared(shelterSite)>radius*radius
+                    ||here.distance(target)-stand.distance(target)<.3||stand.distanceSquared(target)>25)continue;
+            Block feet=stand.getBlock(),head=feet.getRelative(0,1,0),base=feet.getRelative(0,-1,0);
+            if(hazardous(feet)||hazardous(head)||hazardous(base)||accessCrop(base.getType())||accessCrop(feet.getType()))continue;
+            if(mine!=null&&(mine.protectRoute(feet.getLocation())||mine.protectRoute(head.getLocation())||mine.protectRoute(base.getLocation())))continue;
+            for(Block block:new Block[]{head,feet}){
+                Material type=block.getType();
+                boolean foliage=org.bukkit.Tag.LEAVES.isTagged(type)&&block.getBlockData() instanceof org.bukkit.block.data.type.Leaves leaf&&!leaf.isPersistent();
+                if(!foliage&&!type.name().equals("VINE")&&!type.name().equals("SHORT_GRASS")&&!type.name().equals("FERN"))continue;
+                if(!mineEditAllowed(block)||!landscapeVisible(body.getEyeLocation(),block,false)||burialOccupied(body,block))continue;
+                if(!trailBag.addAll(new ArrayList<>(block.getDrops())))continue;
+                block.setType(Material.AIR,true);body.swingMainHand();countMineEdit();penTerrainChanged();timberGraphUntil=0;timberStandEdits++;
+                setWorkState("clearing natural foliage at timber work stand");return true;
+            }
+            if(!passable(feet)||!passable(head)||!base.getType().isAir()||!mineEditAllowed(base)||burialOccupied(body,base)
+                    ||!landscapeVisible(body.getEyeLocation(),base,true)||!solidFooting(base.getRelative(0,-1,0)))continue;
+            Material material=trailBag.count(Material.COBBLESTONE)>6?Material.COBBLESTONE:trailBag.count(Material.COBBLED_DEEPSLATE)>6?Material.COBBLED_DEEPSLATE:null;
+            if(material==null||!trailBag.consumePlain(material,1))continue;
+            base.setType(material,false);body.swingMainHand();countMineEdit();groundsEdited(base);penTerrainChanged();timberGraphUntil=0;timberStandEdits++;
+            setWorkState("built supported timber work step");return true;
+        }
+        return false;
+    }
     boolean repairTimberAccess(Mannequin body,Location target){
         Location here=body.getLocation();World world=here.getWorld();
         if(shelterSite==null||!world.equals(target.getWorld())||here.distanceSquared(target)>144

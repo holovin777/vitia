@@ -34,6 +34,11 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void bambooFuelRequiresFourRealItems() {
+        assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
+        assertEquals(1,SupplyPolicy.furnaceFuelUnits("JUNGLE_PLANKS"));
+        assertEquals(1,SupplyPolicy.furnaceFuelUnits("COAL"));
+    }
     @Test void shortSupplyFrontierPreservesReturnReserve() {
         assertTrue(SupplyPolicy.supplyFrontierAllowed(11,17,20,68,0));
         assertFalse(SupplyPolicy.supplyFrontierAllowed(5,17,20,68,0));

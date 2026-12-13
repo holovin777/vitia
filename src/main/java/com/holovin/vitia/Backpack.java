@@ -176,17 +176,18 @@ final class Backpack {
     }
 
     boolean consumeWithFuel(Material raw,ItemStack fuel){
-        if(!available||raw==fuel.getType()||fuel.getAmount()!=1)return false;
-        List<ItemStack> next=copy();boolean gotRaw=false,gotFuel=false;
+        if(!available||raw==fuel.getType()||fuel.getAmount()!=SupplyPolicy.furnaceFuelUnits(fuel.getType().name()))return false;
+        List<ItemStack> next=copy();boolean gotRaw=false;int fuelLeft=fuel.getAmount();
         for(var it=next.iterator();it.hasNext();){
             ItemStack item=it.next();
             if(!gotRaw&&item.getType()==raw&&!item.hasItemMeta()){
                 if(item.getAmount()==1)it.remove();else item.setAmount(item.getAmount()-1);gotRaw=true;
-            }else if(!gotFuel&&item.isSimilar(fuel)){
-                if(item.getAmount()==1)it.remove();else item.setAmount(item.getAmount()-1);gotFuel=true;
+            }else if(fuelLeft>0&&item.isSimilar(fuel)){
+                int used=Math.min(fuelLeft,item.getAmount());fuelLeft-=used;
+                if(item.getAmount()==used)it.remove();else item.setAmount(item.getAmount()-used);
             }
         }
-        return gotRaw&&gotFuel&&commit(next);
+        return gotRaw&&fuelLeft==0&&commit(next);
     }
     boolean consumeMaterials(Map<Material,Integer> ingredients){
         return exchange(ingredients,List.of());

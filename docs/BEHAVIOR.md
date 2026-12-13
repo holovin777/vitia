@@ -21,7 +21,9 @@ These are goals, not claims that all behavior is implemented or verified.
 - Preserve reversibility, light, food, pickaxe durability and inventory capacity. Real hazards or exhausted safe alternatives justify retreat.
 - Preserve natural caves and existing underground architecture; avoid indiscriminate tunneling near structures. Use real materials to stabilize floors and control ordinary water; never treat lava as an acceptable route.
 
-## Current review priorities (1.2.128)
+## Current review priorities (1.2.129)
+
+- Verify real timber inventory gains, bounded safe work positions and charcoal production from a recovered log. Bamboo uses four actual fuel items per smelt; two bamboo produce one stick. Check ore candidate visibility/rejection diagnostics and unchanged safe shaft returns.
 
 - Check actual requested resource gains, shaft ore observations, barren branch deferrals and new reversible frontier steps. Preserve at least five carried torches during optional frontier lighting and the full deep expedition kit. Do not trigger generic low-ground rescue on a verified committed mine approach.
 
