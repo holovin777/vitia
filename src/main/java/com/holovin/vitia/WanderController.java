@@ -77,7 +77,7 @@ final class WanderController {
     String surveyDescription(){
         return "Food survey: "+surveyState+" | Started: "+surveysStarted+" | Arrived: "+surveysCompleted
                 +" | Target: "+(surveyDestination==null?"none":surveyDestination.x()+","+surveyDestination.y()+","+surveyDestination.z())
-                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions+" | Forest: "+forestState+" | Forest trips: "+forestTrips+" | Forest sectors: "+forestSegments+" | Forest returns: "+forestReturns+" | Forest radius: "+forestRadius+" | Work loop rejections: "+workLoopRejects+" | Work watch: "+workWatchState+" | Unproductive forest returns: "+forestUnproductiveReturns+" | Forest farthest: "+Math.round(forestFarthest)+" | Forest blocker: "+forestBlocker+" | Forest heading: "+(forestHeading==null?"none":forestHeading.getBlockX()+","+forestHeading.getBlockY()+","+forestHeading.getBlockZ())+" | Resource commitment: "+resourceGoal+" "+resourceGoalState+" | Resource results/stalls: "+resourceGoalResults+"/"+resourceGoalStalls+" | Forest passages: "+forestPassages+" | Forest route failures: "+forestRouteFailures+" | Return probe failures: "+forestReturnFailures+" | Return wait ticks: "+forestReturnWaits+" | Breadcrumb steps: "+forestBacktracks+" | Breadcrumb cells: "+forestFootsteps.size()+" | Forest return edits: "+forestReturnEdits+" | Terrain links: "+terrainLinksFinished+" | Link blocks: "+terrainLinkBlocks+" | Link state: "+terrainLinkState;
+                +" | Survey breaks: "+surveyBreaks+" | Empty work breaks: "+emptyWorkBreaks+" | Break ticks left: "+Math.max(0,surveyBreakUntil-clock)+" | Economy: "+economyState+" | Supply actions: "+economyActions+" | Torch batches: "+torchBatches+" | Sandstone batches: "+sandstoneBatches+" | Soil collected actions: "+soilSupplyActions+" | Return rescue: "+returnRescueState+" | Return deadline renewals/field tables/pickaxes/tunnel cuts/steps: "+returnDeadlineRenewals+"/"+rescueTablePlacements+"/"+rescuePickaxes+"/"+rescueTunnelCuts+"/"+rescueTunnelSteps+" | Forest: "+forestState+" | Forest trips: "+forestTrips+" | Forest sectors: "+forestSegments+" | Forest returns: "+forestReturns+" | Forest radius: "+forestRadius+" | Work loop rejections: "+workLoopRejects+" | Work watch: "+workWatchState+" | Unproductive forest returns: "+forestUnproductiveReturns+" | Forest farthest: "+Math.round(forestFarthest)+" | Forest blocker: "+forestBlocker+" | Forest heading: "+(forestHeading==null?"none":forestHeading.getBlockX()+","+forestHeading.getBlockY()+","+forestHeading.getBlockZ())+" | Resource commitment: "+resourceGoal+" "+resourceGoalState+" | Resource results/stalls: "+resourceGoalResults+"/"+resourceGoalStalls+" | Forest passages: "+forestPassages+" | Forest route failures: "+forestRouteFailures+" | Return probe failures: "+forestReturnFailures+" | Return wait ticks: "+forestReturnWaits+" | Breadcrumb steps: "+forestBacktracks+" | Breadcrumb cells: "+forestFootsteps.size()+" | Forest return edits: "+forestReturnEdits+" | Terrain links: "+terrainLinksFinished+" | Link blocks: "+terrainLinkBlocks+" | Link state: "+terrainLinkState;
     }
     private void cancelSurvey(String reason){
         if(surveyDestination!=null){markSurveyed(surveyDestination);surveyDestination=null;surveyState=reason;}
@@ -109,7 +109,7 @@ final class WanderController {
             Cell position=Cell.of(here);
             if(!position.equals(forestLastPosition)){forestLastPosition=position;forestLastMovement=now;}
             if(woodwork.supplyHarvested()!=forestHarvestBaseline){forestHarvestBaseline=woodwork.supplyHarvested();forestHarvestDeadline=now+90000;forestLastPosition=Cell.of(here);forestLastMovement=now;workSteps.clear();}
-            String reason=needs.food()<14||bag.foodReserve()<15?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
+            String reason=MineBrain.pickLife(bag)<16?"pickaxe reserve":needs.food()<14||bag.foodReserve()<15?"hunger":needs.health()<14?"injury":clock-lastDangerAt<80?"danger":
                     SupplyPolicy.stopForestForWeather(world.isThundering())?"thunderstorm":(time<23000&&time+returnMargin>=11500)?"daylight budget":
                     now-forestLastMovement>=15000&&!woodwork.committedTimber()?"stationary timber expedition":now>=forestHarvestDeadline&&!woodwork.committedTimber()?"no timber harvested":now>=forestDeadline?"trip deadline":distance>forestRadius+4?"distance limit":
                     logs>=forestStartLogs+(resourceGoal==ResourceGoal.TIMBER?2:6)?"wood quota":bag.usedSlots()>=25?"inventory limit":null;
@@ -119,12 +119,15 @@ final class WanderController {
             }
         }
         if(forestReturning){
-            if(distance<=8||now>=forestReturnDeadline||needs.food()<=6){
+            if(distance<=8){
                 forestReturning=false;forestRoute.clear();homeward.clear();clearRoute();cancelTerrainLink();forestFootsteps.clear();
                 forestNeedSince=0;forestReturns+=distance<=8?1:0;nextForestTrip=clock+SupplyPolicy.forestCooldown(forestMisses);
                 forestState=distance<=8?"returned from timber expedition":"return deferred for survival";
                 return false;
             }
+            if(now>=forestReturnDeadline){forestReturnDeadline=now+180000;returnDeadlineRenewals++;}
+            if(needs.food()<=6&&bag.foodReserve()==0)return false;
+            if(returnRescue(body,bag,site,planner))return true;
             if(followForestBreadcrumb(body,site)||!homeward.isEmpty()&&followHomeward(body)){
                 decision="returning from timber expedition";planner.observe(LifePlanner.Goal.WOOD,true,0);return true;
             }
@@ -170,11 +173,21 @@ final class WanderController {
             if(needWood&&forestNeedSince==0)forestNeedSince=clock;
             boolean failedLocal=woodwork.supplyProjects()>forestSupplyBaseline+1||woodwork.supplyUnavailable()
                     ||forestNeedSince>0&&clock-forestNeedSince>=250;
+            if(needWood&&failedLocal&&distance<=24&&needs.food()>=16&&needs.health()>=16){
+                if(!bag.has(Material.CRAFTING_TABLE)&&CraftingBrain.prepareTable(bag)){planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
+                if(bag.count(Material.STICK)<2){
+                    for(Material board:Woodwork.BOARD_TYPES)if(bag.count(board)>=2&&bag.craft(Map.of(board,2),new ItemStack(Material.STICK,4))){planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
+                }
+                if(MineBrain.pickLife(bag)<32&&bag.count(Material.COBBLESTONE)>=3&&bag.count(Material.STICK)>=2){
+                    int access=workshopAccess(body,bag);
+                    if(access==1||access==2&&bag.craft(Map.of(Material.COBBLESTONE,3,Material.STICK,2),new ItemStack(Material.STONE_PICKAXE))){planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
+                }
+            }
             long day=time>=23000?0:time;
             int reserveRadius=bag.foodReserve()>=15?128:bag.foodReserve()>=5?96:48;
             int daylightRadius=(int)Math.max(0,Math.min(reserveRadius,(10500-day)/55));
             String blocker=!needWood?"wood supply sufficient":!failedLocal?"waiting for local timber progress":
-                    clock<nextForestTrip?"expedition cooldown":!storage.travelStock(site,bag.foodReserve())?"replenishing settlement food":needs.food()<17?"low satiety":needs.health()<16?"low health":
+                    clock<nextForestTrip?"expedition cooldown":!SupplyPolicy.forestKit(MineBrain.pickLife(bag),bag.has(Material.CRAFTING_TABLE),bag.count(Material.STICK),Math.max(bag.count(Material.COBBLESTONE),bag.count(Material.COBBLED_DEEPSLATE)))?"need emergency pick and portable workbench":!storage.travelStock(site,bag.foodReserve())?"replenishing settlement food":needs.food()<17?"low satiety":needs.health()<16?"low health":
                     clock-lastDangerAt<80?"recent danger":SupplyPolicy.stopForestForWeather(world.isThundering())?"thunderstorm":bag.usedSlots()>=25?"inventory full":
                     daylightRadius<24||daylightRadius<distance+8?"not enough daylight for return":null;
             if(blocker!=null){forestBlocker=blocker;return false;}
@@ -268,11 +281,12 @@ final class WanderController {
     }
     private void recordForestFootstep(World w,Cell from,Cell to){
         if(!forestTrip)return;
-        if(!canStand(from.at(w))||!canStand(to.at(w))||!legal(w,to,from)){
-            forestFootsteps.clear();return;
-        }
-        if(forestFootsteps.isEmpty()||!forestFootsteps.getLast().equals(from)){
-            forestFootsteps.clear();forestFootsteps.add(from);
+        if(!canStand(from.at(w))||!canStand(to.at(w))||!legal(w,to,from))return;
+        if(forestFootsteps.isEmpty())forestFootsteps.add(from);
+        if(!forestFootsteps.getLast().equals(from)){
+            int previous=forestFootsteps.lastIndexOf(from);
+            if(previous<0)return;
+            forestFootsteps.subList(previous+1,forestFootsteps.size()).clear();
         }
         int index=forestFootsteps.lastIndexOf(to);
         if(index>=0)forestFootsteps.subList(index+1,forestFootsteps.size()).clear();
@@ -286,8 +300,8 @@ final class WanderController {
         int index=forestFootsteps.lastIndexOf(from);
         if(index<=0)return false;
         Cell to=forestFootsteps.get(index-1);
-        if(!canStand(to.at(w))||!legal(w,from,to)||!progressEdge(w,from,to))return false;
-        if(!move(body,from,to,"escaping water or cliff"))return false;
+        if(!canStand(to.at(w))||!legal(w,from,to)||!legal(w,to,from))return false;
+        if(!dryEscapeMove(body,from,to))return false;
         forestFootsteps.subList(index,forestFootsteps.size()).clear();
         forestBacktracks++;homeward.clear();clearRoute();homewardState="following actual outbound footsteps";
         return true;
@@ -815,7 +829,7 @@ final class WanderController {
 
     private boolean dryRestRecovery(Mannequin body,Backpack bag,Location site,LifePlanner planner,boolean returnRequired){
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
-        if(site==null||!w.equals(site.getWorld())||!canStand(from.at(w))||here.distanceSquared(site)>36*36){resetDryWatch();return false;}
+        if(site==null||!w.equals(site.getWorld())||!canStand(from.at(w))||!returnRequired&&here.distanceSquared(site)>36*36){resetDryWatch();return false;}
         long now=System.currentTimeMillis();
         if(!from.equals(dryWatchCell)||!returnRequired&&dryWatchRevision!=bag.revision()){
             dryWatchCell=from;dryWatchSince=now;
@@ -1566,7 +1580,118 @@ final class WanderController {
     private boolean openedHomeDoor;
     private long nextGuestYield,guestYieldUntil;
     private long nextEconomyProbe,economyUntil;
-    private boolean forestTrip,forestReturning;
+    private boolean forestTrip,forestReturning,surfaceReturnRestored;
+    private int returnDeadlineRenewals,rescuePickaxes,rescueTablePlacements,rescueTunnelSteps,rescueTunnelCuts;
+    private Cell rescueTarget,rescueTable;
+    private World rescueTableWorld;
+    private long nextRescueTunnel;
+    private String returnRescueState="idle";
+    private final java.util.LinkedHashSet<Cell> rescueTunnelVisited=new java.util.LinkedHashSet<>();
+    private boolean rescueOwnsReturn(Location here,Location site){
+        return site!=null&&here.getWorld().equals(site.getWorld())&&here.distanceSquared(site)>8*8
+                &&(forestReturning||idleReturn||nightActive||homeEmergency);
+    }
+    List<Location> surfaceReturnCorridor(Location here,Location site){
+        if(site==null||!here.getWorld().equals(site.getWorld())||!rescueOwnsReturn(here,site)&&!forestTrip)return List.of();
+        List<Location> result=new ArrayList<>();result.add(site);
+        for(int i=1;i<=8;i++)result.add(here.clone().add(site.toVector().subtract(here.toVector()).multiply(i/8.0)));
+        for(int i=forestFootsteps.size()-1;i>=0;i--)result.add(forestFootsteps.get(i).at(here.getWorld()));
+        return result;
+    }
+    private boolean fieldTableSafe(Block block,Mannequin body){
+        return burialLoaded(block)&&!burialProtected(block)&&!farmArea(block.getLocation(),shelterSite)
+                &&!burialOccupied(body,block)&&!body.getBoundingBox().overlaps(new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+1,block.getZ()+1));
+    }
+    private boolean fieldPick(Mannequin body,Backpack bag){
+        World world=body.getWorld();Location here=body.getLocation();
+        if(rescueTable!=null){
+            if(!world.equals(rescueTableWorld)){rescueTable=null;return false;}
+            Block table=rescueTable.at(world).getBlock();
+            if(table.getType()!=Material.CRAFTING_TABLE){rescueTable=null;return false;}
+            if(here.distanceSquared(rescueTable.at(world))>9||!fieldTableSafe(table,body))return false;
+            if(MineBrain.pickLife(bag)<16){
+                Material stone=bag.count(Material.COBBLESTONE)>=3?Material.COBBLESTONE:Material.COBBLED_DEEPSLATE;
+                if(bag.craft(Map.of(stone,3,Material.STICK,2),new ItemStack(Material.STONE_PICKAXE))){
+                    rescuePickaxes++;body.swingMainHand();returnRescueState="crafted real field stone pickaxe";return true;
+                }
+            }
+            if(bag.addAll(List.of(new ItemStack(Material.CRAFTING_TABLE)))){
+                table.setType(Material.AIR,false);rescueTable=null;body.swingMainHand();returnRescueState="recovered field workbench";return true;
+            }
+            return false;
+        }
+        if(MineBrain.pickLife(bag)>=16||bag.count(Material.STICK)<2
+                ||bag.count(Material.COBBLESTONE)<3&&bag.count(Material.COBBLED_DEEPSLATE)<3)return false;
+        if(!bag.has(Material.CRAFTING_TABLE))return CraftingBrain.prepareTable(bag);
+        if(moveCooldown>0||!canStand(here))return false;
+        Cell from=Cell.of(here);
+        for(int[] d:DIRECTIONS){
+            Block block=from.at(world).add(d[0],0,d[1]).getBlock();
+            if(!block.getType().isAir()||!fieldTableSafe(block,body)||!solidFooting(block.getRelative(0,-1,0))
+                    ||!landscapeVisible(body.getEyeLocation(),block,true))continue;
+            if(!bag.consumePlain(Material.CRAFTING_TABLE,1))return false;
+            block.setType(Material.CRAFTING_TABLE,false);rescueTable=Cell.of(block.getLocation());rescueTableWorld=world;
+            rescueTablePlacements++;body.swingMainHand();returnRescueState="placed temporary field workbench";return true;
+        }
+        return false;
+    }
+    private boolean returnRescue(Mannequin body,Backpack bag,Location site,LifePlanner planner){
+        Location here=body.getLocation();World world=here.getWorld();Cell from=Cell.of(here);
+        if(!rescueOwnsReturn(here,site)||!canStand(here)||touchesWater(here)
+                ||mine!=null&&mine.inMine(site,here)||clock-lastDangerAt<80)return false;
+        if(rescueTable!=null||MineBrain.pickLife(bag)<16){
+            if(fieldPick(body,bag)){planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return true;}
+        }
+        if(homewardFailures<3&&forestReturnFailures<3&&rescueTarget==null)return false;
+        if(moveCooldown>0)return true;
+        if(!centered(here,from))return center(body,from);
+        if(followForestBreadcrumb(body,site)){rescueTarget=null;return true;}
+        if(rescueTarget!=null&&(Math.abs(from.x()-rescueTarget.x())+Math.abs(from.z()-rescueTarget.z())!=1||Math.abs(from.y()-rescueTarget.y())>1))rescueTarget=null;
+        if(clock<nextRescueTunnel&&rescueTarget==null)return false;
+        if(rescueTarget==null){
+            Cell best=null;double score=Double.POSITIVE_INFINITY;
+            for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+                Cell q=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+                if(rescueTunnelVisited.contains(q)||homeMetric(q)>=homeMetric(from)-.1)continue;
+                Block feet=q.at(world).getBlock();
+                if(!burialLoaded(feet)||!solidFooting(feet.getRelative(0,-1,0)))continue;
+                List<Block> edits=new ArrayList<>();
+                edits.add(feet.getRelative(0,1,0));edits.add(feet);
+                if(dy>0)edits.add(here.getBlock().getRelative(0,2,0));
+                if(dy<0)edits.add(feet.getRelative(0,2,0));
+                boolean ok=true;int count=0;
+                for(Block block:edits)if(!passable(block)){
+                    if(!BurialRecovery.handBreakableStone(block.getType().name())&&!landscapeSoil(block.getType())||!burialCutAllowed(block)||burialOccupied(body,block)){ok=false;break;}
+                    count++;
+                }
+                if(!ok||count==0&&!mineEdge(here,q.at(world)))continue;
+                double cost=count*3+homeMetric(q)-(dy>0?1:0);
+                if(cost<score){score=cost;best=q;}
+            }
+            if(best==null){nextRescueTunnel=clock+60;returnRescueState="no dry supported return step";return false;}
+            rescueTarget=best;
+            if(rescueTunnelVisited.size()>128)rescueTunnelVisited.clear();
+        }
+        Cell q=rescueTarget;Block feet=q.at(world).getBlock();
+        List<Block> edits=new ArrayList<>();
+        if(q.y()>from.y())edits.add(here.getBlock().getRelative(0,2,0));
+        if(q.y()<from.y())edits.add(feet.getRelative(0,2,0));
+        edits.add(feet.getRelative(0,1,0));edits.add(feet);
+        for(Block block:edits)if(!passable(block)){
+            if(!mineBudgetAvailable()){returnRescueState="waiting for return edit budget";return true;}
+            int before=burialCuts;
+            if(burialCut(body,bag,block)){
+                if(burialCuts>before){rescueTunnelCuts++;countMineEdit();}
+                returnRescueState="cutting a dry return passage";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+            }
+            rescueTunnelVisited.add(q);rescueTarget=null;nextRescueTunnel=clock+30;return false;
+        }
+        if(mineEdge(here,q.at(world))&&dryEscapeMove(body,from,q)){
+            rescueTunnelSteps++;rescueTunnelVisited.add(from);rescueTarget=null;nextRescueTunnel=clock+10;
+            homeward.clear();nextHomeward=0;returnRescueState="walking engineered return passage";planner.observe(LifePlanner.Goal.REST,true,0);return true;
+        }
+        rescueTunnelVisited.add(q);rescueTarget=null;nextRescueTunnel=clock+30;return false;
+    }
     private long forestDeadline,nextForestTrip,nextForestPlan,forestReturnDeadline,forestNeedSince,nextForestEdit,nextForestReturnProbe;
     private long forestHarvestDeadline,nextWarehouseProbe,workRevision=-1;
     private long nextSettlementProbe,nextAccessProbe;
@@ -1735,6 +1860,13 @@ final class WanderController {
         if(shelterSite!=null)farming.observe(shelterSite);
         if(island!=null)island.refresh();
         homeDoor=island==null?null:island.doorway();
+        if(!surfaceReturnRestored&&shelterSite!=null){
+            surfaceReturnRestored=true;
+            if(current.distanceSquared(shelterSite)>24*24&&(mine==null||!mine.inMine(shelterSite,current))){
+                forestReturning=true;forestReturnDeadline=System.currentTimeMillis()+180000;
+                forestState="restored surface return after restart";homewardFailures=3;
+            }
+        }
         if(escapeBurial(entity,backpack,planner))return;
         long dayTime=current.getWorld().getTime();
         long timeNow=System.currentTimeMillis();
@@ -1756,7 +1888,8 @@ final class WanderController {
             if(herd!=null)herd.interrupt(this);
             woodwork.interrupt();nightMineRetry=0;homeward.clear();returnVisits.clear();nextHomeward=0;
             repairSupplyTrip=false;homewardFailures=0;
-            if(forestTrip||forestReturning){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="dusk return";forestBlocker="dusk";forestHeading=null;forestSegmentSector=null;nextForestTrip=clock+300;}
+            if(forestTrip)beginForestReturn(woodwork,"dusk return");
+            if(forestReturning)forestBlocker="dusk";
         }
         // Physics can displace the body by a fraction of a block. Detect water
         // independently of the stricter grid-cell test used by the route planner.
@@ -1972,8 +2105,10 @@ final class WanderController {
         // Immediate threats, falling, water and the dedicated mine exit retain priority.
         boolean mineApproachOwned=mine!=null&&mine.workingMineApproach(shelterSite,current,this);
         boolean dryOutside=!mineApproachOwned&&!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null
-                &&!forestTrip&&!forestReturning&&!repairSupplyTrip&&clock-lastDangerAt>=40;
-        boolean returnRequired=curfew&&!safeNightMine||homeEmergency||idleReturn;
+                &&!forestTrip&&!repairSupplyTrip&&clock-lastDangerAt>=40;
+        boolean returnRequired=curfew&&!safeNightMine||homeEmergency||idleReturn||forestReturning;
+        if(!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null&&clock-lastDangerAt>=80
+                &&returnRequired&&returnRescue(entity,backpack,shelterSite,planner))return;
         if(dryOutside){
             if(dryRestRecovery(entity,backpack,shelterSite,planner,returnRequired)){
                 if(curfew)nightState="emergency dry escape before curfew return";
@@ -1992,7 +2127,7 @@ final class WanderController {
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="safety routine owns movement";
         }
         if(idleReturn){
-            if(curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6)||System.currentTimeMillis()>=idleReturnUntil
+            if(curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6&&backpack.foodReserve()==0)
                     ||island.inside(current)||(harvestReturn&&current.distanceSquared(shelterSite)<=10*10)){
                 idleReturn=false;harvestReturn=false;idleSince=0;
                 if(!curfew&&!homeEmergency)homeward.clear();
@@ -2130,6 +2265,8 @@ final class WanderController {
                 &&crafting.protectionProject(entity,this,backpack,true)){
             nightWorkState="preparing protective equipment";planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return;
         }
+        if(!homeEmergency&&forestReturning&&!underground&&!swimming&&!climbing&&shelter!=null&&clock-lastDangerAt>=80
+                &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
@@ -4940,7 +5077,7 @@ final class WanderController {
         return false;
     }
     private boolean safeHomewardStep(World w,Cell from,Cell to,Location threat){
-        if(!progressEdge(w,from,to))return false;
+        if(!progressEdge(w,from,to)&&!(threat==null&&(forestReturning||idleReturn)&&canStand(from.at(w))&&canStand(to.at(w))&&legal(w,to,from)))return false;
         if(threat==null)return true;
         double before=from.at(w).distanceSquared(threat),after=to.at(w).distanceSquared(threat);
         return after>=16||after>before;

@@ -152,6 +152,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         nextCorridorRefresh=now+1000;
         Location site=island.site(),here=vitia.getLocation();
         corridorWanted.clear();
+        if(site!=null&&wander!=null&&ticketWorld.equals(here.getWorld())){
+            for(Location p:wander.surfaceReturnCorridor(here,site)){
+                ChunkPos q=new ChunkPos(p.getBlockX()>>4,p.getBlockZ()>>4);
+                if(corridorWanted.size()>=MINE_CHUNK_LIMIT&&!corridorWanted.contains(q))continue;
+                corridorWanted.add(q);
+            }
+        }
         if(site!=null&&ticketWorld.equals(here.getWorld())&&
                 (mine.inMine(site,here)||mine.transitPending(site,here)||backpack.foodReserve()>=55&&here.distanceSquared(site)<=24*24)){
             for(Location p:mine.knownCorridor(site,here)){

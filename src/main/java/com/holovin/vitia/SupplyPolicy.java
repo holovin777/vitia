@@ -45,6 +45,9 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    static boolean forestKit(int pickLife,boolean table,int sticks,int stone){
+        return pickLife>=32&&table&&sticks>=2&&stone>=3;
+    }
     static int furnaceFuelUnits(String material){return material.equals("BAMBOO")?4:1;}
     static boolean supplyFrontierAllowed(int torches,double food,double health,int reserve,int steps){
         return torches>5&&food>=14&&health>=16&&reserve>=40&&steps<12;

@@ -34,6 +34,13 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void longForestTripRequiresRealEmergencyKit() {
+        assertTrue(SupplyPolicy.forestKit(32,true,2,3));
+        assertFalse(SupplyPolicy.forestKit(31,true,2,3));
+        assertFalse(SupplyPolicy.forestKit(100,false,2,3));
+        assertFalse(SupplyPolicy.forestKit(100,true,1,3));
+        assertFalse(SupplyPolicy.forestKit(100,true,2,2));
+    }
     @Test void bambooFuelRequiresFourRealItems() {
         assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
         assertEquals(1,SupplyPolicy.furnaceFuelUnits("JUNGLE_PLANKS"));
