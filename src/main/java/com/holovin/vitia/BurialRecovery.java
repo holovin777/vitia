@@ -8,6 +8,17 @@ final class BurialRecovery<C> {
     static final long RETRY_MS=15_000;
     static final int MAX_FAILED_SURVEYS=3, MAX_ACTIONS=32;
     static final int HAND_STONE_WORK=150;
+    static final int MAX_PILLAR_RISE=3, EMERGENCY_BLOCK_RESERVE=4;
+    static boolean allowPillar(int rise,int blocks,boolean verifiedLanding){
+        return rise>=0&&rise<MAX_PILLAR_RISE&&blocks>EMERGENCY_BLOCK_RESERVE&&verifiedLanding;
+    }
+    static boolean legacyPillar(boolean isolated,int matchingSupports,int aboveHome,boolean hasExit){
+        return isolated&&matchingSupports>=3&&aboveHome>=4&&!hasExit;
+    }
+    static boolean safePillarDescent(boolean identified,boolean isolated,boolean protectedBlock,
+                                     boolean stableLower,boolean clearHeadroom,boolean occupied){
+        return identified&&isolated&&!protectedBlock&&stableLower&&clearHeadroom&&!occupied;
+    }
     private static final int MEMORY_LIMIT=256;
     private final Set<C> visited=new LinkedHashSet<>(), supports=new LinkedHashSet<>();
     private int failures,actions;

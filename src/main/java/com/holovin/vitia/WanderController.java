@@ -567,6 +567,122 @@ final class WanderController {
     private int burialHandCuts,burialStairSteps,burialVerifiedSteps,burialDescentBlocks;
     private boolean burialRequiresHeight,burialVerifiedMove;
     private String burialPillarState="not evaluated";
+    private final Map<Cell,Material> emergencyPillarSupports=new java.util.LinkedHashMap<>();
+    private Cell descendingColumn,expectedPillarLanding;
+    private Cell descentWorkTarget;
+    private int descentWork,pillarRecovered,pillarLandings,pillarAscentsPrevented,pillarRecoveries;
+    private long nextPillarProbe;
+    private String pillarDescentState="idle";
+    private static int emergencyBlocks(Backpack bag){
+        int n=0;for(Material m:new Material[]{Material.SANDSTONE,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,
+                Material.DIRT,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE,Material.TUFF,
+                Material.COARSE_DIRT,Material.ROOTED_DIRT})n+=bag.count(m);
+        return n;
+    }
+    private void rememberPillarSupport(Cell cell,Material material){
+        if(emergencyPillarSupports.size()>=256&&!emergencyPillarSupports.containsKey(cell))
+            emergencyPillarSupports.remove(emergencyPillarSupports.keySet().iterator().next());
+        emergencyPillarSupports.put(cell,material);
+    }
+    private boolean pillarMaterial(Block b){
+        return b.getType()==Material.COBBLESTONE||b.getType()==Material.COBBLED_DEEPSLATE;
+    }
+    private boolean isolatedPillarBlock(Block b){
+        if(!burialLoaded(b)||!burialDry(b))return false;
+        for(int[] d:DIRECTIONS){Block side=b.getRelative(d[0],0,d[1]);if(!burialLoaded(side)||!side.getType().isAir())return false;}
+        return true;
+    }
+    // A restart loses the session-local support ledger. Only recognize an
+    // isolated, homogeneous, at least three-block cobble/deepslate column
+    // well above the settlement with no legal exit. Never infer ownership
+    // of an ordinary wall, roof, bridge or terrain.
+    private boolean legacyPillar(World w,Cell from,Block top,boolean exit){
+        if(shelterSite==null||!w.equals(shelterSite.getWorld())||!pillarMaterial(top))return false;
+        int matching=0;
+        for(int i=0;i<3;i++){
+            Block b=top.getRelative(0,-i,0);
+            if(b.getType()!=top.getType()||!isolatedPillarBlock(b)||burialStructureProtected(b)||farmArea(b.getLocation(),shelterSite))break;
+            matching++;
+        }
+        return BurialRecovery.legacyPillar(isolatedPillarBlock(top),matching,from.y()-shelterSite.getBlockY(),exit);
+    }
+    private boolean pillarExitAvailable(World w,Cell from){
+        for(Cell q:neighbors(w,from))if(canStand(q.at(w)))return true;
+        return false;
+    }
+    private boolean verifiedPillarLanding(World w,Cell from){
+        Cell up=new Cell(from.x(),from.y()+1,from.z());
+        for(int[] d:DIRECTIONS){
+            Cell q=new Cell(up.x()+d[0],up.y(),up.z()+d[1]);
+            if(!canStand(q.at(w))||!clearColumn(w,from.x(),up.y(),from.z()))continue;
+            for(Cell onward:neighbors(w,q))
+                if(!onward.equals(from)&&!onward.equals(up)&&canStand(onward.at(w))&&legal(w,onward,q))return true;
+        }
+        return false;
+    }
+    private boolean recoverPillar(Mannequin body,Backpack bag,LifePlanner planner){
+        World w=body.getWorld();Location here=body.getLocation();Cell from=Cell.of(here);
+        if(expectedPillarLanding!=null){
+            if(!from.equals(expectedPillarLanding)||!canStand(here)){
+                if(descendingColumn!=null&&from.x()==descendingColumn.x()&&from.z()==descendingColumn.z()
+                        &&from.y()>=expectedPillarLanding.y()){
+                    pillarDescentState="waiting for one-block physical landing";return true;
+                }
+                expectedPillarLanding=null;descendingColumn=null;descentWorkTarget=null;descentWork=0;return false;
+            }
+            expectedPillarLanding=null;pillarLandings++;
+        }
+        if(!canStand(from.at(w)))return false;
+        Block top=w.getBlockAt(from.x(),from.y()-1,from.z());Cell support=Cell.of(top.getLocation());
+        boolean exit=pillarExitAvailable(w,from);
+        boolean continuing=descendingColumn!=null&&from.x()==descendingColumn.x()&&from.z()==descendingColumn.z();
+        boolean own=emergencyPillarSupports.get(support)==top.getType();
+        if(exit){
+            if(continuing){descendingColumn=null;descentWorkTarget=null;descentWork=0;clearBurial();pillarDescentState="reached dry exit from column";homeward.clear();nextHomeward=0;}
+            return false;
+        }
+        if(!continuing&&!own&&!legacyPillar(w,from,top,false))return false;
+        if(!continuing){
+            descendingColumn=from;pillarRecoveries++;clearBurial();dropFocus();cancelTrail();cancelTerrainLink();
+            cancelSurvey("isolated pillar descent");clearRoute();homeward.clear();explorationRoute.clear();
+        }
+        decision="controlled pillar descent";
+        long now=System.currentTimeMillis();
+        if(moveCooldown>0||now<nextPillarProbe)return true;
+        if(!centered(here,from)){if(center(body,from))return true;nextPillarProbe=now+1000;return true;}
+        Block lower=top.getRelative(0,-1,0);
+        // Existing columns may be recognized only by their narrow shape.
+        // Every removed block still needs actual solid support one block
+        // lower, dry air around it, clear headroom and no other entity.
+        boolean identified=own||pillarMaterial(top);
+        boolean safe=BurialRecovery.safePillarDescent(identified,isolatedPillarBlock(top),
+                burialStructureProtected(top)||farmArea(top.getLocation(),shelterSite),
+                burialDry(lower)&&solidFooting(lower)&&!lower.getType().hasGravity(),
+                clearColumn(w,from.x(),from.y(),from.z())&&burialDry(top.getRelative(0,1,0))&&burialDry(top.getRelative(0,2,0)),
+                burialOccupied(body,top)||burialOccupied(body,lower)||burialOccupied(body,top.getRelative(0,1,0)));
+        Material tool=burialStone(top.getType())?CraftingBrain.bestTool(bag,"PICKAXE"):
+                plankForBurial(top.getType())?CraftingBrain.bestTool(bag,"AXE"):softTool(bag,top.getType());
+        if(!safe||tool==null){
+            descentWorkTarget=null;descentWork=0;nextPillarProbe=now+15000;
+            pillarDescentState=!safe?"waiting for safe supported descent":"waiting for usable descent tool";
+            state=pillarDescentState;return true;
+        }
+        if(!support.equals(descentWorkTarget)){descentWorkTarget=support;descentWork=0;}
+        state="dismantling isolated pillar one block at a time";pillarDescentState=state;trailTool=tool;
+        body.setRotation(here.getYaw(),90);
+        if(++descentWork<workDuration(tool,24,16,12,8)){if(descentWork%4==0)body.swingMainHand();return true;}
+        var drops=new ArrayList<ItemStack>(top.getDrops(bag.tool(tool)));
+        if(!bag.useToolAll(tool,drops)){
+            if(!bag.useTool(tool,null)){nextPillarProbe=now+15000;return true;}
+            for(ItemStack item:drops)w.dropItemNaturally(top.getLocation().add(.5,.5,.5),item);
+        }
+        emergencyPillarSupports.remove(support);
+        expectedPillarLanding=new Cell(from.x(),from.y()-1,from.z());
+        body.setVelocity(new Vector(0,0,0));body.setGravity(true);
+        top.setType(Material.AIR,true);groundsEdited(top);body.swingMainHand();
+        pillarRecovered++;descentWorkTarget=null;descentWork=0;moveCooldown=5;nextPillarProbe=now+500;
+        planner.observe(LifePlanner.Goal.REST,true,1);return true;
+    }
     private Material burialCutType;
     private String burialState="idle";
     private Block burialCutTarget;
@@ -577,8 +693,11 @@ final class WanderController {
                 &&b.getWorld().getWorldBorder().isInside(b.getLocation().add(.5,.5,.5));
     }
     private boolean burialProtected(Block b){
+        return burialRecovery.isSupport(Cell.of(b.getLocation()))||burialStructureProtected(b);
+    }
+    private boolean burialStructureProtected(Block b){
         Location p=b.getLocation();
-        if(!burialLoaded(b)||burialRecovery.isSupport(Cell.of(p))||estateReserved(p)||scaffoldBlock(p)||pen!=null&&pen.protects(p,shelterSite)
+        if(!burialLoaded(b)||estateReserved(p)||scaffoldBlock(p)||annexReserved(p)||pen!=null&&pen.protects(p,shelterSite)
                 ||workshopIsland!=null&&workshopIsland.upperReserved(p)||mine!=null&&mine.protectRoute(p))return true;
         if(shelterSite!=null&&shelterSite.getWorld().equals(p.getWorld())){
             int x=p.getBlockX()-shelterSite.getBlockX(),z=p.getBlockZ()-shelterSite.getBlockZ(),y=p.getBlockY()-shelterSite.getBlockY();
@@ -687,6 +806,7 @@ final class WanderController {
         if(!BurialRecovery.replaceableFeet(occupied.isAir(),torch)){burialPillarState="feet occupied: "+occupied;return false;}
         if(burialProtected(fill)){burialPillarState="protected support cell";return false;}
         if(!burialDry(fill)||!canStand(from.at(w))){burialPillarState="unsafe footing";return false;}
+        if(!BurialRecovery.allowPillar(from.y()-burialOrigin.y(),emergencyBlocks(bag),verifiedPillarLanding(w,from))){pillarAscentsPrevented++;burialPillarState="no verified lateral landing or reserved material limit";return false;}
         if(!clearColumn(w,up.x(),up.y(),up.z())||!burialDry(w.getBlockAt(up.x(),up.y(),up.z()))
                 ||!burialDry(w.getBlockAt(up.x(),up.y()+1,up.z()))){burialPillarState="blocked headroom: "+fill.getRelative(0,2,0).getType();return false;}
         if(burialOccupied(body,fill)||burialOccupied(body,w.getBlockAt(up.x(),up.y(),up.z()))
@@ -702,7 +822,7 @@ final class WanderController {
         // Only recover a verified floor torch after the adjacent jump succeeds.
         fill.setType(m,false);body.setVelocity(new Vector(0,0,0));body.setGravity(true);
         if(torch){ItemStack recovered=new ItemStack(occupied,1);if(!bag.add(recovered))w.dropItemNaturally(fill.getLocation().add(.5,1.1,.5),recovered);burialTorchRecoveries++;}
-        burialRecovery.support(from);burialRecovery.arrived(up);
+        rememberPillarSupport(from,m);burialRecovery.support(from);burialRecovery.arrived(up);
         groundsEdited(fill);body.swingMainHand();burialPillars++;dryEmergencyBuilds++;
         moveCooldown=5;nextBurialEdit=System.currentTimeMillis()+600;
         burialPillarState="placed "+m;burialState="climbing material-backed escape column";state="escaping dry trap";return true;
@@ -713,7 +833,7 @@ final class WanderController {
     private boolean burialBuildStep(Mannequin body,Backpack bag,Cell from){
         World w=body.getWorld();
         if(!clearColumn(w,from.x(),from.y()+1,from.z()))return false;
-        Material material=supportMaterial();if(material==null)return false;
+        Material material=supportMaterial();if(material==null||emergencyBlocks(bag)<=BurialRecovery.EMERGENCY_BLOCK_RESERVE)return false;
         for(int[] d:DIRECTIONS){
             Cell q=new Cell(from.x()+d[0],from.y()+1,from.z()+d[1]);
             if(!burialRecovery.unvisited(q))continue;
@@ -795,7 +915,8 @@ final class WanderController {
             if(terrain!=null&&!from.equals(burialOrigin))terrain.markDryTrap(burialOrigin.at(w));
             burialEscapes++;clearBurial();burialState="escaped enclosure";return false;
         }
-        if(standing&&from.y()>=burialGoalY)burialGoalY=from.y()+1;
+        // Do not move the goal upward when an escape reaches its height.
+        // A verified lateral route or a controlled descent is required.
         if(Math.abs(from.x()-burialOrigin.x())+Math.abs(from.z()-burialOrigin.z())>12||from.y()-burialOrigin.y()>16){
             clearBurial();burialState="bounded escape; reassessing";nextBurialSurvey=now+BurialRecovery.RETRY_MS;burialYielded++;return false;
         }
@@ -962,7 +1083,7 @@ final class WanderController {
             +" | Burial escape: "+burialState+" | Burial cuts/pillars/escapes: "+burialCuts+"/"+burialPillars+"/"+burialEscapes
              +" | Burial intermediate steps/yields/torch recoveries: "+burialIntermediateSteps+"/"+burialYielded+"/"+burialTorchRecoveries
              +" | Burial verified steps/stairs/hand cuts/descent blocks: "+burialVerifiedSteps+"/"+burialStairSteps+"/"+burialHandCuts+"/"+burialDescentBlocks
-             +" | Burial pillar: "+burialPillarState+" | Burial visited: "+burialRecovery.visitedCount();}
+             +" | Burial pillar: "+burialPillarState+" | Burial visited: "+burialRecovery.visitedCount()+" | Pillar descent: "+pillarDescentState+" | Pillar recoveries/blocks/landings/prevented ascents: "+pillarRecoveries+"/"+pillarRecovered+"/"+pillarLandings+"/"+pillarAscentsPrevented+" | Known emergency pillar supports: "+emergencyPillarSupports.size();}
 
     private long recycleShiftUntil,nextRecycleShift,nextTorchReserveProbe;
     private int focusTimeouts,unavailableGoals;
@@ -2043,6 +2164,7 @@ final class WanderController {
                 forestState="restored surface return after restart";homewardFailures=3;
             }
         }
+        if(recoverPillar(entity,backpack,planner))return;
         if(escapeBurial(entity,backpack,planner))return;
         long dayTime=current.getWorld().getTime();
         long timeNow=System.currentTimeMillis();
