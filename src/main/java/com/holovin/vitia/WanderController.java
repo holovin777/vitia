@@ -571,7 +571,8 @@ final class WanderController {
     private Cell descendingColumn,expectedPillarLanding;
     private Cell descentWorkTarget;
     private int descentWork,pillarRecovered,pillarLandings,pillarAscentsPrevented,pillarRecoveries;
-    private long nextPillarProbe;
+    private long nextPillarProbe,pillarLandingSince;
+    private int pillarLandingCorrections,pillarRestartLandings;
     private String pillarDescentState="idle";
     private static int emergencyBlocks(Backpack bag){
         int n=0;for(Material m:new Material[]{Material.SANDSTONE,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,
@@ -620,17 +621,80 @@ final class WanderController {
         }
         return false;
     }
+    // A mannequin may retain isOnGround=true even after its floor is
+    // removed. Derive the adjacent landing from the actual voxel geometry.
+    private Cell unsupportedPillarLanding(Mannequin body,Location site){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(site==null||!w.equals(site.getWorld())||canStand(here)||touchesWater(here)
+                ||Math.abs(here.getX()-from.x()-.5)>.02||Math.abs(here.getZ()-from.z()-.5)>.02)return null;
+        for(int dy:new int[]{0,-1}){
+            Cell q=new Cell(from.x(),from.y()+dy,from.z());
+            double rise=here.getY()-q.y();
+            if(rise<=.01||rise>1.01||q.y()-site.getBlockY()<4||!canStand(q.at(w)))continue;
+            Block floor=q.at(w).getBlock().getRelative(0,-1,0);
+            if(!pillarMaterial(floor))continue;
+            boolean shape=true;
+            for(int i=0;i<3;i++){Block b=floor.getRelative(0,-i,0);
+                if(!burialLoaded(b)||b.getType()!=floor.getType()||!isolatedPillarBlock(b)){shape=false;break;}}
+            if(shape)return q;
+        }
+        return null;
+    }
+    private boolean safePendingPillarLanding(Mannequin body,Cell landing){
+        Location here=body.getLocation();World w=here.getWorld();
+        Block feet=landing.at(w).getBlock(),head=feet.getRelative(0,1,0),floor=feet.getRelative(0,-1,0);
+        boolean same=Math.abs(here.getX()-landing.x()-.5)<=.02&&Math.abs(here.getZ()-landing.z()-.5)<=.02;
+        if(!burialLoaded(feet)||!burialLoaded(head)||!burialLoaded(floor))return false;
+        return BurialRecovery.adjacentPillarLanding(here.getY()-landing.y(),same,
+                canStand(landing.at(w))&&burialDry(floor)&&solidFooting(floor)&&!floor.getType().hasGravity(),
+                feet.getType().isAir()&&head.getType().isAir()&&burialDry(feet)&&burialDry(head)
+                        &&burialDry(head.getRelative(0,1,0))&&head.getRelative(0,1,0).getType().isAir(),
+                burialOccupied(body,feet)||burialOccupied(body,head)||burialOccupied(body,floor));
+    }
     private boolean recoverPillar(Mannequin body,Backpack bag,LifePlanner planner){
         World w=body.getWorld();Location here=body.getLocation();Cell from=Cell.of(here);
-        if(expectedPillarLanding!=null){
-            if(!from.equals(expectedPillarLanding)||!canStand(here)){
-                if(descendingColumn!=null&&from.x()==descendingColumn.x()&&from.z()==descendingColumn.z()
-                        &&from.y()>=expectedPillarLanding.y()){
-                    pillarDescentState="waiting for one-block physical landing";return true;
-                }
-                expectedPillarLanding=null;descendingColumn=null;descentWorkTarget=null;descentWork=0;return false;
+        long landingNow=System.currentTimeMillis();
+        if(expectedPillarLanding==null&&!canStand(here)){
+            Cell q=unsupportedPillarLanding(body,shelterSite);
+            if(q!=null&&legacyPillar(w,q,q.at(w).getBlock().getRelative(0,-1,0),pillarExitAvailable(w,q))
+                    &&safePendingPillarLanding(body,q)){
+                expectedPillarLanding=q;descendingColumn=q;pillarLandingSince=landingNow;
+                pillarRestartLandings++;pillarRecoveries++;clearBurial();dropFocus();cancelTrail();cancelTerrainLink();
+                cancelSurvey("resuming interrupted pillar landing");clearRoute();homeward.clear();explorationRoute.clear();
             }
-            expectedPillarLanding=null;pillarLandings++;
+        }
+        if(expectedPillarLanding!=null){
+            Cell q=expectedPillarLanding;
+            if(from.equals(q)&&canStand(here)){
+                expectedPillarLanding=null;pillarLandings++;pillarLandingSince=0;
+                falling=false;moveCooldown=Math.max(moveCooldown,4);pillarDescentState="verified supported landing";
+                return true;
+            }
+            if(from.x()!=q.x()||from.z()!=q.z()||here.getY()<q.y()-.01||here.getY()>q.y()+1.01){
+                expectedPillarLanding=null;descendingColumn=null;descentWorkTarget=null;descentWork=0;pillarLandingSince=0;return false;
+            }
+            decision="controlled pillar landing";
+            if(!safePendingPillarLanding(body,q)){
+                state=pillarDescentState="landing changed; awaiting safe actual support";return true;
+            }
+            if(pillarLandingSince==0)pillarLandingSince=landingNow;
+            body.setGravity(true);
+            if(!BurialRecovery.pillarLandingTimedOut(landingNow-pillarLandingSince)){
+                state=pillarDescentState="waiting for one-block physical landing";return true;
+            }
+            // Same adjacent-cell movement used by the rest of the controller.
+            // Never skip multiple blocks, cross solids or invent a support.
+            Location destination=q.at(w);destination.setYaw(here.getYaw());destination.setPitch(here.getPitch());
+            pillarLandingSince=landingNow;
+            if(body.teleport(destination)){
+                body.setVelocity(new Vector(0,0,0));body.setGravity(true);
+                if(canStand(body.getLocation())&&Cell.of(body.getLocation()).equals(q)){
+                    expectedPillarLanding=null;pillarLandingSince=0;pillarLandings++;pillarLandingCorrections++;
+                    falling=false;moveCooldown=Math.max(moveCooldown,4);
+                    state=pillarDescentState="corrected stalled one-block landing on verified support";
+                }
+            }
+            return true;
         }
         if(!canStand(from.at(w)))return false;
         Block top=w.getBlockAt(from.x(),from.y()-1,from.z());Cell support=Cell.of(top.getLocation());
@@ -677,9 +741,9 @@ final class WanderController {
             for(ItemStack item:drops)w.dropItemNaturally(top.getLocation().add(.5,.5,.5),item);
         }
         emergencyPillarSupports.remove(support);
-        expectedPillarLanding=new Cell(from.x(),from.y()-1,from.z());
-        body.setVelocity(new Vector(0,0,0));body.setGravity(true);
+        expectedPillarLanding=new Cell(from.x(),from.y()-1,from.z());pillarLandingSince=now;
         top.setType(Material.AIR,true);groundsEdited(top);body.swingMainHand();
+        body.setGravity(true);body.setVelocity(new Vector(0,-.12,0));
         pillarRecovered++;descentWorkTarget=null;descentWork=0;moveCooldown=5;nextPillarProbe=now+500;
         planner.observe(LifePlanner.Goal.REST,true,1);return true;
     }
@@ -1083,7 +1147,7 @@ final class WanderController {
             +" | Burial escape: "+burialState+" | Burial cuts/pillars/escapes: "+burialCuts+"/"+burialPillars+"/"+burialEscapes
              +" | Burial intermediate steps/yields/torch recoveries: "+burialIntermediateSteps+"/"+burialYielded+"/"+burialTorchRecoveries
              +" | Burial verified steps/stairs/hand cuts/descent blocks: "+burialVerifiedSteps+"/"+burialStairSteps+"/"+burialHandCuts+"/"+burialDescentBlocks
-             +" | Burial pillar: "+burialPillarState+" | Burial visited: "+burialRecovery.visitedCount()+" | Pillar descent: "+pillarDescentState+" | Pillar recoveries/blocks/landings/prevented ascents: "+pillarRecoveries+"/"+pillarRecovered+"/"+pillarLandings+"/"+pillarAscentsPrevented+" | Known emergency pillar supports: "+emergencyPillarSupports.size();}
+             +" | Burial pillar: "+burialPillarState+" | Burial visited: "+burialRecovery.visitedCount()+" | Pillar descent: "+pillarDescentState+" | Pillar recoveries/blocks/landings/prevented ascents: "+pillarRecoveries+"/"+pillarRecovered+"/"+pillarLandings+"/"+pillarAscentsPrevented+" | Known emergency pillar supports: "+emergencyPillarSupports.size()+" | Pillar landing corrections/restart recoveries: "+pillarLandingCorrections+"/"+pillarRestartLandings;}
 
     private long recycleShiftUntil,nextRecycleShift,nextTorchReserveProbe;
     private int focusTimeouts,unavailableGoals;
@@ -2146,7 +2210,11 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
-        if (checkPhysics(entity)||paused || motion!=null) return;
+        boolean physicsWaiting=checkPhysics(entity);
+        if(paused||motion!=null)return;
+        // Landing recovery must run even when the ordinary physics gate
+        // reports a fall; otherwise a frozen mannequin can never recover.
+        if(physicsWaiting&&expectedPillarLanding==null&&unsupportedPillarLanding(entity,island==null?null:island.site())==null)return;
         clock++;
         if (moveCooldown > 0) moveCooldown--;
         Location current = entity.getLocation();
@@ -2165,6 +2233,7 @@ final class WanderController {
             }
         }
         if(recoverPillar(entity,backpack,planner))return;
+        if(physicsWaiting)return;
         if(escapeBurial(entity,backpack,planner))return;
         long dayTime=current.getWorld().getTime();
         long timeNow=System.currentTimeMillis();
