@@ -234,4 +234,18 @@ class SupplyPolicyTest {
         assertEquals(2,SupplyPolicy.furnaceFuelUnits("STICK"));
         assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
     }
+    @Test void shoreLoopDetectionRequiresRepeatedExitsAndNoProgress(){
+        assertTrue(SupplyPolicy.shoreReturnStalled(20000,8,1));
+        assertFalse(SupplyPolicy.shoreReturnStalled(19999,8,1));
+        assertFalse(SupplyPolicy.shoreReturnStalled(20000,7,1));
+        assertFalse(SupplyPolicy.shoreReturnStalled(20000,20,8));
+    }
+    @Test void alternateShoreRequiresConnectedDryGroundAndPenalizesRepeatedVisits(){
+        assertTrue(SupplyPolicy.shoreEscapeDestination(4,8,0));
+        assertFalse(SupplyPolicy.shoreEscapeDestination(1,8,0));
+        assertFalse(SupplyPolicy.shoreEscapeDestination(4,7,0));
+        assertFalse(SupplyPolicy.shoreEscapeDestination(4,8,3));
+        assertTrue(SupplyPolicy.shoreEscapeCost(true,false,0)<SupplyPolicy.shoreEscapeCost(false,true,0));
+        assertTrue(SupplyPolicy.shoreEscapeCost(true,false,3)>SupplyPolicy.shoreEscapeCost(true,false,0));
+    }
 }

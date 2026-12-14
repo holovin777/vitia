@@ -37,6 +37,17 @@ final class SupplyPolicy {
 
     static boolean stopForestForWeather(boolean thunder) {return thunder;}
 
+    // Repeated wet/grip exits without meaningful homeward progress are not success.
+    static boolean shoreReturnStalled(long elapsed,int exits,double progress){
+        return elapsed>=20000&&exits>=8&&progress<8;
+    }
+    static boolean shoreEscapeDestination(int dryTail,int separation,int visits){
+        return dryTail>=4&&separation>=8&&visits<3;
+    }
+    static int shoreEscapeCost(boolean dry,boolean wet,int visits){
+        return (dry?1:wet?6:9)+Math.min(24,Math.max(0,visits)*4);
+    }
+
     static boolean continueTerrainLink(boolean curfew,boolean returning,boolean forest,boolean mineAccess) {
         return mineAccess?!curfew:curfew?returning:forest;
     }

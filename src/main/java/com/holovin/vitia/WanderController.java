@@ -1423,7 +1423,106 @@ final class WanderController {
     private int waterStalls,waterEscapeSteps,waterEscapeBuilds;
     private final ArrayDeque<Cell> waterEscapeRoute=new ArrayDeque<>();
     private boolean wetStallMarked;
-    String waterEscapeDescription(){return "Water watchdog stalls/steps/builds: "+waterStalls+"/"+waterEscapeSteps+"/"+waterEscapeBuilds;}
+    String waterEscapeDescription(){return "Water watchdog stalls/steps/builds: "+waterStalls+"/"+waterEscapeSteps+"/"+waterEscapeBuilds
+            +" | Shore return watchdog: "+shoreReturnState+" | Shore loop breaks/plans/steps/builds/exits: "+shoreLoopBreaks+"/"+shoreReturnPlans+"/"+shoreReturnSteps+"/"+shoreReturnBuilds+"/"+shoreReturnExits;}
+    // Observe the whole return episode, including brief dry landings. The
+    // ordinary water watchdog intentionally resets when the feet leave water.
+    private long shoreWatchSince,nextShoreReturnProbe;
+    private double shoreWatchBest;
+    private int shoreWatchExits,shoreLoopBreaks,shoreReturnPlans,shoreReturnSteps,shoreReturnBuilds,shoreReturnExits;
+    private Cell shoreLoopOrigin;
+    private String shoreReturnState="idle";
+    private final ArrayDeque<Cell> shoreReturnRoute=new ArrayDeque<>();
+    private final java.util.LinkedHashMap<Cell,Integer> shoreReturnVisits=new java.util.LinkedHashMap<>();
+    private void resetShoreReturn(){shoreWatchSince=0;shoreLoopOrigin=null;shoreReturnRoute.clear();shoreReturnVisits.clear();nextShoreReturnProbe=0;}
+    private int shoreSeparation(Cell a,Cell b){return Math.abs(a.x()-b.x())+Math.abs(a.z()-b.z());}
+    private void rememberShoreReturn(Cell c){
+        shoreReturnVisits.merge(c,1,(a,b)->Math.min(10,a+b));
+        while(shoreReturnVisits.size()>256)shoreReturnVisits.remove(shoreReturnVisits.keySet().iterator().next());
+    }
+    private void clearShoreConflicts(){
+        homeward.clear();rescueRoute.clear();crossing.clear();climbRoute.clear();waterEscapeRoute.clear();
+        clearRoute();explorationRoute.clear();cancelTrail();cancelTerrainLink();dropFocus();nextHomeward=0;
+    }
+    // Search a connected route, not merely the next shore cell. Prefer dry
+    // ground and require four consecutive dry steps at the selected endpoint.
+    private boolean planShoreReturn(World w,Cell from){
+        PriorityQueue<Node> pending=new PriorityQueue<>(Comparator.comparingInt(Node::cost));
+        Map<Cell,Integer> cost=new HashMap<>();
+        pending.add(new Node(from,null,0,0));cost.put(from,0);
+        Node best=null;double score=Double.NEGATIVE_INFINITY;int scanned=0;
+        while(!pending.isEmpty()&&scanned++<1100){
+            Node n=pending.poll();Cell p=n.cell();if(n.cost()!=cost.getOrDefault(p,Integer.MAX_VALUE))continue;
+            if(n.parent()!=null&&canStand(p.at(w))){
+                int tail=0;for(Node a=n;a.parent()!=null&&tail<4&&canStand(a.cell().at(w));a=a.parent())tail++;
+                int separation=shoreSeparation(p,shoreLoopOrigin);
+                int visits=shoreReturnVisits.getOrDefault(p,0);
+                if(SupplyPolicy.shoreEscapeDestination(tail,separation,visits)){
+                    double value=(homeMetric(from)-homeMetric(p))*2+Math.min(20,separation)*1.5-n.cost()*.35-visits*10;
+                    if(value>score){best=n;score=value;}
+                }
+            }
+            if(n.cost()>=100)continue;
+            for(Cell q:neighbors(w,p)){
+                if(Math.abs(q.x()-from.x())>18||Math.abs(q.z()-from.z())>18||Math.abs(q.y()-from.y())>16)continue;
+                boolean dry=canStand(q.at(w)),wet=canSwim(q.at(w));
+                // Avoid irreversible drops: the return planner must not create another pocket.
+                if(!legal(w,q,p))continue;
+                int c=n.cost()+SupplyPolicy.shoreEscapeCost(dry,wet,shoreReturnVisits.getOrDefault(q,0));
+                if(c>=cost.getOrDefault(q,Integer.MAX_VALUE))continue;
+                cost.put(q,c);pending.add(new Node(q,n,c,0));
+            }
+        }
+        if(best==null)return false;
+        shoreReturnRoute.addAll(unwind(best));return !shoreReturnRoute.isEmpty();
+    }
+    private boolean recoverShoreReturn(Mannequin body,Backpack bag,LifePlanner planner){
+        Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        if(!rescueOwnsReturn(here,shelterSite)||mine!=null&&mine.inMine(shelterSite,here)){
+            resetShoreReturn();return false;
+        }
+        long now=System.currentTimeMillis();double distance=homeMetric(from);int exits=shoreExits+climbExits;
+        if(shoreWatchSince==0||shoreLoopOrigin==null&&shoreWatchBest-distance>=8){
+            shoreWatchSince=now;shoreWatchBest=distance;shoreWatchExits=exits;
+        }
+        if(shoreLoopOrigin==null){
+            if(!SupplyPolicy.shoreReturnStalled(now-shoreWatchSince,exits-shoreWatchExits,shoreWatchBest-distance))return false;
+            shoreLoopOrigin=from;shoreLoopBreaks++;shoreReturnState="mixed shore loop detected";
+            clearShoreConflicts();rememberShoreReturn(from);
+        }
+        if(shoreReturnRoute.isEmpty()&&canStand(here)&&shoreSeparation(from,shoreLoopOrigin)>=14){
+            shoreReturnExits++;shoreReturnState="reached connected alternate land";resetShoreReturn();
+            homewardFailures=0;forestReturnFailures=0;return false;
+        }
+        if(moveCooldown>0)return true;
+        if(!centered(here,from)){if(canTravel(from.at(w))&&center(body,from))return true;return false;}
+        if(!shoreReturnRoute.isEmpty()){
+            Cell q=shoreReturnRoute.peekFirst();
+            if(legal(w,from,q)&&move(body,from,q,"escaping water or cliff")){
+                shoreReturnRoute.removeFirst();rememberShoreReturn(q);shoreReturnSteps++;
+                shoreReturnState="following committed alternate shore route";return true;
+            }
+            shoreReturnRoute.clear();nextShoreReturnProbe=0;
+        }
+        if(now<nextShoreReturnProbe)return false;
+        nextShoreReturnProbe=now+3000;shoreReturnPlans++;
+        if(planShoreReturn(w,from)){
+            clearShoreConflicts();Cell q=shoreReturnRoute.peekFirst();
+            if(legal(w,from,q)&&move(body,from,q,"escaping water or cliff")){
+                shoreReturnRoute.removeFirst();rememberShoreReturn(q);shoreReturnSteps++;
+                shoreReturnState="taking alternate shore route";return true;
+            }
+            shoreReturnRoute.clear();
+        }
+        if(canSwim(here)&&mineBudgetAvailable()&&buildWaterEscape(body,bag,from)){
+            countMineEdit();shoreReturnBuilds++;shoreReturnState="built grounded alternate shore step";return true;
+        }
+        if(canStand(here)){
+            homewardFailures=Math.max(homewardFailures,3);forestReturnFailures=Math.max(forestReturnFailures,3);
+            if(returnRescue(body,bag,shelterSite,planner)){shoreReturnState="engineering dry escape passage";return true;}
+        }
+        shoreReturnState="alternate route unavailable; retrying safely";return false;
+    }
     private void resetWaterWatch(){lastWetCell=null;wetCellSince=0;wetStallMarked=false;waterEscapeRoute.clear();nextWaterEscapeProbe=0;}
     private boolean waterEmergency(Mannequin body,Backpack bag){
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);Location grid=from.at(w);
@@ -1657,7 +1756,7 @@ final class WanderController {
         if(homewardFailures<3&&forestReturnFailures<3&&rescueTarget==null)return false;
         if(moveCooldown>0)return true;
         if(!centered(here,from))return center(body,from);
-        if(followForestBreadcrumb(body,site)){rescueTarget=null;return true;}
+        if(shoreLoopOrigin==null&&followForestBreadcrumb(body,site)){rescueTarget=null;return true;}
         if(rescueTarget!=null&&(Math.abs(from.x()-rescueTarget.x())+Math.abs(from.z()-rescueTarget.z())!=1||Math.abs(from.y()-rescueTarget.y())>1))rescueTarget=null;
         if(clock<nextRescueTunnel&&rescueTarget==null)return false;
         if(rescueTarget==null){
@@ -1856,7 +1955,7 @@ final class WanderController {
         this.paused = paused;
         if(paused&&herd!=null)herd.interrupt(this);
         interruptLandscape();if(mine!=null)mine.interrupt();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
-        crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();
+        crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();resetShoreReturn();
     }
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -1915,6 +2014,14 @@ final class WanderController {
         closeHomeDoor(entity);
         closeGardenGate(entity);
         if(!swimming)resetWaterWatch();
+        // Mixed shore return owns escape before the nearest-shore routine can
+        // choose the same tiny landing. Immediate threats still preempt dry work.
+        if(rescueOwnsReturn(current,shelterSite)&&clock-lastDangerAt>=40
+                &&(swimming||gripAtGrid||shoreLoopOrigin!=null)&&gear.creeperThreat(entity,false)==null&&gear.threat(entity,false)==null
+                &&recoverShoreReturn(entity,backpack,planner)){
+            planner.observe(LifePlanner.Goal.REST,true,0);return;
+        }
+        if(!rescueOwnsReturn(current,shelterSite))resetShoreReturn();
         if(swimming&&waterEmergency(entity,backpack)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
         if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
             cancelTrail();
