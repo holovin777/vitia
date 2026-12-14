@@ -263,4 +263,30 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.surfaceFuelNeeded(13,0));
         assertFalse(SupplyPolicy.surfaceFuelNeeded(32,0));
     }
+    @Test void boundedRecoveryAlternativesPreserveTheFullExpeditionKit(){
+        assertTrue(SupplyPolicy.durableLocalTimberKit(1501,true,37));
+        assertFalse(SupplyPolicy.durableLocalTimberKit(255,true,37));
+        assertFalse(SupplyPolicy.durableLocalTimberKit(1501,false,37));
+        assertFalse(SupplyPolicy.durableLocalTimberKit(1501,true,7));
+        assertEquals(40,SupplyPolicy.localTimberRadius(87,0,false));
+        assertEquals(40,SupplyPolicy.localTimberRadius(87,2,true));
+        assertEquals(87,SupplyPolicy.localTimberRadius(87,0,true));
+        assertEquals(25,SupplyPolicy.localTimberRadius(25,3,false));
+        assertEquals(15000L,SupplyPolicy.resourceRetry(false,1));
+        assertEquals(60000L,SupplyPolicy.resourceRetry(false,3));
+        assertEquals(300000L,SupplyPolicy.resourceRetry(false,6));
+        assertEquals(1000L,SupplyPolicy.resourceRetry(true,6));
+        assertTrue(SupplyPolicy.orchardFallback(11,2,2));
+        assertFalse(SupplyPolicy.orchardFallback(5,0,0));
+        assertFalse(SupplyPolicy.orchardFallback(25,0,0));
+        assertFalse(SupplyPolicy.orchardFallback(10,0,4));
+        assertTrue(SupplyPolicy.upperCoalProspect(3,0,6,67,16.4,20));
+        assertFalse(SupplyPolicy.upperCoalProspect(3,6,6,67,16.4,20));
+        assertFalse(SupplyPolicy.upperCoalProspect(3,0,4,67,16.4,20));
+        assertFalse(SupplyPolicy.upperCoalProspect(13,0,6,67,16.4,20));
+        assertFalse(SupplyPolicy.upperCoalProspect(3,0,6,39,16.4,20));
+        assertFalse(SupplyPolicy.optionalFuelWork(6,0,0,0,0));
+        assertTrue(SupplyPolicy.optionalFuelWork(16,0,0,0,0));
+        assertTrue(SupplyPolicy.optionalFuelWork(6,4,2,0,0));
+    }
 }
