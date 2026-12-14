@@ -1269,6 +1269,26 @@ final class WanderController {
     private Backpack trailBag;
     private RenewalBrain activeRenewal;
     private Location shelterSite;
+    private final HomeTravel<Cell> homeTravel=new HomeTravel<>();
+    private boolean homeTravelArea(World world,Cell cell){
+        return shelterSite!=null&&world.equals(shelterSite.getWorld())
+                &&Math.abs(cell.y()-shelterSite.getBlockY())<=8
+                &&Math.hypot(cell.x()-shelterSite.getBlockX(),cell.z()-shelterSite.getBlockZ())<=32
+                &&(mine==null||!mine.inMine(shelterSite,cell.at(world)));
+    }
+    private void noteHomeReject(World world,Cell from,Cell to,String reason){
+        if(!homeTravelArea(world,from)||!homeTravelArea(world,to))return;
+        String detail=reason;
+        if(world.isChunkLoaded(to.x()>>4,to.z()>>4)&&to.y()>world.getMinHeight()&&to.y()+1<world.getMaxHeight()){
+            Block b=world.getBlockAt(to.x(),to.y(),to.z());
+            detail+=" feet="+b.getType()+" head="+b.getRelative(0,1,0).getType()+" floor="+b.getRelative(0,-1,0).getType();
+        }
+        homeTravel.reject(from,to,detail);
+    }
+    String homeTravelDescription(){return homeTravel.describe(c->c.x()+","+c.y()+","+c.z());}
+    void invalidateBlastRoutes(){
+        clearRoute();homeward.clear();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();
+    }
     private IslandBuilder workshopIsland;
     private final FurnaceStation furnace=new FurnaceStation();
     private long nextOreProcessing,oreProcessingSince,oreProcessingRevision=-1;
@@ -6648,21 +6668,21 @@ final class WanderController {
 
     private boolean move(Mannequin entity,Cell from,Cell to,String action) {
         World w=entity.getWorld();
-        if (!legal(w,from,to)) return false;
+        if (!legal(w,from,to)){noteHomeReject(w,from,to,"illegal geometry");return false;}
         if(burialOrigin!=null&&!BurialRecovery.allowsStep(from.y(),to.y(),burialVerifiedMove||action.equals("walking verified cave return"),
                 action.equals("running from danger")||touchesWater(entity.getLocation()))){
             burialDescentBlocks++;return false;
         }
         if(terrain!=null&&canStand(from.at(w))&&canSwim(to.at(w))&&terrain.waterTrap(to.at(w))&&!action.equals("escaping water or cliff")&&!action.equals("running from danger"))return false;
         if(!action.equals("walking verified cave return")&&!action.equals("escaping dry trap")&&!action.equals("escaping water or cliff")&&!action.equals("running from danger")){
-            if(deadEndDrop(w,from,to)){avoidedDeadEnds++;return false;}
-            if(pocketEntryBlocked(from,to)){pocketReturnsPrevented++;return false;}
+            if(deadEndDrop(w,from,to)){avoidedDeadEnds++;noteHomeReject(w,from,to,"dead end drop");return false;}
+            if(pocketEntryBlocked(from,to)){pocketReturnsPrevented++;noteHomeReject(w,from,to,"pocket entry");return false;}
         }
         Location next=to.at(w);
         next.setYaw(from.x()==to.x()&&from.z()==to.z()?entity.getLocation().getYaw():(float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
-        if (isHomeDoorCell(to.at(w)) && !openHomeDoor()) return false;
-        if (isHomeDoorCell(from.at(w)) && !openHomeDoor()) return false;
-        if(!openGardenGate(from.at(w))||!openGardenGate(next))return false;
+        if (isHomeDoorCell(to.at(w)) && !openHomeDoor()){noteHomeReject(w,from,to,"home door");return false;}
+        if (isHomeDoorCell(from.at(w)) && !openHomeDoor()){noteHomeReject(w,from,to,"home door");return false;}
+        if(!openGardenGate(from.at(w))||!openGardenGate(next)){noteHomeReject(w,from,to,"garden gate");return false;}
         boolean wet=canSwim(next),wasWet=canSwim(from.at(w));
         boolean grip=canClimb(next)&&!canStand(next),wasGrip=canClimb(from.at(w))&&!canStand(from.at(w));
         boolean vertical=from.x()==to.x()&&from.z()==to.z();
@@ -6695,6 +6715,7 @@ final class WanderController {
             abortMotion(body,m,false);return;
         }
         if(!canStand(next)||!legal(here.getWorld(),m.from(),m.to())||!body.teleport(next)){
+            noteHomeReject(here.getWorld(),m.from(),m.to(),"interrupted geometry or movement");
             abortMotion(body,m,true);return;
         }
         if(m.elapsed()+1>=m.ticks()){
@@ -6748,6 +6769,8 @@ final class WanderController {
         if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         recordForestFootstep(w,from,to);
         if(mine!=null&&!from.equals(to))mine.noteMineMove(shelterSite,from.at(w),to.at(w),action);
+        if(homeTravelArea(w,from)&&homeTravelArea(w,to))homeTravel.move(from,to,action);
+        else homeTravel.leave();
         if(!from.equals(to)){if(workSteps.size()>=64)workSteps.removeFirst();workSteps.addLast(to);}
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);

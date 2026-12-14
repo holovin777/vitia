@@ -38,4 +38,16 @@ class MineTravelTest {
         assertEquals(1,t.novel());assertFalse(t.looping(100000));
         assertTrue(t.describe(100000,x->x).contains("Last completed branch: moves=1, new-to-map=1, repeat=0, ore cuts=2"));
     }
+    @Test void lowYieldUsesMapGainAndRealWorkNotJustSessionVisits(){
+        var t=new MineTravel<Integer>();
+        for(int i=0;i<=300;i++)t.seed(i);
+        t.begin(0,1000,0);
+        for(int i=0;i<240;i++)t.move(i,i+1,MineTravel.Phase.SURVEY,2000+i*400);
+        assertFalse(t.lowYield(90000));
+        assertTrue(t.lowYield(100000));
+        t.work(100000,1);assertFalse(t.lowYield(200000));
+        for(int i=240;i<300;i++)t.move(i,i+1,MineTravel.Phase.RETURN,200000+i*400);
+        assertFalse(t.lowYield(400000));
+        assertTrue(t.known(300));assertFalse(t.known(301));
+    }
 }
