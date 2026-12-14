@@ -6747,6 +6747,7 @@ final class WanderController {
         if(unexplored(to,w)&&!wet)newCells++;
         if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         recordForestFootstep(w,from,to);
+        if(mine!=null&&!from.equals(to))mine.noteMineMove(shelterSite,from.at(w),to.at(w),action);
         if(!from.equals(to)){if(workSteps.size()>=64)workSteps.removeFirst();workSteps.addLast(to);}
         visits.merge(from,1,Integer::sum);
         visits.merge(to,1,Integer::sum);
