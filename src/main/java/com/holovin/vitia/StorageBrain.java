@@ -260,9 +260,26 @@ final class StorageBrain {
         }
         return false;
     }
+    boolean mergeHomeStacks(Mannequin body,WanderController nav,Location home){
+        if(home==null||body.getLocation().distanceSquared(home)>.12||movingStock()||System.currentTimeMillis()<nextTransfer)return false;
+        Chest c=chest(home);if(!owned(c)||!visible(body,c.getBlock()))return false;
+        Inventory inv=c.getBlockInventory();
+        for(int a=0;a<inv.getSize();a++){
+            ItemStack first=inv.getItem(a);if(empty(first)||first.hasItemMeta()||first.getAmount()>=first.getMaxStackSize())continue;
+            for(int b=a+1;b<inv.getSize();b++){
+                ItemStack second=inv.getItem(b);if(empty(second)||!first.isSimilar(second))continue;
+                int n=Math.min(first.getMaxStackSize()-first.getAmount(),second.getAmount());if(n<=0)continue;
+                ItemStack merged=first.clone();merged.setAmount(first.getAmount()+n);inv.setItem(a,merged);
+                if(n==second.getAmount())inv.setItem(b,null);else{ItemStack left=second.clone();left.setAmount(second.getAmount()-n);inv.setItem(b,left);}
+                sortedStacks++;nextTransfer=System.currentTimeMillis()+700;nextProbe=0;nextPantryScan=0;planned=null;body.swingMainHand();return work(nav,"merged equivalent owned chest stacks");
+            }
+        }
+        return false;
+    }
     boolean takeBoards(Mannequin body,WanderController nav,Backpack bag,Location home,int target){
         int need=target-IslandBuilder.plankCount(bag);if(need<=0)return false;
-        for(Material m:Material.values())if(m.name().endsWith("_LOG")&&bag.count(m)>0){
+        int carriedLogs=0;for(Material m:Woodwork.LOG_TYPES)carriedLogs+=bag.count(m);
+        for(Material m:Material.values())if(m.name().endsWith("_LOG")&&bag.count(m)>0&&!SupplyPolicy.reserveLogsForFuel(carriedLogs,bag.count(Material.TORCH),bag.count(Material.COAL)+bag.count(Material.CHARCOAL))){
             String name=m.name().replace("STRIPPED_","").replace("_LOG","_PLANKS");
             Material boards=Material.matchMaterial(name);
             if(boards!=null&&bag.craft(Map.of(m,1),new ItemStack(boards,4)))return work(nav,"crafted carried logs into project boards");

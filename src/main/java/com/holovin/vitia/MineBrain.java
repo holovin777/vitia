@@ -2155,6 +2155,17 @@ final class MineBrain {
         }
         return null;
     }
+    boolean surfaceCoalCandidate(Block block,WanderController nav){
+        Material type=block.getType();return (type==Material.COAL_ORE||type==Material.DEEPSLATE_COAL_ORE)
+                &&nav.mineEditAllowed(block)&&!protectRoute(block.getLocation())&&!caveProtected(block.getLocation());
+    }
+    boolean surfaceCoalVisible(Location eye,Block block){return visible(eye,block);}
+    boolean harvestSurfaceCoal(Mannequin body,WanderController nav,Backpack bag,Block block){
+        if(!surfaceCoalCandidate(block,nav)||!replaceableOre(block,body,nav,bag)||!nav.mineBudgetAvailable())return false;
+        Material tool=pick(bag,block.getType()),support=oreSupport(bag);if(tool==null||support==null)return false;
+        var drops=new ArrayList<>(block.getDrops(bag.tool(tool)));if(drops.isEmpty()||!bag.useToolAll(tool,drops,support))return false;
+        block.setType(support,false);nav.countMineEdit();nav.groundsEdited(block);body.swingMainHand();nav.setWorkState("collected local coal and restored solid wall");return true;
+    }
     private boolean craftTorchBatch(Backpack bag){
         Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
         return bag.count(Material.TORCH)<torchSupplyTarget()&&bag.count(fuel)>0&&bag.count(Material.STICK)>0
@@ -2209,7 +2220,7 @@ final class MineBrain {
                 state="fetching charcoal furnace fuel without consuming the last log";return true;
             }
             Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
-            if(bag.count(log)>=2&&boards!=null&&bag.craft(Map.of(log,1),new ItemStack(boards,4))){state="made charcoal fuel";return true;}
+            if(Woodwork.LOG_TYPES.stream().mapToInt(bag::count).sum()>=2&&boards!=null&&bag.craft(Map.of(log,1),new ItemStack(boards,4))){state="made charcoal fuel";return true;}
             return woodwork.supplyTimber(body,nav,bag);
         }
         if(nav.furnaceAvailable(bag)&&island!=null){

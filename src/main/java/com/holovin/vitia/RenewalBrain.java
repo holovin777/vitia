@@ -20,10 +20,12 @@ final class RenewalBrain {
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private Location target,stand,deferred;
     private Material expected,planting;
-    private int cooldown,work,deferTicks,treesPlanted;
+    private int cooldown,work,deferTicks,treesPlanted,orchardPlots;
+    private long nextOrchardScan;
+    private String orchardState="awaiting survey";
     private String state="idle";
 
-    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted;}
+    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted+" | Orchard occupied plots: "+orchardPlots+" | Orchard: "+orchardState;}
     void interrupt(){work=0;}
     void reset(){target=null;stand=null;deferred=null;expected=null;planting=null;
         cooldown=0;work=0;deferTicks=0;treesPlanted=0;state="idle";}
@@ -43,12 +45,12 @@ final class RenewalBrain {
                     && bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
                 state="crafted bread";nav.setWorkState(state);cooldown=40;return true;
             }
-            if(!choose(here,home,nav,bag,foodOnly)){cooldown=60;return false;}
+            if(!choose(here,home,nav,bag,foodOnly)){cooldown=30;return false;}
         }
-        if(!valid(target,expected,planting)||planting!=null&&!plantingAllowed(target,nav)||!nav.canStand(stand)){abandon();return false;}
+        if(!valid(target,expected,planting)||planting!=null&&!plantingAllowed(target,nav,home)||!nav.canStand(stand)){abandon();return false;}
         if(here.distanceSquared(stand)>.12){
             work=0;state="walking to renewable resource";
-            if(nav.approach(body,stand)){nav.setWorkState(state);return true;}
+            if(nav.approachProject(body,stand)){nav.setWorkState(state);return true;}
             abandon();return false;
         }
         if(!visible(body.getEyeLocation(),target)){abandon();return false;}
@@ -85,16 +87,24 @@ final class RenewalBrain {
         boolean needSeeds=bag.count(Material.WHEAT_SEEDS)<FarmingBrain.SEED_RESERVE;
         boolean needSaplings=seedling==null;
         double best=Double.POSITIVE_INFINITY;
-        int localSaplings=0;
-        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
-            int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
-            if(!w.isChunkLoaded(x>>4,z>>4))continue;
-            for(int dy=-1;dy<=1;dy++){
-                int y=here.getBlockY()+dy;
-                if(y<=w.getMinHeight()||y>=w.getMaxHeight())continue;
-                Material m=w.getBlockAt(x,y,z).getType();
-                for(Material sapling:SAPLINGS)if(m==sapling){localSaplings++;break;}
+        // Stable home-relative planting grid; the world persists actual trees.
+        if(!foodOnly&&System.currentTimeMillis()>=nextOrchardScan){
+            nextOrchardScan=System.currentTimeMillis()+2500;orchardPlots=0;
+            for(int dx=-15;dx<=15;dx+=5)for(int dz=-15;dz<=15;dz+=5){
+                if(!SupplyPolicy.orchardPlot(dx,dz))continue;
+                int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
+                if(!w.isChunkLoaded(x>>4,z>>4))continue;
+                for(int dy=-1;dy<=1;dy++){
+                    int y=home.getBlockY()+dy;
+                    if(y<=w.getMinHeight()||y+5>=w.getMaxHeight())continue;
+                    Block b=w.getBlockAt(x,y,z);Material type=b.getType();
+                    if(type.name().endsWith("_SAPLING")||type.name().endsWith("_LOG")){orchardPlots++;break;}
+                    if(seedling!=null&&type.isAir()&&!b.getLocation().equals(deferred)&&valid(b.getLocation(),type,seedling)&&plantingAllowed(b.getLocation(),nav,home))
+                        best=consider(b.getLocation(),type,seedling,here,nav,best);
+                }
             }
+            if(target!=null){orchardState="planting spaced home orchard";return true;}
+            orchardState=seedling==null?"needs real saplings":"no reachable clear orchard plot";
         }
         for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
             int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
@@ -105,11 +115,9 @@ final class RenewalBrain {
                 Block block=w.getBlockAt(x,y,z);Location p=block.getLocation();
                 if(p.equals(deferred))continue;
                 Material m=block.getType();
-                if((needSeeds&&(m==Material.SHORT_GRASS||m==Material.FERN))||(!foodOnly&&needSaplings&&usefulLeaves(m)))
+                if((needSeeds&&(m==Material.SHORT_GRASS||m==Material.FERN))||(!foodOnly&&needSaplings&&usefulLeaves(m)&&nav.orchardEditAllowed(p,home)&&block.getBlockData() instanceof org.bukkit.block.data.type.Leaves leaves&&!leaves.isPersistent()))
                     best=consider(p,m,null,here,nav,best);
-                if(!foodOnly&&seedling!=null&&localSaplings<4&&m.isAir()
-                        &&Math.hypot(x-home.getX(),z-home.getZ())>=9&&valid(p,m,seedling)&&plantingAllowed(p,nav))
-                    best=consider(p,m,seedling,here,nav,best);
+                // Planting is confined to the stable orchard grid above.
             }
         }
         if(target==null)state="waiting for vegetation or planting space";
@@ -120,16 +128,16 @@ final class RenewalBrain {
         for(int[] d:SIDES)for(int h=-2;h<=1;h++){
             Location next=p.clone().add(d[0]+.5,h,d[1]+.5);
             double score=here.distanceSquared(next)+(sapling==null?4:0);
-            if(score>=best||!nav.canStand(next)||nav.targetDeferred(next,false)||!visible(next.clone().add(0,1.62,0),p))continue;
+            if(score>=best||!nav.canStand(next)||nav.targetDeferred(next,false)||!visible(next.clone().add(0,1.62,0),p)||nav.timberDistance(here,next)==Integer.MAX_VALUE)continue;
             best=score;target=p;stand=next;expected=current;planting=sapling;
         }
         return best;
     }
 
-    private static boolean plantingAllowed(Location p,WanderController nav){
+    private static boolean plantingAllowed(Location p,WanderController nav,Location home){
         for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
             Location q=p.clone().add(dx,0,dz);
-            if(!q.getWorld().isChunkLoaded(q.getBlockX()>>4,q.getBlockZ()>>4)||!nav.gardenEditAllowed(q))return false;
+            if(!q.getWorld().isChunkLoaded(q.getBlockX()>>4,q.getBlockZ()>>4)||!nav.orchardEditAllowed(q,home))return false;
             if(q.clone().add(0,-1,0).getBlock().getType()==Material.FARMLAND)return false;
         }
         return true;

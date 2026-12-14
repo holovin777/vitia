@@ -1023,6 +1023,7 @@ final class WanderController {
                 &&!scaffoldBlock(p)&&(mine==null||!mine.protectRoute(p))&&(pen==null||!pen.protects(p,shelterSite));
     }
     boolean gardenEditAllowed(Location p){return !protectedGround(p)&&(mine==null||!mine.protectRoute(p));}
+    boolean orchardEditAllowed(Location p,Location site){return gardenEditAllowed(p)&&!farmArea(p,site)&&!estateReserved(p);}
     boolean pastureEditAllowed(Location p){return !protectedExceptPen(p)&&(mine==null||!mine.protectRoute(p));}
     boolean roofPlacementVisible(Location eye,Block block){return block.getType().isAir()&&torchVisible(eye,block); }
     void gardenEdited(Block b){if(repair!=null)repair.forget(b);}
@@ -1071,6 +1072,7 @@ final class WanderController {
         return dryEnded(here.getWorld(),terrain.route(here,target,this::knownStep,this::canStand).stream().map(Cell::of).toList());
     }
     private Backpack trailBag;
+    private RenewalBrain activeRenewal;
     private Location shelterSite;
     private IslandBuilder workshopIsland;
     private final FurnaceStation furnace=new FurnaceStation();
@@ -1097,7 +1099,7 @@ final class WanderController {
         if(bag.count(raw)==0){if(fetchSupply(body,bag,raw,1))return true;nextOreProcessing=now+15000;return false;}
         Material fuel=null;
         for(Material m:Woodwork.BOARD_TYPES)if(bag.count(m)>0){fuel=m;break;}
-        if(fuel==null){if(fetchBoards(body,bag,2))return true;nextOreProcessing=now+15000;return false;}
+        if(fuel==null){if(!SupplyPolicy.reserveLogsForFuel(timberCount(bag),bag.count(Material.TORCH),bag.count(Material.COAL)+bag.count(Material.CHARCOAL))&&fetchBoards(body,bag,2))return true;nextOreProcessing=now+15000;return false;}
         if(smelt(body,bag,raw,fuel,output))return true;
         nextOreProcessing=now+3000;return false;
     }
@@ -1131,7 +1133,7 @@ final class WanderController {
     boolean mineBudgetAvailable(){return mineBudgetAvailable(1);}
     boolean mineBudgetAvailable(int edits){if(clock-trailWindow>=600){trailWindow=clock;trailBudget=0;}return edits>0&&trailBudget+edits<=6;}
     void countMineEdit(){trailBudget++;clearRoute();explorationRoute.clear();}
-    String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Harvest returns: "+harvestReturns+" | Morning: "+morningState;}
+    String storageDescription(){return storage.describe(shelterSite)+" | Morning farm actions: "+morningFarmActions+" | Harvest returns: "+harvestReturns+" | Morning: "+morningState+" | Torch reserve target: "+SupplyPolicy.HOME_TORCH_RESERVE+" | Renewable economy: "+orchardEconomy+" | Surface fuel: "+surfaceFuelState+" | Surface coal collected: "+surfaceCoalCollected+" | Night stack merges/furnace collections: "+nightStackMerges+"/"+nightFurnaceActions+(activeRenewal==null?"":" | "+activeRenewal.describe());}
     boolean packMineStorage(Mannequin body,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){return storage.packMine(body,this,bag,home,food,torches,free,durability,indoorOnly);}
     boolean installedFurnace(){return FurnaceStation.installed(shelterSite);}
     boolean furnaceAvailable(Backpack bag){return installedFurnace()||bag.has(Material.FURNACE);}
@@ -1837,6 +1839,47 @@ final class WanderController {
     private long harvestPauseEnd,nextHarvestPause;
     private int economyActions,torchBatches,sandstoneBatches,soilSupplyActions;
     private String economyState="waiting for settlement";
+    private String orchardEconomy="waiting",surfaceFuelState="waiting";
+    private long nextSurfaceFuelProbe;
+    private int surfaceCoalCollected,nightStackMerges,nightFurnaceActions;
+    private Location surfaceFuelOre,surfaceFuelStand;
+    private boolean homeFuelWork(Mannequin body,Backpack bag,Location site,RenewalBrain renewal,LifePlanner planner){
+        long before=bag.revision();
+        if(SupplyPolicy.torchReserveWork(bag.count(Material.TORCH),bag.count(Material.COAL)+bag.count(Material.CHARCOAL),bag.count(Material.STICK))){
+            Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
+            if(bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4))){
+                torchBatches++;economyActions++;orchardEconomy="crafted torch reserve";body.swingMainHand();setWorkState(orchardEconomy);
+                planner.observe(LifePlanner.Goal.WORKSHOP,true,bag.revision()-before);return true;
+            }
+        }
+        if(renewal.tick(body,this,bag,site,false)){
+            orchardEconomy="renewable timber and seeds";decision=orchardEconomy;planner.observe(LifePlanner.Goal.RENEW,true,bag.revision()-before);return true;
+        }
+        return false;
+    }
+    private boolean surfaceFuel(Mannequin body,Backpack bag,Location site){
+        Location here=body.getLocation();World w=here.getWorld();long now=System.currentTimeMillis();
+        if(mine==null||!SupplyPolicy.surfaceFuelNeeded(bag.count(Material.TORCH),bag.count(Material.COAL)+bag.count(Material.CHARCOAL))||MineBrain.pickLife(bag)<32||!canStand(here)||here.distanceSquared(site)>24*24){surfaceFuelOre=null;surfaceFuelStand=null;return false;}
+        if(surfaceFuelOre!=null){
+            if(!w.equals(surfaceFuelOre.getWorld())||!w.isChunkLoaded(surfaceFuelOre.getBlockX()>>4,surfaceFuelOre.getBlockZ()>>4)||!mine.surfaceCoalCandidate(surfaceFuelOre.getBlock(),this)||!canStand(surfaceFuelStand)){surfaceFuelOre=null;surfaceFuelStand=null;}
+            else if(here.distanceSquared(surfaceFuelStand)>.12){if(approachProject(body,surfaceFuelStand)){surfaceFuelState="walking to observed local coal";return true;}surfaceFuelOre=null;surfaceFuelStand=null;}
+            else {int before=bag.count(Material.COAL);if(mine.harvestSurfaceCoal(body,this,bag,surfaceFuelOre.getBlock())){surfaceCoalCollected+=Math.max(0,bag.count(Material.COAL)-before);surfaceFuelState="harvesting observed local coal";return true;}surfaceFuelOre=null;surfaceFuelStand=null;}
+        }
+        if(now<nextSurfaceFuelProbe)return false;nextSurfaceFuelProbe=now+8000;
+        int checked=0;for(Location stand:projectStands(here)){
+            if(++checked>180)break;
+            if(stand.distanceSquared(site)>24*24||stand.getBlockY()<site.getBlockY()-4)continue;
+            for(int[] d:DIRECTIONS)for(int dy=0;dy<=1;dy++){
+                Location target=stand.clone().add(d[0],dy,d[1]);if(!w.isChunkLoaded(target.getBlockX()>>4,target.getBlockZ()>>4))continue;
+                Block ore=target.getBlock();
+                if(!mine.surfaceCoalCandidate(ore,this)||!repairStandSafe(stand,ore)||!mine.surfaceCoalVisible(stand.clone().add(0,1.62,0),ore))continue;
+                surfaceFuelOre=ore.getLocation();surfaceFuelStand=stand;surfaceFuelState="observed reachable local coal";
+                if(here.distanceSquared(stand)<=.12){int before=bag.count(Material.COAL);boolean done=mine.harvestSurfaceCoal(body,this,bag,ore);surfaceCoalCollected+=Math.max(0,bag.count(Material.COAL)-before);return done;}
+                return approachProject(body,stand);
+            }
+        }
+        surfaceFuelState="no visible coal on bounded reversible local routes";return false;
+    }
     private enum ResourceGoal { NONE, TIMBER, LIGHT }
     private ResourceGoal resourceGoal=ResourceGoal.NONE;
     private long resourceGoalDeadline,resourceGoalRetry;
@@ -1966,7 +2009,7 @@ final class WanderController {
         Location current = entity.getLocation();
         if (!contains(current)) { state = "outside arrival world"; return; }
         trailBag=backpack;activeWoodwork=woodwork;activeFarming=farming;observeWorkProgress(backpack);
-        resourceMemory=memory;
+        resourceMemory=memory;activeRenewal=renewal;
         shelterSite=island==null?null:island.site();workshopIsland=island;
         if(shelterSite!=null)farming.observe(shelterSite);
         if(island!=null)island.refresh();
@@ -2518,6 +2561,13 @@ final class WanderController {
                 dropFocus();cancelSurvey("short mine access maintenance");explorationRoute.clear();
                 decision="short mine access maintenance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
+        }
+        // Give renewable work and actually observed surface fuel a chance
+        // before repeated empty forest expeditions or shaft supply probes.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()){
+            if(homeFuelWork(entity,backpack,shelter,renewal,planner))return;
+            if(surfaceFuel(entity,backpack,shelter)){decision=surfaceFuelState;planner.observe(LifePlanner.Goal.SUPPLY,true,0);return;}
         }
         // A lit existing mine is also a way to obtain coal for torches.
         // Keep the normal deep-expedition loadout, but give the existing
@@ -5657,6 +5707,8 @@ final class WanderController {
         nextNightWork=clock+10;
         Location here=body.getLocation(),site=island.site();
         long before=bag.revision();
+        if(island.secureInterior(here)&&furnace.pending(site)&&furnace.collectIndoor(body,this,bag,site)){nightFurnaceActions++;nightWorkState="collecting accessible furnace output indoors";planner.observe(LifePlanner.Goal.COOK,true,bag.revision()-before);return true;}
+        if(here.distanceSquared(site)<=.12&&storage.mergeHomeStacks(body,this,site)){nightStackMerges++;nightStorageActions++;nightWorkState="merging owned chest stacks";planner.observe(LifePlanner.Goal.STORAGE,true,0);return true;}
         if(mine!=null&&mine.wantsPreparation(site)){
             if(here.distanceSquared(site)>.12&&indoorStep(body,island,site)){nightWorkState="returning to prepare expedition indoors";planner.observe(LifePlanner.Goal.MINE,true,0);return true;}
             if(mine.prepareNightExpedition(body,this,bag,site,needs)){nightWorkState="preparing expedition indoors";nightState=nightWorkState;planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return true;}
@@ -5678,7 +5730,7 @@ final class WanderController {
             }
         }
         Material fuel=bag.count(Material.COAL)>0?Material.COAL:Material.CHARCOAL;
-        boolean torch=bag.count(Material.TORCH)<16&&bag.count(fuel)>0&&bag.count(Material.STICK)>0;
+        boolean torch=SupplyPolicy.torchReserveWork(bag.count(Material.TORCH),bag.count(fuel),bag.count(Material.STICK));
         boolean bread=bag.count(Material.WHEAT)>=3&&bag.foodReserve()<StorageBrain.CARRY_FOOD+5;
         boolean storageWork=storage.hasNightHomeWork(site,bag,needs);
         boolean prep=craftingNightSupplies(bag,site);
