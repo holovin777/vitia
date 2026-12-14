@@ -20,18 +20,19 @@ final class RenewalBrain {
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private Location target,stand,deferred;
     private Material expected,planting;
-    private int cooldown,work,deferTicks,treesPlanted,orchardPlots;
+    private int cooldown,work,deferTicks,treesPlanted,orchardPlots,orchardSoilPrepared;
+    private boolean soilPrep;
     private long nextOrchardScan;
     private String orchardState="awaiting survey";
     private String state="idle";
 
-    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted+" | Orchard occupied plots: "+orchardPlots+" | Orchard: "+orchardState;}
+    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted+" | Orchard occupied plots: "+orchardPlots+" | Orchard soil prepared: "+orchardSoilPrepared+" | Orchard: "+orchardState;}
     void interrupt(){work=0;}
     void reset(){target=null;stand=null;deferred=null;expected=null;planting=null;
-        cooldown=0;work=0;deferTicks=0;treesPlanted=0;state="idle";}
+        cooldown=0;work=0;deferTicks=0;treesPlanted=0;soilPrep=false;orchardSoilPrepared=0;state="idle";}
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,boolean foodOnly){
-        if(foodOnly&&target!=null&&(planting!=null||(expected!=Material.SHORT_GRASS&&expected!=Material.FERN))){target=null;stand=null;planting=null;work=0;}
+        if(foodOnly&&target!=null&&(soilPrep||planting!=null||(expected!=Material.SHORT_GRASS&&expected!=Material.FERN))){target=null;stand=null;planting=null;soilPrep=false;work=0;}
         if(deferTicks>0 && --deferTicks==0) deferred=null;
         if(cooldown>0){cooldown--;return false;}
         Location here=body.getLocation();
@@ -47,18 +48,24 @@ final class RenewalBrain {
             }
             if(!choose(here,home,nav,bag,foodOnly)){cooldown=30;return false;}
         }
-        if(!valid(target,expected,planting)||planting!=null&&!plantingAllowed(target,nav,home)||!nav.canStand(stand)){abandon();return false;}
+        if((soilPrep?!soilPreparationValid(target,nav,home):!valid(target,expected,planting)||planting!=null&&!plantingAllowed(target,nav,home))||!nav.canStand(stand)){abandon();return false;}
+        if(soilPrep&&bag.count(Material.DIRT)==0){if(nav.fetchSupply(body,bag,Material.DIRT,1))return true;abandon();return false;}
         if(here.distanceSquared(stand)>.12){
             work=0;state="walking to renewable resource";
             if(nav.approachProject(body,stand)){nav.setWorkState(state);return true;}
             abandon();return false;
         }
         if(!visible(body.getEyeLocation(),target)){abandon();return false;}
-        state=planting==null?"gathering seeds or saplings":"planting tree";
+        state=soilPrep?"preparing supported orchard soil":planting==null?"gathering seeds or saplings":"planting tree";
         nav.setWorkState(state);
         if(++work<10)return true;
         Block block=target.getBlock();
-        if(planting!=null){
+        if(soilPrep){
+            // Preserve a solid floor. Exchange one real dirt block for the
+            // original sand; no unsupported terrain, water or crop edits.
+            if(!soilPreparationValid(target,nav,home)||!bag.craft(Map.of(Material.DIRT,1),new ItemStack(block.getType(),1))){abandon();return false;}
+            block.setType(Material.DIRT,false);nav.groundsEdited(block);orchardSoilPrepared++;orchardState="prepared stable soil";state=orchardState;
+        }else if(planting!=null){
             BoundingBox box=new BoundingBox(block.getX(),block.getY(),block.getZ(),
                     block.getX()+1,block.getY()+1,block.getZ()+1);
             if(body.getBoundingBox().overlaps(box)){abandon();return false;}
@@ -74,10 +81,10 @@ final class RenewalBrain {
             block.setType(Material.AIR,true);
             state=drops.isEmpty()?"searched vegetation; no drops":"collected vegetation drops";
         }
-        nav.setWorkState(state);target=null;stand=null;planting=null;work=0;cooldown=50;return true;
+        nav.setWorkState(state);target=null;stand=null;planting=null;soilPrep=false;work=0;cooldown=20;nextOrchardScan=0;return true;
     }
 
-    private void abandon(){deferred=target;deferTicks=180;target=null;stand=null;planting=null;
+    private void abandon(){deferred=target;deferTicks=180;target=null;stand=null;planting=null;soilPrep=false;
         work=0;cooldown=30;state="looking for accessible resources";}
 
     private boolean choose(Location here,Location home,WanderController nav,Backpack bag,boolean foodOnly){
@@ -99,12 +106,15 @@ final class RenewalBrain {
                     if(y<=w.getMinHeight()||y+5>=w.getMaxHeight())continue;
                     Block b=w.getBlockAt(x,y,z);Material type=b.getType();
                     if(type.name().endsWith("_SAPLING")||type.name().endsWith("_LOG")){orchardPlots++;break;}
-                    if(seedling!=null&&type.isAir()&&!b.getLocation().equals(deferred)&&valid(b.getLocation(),type,seedling)&&plantingAllowed(b.getLocation(),nav,home))
+                    if(seedling!=null&&type.isAir()&&!b.getLocation().equals(deferred)&&valid(b.getLocation(),type,seedling)&&plantingAllowed(b.getLocation(),nav,home)&&spaced(b.getLocation()))
                         best=consider(b.getLocation(),type,seedling,here,nav,best);
                 }
             }
             if(target!=null){orchardState="planting spaced home orchard";return true;}
-            orchardState=seedling==null?"needs real saplings":"no reachable clear orchard plot";
+            // The rigid grid can all lie over water or the established
+            // garden. Inspect actual reversible walking stands instead.
+            if(seedling!=null&&chooseFlexiblePlot(here,home,nav,bag,seedling)){orchardState=soilPrep?"preparing a reachable orchard plot":"planting reachable alternate orchard plot";return true;}
+            orchardState=seedling==null?"needs real saplings":"no reachable safe orchard plot or soil";
         }
         for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++){
             int x=here.getBlockX()+dx,z=here.getBlockZ()+dz;
@@ -124,12 +134,68 @@ final class RenewalBrain {
         return target!=null;
     }
 
+    private boolean chooseFlexiblePlot(Location here,Location home,WanderController nav,Backpack bag,Material seedling){
+        int checked=0;double best=Double.POSITIVE_INFINITY;
+        java.util.Set<Location> seen=new java.util.HashSet<>();
+        for(Location walking:nav.projectStands(here)){
+            if(++checked>300)break;
+            for(int[] d:SIDES){
+                Location p=walking.clone().add(d[0],0,d[1]).getBlock().getLocation();
+                if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||!seen.add(p)||p.equals(deferred))continue;
+                if(!SupplyPolicy.orchardFallback(p.getBlockX()-home.getBlockX(),p.getBlockZ()-home.getBlockZ(),p.getBlockY()-home.getBlockY())
+                        ||!plantingAllowed(p,nav,home)||!spaced(p))continue;
+                Material type=p.getBlock().getType();
+                if(valid(p,type,seedling))best=consider(p,type,seedling,here,nav,best);
+            }
+        }
+        if(target!=null)return true;
+        if(bag.count(Material.DIRT)==0&&nav.storedSupply(Material.DIRT)==0)return false;
+        for(Location p:seen){
+            if(!SupplyPolicy.orchardFallback(p.getBlockX()-home.getBlockX(),p.getBlockZ()-home.getBlockZ(),p.getBlockY()-home.getBlockY())
+                    ||!plantingAllowed(p,nav,home)||!spaced(p))continue;
+            Location floor=p.clone().add(0,-1,0);
+            if(floor.equals(deferred)||!soilPreparationValid(floor,nav,home))continue;
+            double prior=best;
+            best=consider(floor,floor.getBlock().getType(),null,here,nav,best);
+            if(best<prior)soilPrep=true;
+        }
+        return target!=null;
+    }
+    private static boolean spaced(Location p){
+        World w=p.getWorld();
+        for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++){
+            int x=p.getBlockX()+dx,z=p.getBlockZ()+dz;
+            if(!w.isChunkLoaded(x>>4,z>>4))return false;
+            for(int dy=-1;dy<=2;dy++){
+                Material t=w.getBlockAt(x,p.getBlockY()+dy,z).getType();
+                if(t.name().endsWith("_SAPLING")||t.name().endsWith("_LOG"))return false;
+            }
+        }
+        return true;
+    }
+    private static boolean clearCrown(Location p){
+        World w=p.getWorld();int x=p.getBlockX(),y=p.getBlockY(),z=p.getBlockZ();
+        if(y<=w.getMinHeight()||y+5>=w.getMaxHeight())return false;
+        for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+            if(!w.isChunkLoaded((x+dx)>>4,(z+dz)>>4))return false;
+            for(int h=0;h<=5;h++)if(!w.getBlockAt(x+dx,y+h,z+dz).getType().isAir())return false;
+        }
+        return true;
+    }
+    private static boolean soilPreparationValid(Location floor,WanderController nav,Location home){
+        World w=floor.getWorld();int x=floor.getBlockX(),y=floor.getBlockY(),z=floor.getBlockZ();
+        if(y<=w.getMinHeight()||!w.isChunkLoaded(x>>4,z>>4)||!nav.orchardEditAllowed(floor,home))return false;
+        Material t=floor.getBlock().getType(),base=floor.clone().add(0,-1,0).getBlock().getType();
+        if(t!=Material.SAND&&t!=Material.RED_SAND||!base.isOccluding()||base.hasGravity())return false;
+        Location p=floor.clone().add(0,1,0);
+        return plantingAllowed(p,nav,home)&&spaced(p)&&clearCrown(p);
+    }
     private double consider(Location p,Material current,Material sapling,Location here,WanderController nav,double best){
         for(int[] d:SIDES)for(int h=-2;h<=1;h++){
             Location next=p.clone().add(d[0]+.5,h,d[1]+.5);
             double score=here.distanceSquared(next)+(sapling==null?4:0);
             if(score>=best||!nav.canStand(next)||nav.targetDeferred(next,false)||!visible(next.clone().add(0,1.62,0),p)||nav.timberDistance(here,next)==Integer.MAX_VALUE)continue;
-            best=score;target=p;stand=next;expected=current;planting=sapling;
+            best=score;target=p;stand=next;expected=current;planting=sapling;soilPrep=false;
         }
         return best;
     }

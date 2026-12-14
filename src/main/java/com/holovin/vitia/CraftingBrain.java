@@ -170,6 +170,9 @@ final class CraftingBrain {
         for(int i=0;i<TOOLS.length;i++){
             Material output=desired(bag,i);
             if(output==null)continue;
+            // Missing tools remain essential; replacing a working tool with
+            // a higher tier must not consume the last light/rescue sticks.
+            if(nav.installedWorkbench()&&bestTool(bag,TOOLS[i])!=null&&!nav.optionalFuelWork(bag))continue;
             int recovered=nav.restoreStoredTool(body,bag,output,false);
             if(recovered>0){progressState="reusing stored "+TOOLS[i];return true;}
             if(recovered<0)continue;

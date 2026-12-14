@@ -75,6 +75,26 @@ final class SupplyPolicy {
     static boolean forestKit(int pickLife,boolean table,int sticks,int stone){
         return pickLife>=32&&table&&sticks>=2&&stone>=3;
     }
+    // A durable tool and a real table allow a local trip even when no
+    // replacement-pick sticks are available. Long expeditions still need the full kit.
+    static boolean durableLocalTimberKit(int pickLife,boolean table,int stone){
+        return pickLife>=256&&table&&stone>=8;
+    }
+    static int localTimberRadius(int radius,int misses,boolean fullKit){
+        return Math.min(radius,!fullKit||misses>=2?40:128);
+    }
+    static long resourceRetry(boolean success,int misses){
+        return success?1000:Math.min(300000L,15000L*(1L<<Math.clamp(misses-1,0,5)));
+    }
+    static boolean orchardFallback(int dx,int dz,int dy){
+        int distance=dx*dx+dz*dz;return distance>=81&&distance<=24*24&&Math.abs(dy)<=3;
+    }
+    static boolean upperCoalProspect(int stair,int prospects,int torches,int food,double hunger,double health){
+        return stair>=2&&stair<=12&&prospects<6&&torches>=5&&food>=40&&hunger>=14&&health>=18;
+    }
+    static boolean optionalFuelWork(int torches,int sticks,int logs,int fuel,int boards){
+        return torches>=16||sticks>=4&&(fuel>0||logs>=2||boards>=4);
+    }
     static final int HOME_TORCH_RESERVE=32;
     static boolean orchardPlot(int dx,int dz){int d=dx*dx+dz*dz;return d>=81&&d<=324&&Math.floorMod(dx,5)==0&&Math.floorMod(dz,5)==0;}
     static boolean reserveLogsForFuel(int logs,int torches,int fuel){return logs<=1&&torches<HOME_TORCH_RESERVE&&fuel==0;}
