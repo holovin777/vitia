@@ -79,4 +79,17 @@ class BurialRecoveryTest {
         assertFalse(BurialRecovery.safePillarDescent(true,true,false,true,false,false));
         assertFalse(BurialRecovery.safePillarDescent(true,true,false,true,true,true));
     }
+    @Test void stalledLandingMayOnlyCorrectOneClearSupportedBlock(){
+        assertTrue(BurialRecovery.adjacentPillarLanding(1,true,true,true,false));
+        assertTrue(BurialRecovery.adjacentPillarLanding(.4,true,true,true,false));
+        assertFalse(BurialRecovery.adjacentPillarLanding(2,true,true,true,false));
+        assertFalse(BurialRecovery.adjacentPillarLanding(-.1,true,true,true,false));
+        assertFalse(BurialRecovery.adjacentPillarLanding(1,false,true,true,false));
+        assertFalse(BurialRecovery.adjacentPillarLanding(1,true,false,true,false));
+        assertFalse(BurialRecovery.adjacentPillarLanding(1,true,true,false,false));
+        assertFalse(BurialRecovery.adjacentPillarLanding(1,true,true,true,true));
+        assertFalse(BurialRecovery.adjacentPillarLanding(Double.NaN,true,true,true,false));
+        assertFalse(BurialRecovery.pillarLandingTimedOut(1999));
+        assertTrue(BurialRecovery.pillarLandingTimedOut(2000));
+    }
 }

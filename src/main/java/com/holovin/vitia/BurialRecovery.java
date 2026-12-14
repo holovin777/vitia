@@ -9,6 +9,11 @@ final class BurialRecovery<C> {
     static final int MAX_FAILED_SURVEYS=3, MAX_ACTIONS=32;
     static final int HAND_STONE_WORK=150;
     static final int MAX_PILLAR_RISE=3, EMERGENCY_BLOCK_RESERVE=4;
+    static final long PILLAR_LANDING_TIMEOUT_MS=2000;
+    static boolean adjacentPillarLanding(double rise,boolean sameColumn,boolean supported,boolean clear,boolean occupied){
+        return Double.isFinite(rise)&&rise>=0&&rise<=1.01&&sameColumn&&supported&&clear&&!occupied;
+    }
+    static boolean pillarLandingTimedOut(long elapsed){return elapsed>=PILLAR_LANDING_TIMEOUT_MS;}
     static boolean allowPillar(int rise,int blocks,boolean verifiedLanding){
         return rise>=0&&rise<MAX_PILLAR_RISE&&blocks>EMERGENCY_BLOCK_RESERVE&&verifiedLanding;
     }
