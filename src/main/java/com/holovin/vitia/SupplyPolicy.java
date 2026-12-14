@@ -54,7 +54,10 @@ final class SupplyPolicy {
         return Math.min(30000L,3000L*(1L<<Math.clamp(failures-1,0,4)));
     }
     static boolean keepSurveyRoute(int oldSize,int oldDepth,int newSize,int newDepth){
-        return newSize>=oldSize||newDepth<oldDepth;
+        return oldSize==0||newDepth<oldDepth||(newDepth==oldDepth&&newSize>=oldSize);
+    }
+    static boolean restoreKnownAccess(int frontier,int targetStep,long now,long retryUntil){
+        return targetStep>frontier&&now>=retryUntil;
     }
     static long surveyRetry(boolean productive){return productive?120000L:600000L;}
     static boolean shortTimberKit(int pickLife,int sticks,int stone){return pickLife>=96&&sticks>=2&&stone>=3;}

@@ -55,6 +55,10 @@ class SupplyPolicyTest {
         assertFalse(SupplyPolicy.keepSurveyRoute(80,-17,30,-10));
         assertTrue(SupplyPolicy.keepSurveyRoute(80,-17,30,-20));
         assertTrue(SupplyPolicy.keepSurveyRoute(80,-17,81,-17));
+        assertFalse(SupplyPolicy.keepSurveyRoute(140,-54,160,-10));
+        assertTrue(SupplyPolicy.keepSurveyRoute(160,-10,140,-54));
+        assertFalse(SupplyPolicy.keepSurveyRoute(160,-54,100,-54));
+        assertTrue(SupplyPolicy.keepSurveyRoute(0,Integer.MAX_VALUE,2,-5));
         assertTrue(SupplyPolicy.shortTimberKit(96,2,3));
         assertFalse(SupplyPolicy.shortTimberKit(95,2,3));
     }
@@ -212,5 +216,11 @@ class SupplyPolicyTest {
         assertEquals(0, run.empty());
         assertEquals(5, run.sessionCuts());
         assertEquals(1, run.cuts());
+    }
+    @Test void knownAccessRepairHonorsVerifiedPrefixAndCooldown(){
+        assertTrue(SupplyPolicy.restoreKnownAccess(65,67,1000,0));
+        assertFalse(SupplyPolicy.restoreKnownAccess(65,67,1000,2000));
+        assertFalse(SupplyPolicy.restoreKnownAccess(67,67,1000,0));
+        assertFalse(SupplyPolicy.restoreKnownAccess(65,-1,1000,0));
     }
 }

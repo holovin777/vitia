@@ -75,4 +75,23 @@ class MinePersistenceTest {
         new MineBrain(file,logger).close();
         assertEquals(original,Files.readString(file));
     }
+    @Test void deepestHistorySurvivesLegacyMigrationAndRestart() throws Exception {
+        Path file=directory.resolve("deep.yml");
+        String shaft="00000000-0000-0000-0000-000000000001,0,64,0,8,64,0,1,0,1";
+        String portal=shaft+"|70|2";
+        var route=new java.util.ArrayList<String>();
+        for(int i=0;i<=48;i++)route.add((78+i)+","+(-6-i)+",0");
+        var data=new YamlConfiguration();
+        data.set("format",2);data.set("shaft",shaft);data.set("maxVerifiedFrontier",65);
+        data.set("surveyedPortals",java.util.List.of(portal));
+        data.set("mappedPassages",java.util.List.of(portal+";"+String.join(";",route)));
+        data.set("oreMemoryVersion",1);data.set("bottomRouteVersion",1);data.set("surveyPolicyVersion",1);
+        data.save(file.toFile());
+        new MineBrain(file,Logger.getAnonymousLogger()).close();
+        new MineBrain(file,Logger.getAnonymousLogger()).close();
+        var result=new YamlConfiguration();result.load(file.toFile());
+        assertEquals(-54,result.getInt("deepestReachedY"));
+        assertEquals(65,result.getInt("maxVerifiedFrontier"));
+        assertEquals(data.getStringList("mappedPassages"),result.getStringList("mappedPassages"));
+    }
 }
