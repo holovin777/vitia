@@ -75,6 +75,11 @@ final class SupplyPolicy {
     static boolean forestKit(int pickLife,boolean table,int sticks,int stone){
         return pickLife>=32&&table&&sticks>=2&&stone>=3;
     }
+    static final int HOME_TORCH_RESERVE=32;
+    static boolean orchardPlot(int dx,int dz){int d=dx*dx+dz*dz;return d>=81&&d<=324&&Math.floorMod(dx,5)==0&&Math.floorMod(dz,5)==0;}
+    static boolean reserveLogsForFuel(int logs,int torches,int fuel){return logs<=1&&torches<HOME_TORCH_RESERVE&&fuel==0;}
+    static boolean torchReserveWork(int torches,int fuel,int sticks){return torches<HOME_TORCH_RESERVE&&fuel>0&&sticks>0;}
+    static boolean surfaceFuelNeeded(int torches,int fuel){return torches<HOME_TORCH_RESERVE&&fuel<Math.max(1,(HOME_TORCH_RESERVE-torches+3)/4);}
     static int furnaceFuelUnits(String material){return material.equals("BAMBOO")?4:material.equals("STICK")?2:1;}
     static boolean repairLightKit(int torches,int frontier,int targetStep,int litCells,int minLight,boolean geometryKnown){
         return torches>=12&&frontier>=48&&targetStep>frontier&&targetStep-frontier<=8

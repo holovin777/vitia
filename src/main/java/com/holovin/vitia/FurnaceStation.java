@@ -32,7 +32,7 @@ final class FurnaceStation {
     private int submitted,collected;
     private static boolean empty(ItemStack s){return s==null||s.getType().isAir()||s.getAmount()==0;}
     private static boolean exact(ItemStack s,Material m){return !empty(s)&&s.getType()==m&&s.getAmount()==1&&!s.hasItemMeta();}
-    private static boolean exactFuel(ItemStack item,Material type){return exact(item,type)||type==Material.BAMBOO&&!empty(item)&&item.getType()==type&&!item.hasItemMeta()&&item.getAmount()<=4||!empty(item)&&item.getType()==type&&type.name().startsWith("WOODEN_")&&StorageBrain.ordinaryCheapTool(item);}
+    private static boolean exactFuel(ItemStack item,Material type){return exact(item,type)||(type==Material.BAMBOO||type==Material.STICK)&&!empty(item)&&item.getType()==type&&!item.hasItemMeta()&&item.getAmount()<=SupplyPolicy.furnaceFuelUnits(type.name())||!empty(item)&&item.getType()==type&&type.name().startsWith("WOODEN_")&&StorageBrain.ordinaryCheapTool(item);}
     private static boolean loaded(Location p){return p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4);}
     private static Location slot(Location home,int[] offset){return home.clone().add(offset[0],0,offset[1]);}
     private static Furnace find(Location home){
@@ -173,7 +173,9 @@ final class FurnaceStation {
         submitted++;body.swingMainHand();state="loaded "+raw.name();nav.setWorkState(state);return true;
     }
 
-    boolean collect(Mannequin body,WanderController nav,Backpack bag,Location home){
+    boolean collect(Mannequin body,WanderController nav,Backpack bag,Location home){return collect(body,nav,bag,home,false);}
+    boolean collectIndoor(Mannequin body,WanderController nav,Backpack bag,Location home){return collect(body,nav,bag,home,true);}
+    private boolean collect(Mannequin body,WanderController nav,Backpack bag,Location home,boolean indoorOnly){
         Furnace f=find(home);
         if(f==null)return false;
         String job=f.getPersistentDataContainer().get(JOB,PersistentDataType.STRING);
@@ -196,8 +198,8 @@ final class FurnaceStation {
         if(!empty(snapshot.getSmelting())||!exact(snapshot.getResult(),output)){
             state="vanilla furnace processing";return false;
         }
-        int access=access(body,nav,bag,home);
-        if(access!=2)return access==1;
+        if(indoorOnly){if(!visible(body.getEyeLocation(),f.getBlock()))return false;}
+        else{int access=access(body,nav,bag,home);if(access!=2)return access==1;}
         f=find(home);if(f==null)return false;
         var live=f.getInventory();
         if(!empty(live.getSmelting())||!exact(live.getResult(),output)

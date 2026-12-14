@@ -248,4 +248,19 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.shoreEscapeCost(true,false,0)<SupplyPolicy.shoreEscapeCost(false,true,0));
         assertTrue(SupplyPolicy.shoreEscapeCost(true,false,3)>SupplyPolicy.shoreEscapeCost(true,false,0));
     }
+    @Test void renewableEconomyKeepsARealFuelReserve(){
+        assertTrue(SupplyPolicy.orchardPlot(10,0));
+        assertTrue(SupplyPolicy.orchardPlot(-10,5));
+        assertFalse(SupplyPolicy.orchardPlot(5,0));
+        assertFalse(SupplyPolicy.orchardPlot(20,0));
+        assertFalse(SupplyPolicy.orchardPlot(11,0));
+        assertTrue(SupplyPolicy.reserveLogsForFuel(1,13,0));
+        assertFalse(SupplyPolicy.reserveLogsForFuel(2,13,0));
+        assertFalse(SupplyPolicy.reserveLogsForFuel(1,13,1));
+        assertTrue(SupplyPolicy.torchReserveWork(13,1,1));
+        assertFalse(SupplyPolicy.torchReserveWork(32,1,1));
+        assertFalse(SupplyPolicy.torchReserveWork(13,1,0));
+        assertTrue(SupplyPolicy.surfaceFuelNeeded(13,0));
+        assertFalse(SupplyPolicy.surfaceFuelNeeded(32,0));
+    }
 }
