@@ -99,7 +99,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if(vitia.getEquipment()!=null)out.append("Displayed main hand: ").append(vitia.getEquipment().getItemInMainHand().getType().name()).append('\n');
         }else out.append("Vitia inactive\n");
         if(island!=null)out.append(island.describe()).append('\n').append(island.repairSupplyDescription()).append('\n');
-        if(wander!=null)out.append(wander.storageDescription()).append('\n');
+        if(wander!=null)out.append(wander.homeTravelDescription()).append('\n').append(wander.storageDescription()).append('\n');
         out.append(gear.describe()).append('\n');
         out.append(farming.describe()).append('\n').append(foraging.describe()).append('\n').append(woodwork.describe()).append('\n').append(mine.describe()).append('\n');
         if(pen!=null)out.append(pen.describe(home)).append('\n').append(herd.describe()).append('\n');
@@ -820,6 +820,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(repair==null||savedLife==null||!(event.getEntity() instanceof org.bukkit.entity.Creeper))return;
         Location home=savedLife.site()!=null?savedLife.site().resolve(getServer()):savedLife.home().resolve(getServer());
         repair.capture(event.blockList().stream().filter(b->!woodwork.ownsSupport(b.getLocation())).toList(),home);
+        if(mine!=null){
+            boolean nearBody=isActive()&&vitia.getWorld().equals(event.getLocation().getWorld())
+                    &&vitia.getLocation().distanceSquared(event.getLocation())<=24*24;
+            if(mine.noteBlast(event.getLocation(),event.blockList(),home,nearBody)&&wander!=null)wander.invalidateBlastRoutes();
+        }
         if(island!=null)island.damageDetected();
     }
 
