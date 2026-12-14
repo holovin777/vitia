@@ -56,4 +56,27 @@ class BurialRecoveryTest {
         for(int i=1;i<BurialRecovery.MAX_ACTIONS;i++){r.arrived(i);assertFalse(r.exhausted());}
         r.progress();assertTrue(r.exhausted());r.reset();assertFalse(r.exhausted());
     }
+    @Test void pillarRiseNeedsActualLateralLandingAndReserve(){
+        assertFalse(BurialRecovery.allowPillar(0,37,false));
+        assertTrue(BurialRecovery.allowPillar(0,37,true));
+        assertFalse(BurialRecovery.allowPillar(3,37,true));
+        assertFalse(BurialRecovery.allowPillar(1,4,true));
+        assertTrue(BurialRecovery.allowPillar(2,5,true));
+    }
+    @Test void isolatedLegacyColumnIsNotAnOrdinaryStructure(){
+        assertTrue(BurialRecovery.legacyPillar(true,3,39,false));
+        assertFalse(BurialRecovery.legacyPillar(false,3,39,false));
+        assertFalse(BurialRecovery.legacyPillar(true,2,39,false));
+        assertFalse(BurialRecovery.legacyPillar(true,3,3,false));
+        assertFalse(BurialRecovery.legacyPillar(true,3,39,true));
+    }
+    @Test void descentCannotRemoveTheLastSupportOrProtectedBlock(){
+        assertTrue(BurialRecovery.safePillarDescent(true,true,false,true,true,false));
+        assertFalse(BurialRecovery.safePillarDescent(true,true,false,false,true,false));
+        assertFalse(BurialRecovery.safePillarDescent(true,true,true,true,true,false));
+        assertFalse(BurialRecovery.safePillarDescent(false,true,false,true,true,false));
+        assertFalse(BurialRecovery.safePillarDescent(true,false,false,true,true,false));
+        assertFalse(BurialRecovery.safePillarDescent(true,true,false,true,false,false));
+        assertFalse(BurialRecovery.safePillarDescent(true,true,false,true,true,true));
+    }
 }
