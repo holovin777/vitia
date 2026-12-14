@@ -45,6 +45,14 @@ final class SupplyPolicy {
         return current-candidate>=2;
     }
 
+    // Only physical arrival at a verified earlier shaft cell or surface exit
+    // can release a saved cave return. Height alone is not proof of escape.
+    static boolean caveExitHandoff(boolean returning,boolean surfaceExit,int stair,int anchor,boolean verifiedStand){
+        return verifiedStand&&(surfaceExit||returning&&stair>0&&stair<=anchor);
+    }
+    static long caveRetryDelay(int failures){
+        return Math.min(30000L,3000L*(1L<<Math.clamp(failures-1,0,4)));
+    }
     static boolean keepSurveyRoute(int oldSize,int oldDepth,int newSize,int newDepth){
         return newSize>=oldSize||newDepth<oldDepth;
     }

@@ -34,6 +34,21 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.stopForestForWeather(true));
     }
 
+    @Test void caveReturnHandoffRequiresPhysicalVerifiedExit() {
+        assertTrue(SupplyPolicy.caveExitHandoff(true,true,0,65,true));
+        assertTrue(SupplyPolicy.caveExitHandoff(true,false,64,65,true));
+        assertTrue(SupplyPolicy.caveExitHandoff(true,false,65,65,true));
+        assertFalse(SupplyPolicy.caveExitHandoff(true,false,66,65,true));
+        assertFalse(SupplyPolicy.caveExitHandoff(true,false,0,65,true));
+        assertFalse(SupplyPolicy.caveExitHandoff(false,false,65,65,true));
+        assertFalse(SupplyPolicy.caveExitHandoff(true,true,0,65,false));
+    }
+    @Test void blockedReturnRetriesAreBoundedAndBackOff() {
+        assertEquals(3000L,SupplyPolicy.caveRetryDelay(1));
+        assertEquals(6000L,SupplyPolicy.caveRetryDelay(2));
+        assertEquals(12000L,SupplyPolicy.caveRetryDelay(3));
+        assertEquals(30000L,SupplyPolicy.caveRetryDelay(100));
+    }
     @Test void emptySurveyShiftWaitsLongerAndShorterRouteDoesNotReplaceOld() {
         assertEquals(600000L,SupplyPolicy.surveyRetry(false));
         assertEquals(120000L,SupplyPolicy.surveyRetry(true));

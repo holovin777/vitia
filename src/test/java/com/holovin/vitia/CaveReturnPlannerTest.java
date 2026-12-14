@@ -33,6 +33,14 @@ class CaveReturnPlannerTest {
         assertEquals(List.of("a","early"),CaveReturnPlanner.find("off",2,saved::indexOf,
                 c->graph.getOrDefault(c,List.of())));
     }
+    @Test void alternateVerifiedShaftCanBeReachedWhenOldAnchorIsBlocked(){
+        List<String> old=List.of("blocked-anchor","blocked-edge","here");
+        Map<String,List<String>> graph=Map.of("here",List.of("junction"),"junction",List.of("here","shaft-12"),"shaft-12",List.of("junction","shaft-11"));
+        assertTrue(CaveReturnPlanner.find("here",2,old::indexOf,c->graph.getOrDefault(c,List.of())).isEmpty());
+        assertEquals(List.of("junction","shaft-12","shaft-11"),
+                CaveReturnPlanner.find("here",66,c->c.equals("shaft-11")?11:c.equals("shaft-12")?12:-1,
+                        c->graph.getOrDefault(c,List.of())));
+    }
     @Test void searchIsBoundedEvenForUnlimitedGraph(){
         AtomicInteger calls=new AtomicInteger();
         assertTrue(CaveReturnPlanner.find(0,1,c->-1,c->{calls.incrementAndGet();return List.of(c*3+1,c*3+2,c*3+3);}).isEmpty());
