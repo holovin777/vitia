@@ -2403,6 +2403,15 @@ final class WanderController {
                 decision="recovering remembered mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
         }
+        // Reopen a known, fully lit staircase before repeating empty supply trips.
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&mine!=null
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
+            long before=backpack.revision();
+            if(mine.prepareAccessRepair(entity,this,backpack,shelter,needs,island,woodwork)){
+                dropFocus();cancelSurvey("short mine access maintenance");explorationRoute.clear();
+                decision="short mine access maintenance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
+            }
+        }
         // A lit existing mine is also a way to obtain coal for torches.
         // Keep the normal deep-expedition loadout, but give the existing
         // bounded resource run a chance before a failed timber commitment.

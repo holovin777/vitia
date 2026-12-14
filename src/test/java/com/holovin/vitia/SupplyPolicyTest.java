@@ -223,4 +223,15 @@ class SupplyPolicyTest {
         assertFalse(SupplyPolicy.restoreKnownAccess(67,67,1000,0));
         assertFalse(SupplyPolicy.restoreKnownAccess(65,-1,1000,0));
     }
+    @Test void shortRepairRequiresLitKnownPrefixAndNearbyTarget(){
+        assertTrue(SupplyPolicy.repairLightKit(13,65,67,66,10,true));
+        assertFalse(SupplyPolicy.repairLightKit(11,65,67,66,10,true));
+        assertFalse(SupplyPolicy.repairLightKit(13,65,67,65,10,true));
+        assertFalse(SupplyPolicy.repairLightKit(13,65,67,66,7,true));
+        assertFalse(SupplyPolicy.repairLightKit(13,65,74,66,10,true));
+        assertFalse(SupplyPolicy.repairLightKit(13,65,67,66,10,false));
+        assertFalse(SupplyPolicy.repairLightKit(13,65,65,66,10,true));
+        assertEquals(2,SupplyPolicy.furnaceFuelUnits("STICK"));
+        assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
+    }
 }
