@@ -25,6 +25,14 @@ final class Backpack {
 
     long revision() { return revision; }
     int usedSlots() { return items.size(); }
+    // Merge only exactly similar stacks (including metadata). One atomic
+    // inventory save, and no write when no slot is actually reclaimed.
+    boolean compact(){
+        if(!available||items.size()<2)return false;
+        List<ItemStack> next=new ArrayList<>();
+        for(ItemStack item:items)if(!insert(next,item))return false;
+        return next.size()<items.size()&&commit(next);
+    }
 
     Backpack(Path file, Logger logger) {
         this.file = file;

@@ -289,4 +289,17 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.optionalFuelWork(16,0,0,0,0));
         assertTrue(SupplyPolicy.optionalFuelWork(6,4,2,0,0));
     }
+    @Test void saturatedHomeCanRequireStorageBeforeGlobalEightyPercent(){
+        assertTrue(SupplyPolicy.settlementStoragePressure(85,108,27));
+        assertFalse(SupplyPolicy.settlementStoragePressure(85,108,18));
+        assertFalse(SupplyPolicy.settlementStoragePressure(20,108,20));
+        assertTrue(SupplyPolicy.settlementStoragePressure(90,108,20));
+        assertFalse(SupplyPolicy.settlementStoragePressure(0,0,27));
+    }
+    @Test void seedRecyclingRetainsStockAndRespondsToRealPressure(){
+        assertTrue(SupplyPolicy.prioritizeSeedRecycling(700,27,22));
+        assertTrue(SupplyPolicy.prioritizeSeedRecycling(200,20,22));
+        assertFalse(SupplyPolicy.prioritizeSeedRecycling(128,27,27));
+        assertFalse(SupplyPolicy.prioritizeSeedRecycling(700,20,18));
+    }
 }

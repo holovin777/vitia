@@ -1408,6 +1408,121 @@ final class WanderController {
     private long nextLocalProject;
     private int currentGroundsRadius=24;
     private long nextHousekeeping,housekeepingUntil,nextTopsoil,nextGroundsShift,groundsShiftUntil;
+    private long nextPressureHousekeeping,nextCleanupSurvey,cleanupDeadline,nextPillarSurvey;
+    private int cleanupCuts,cleanupDeferrals,cleanupWork,pillarSurveyCursor;
+    private Location cleanupTarget,cleanupStand;
+    private Material cleanupExpected;
+    private boolean legacyCleanupRecognized;
+    private final java.util.LinkedHashMap<Cell,Integer> suspectedPillars=new java.util.LinkedHashMap<>();
+    private String cleanupState="waiting for safe owned temporary supports";
+    // The historical runaway pillar was observed in this settlement's reports
+    // before ownership tracking existed. This migration is deliberately scoped
+    // to the exact world, house and recorded column, never arbitrary pillars.
+    private boolean historicalPillar(Location site,Block b){
+        return site.getWorld().getUID().toString().equals("aa3934ed-d433-41d6-a28f-be413e752a10")
+                &&site.getBlockX()==-959&&site.getBlockY()==64&&site.getBlockZ()==-215
+                &&b.getX()==-954&&b.getZ()==-225;
+    }
+    private boolean cleanupTopSafe(Block b,Location site){
+        if(!pillarMaterial(b)||!isolatedPillarBlock(b)||protectedGround(b.getLocation())
+                ||burialStructureProtected(b)||farmArea(b.getLocation(),site)
+                ||b.getY()<=site.getBlockY()||!b.getWorld().getWorldBorder().isInside(b.getLocation().add(.5,.5,.5))
+                ||b.getY()+2>=b.getWorld().getMaxHeight())return false;
+        return b.getRelative(0,1,0).getType().isAir()&&b.getRelative(0,2,0).getType().isAir()
+                &&burialDry(b.getRelative(0,-1,0));
+    }
+    private boolean cleanupOwned(Block b,Location site){
+        if(emergencyPillarSupports.get(Cell.of(b.getLocation()))==b.getType())return true;
+        if(!historicalPillar(site,b))return false;
+        if(legacyCleanupRecognized)return true;
+        if(b.getY()>=site.getBlockY()+3&&b.getRelative(0,-1,0).getType()==b.getType()
+                &&b.getRelative(0,-2,0).getType()==b.getType()
+                &&isolatedPillarBlock(b.getRelative(0,-1,0))&&isolatedPillarBlock(b.getRelative(0,-2,0))){
+            legacyCleanupRecognized=true;return true;
+        }
+        return false;
+    }
+    // A small rolling height-map survey, loaded chunks only. Other tall
+    // columns are diagnostics, not permission to demolish player structures.
+    private void surveyCleanupPillars(Location site,long now){
+        if(now<nextPillarSurvey)return;
+        nextPillarSurvey=now+4000;World w=site.getWorld();
+        for(int i=0;i<64;i++){
+            int cursor=pillarSurveyCursor++%(49*49);
+            if(pillarSurveyCursor>=49*49)pillarSurveyCursor=0;
+            int x=site.getBlockX()+cursor/49-24,z=site.getBlockZ()+cursor%49-24;
+            if(!w.isChunkLoaded(x>>4,z>>4))continue;
+            Block top=w.getHighestBlockAt(x,z);
+            suspectedPillars.keySet().removeIf(c->c.x()==x&&c.z()==z);
+            if(top.getY()<site.getBlockY()+4||!cleanupTopSafe(top,site))continue;
+            int count=1;
+            for(int j=1;j<48&&top.getY()-j>site.getBlockY();j++){
+                Block b=top.getRelative(0,-j,0);
+                if(b.getType()!=top.getType()||!isolatedPillarBlock(b)||burialStructureProtected(b))break;
+                count++;
+            }
+            if(count>=4&&suspectedPillars.size()<32)suspectedPillars.put(Cell.of(top.getLocation()),count);
+        }
+    }
+    private void clearCleanup(){cleanupTarget=null;cleanupStand=null;cleanupExpected=null;cleanupWork=0;cleanupDeadline=0;}
+    private boolean cleanupSettlement(Mannequin body,Backpack bag,Location site){
+        long now=System.currentTimeMillis();World w=body.getWorld();Location here=body.getLocation();
+        if(site==null||!w.equals(site.getWorld())||here.distanceSquared(site)>24*24)return false;
+        surveyCleanupPillars(site,now);
+        if(bag.usedSlots()>=23||MineBrain.pickLife(bag)<64){cleanupState="need inventory room or a durable pick";clearCleanup();return false;}
+        if(cleanupTarget==null){
+            if(now<nextCleanupSurvey)return false;
+            nextCleanupSurvey=now+8000;
+            var candidates=new ArrayList<Block>();
+            for(Cell c:emergencyPillarSupports.keySet())if(w.isChunkLoaded(c.x()>>4,c.z()>>4)
+                    &&Math.abs(c.x()-site.getBlockX())<=24&&Math.abs(c.z()-site.getBlockZ())<=24){
+                Block b=w.getBlockAt(c.x(),c.y(),c.z());
+                if(cleanupTopSafe(b,site)&&cleanupOwned(b,site))candidates.add(b);
+            }
+            if(site.getBlockX()==-959&&site.getBlockY()==64&&site.getBlockZ()==-215&&w.isChunkLoaded(-954>>4,-225>>4)){
+                Block b=w.getHighestBlockAt(-954,-225);
+                if(cleanupTopSafe(b,site)&&cleanupOwned(b,site)&&!candidates.contains(b))candidates.add(b);
+            }
+            if(candidates.isEmpty()){cleanupState=suspectedPillars.isEmpty()?"no verified abandoned support":"unverified tall columns; leaving protected";return false;}
+            var stands=gardenReachable(here);double best=Double.POSITIVE_INFINITY;
+            for(Block b:candidates)for(Location stand:stands){
+                if(stand.getBlockX()==b.getX()&&stand.getBlockZ()==b.getZ()||!repairStandSafe(stand,b)
+                        ||!landscapeVisible(stand.clone().add(0,1.62,0),b,false))continue;
+                double score=here.distanceSquared(stand);
+                if(score<best){best=score;cleanupTarget=b.getLocation();cleanupStand=stand;cleanupExpected=b.getType();}
+            }
+            if(cleanupTarget==null){cleanupDeferrals++;cleanupState="owned pillar top unreachable; no unsafe ascent";nextCleanupSurvey=now+30000;return false;}
+            cleanupDeadline=now+25000;
+        }
+        if(!w.equals(cleanupTarget.getWorld())||!w.isChunkLoaded(cleanupTarget.getBlockX()>>4,cleanupTarget.getBlockZ()>>4)){
+            clearCleanup();nextCleanupSurvey=now+15000;return false;
+        }
+        Block b=cleanupTarget.getBlock();
+        if(now>=cleanupDeadline||!cleanupTopSafe(b,site)||!cleanupOwned(b,site)||b.getType()!=cleanupExpected
+                ||!repairStandSafe(cleanupStand,b)){
+            cleanupDeferrals++;clearCleanup();nextCleanupSurvey=now+15000;return false;
+        }
+        if(here.distanceSquared(cleanupStand)>.12){
+            cleanupState="walking to abandoned support";
+            if(approachSupply(body,cleanupStand)){setWorkState(cleanupState);return true;}
+            cleanupDeferrals++;clearCleanup();nextCleanupSurvey=now+15000;return false;
+        }
+        if(!landscapeVisible(body.getEyeLocation(),b,false)||burialOccupied(body,b)||burialOccupied(body,b.getRelative(0,1,0))
+                ||burialOccupied(body,b.getRelative(0,2,0))||body.getBoundingBox().overlaps(new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+3,b.getZ()+1))){
+            cleanupDeferrals++;clearCleanup();nextCleanupSurvey=now+15000;return false;
+        }
+        Material tool=CraftingBrain.bestTool(bag,"PICKAXE");if(tool==null){clearCleanup();return false;}
+        cleanupState="recovering abandoned emergency support";setWorkState(cleanupState);trailTool=tool;
+        if(++cleanupWork<workDuration(tool,24,16,12,8)){if(cleanupWork%4==0)body.swingMainHand();return true;}
+        if(!bag.useToolAll(tool,new ArrayList<ItemStack>(b.getDrops(bag.tool(tool))))){clearCleanup();nextCleanupSurvey=now+15000;return false;}
+        emergencyPillarSupports.remove(Cell.of(b.getLocation()));b.setType(Material.AIR,true);groundsEdited(b);body.swingMainHand();
+        cleanupCuts++;clearCleanup();nextCleanupSurvey=now+1500;return true;
+    }
+    private String cleanupDescription(){
+        return " | Settlement cleanup: "+cleanupState+" | Recovered supports/deferrals: "+cleanupCuts+"/"+cleanupDeferrals
+                +" | Suspected tall columns (top/count, not ownership): "+suspectedPillars.entrySet().stream()
+                .map(e->e.getKey().x()+","+e.getKey().y()+","+e.getKey().z()+"/"+e.getValue()).toList();
+    }
     private int groundsShifts,groundsEdits;
     private boolean groundsCell(Location p,Location site){
         if(site==null||!site.getWorld().equals(p.getWorld()))return false;
@@ -1539,7 +1654,7 @@ final class WanderController {
     private Material landscapeTool;
     Material landscapeTool(){return landscapeTool;}
     private String landscapeState="idle";
-    String landscapeDescription(){return "Landscape: "+landscapeState+" | Grounds radius: "+GROUNDS_RADIUS+" | Grounds target feet Y: "+(shelterSite==null?"unknown":shelterSite.getBlockY())+" | Grounds shifts/edits: "+groundsShifts+"/"+groundsEdits+" | Local project actions: "+localProjectActions+" | Outer surveys: "+groundsSurveys+" | Shore fill blocks: "+shoreFills+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+" | Shovel cuts: "+shovelCuts+" | Tool-assisted path cuts: "+toolPathCuts+" | Homestead: "+yardState+" | Yard fills/cuts/topsoil: "+yardFills+"/"+yardCuts+"/"+yardTopsoil+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
+    String landscapeDescription(){return "Landscape: "+landscapeState+" | Grounds radius: "+GROUNDS_RADIUS+" | Grounds target feet Y: "+(shelterSite==null?"unknown":shelterSite.getBlockY())+" | Grounds shifts/edits: "+groundsShifts+"/"+groundsEdits+" | Local project actions: "+localProjectActions+" | Outer surveys: "+groundsSurveys+" | Shore fill blocks: "+shoreFills+" | Cuts: "+landCuts+" | Filled: "+landFills+" | Vegetation cleared: "+landPlants+" | Shovel cuts: "+shovelCuts+" | Tool-assisted path cuts: "+toolPathCuts+" | Homestead: "+yardState+" | Yard fills/cuts/topsoil: "+yardFills+"/"+yardCuts+"/"+yardTopsoil+cleanupDescription()+(landscapeJob==null?"":" | Target: "+landscapeJob.block().getBlockX()+","+landscapeJob.block().getBlockY()+","+landscapeJob.block().getBlockZ());}
     private void interruptLandscape(){landscapeJob=null;landscapeWork=0;landscapeTool=null;}
     private long nextSupport;
     private int stepsBuilt,gapsBridged;
@@ -2762,6 +2877,26 @@ final class WanderController {
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&storage.movingStock()){
             long before=backpack.revision();if(storage.organize(entity,this,backpack,shelter)){dropFocus();cancelSurvey("finishing stock transfer");explorationRoute.clear();planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;}
         }
+        // A nearly full backpack and a saturated pantry are real blockers.
+        // Give bounded reclamation a turn before optional resource expeditions.
+        long pressureNow=System.currentTimeMillis();
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()
+                &&pressureNow>=nextPressureHousekeeping){
+            nextPressureHousekeeping=pressureNow+2000;
+            long before=backpack.revision();
+            boolean action=storage.compactBag(backpack);
+            if(!action&&StorageBrain.used(shelter.clone().add(1,0,1))>=25)
+                action=storage.mergeHomeStacks(entity,this,shelter);
+            if(!action&&storage.seedPressure(shelter,backpack))action=storage.recycle(entity,this,backpack,shelter);
+            if(!action&&backpack.usedSlots()>=22)action=storage.recycleTools(entity,this,backpack,shelter)
+                    ||storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
+            if(!action&&estate!=null&&estate.needsReserve(shelter))action=estate.tick(entity,this,backpack,island,woodwork,needs);
+            if(action){
+                nextPressureHousekeeping=pressureNow+400;dropFocus();cancelSurvey("settlement storage pressure");explorationRoute.clear();
+                decision="settlement storage pressure";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
+            }
+        }
         // Resolve the food-access bottleneck before decorative work.
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
                 &&clock-lastDangerAt>=40&&carried<foodTarget&&current.distanceSquared(shelter)<=24*24){
@@ -2775,6 +2910,17 @@ final class WanderController {
         if(daylight&&!homeEmergency&&!idleReturn&&shelter!=null&&clock-lastDangerAt>=80
                 &&(forestTrip||forestReturning)){
             if(forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
+        }
+        // Maintain the settlement before starting another optional expedition.
+        // Do not touch unidentified structures or climb an unsafe column.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&carried>=60&&needs.health()>=18&&needs.food()>=16
+                &&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()){
+            long before=backpack.revision();
+            if(cleanupSettlement(entity,backpack,shelter)){
+                dropFocus();cancelSurvey("recovering abandoned settlement supports");explorationRoute.clear();
+                decision="settlement reconstruction";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
+            }
         }
         // Recover the existing underground infrastructure before choosing
         // new resource projects; no entry into deep work without normal packing.

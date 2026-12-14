@@ -135,6 +135,12 @@ final class SupplyPolicy {
         };
     }
 
+    static boolean settlementStoragePressure(int used,int capacity,int homeUsed){
+        return storagePressure(used,capacity)||capacity>0&&homeUsed>=26&&used*100L>=capacity*70L;
+    }
+    static boolean prioritizeSeedRecycling(int storedSeeds,int homeUsed,int bagSlots){
+        return storedSeeds>128&&(homeUsed>=25||bagSlots>=22);
+    }
     static boolean storagePressure(int used,int capacity) {
         return capacity>0&&(used*100L>=capacity*80L||capacity-used<=12);
     }
