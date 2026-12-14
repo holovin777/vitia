@@ -186,7 +186,7 @@ final class EstateBrain {
     }
     boolean needsReserve(Location home){
         if(!readable||home==null||plot==null||!plot.matches(home)||built<TOTAL||chests<2||!warehousesLoaded(home))return false;
-        return SupplyPolicy.storagePressure(totalUsed(home),capacity(home))
+        return SupplyPolicy.settlementStoragePressure(totalUsed(home),capacity(home),StorageBrain.used(home.clone().add(1,0,1)))
                 &&(reserveAvailable(home)||completedWarehouses.size()+1<MAX_WAREHOUSES);
     }
     boolean needsCache(Location home,Backpack bag){
