@@ -1954,7 +1954,11 @@ final class WanderController {
         if(mine!=null&&!mineRestartChecked&&shelterSite!=null){
             mineRestartChecked=true;mine.recoverReturnAfterRestart(shelterSite,current);
         }
+        if(mine!=null&&!swimming&&!climbing)mine.reconcileCaveExit(shelterSite,current,this);
         boolean underground=mine!=null&&mine.inMine(shelterSite,current);
+        // Nutrition and durability may commit an exit even when a cave
+        // route or watchdog would otherwise return before survival checks.
+        if(underground)mine.mustExit(shelterSite,current,backpack,needs);
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
         // A remembered enemy can be attacked on sight, not only after a new hit.
@@ -2093,6 +2097,12 @@ final class WanderController {
         if(homeEmergency&&!repairSupplyTrip&&shelterSite!=null&&current.distanceSquared(shelterSite)>12*12){
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
+        if(mine!=null&&threat==null&&!underground&&!swimming&&!climbing&&mine.surfaceReturnStalled(shelterSite,current)){
+            idleReturn=true;homewardFailures=Math.max(homewardFailures,3);
+            if(followHomeward(entity)||returnRescue(entity,backpack,shelterSite,planner)){
+                decision="alternate surface mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
+            }
+        }
         if(mine!=null&&threat==null&&mine.returnCommitted(shelterSite,current)){
             if(!underground?mine.resumeSurfaceReturn(entity,this,shelterSite):mine.exitForFood(entity,this,shelterSite)){
                 decision="committed verified mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
@@ -4518,7 +4528,10 @@ final class WanderController {
         Location here=body.getLocation();World world=here.getWorld();
         if(site==null||!world.equals(site.getWorld()))return false;
         if(moveCooldown>0)return true;
-        if(Cell.of(here).equals(Cell.of(site)))return false;
+        if(Cell.of(here).equals(Cell.of(site))){
+            if(centered(here,Cell.of(here)))return false;
+            mineAccessMove=true;try{return center(body,Cell.of(here));}finally{mineAccessMove=false;}
+        }
         Node direct=mineCommuteNode(here,site);
         if(direct!=null){
             List<Cell> path=unwind(direct);

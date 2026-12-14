@@ -240,14 +240,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 boolean working=state.startsWith("mining ")||state.startsWith("harvesting ")
                         ||state.startsWith("building ")||state.startsWith("landscaping:")||state.equals("clearing path")||state.equals("gathering wood")
                         ||state.startsWith("hunting ")||state.startsWith("defending ")||state.startsWith("fighting ");
+                // Feed from real carried food before starvation damage if
+                // critically hungry. This timer is independent of every job.
+                boolean fed=needs.food()<=6&&feedSurvival();
                 needs.tick(wander.consumeTravelEffort(),working);
-                if (needs.shouldEat()) {
-                    int nutrition = backpack.eatOne(needs.food() > 8.0, needs.food() > 14.0 && wander.furnaceAvailable(backpack));
-                    if(nutrition==0&&(needs.food()<=12||needs.recovering()))nutrition=backpack.eatOne(!needs.recovering()&&needs.food()>8,false);
-                    if (nutrition > 0) needs.eat(nutrition);
-                    else if(backpack.foodReserve()==0&&(needs.health()<12&&needs.food()<18||needs.food()<=6)&&backpack.consumePlain(Material.ROTTEN_FLESH,1))
-                        needs.eatEmergencyFlesh();
-                }
+                if(!fed&&needs.shouldEat())feedSurvival();
                 if (needs.health() < vitia.getHealth() && needs.food()<=0)lastDamage="STARVATION";
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
@@ -265,6 +262,19 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             planner.save();repair.save();mine.save();sampleReport();
         }, 600L, 600L);
         getLogger().info("Vitia "+getDescription().getVersion());
+    }
+
+    private boolean feedSurvival(){
+        Location site=island==null?null:island.site();
+        boolean urgent=needs.food()<=12||needs.recovering()||mine!=null
+                &&(mine.returnCommitted(site,vitia.getLocation())||mine.inMine(site,vitia.getLocation()));
+        if(urgent&&needs.food()<=16&&backpack.consumePlain(Material.BREAD,1)){needs.eat(5);return true;}
+        int nutrition=backpack.eatOne(!urgent&&needs.food()>8,!urgent&&needs.food()>14&&wander.furnaceAvailable(backpack));
+        if(nutrition==0&&urgent)nutrition=backpack.eatOne(false,false);
+        if(nutrition>0){needs.eat(nutrition);return true;}
+        if(backpack.foodReserve()==0&&(needs.health()<12&&needs.food()<18||needs.food()<=6)
+                &&backpack.consumePlain(Material.ROTTEN_FLESH,1)){needs.eatEmergencyFlesh();return true;}
+        return false;
     }
 
     @Override

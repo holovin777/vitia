@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.132 — Verified cave exit handoff
+
+- Retire obsolete active cave routes at a physically verified main stair or mine mouth, without deleting permanent passage/ore memory. Clear transient return and expedition state on death. Rejoin an alternative verified earlier shaft landing after blocked cave return probes; exponentially back off failed searches to 30 seconds. Allow existing surface recovery after repeated failed home routes.
+- Check return nutrition before cave watchdog dispatch and feed real carried food independently of navigation, including before starvation damage when critically hungry. Retain survey deferral status when no live frontier is found. Add exit handoff and fallback diagnostics and regression policy tests. Live-world verification pending.
+
 ## v1.2.131 — Productive frontiers and replacement workbench
 
 - Commit to a survey destination while commuting; prefer nearby verified frontiers, defer blocked cells, continue other branches and delay empty survey shifts. Preserve longer/deeper mapped routes and persist maximum verified shaft extent.
