@@ -1551,7 +1551,7 @@ final class WanderController {
         int dx=p.getBlockX()-site.getBlockX(),dz=p.getBlockZ()-site.getBlockZ();
         return Math.max(Math.abs(dx),Math.abs(dz))>=5&&dx*dx+dz*dz<=currentGroundsRadius*currentGroundsRadius;
     }
-    void groundsEdited(Block block){groundsEdits++;gardenEdited(block);penTerrainChanged();clearRoute();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();}
+    void groundsEdited(Block block){stockGraphUntil=0;groundsEdits++;gardenEdited(block);penTerrainChanged();clearRoute();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();}
     boolean entranceCapVisible(Location eye,Block block){return landscapeVisible(eye,block,block.getType().isAir());}
     int storedSupply(Material m){return storage.stock(shelterSite,m);}
     boolean fetchSupply(Mannequin body,Backpack bag,Material m,int target){return storage.takeSupply(body,this,bag,shelterSite,m,target);}
@@ -1561,7 +1561,7 @@ final class WanderController {
     boolean fetchExpeditionStone(Mannequin body,Backpack bag,Location home,int target,int free){return storage.packSupport(body,this,bag,home,target,free);}
     boolean fetchBuildingStone(Mannequin body,Backpack bag,int target){return storage.takeBuildingStone(body,this,bag,shelterSite,target);}
     int storedBuildingStone(){return storage.buildingStoneStock(shelterSite);}
-    String storageInventoryDescription(Backpack bag){return storage.inventoryReport(shelterSite,bag);}
+    String storageInventoryDescription(Backpack bag){return "Stock access engineering: "+stockAccessDescription()+"\n"+storage.inventoryReport(shelterSite,bag);}
     private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
@@ -3038,6 +3038,15 @@ final class WanderController {
             if(committedProject<0&&mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
                 decision="short resource supply run";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
             }
+        }
+        // Essential stock access owns a bounded work window before optional projects.
+        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&needs.food()>=16&&needs.health()>=16&&carried>=55
+                &&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24
+                &&MaterialEconomy.supportCount(backpack)<16
+                &&storage.ensureStockAccess(entity,this,backpack,shelter,16,6)){
+            dropFocus();cancelSurvey("essential stock infrastructure");explorationRoute.clear();
+            decision="committed essential stock access";planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
         // A bounded local project gets a chance before a new expedition.
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
@@ -4977,6 +4986,204 @@ final class WanderController {
     // Dedicated chest routes are dry, reversible, bounded and cached per
     // origin. Do not inherit temporary timber-goal exclusions.
     private final java.util.Map<Cell,Node> stockGraph=new java.util.HashMap<>();
+    private AccessPlan stockAccessPlan;
+    private Cell stockAccessChest;
+    private World stockAccessWorld;
+    private int stockAccessIndex,stockAccessPlans,stockAccessCuts,stockAccessFills,stockAccessCompleted;
+    private long stockAccessUntil,nextStockAccessPlan;
+    private String stockAccessState="waiting for access request";
+    private int stockWaterCollected;
+    private String stockWaterState="not inspected";
+    private boolean stockWaterSource(Block b){
+        return b.getType()==Material.WATER&&b.getBlockData() instanceof org.bukkit.block.data.Levelled l&&l.getLevel()==0;
+    }
+    private boolean stockWaterSafe(Block b,Location chest){
+        Location p=b.getLocation();World w=b.getWorld();
+        if(!stockWaterSource(b)||!w.equals(chest.getWorld())||p.distanceSquared(chest)>16
+                ||!StorageBrain.registered(chest)||protectedGround(p)||farmArea(p,shelterSite)
+                ||mine!=null&&mine.protectRoute(p)||!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5))
+                ||!solidFooting(b.getRelative(0,-1,0))||!clearColumn(w,b.getX(),b.getY()+1,b.getZ()))return false;
+        // Never take irrigation water (vanilla hydration range is four
+        // horizontal blocks), a waterlogged construction, or a connected pool.
+        for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++)for(int dy=-1;dy<=1;dy++){
+            int x=b.getX()+dx,y=b.getY()+dy,z=b.getZ()+dz;
+            if(y<w.getMinHeight()||y>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return false;
+            Block n=w.getBlockAt(x,y,z);
+            if(accessCrop(n.getType()))return false;
+            if(Math.abs(dx)+Math.abs(dz)<=2&&(dx!=0||dy!=0||dz!=0)
+                    &&(stockWaterSource(n)||n.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()))return false;
+        }
+        // Only a source at the future standing position, directly in reach
+        // of the actual chest. Water outside that approach is not a target.
+        Location landing=p.clone().add(.5,0,.5);
+        return EstateBrain.view(landing,chest.getBlock(),true);
+    }
+    private boolean stockWaterVisible(Location eye,Block b){
+        Vector delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        World w=b.getWorld();
+        for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.SOURCE_ONLY,false);
+        return hit!=null&&b.equals(hit.getHitBlock());
+    }
+    // A real bucket exchange from a safe, reachable dry stand. Do not
+    // displace water by placing blocks or remove any crop water.
+    private boolean drainStockApproach(Mannequin body,Location chest){
+        Location here=body.getLocation();World w=here.getWorld();
+        stockWaterState="checking isolated sources beside owned chest";
+        if(trailBag==null||!trailBag.has(Material.BUCKET)){stockWaterState="no empty bucket";return false;}
+        buildStockGraph(here);
+        Block best=null;Location work=null;int length=Integer.MAX_VALUE;int sources=0;
+        for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-2;dy<=2;dy++){
+            int x=chest.getBlockX()+dx,y=chest.getBlockY()+dy,z=chest.getBlockZ()+dz;
+            if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))continue;
+            Block water=w.getBlockAt(x,y,z);if(!stockWaterSource(water))continue;sources++;
+            if(!stockWaterSafe(water,chest))continue;
+            for(int[] d:DIRECTIONS)for(int sy=-1;sy<=1;sy++){
+                Cell cell=new Cell(x+d[0],y+sy,z+d[1]);
+                Node node=stockGraph.get(cell);if(node==null||node.cost()>=length)continue;
+                Location stand=cell.at(w);
+                if(!repairStandSafe(stand,water)||!stockWaterVisible(stand.clone().add(0,1.62,0),water))continue;
+                // The lower endpoint must have clearance for a reversible step.
+                if(sy<0&&!clearColumn(w,cell.x(),cell.y()+1,cell.z()))continue;
+                if(sy>0&&!clearColumn(w,x,y+1,z))continue;
+                best=water;work=stand;length=node.cost();
+            }
+        }
+        if(best==null){stockWaterState="sources observed="+sources+"; no verified isolated removable approach source";return false;}
+        if(here.distanceSquared(work)>.12){
+            if(approachStock(body,work)){stockWaterState="walking to safe bucket position";setWorkState(stockWaterState);return true;}
+            stockWaterState="bucket work position unreachable";return false;
+        }
+        if(!mineBudgetAvailable()){stockWaterState="waiting for safe edit budget";return true;}
+        if(!stockWaterSafe(best,chest)||!stockWaterVisible(body.getEyeLocation(),best))return false;
+        BoundingBox box=new BoundingBox(best.getX(),best.getY(),best.getZ(),best.getX()+1,best.getY()+1,best.getZ()+1);
+        if(body.getBoundingBox().overlaps(box)||w.getNearbyEntities(box).stream().anyMatch(e->e instanceof LivingEntity))return false;
+        if(!trailBag.craft(Map.of(Material.BUCKET,1),new ItemStack(Material.WATER_BUCKET,1)))return false;
+        best.setType(Material.AIR,true);stockWaterCollected++;cancelStockAccess();countMineEdit();groundsEdited(best);
+        stockWaterState="collected isolated approach water; verifying new route";
+        body.swingMainHand();setWorkState(stockWaterState);return true;
+    }
+    String stockAccessDescription(){return stockAccessState+" | plans/cuts/fills/completed: "+stockAccessPlans+"/"+stockAccessCuts+"/"+stockAccessFills+"/"+stockAccessCompleted+" | Water collected: "+stockWaterCollected+" | Water approach: "+stockWaterState;}
+    boolean stockAccessActive(Location chest){
+        return stockAccessPlan!=null&&stockAccessWorld.equals(chest.getWorld())&&Cell.of(chest).equals(stockAccessChest)&&System.currentTimeMillis()<stockAccessUntil;
+    }
+    void cancelStockAccess(){stockAccessPlan=null;stockAccessIndex=0;}
+    private boolean stockEditSafe(Block block,Location chest,boolean fill){
+        Location p=block.getLocation();World world=p.getWorld();
+        if(!accessEditable(block,chest,fill)||linkProtected(block)||estateReserved(p)
+                ||p.distanceSquared(chest)>64||farmArea(p,shelterSite))return false;
+        // Never undermine a chest, wall, crafted block or another object.
+        // Work only in a small natural-ground corridor outside the estate.
+        for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)for(int dy=-1;dy<=3;dy++){
+            int x=block.getX()+dx,y=block.getY()+dy,z=block.getZ()+dz;
+            if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))return false;
+            Block n=world.getBlockAt(x,y,z);Material mat=n.getType();
+            if(hazardous(n)||accessCrop(mat)||StorageBrain.registered(n.getLocation())
+                    ||mat.name().endsWith("_PLANKS")||mat.name().endsWith("_DOOR")
+                    ||mat.name().endsWith("_FENCE")||mat.name().endsWith("_FENCE_GATE")
+                    ||mat.name().contains("CHEST")||mat.name().contains("BRICK")
+                    ||mat==Material.CRAFTING_TABLE||mat==Material.FURNACE||mat==Material.COMPOSTER)return false;
+        }
+        return true;
+    }
+    private AccessPlan planStockAccess(Location here,Location chest){
+        World world=here.getWorld();Block target=chest.getBlock();buildStockGraph(here);
+        var goals=new java.util.HashSet<Cell>();
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=2;dy++){
+            if(dx==0&&dz==0)continue;
+            Cell q=new Cell(chest.getBlockX()+dx,chest.getBlockY()+dy,chest.getBlockZ()+dz);
+            Location pos=q.at(world);
+            if(!world.isChunkLoaded(q.x()>>4,q.z()>>4)||!clearColumn(world,q.x(),q.y(),q.z())
+                    ||!EstateBrain.view(pos,target,true))continue;
+            if(canStand(pos)||stockEditSafe(world.getBlockAt(q.x(),q.y()-1,q.z()),chest,true))goals.add(q);
+        }
+        if(goals.isEmpty())return null;
+        java.util.PriorityQueue<AccessPlan> queue=new java.util.PriorityQueue<>(java.util.Comparator.comparingInt(AccessPlan::cost));
+        Map<Cell,Integer> best=new HashMap<>();
+        stockGraph.values().stream().filter(n->n.cell().at(world).distanceSquared(chest)<=64)
+                .sorted(java.util.Comparator.comparingDouble(n->n.cell().at(world).distanceSquared(chest)+n.cost()*.15))
+                .limit(18).forEach(n->{queue.add(new AccessPlan(List.of(n.cell()),List.of(),n.cost()));best.put(n.cell(),n.cost());});
+        int scanned=0;
+        while(!queue.isEmpty()&&scanned++<360){
+            AccessPlan plan=queue.remove();Cell from=plan.path().getLast();
+            if(goals.contains(from))return plan;
+            if(plan.path().size()>=7)continue;
+            for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+                Cell q=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+                if(q.y()<world.getMinHeight()+2||q.y()>world.getMaxHeight()-4||q.at(world).distanceSquared(chest)>64
+                        ||plan.path().stream().anyMatch(cell->cell.x()==q.x()&&cell.z()==q.z()))continue;
+                List<AccessEdit> edits=accessEdgeEdits(world,from,q,chest,plan.edits());
+                if(edits==null||edits.size()>6||edits.stream().anyMatch(e->!stockEditSafe(world.getBlockAt(e.block().x(),e.block().y(),e.block().z()),chest,e.fill())))continue;
+                long fills=edits.stream().filter(AccessEdit::fill).count();
+                if(fills>MaterialEconomy.supportCount(trailBag))continue;
+                int cost=plan.cost()+1+8*(edits.size()-plan.edits().size());
+                if(cost>=best.getOrDefault(q,Integer.MAX_VALUE))continue;
+                best.put(q,cost);
+                List<Cell> path=new ArrayList<>(plan.path());path.add(q);queue.add(new AccessPlan(path,edits,cost));
+            }
+        }
+        return null;
+    }
+    // 0 unavailable, 1 committed work/movement, 2 physically verified stand.
+    int repairStockAccess(Mannequin body,Location chest){
+        Location here=body.getLocation();World world=here.getWorld();long now=System.currentTimeMillis();
+        if(shelterSite==null||trailBag==null||!world.equals(chest.getWorld())||!StorageBrain.registered(chest)
+                ||here.distanceSquared(shelterSite)>24*24||chest.distanceSquared(shelterSite)>24*24
+                ||world.isThundering()||duskWindow(world.getTime())||!canStand(Cell.of(here).at(world)))return 0;
+        if(!stockAccessActive(chest)){
+            if(drainStockApproach(body,chest))return 1;
+            cancelStockAccess();
+            if(now<nextStockAccessPlan)return 0;
+            nextStockAccessPlan=now+3000;
+            stockAccessPlan=planStockAccess(here,chest);
+            if(stockAccessPlan==null){stockAccessState="no bounded protected-safe route to visible chest stand";return 0;}
+            stockAccessChest=Cell.of(chest);stockAccessWorld=world;stockAccessUntil=now+120000;stockAccessPlans++;
+        }
+        List<Cell> path=stockAccessPlan.path();Cell from=path.get(stockAccessIndex);
+        if(!Cell.of(here).equals(from)){
+            if(approachStock(body,from.at(world))){stockAccessState="walking to committed stock work cell";setWorkState(stockAccessState);return 1;}
+            cancelStockAccess();stockAccessState="stock work cell unreachable";return 0;
+        }
+        if(moveCooldown>0)return 1;
+        if(!centered(here,from))return center(body,from)?1:0;
+        if(stockAccessIndex==path.size()-1){
+            if(!canStand(here)||!EstateBrain.view(here,chest.getBlock(),true)){cancelStockAccess();stockAccessState="finished route has no visible chest";return 0;}
+            stockAccessCompleted++;cancelStockAccess();stockAccessState="reached and verified stock chest stand";setWorkState(stockAccessState);return 2;
+        }
+        Cell to=path.get(stockAccessIndex+1);
+        if(mineEdge(here,to.at(world))){
+            if(!mineReturnStep(body,to.at(world))){cancelStockAccess();stockAccessState="stock route movement rejected";return 0;}
+            if(Cell.of(body.getLocation()).equals(to))stockAccessIndex++;
+            stockAccessState="walking engineered stock route";setWorkState(stockAccessState);return 1;
+        }
+        List<AccessEdit> edits=accessEdgeEdits(world,from,to,chest,List.of());
+        if(edits==null||edits.isEmpty()){cancelStockAccess();stockAccessState="stock route changed; replanning";return 0;}
+        if(!mineBudgetAvailable()){stockAccessState="waiting for bounded edit budget";return 1;}
+        var ordered=new ArrayList<>(edits);ordered.sort(java.util.Comparator.comparing(AccessEdit::fill).thenComparingInt(e->-e.block().y()));
+        for(AccessEdit edit:ordered){
+            Cell cell=edit.block();Block block=world.getBlockAt(cell.x(),cell.y(),cell.z());
+            if(!stockEditSafe(block,chest,edit.fill())||!landscapeVisible(body.getEyeLocation(),block,edit.fill()))continue;
+            BoundingBox area=new BoundingBox(cell.x(),cell.y(),cell.z(),cell.x()+1,cell.y()+1,cell.z()+1);
+            if(body.getBoundingBox().overlaps(area)||world.getNearbyEntities(area).stream().anyMatch(e->e instanceof LivingEntity))continue;
+            if(edit.fill()){
+                Material material=MaterialEconomy.support(trailBag,0);
+                if(material==null||!trailBag.consumePlain(material,1))continue;
+                block.setType(material,false);stockAccessFills++;
+            }else{
+                Material material=block.getType();
+                Material tool=SupplyPolicy.approachStone(material.name())?pickFor(material):CraftingBrain.bestTool(trailBag,"SHOVEL");
+                if(tool==null||!trailBag.useToolAll(tool,new ArrayList<>(block.getDrops(trailBag.tool(tool)))))continue;
+                block.setType(Material.AIR,true);stockAccessCuts++;
+            }
+            body.swingMainHand();countMineEdit();groundsEdited(block);stockGraphUntil=0;
+            stockAccessState=edit.fill()?"building supported stock access step":"clearing natural stock route headroom";
+            setWorkState(stockAccessState);return 1;
+        }
+        cancelStockAccess();stockAccessState="no safely visible permitted stock route edit";return 0;
+    }
     private Cell stockOrigin;
     private World stockWorld;
     private long stockGraphUntil;

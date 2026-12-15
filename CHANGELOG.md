@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.148 — Infrastructure
+
+- Essential expedition stock access receives priority over optional projects. A bounded committed work window targets one marked owned chest and uses a separate reversible construction plan.
+- Find a visible interaction stand, approach it by verified dry steps, clear only permitted natural headroom or place a supported floor, and verify every edit and movement live. No edits to protected house, estate, crop, chest, mine, or nearby crafted structural blocks.
+- Retain bounded retry state, clear stale access cooldown after actual arrival, invalidate stock graph after terrain edits, report infrastructure plans/cuts/fills/completions.
+- If a single source blocks a future visible chest stand, collect it into an actual empty bucket from a reversible dry approach. Protect crops within hydration distance, waterlogged structures, nearby sources, and the mine. Report water observations and successful collections. Existing pantry and stored materials remain intact.
+- Live-world validation pending; fully enclosed or protected chests may still require owner assistance. No remote transfer or automatic chest relocation.
+
 ## v1.2.147 — Owned stock logistics
 
 - Dedicated bounded reversible dry storage routing, wider visible chest stands, and alternate stand retry memory. No remote transfer or edits to player property.
