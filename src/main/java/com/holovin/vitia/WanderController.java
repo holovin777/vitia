@@ -5186,6 +5186,68 @@ final class WanderController {
     }
     private int stockEntranceWidened;
     private String stockEntranceState="not inspected";
+    private int stockServiceCuts;
+    private final WorkApproach stockServiceLease=new WorkApproach();
+    private boolean openOwnedStockServicePanel(Mannequin body,Location chest){
+        if(estate==null||trailBag==null)return false;
+        Location here=body.getLocation();World world=here.getWorld();
+        buildStockGraph(here);
+        Block best=null;Location work=null;int score=Integer.MAX_VALUE;
+        int panels=0,reachable=0;
+        for(Location panel:estate.stockServicePanels(shelterSite,chest)){
+            panels++;
+            Block low=panel.getBlock(),high=low.getRelative(BlockFace.UP);
+            Block roof=high.getRelative(BlockFace.UP);
+            if((!low.getType().isAir()&&!IslandBuilder.shellMaterial(low.getType()))
+                    ||(!high.getType().isAir()&&!IslandBuilder.shellMaterial(high.getType()))
+                    ||low.getType().isAir()&&high.getType().isAir()
+                    ||!solidFooting(low.getRelative(BlockFace.DOWN))
+                    ||!IslandBuilder.shellMaterial(roof.getType())||roof.getType().hasGravity())continue;
+            if(mine!=null&&(mine.protectRoute(low.getLocation())||mine.protectRoute(high.getLocation()))
+                    ||scaffoldBlock(low.getLocation())||scaffoldBlock(high.getLocation())
+                    ||pen!=null&&(pen.protects(low.getLocation(),shelterSite)||pen.protects(high.getLocation(),shelterSite)))continue;
+            // Directly outside the chest-facing wall, not necessarily
+            // outside the old north doorway. The intact wall is allowed
+            // to hide the chest completely until the hatch is opened.
+            int dx=panel.getBlockX()-chest.getBlockX(),dz=panel.getBlockZ()-chest.getBlockZ();
+            for(int lateral=-1;lateral<=1;lateral++)for(int dy=-1;dy<=1;dy++){
+                Location stand=panel.clone().add(dx-dz*lateral,dy,dz+dx*lateral);
+                Node n=stockGraph.get(Cell.of(stand));if(n==null)continue;
+                if(!repairStandSafe(stand,low)||stand.distanceSquared(chest)>9)continue;
+                // Prefer the upper block first, leaving a stable lintel and
+                // allowing a partial hatch to work without further edits.
+                Block cut=!high.getType().isAir()&&EstateBrain.view(stand,high,true)?high:
+                        !low.getType().isAir()&&EstateBrain.view(stand,low,true)?low:null;
+                if(cut==null)continue;
+                Material tool=CraftingBrain.bestTool(trailBag,cut.getType().name().endsWith("_PLANKS")?"AXE":"PICKAXE");
+                if(tool==null&&!cut.getType().name().endsWith("_PLANKS"))continue;
+                reachable++;
+                int cost=n.cost()*4+Math.abs(lateral)*5+Math.abs(dy)*3+(cut.equals(high)?0:2);
+                if(cost<score){score=cost;best=cut;work=stand;}
+            }
+        }
+        if(best==null){stockEntranceState="service hatch survey: "+panels+" owned chest-facing panels; "+reachable+" reachable work stands";return false;}
+        if(here.distanceSquared(work)>.12){
+            if(stockServiceLease.allowed(Cell.of(best.getLocation())+"@"+Cell.of(work),here.distanceSquared(work),System.currentTimeMillis())
+                    &&approachStock(body,work)){
+                stockEntranceState="committed alternative service hatch at "+Cell.of(best.getLocation());setWorkState(stockEntranceState);return true;
+            }
+            stockEntranceState="service hatch approach stalled";return false;
+        }
+        if(!EstateBrain.view(here,best,true)||!repairStandSafe(here,best))return false;
+        BoundingBox area=new BoundingBox(best.getX(),best.getY(),best.getZ(),best.getX()+1,best.getY()+1,best.getZ()+1);
+        if(body.getBoundingBox().overlaps(area)||world.getNearbyEntities(area).stream().anyMatch(x->x instanceof LivingEntity))return false;
+        if(!mineBudgetAvailable())return true;
+        Material tool=CraftingBrain.bestTool(trailBag,best.getType().name().endsWith("_PLANKS")?"AXE":"PICKAXE");
+        if(tool==null&&!best.getType().name().endsWith("_PLANKS"))return false;
+        var drops=new ArrayList<ItemStack>(tool==null?best.getDrops():best.getDrops(trailBag.tool(tool)));
+        if(drops.isEmpty()||!(tool==null?trailBag.addAll(drops):trailBag.useToolAll(tool,drops)))return false;
+        best.setType(Material.AIR,true);countMineEdit();groundsEdited(best);
+        stockServiceCuts++;stockServiceLease.reset();
+        int stands=reachableStockStands(here,chest);
+        stockEntranceState="cut owned service hatch "+Cell.of(best.getLocation())+"; verified chest stands="+stands;
+        body.swingMainHand();setWorkState(stockEntranceState);cancelStockAccess();return true;
+    }
     private boolean widenOwnedStockEntrance(Mannequin body,Location chest){
         if(estate==null||trailBag==null)return false;
         Location here=body.getLocation(),opening=estate.stockSideOpening(shelterSite,chest);
@@ -5381,7 +5443,7 @@ final class WanderController {
         stockWaterState="collected isolated approach water; verifying new route";
         body.swingMainHand();setWorkState(stockWaterState);return true;
     }
-    String stockAccessDescription(){return stockAccessState+" | plans/cuts/fills/completed: "+stockAccessPlans+"/"+stockAccessCuts+"/"+stockAccessFills+"/"+stockAccessCompleted+" | Water collected: "+stockWaterCollected+" | Water plugged: "+stockWaterPlugged+" | Plug approach: "+stockPlugState+" | Last plug result: "+stockPlugOutcome+" | Entrance widened: "+stockEntranceWidened+" | Entrance work: "+stockEntranceState+" | Water approach: "+stockWaterState+" | Guard: "+stockGuard+" | Requests/pauses/inspection moves: "+stockAccessRequests+"/"+stockAccessPauses+"/"+stockInspectionMoves;}
+    String stockAccessDescription(){return stockAccessState+" | plans/cuts/fills/completed: "+stockAccessPlans+"/"+stockAccessCuts+"/"+stockAccessFills+"/"+stockAccessCompleted+" | Water collected: "+stockWaterCollected+" | Water plugged: "+stockWaterPlugged+" | Plug approach: "+stockPlugState+" | Last plug result: "+stockPlugOutcome+" | Entrance widened: "+stockEntranceWidened+" | Service hatch cuts: "+stockServiceCuts+" | Entrance work: "+stockEntranceState+" | Water approach: "+stockWaterState+" | Guard: "+stockGuard+" | Requests/pauses/inspection moves: "+stockAccessRequests+"/"+stockAccessPauses+"/"+stockInspectionMoves;}
     boolean stockAccessActive(Location chest){
         return stockAccessPlan!=null&&stockAccessWorld.equals(chest.getWorld())&&Cell.of(chest).equals(stockAccessChest)&&System.currentTimeMillis()<stockAccessUntil;
     }
@@ -5496,25 +5558,35 @@ final class WanderController {
             if(repairStandSafe(here,chest.getBlock())&&EstateBrain.view(here,chest.getBlock(),true)){
                 cancelStockAccess();stockAccessCompleted++;stockAccessState="already at verified visible stock stand";return 2;
             }
-            if(plugStockApproach(body,chest))return 1;
             // Directly travel to any real reachable chest interaction
             // position before spending more materials or altering a wall.
             Location visible=stockVisibleWorkStand(here,chest.getBlock(),null);
             if(visible!=null&&approachStock(body,visible)){
                 stockAccessState="walking through verified warehouse approach";setWorkState(stockAccessState);return 1;
             }
+            // Access is the objective; a new service opening can bypass
+            // irrigation and composter entirely. No chest ray prerequisite.
+            if(openOwnedStockServicePanel(body,chest))return 1;
+            if(plugStockApproach(body,chest))return 1;
             if(estate!=null&&estate.moveComposterFromEntrance(body,this,trailBag,shelterSite,chest)){
                 stockEntranceState="working on relocation of obstructing owned composter";return 1;
             }
             if(widenOwnedStockEntrance(body,chest))return 1;
             if(drainStockApproach(body,chest))return 1;
-            if(inspectStockApproach(body,chest))return 1;
-            // Keep the inspection history until a real plan or failure.
+            // Try real route construction before another inspection walk.
+            // For a recorded completed warehouse, the service-hatch scan
+            // already considered the reachable exterior stands.
             stockAccessPlan=null;stockAccessIndex=0;
             if(now<nextStockAccessPlan)return pauseStockAccess("bounded planning cooldown");
             nextStockAccessPlan=now+3000;
             stockAccessPlan=planStockAccess(here,chest);
-            if(stockAccessPlan==null){stockAccessState="no bounded protected-safe route to visible chest stand";return 0;}
+            if(stockAccessPlan==null){
+                if(estate!=null&&!estate.stockServicePanels(shelterSite,chest).isEmpty()){
+                    stockAccessState="no viable completed-warehouse hatch or natural route; release stock target";return 0;
+                }
+                if(inspectStockApproach(body,chest))return 1;
+                stockAccessState="no bounded protected-safe route to visible chest stand";return 0;
+            }
             stockAccessChest=Cell.of(chest);stockAccessWorld=world;stockAccessUntil=now+120000;stockAccessPlans++;
         }
         List<Cell> path=stockAccessPlan.path();Cell from=path.get(stockAccessIndex);

@@ -362,6 +362,18 @@ final class EstateBrain {
         Plot q=warehouseForChest(home,chest,false);
         return q==null?null:q.cell(home.getWorld(),0,-1);
     }
+    List<Location> stockServicePanels(Location home,Location chest){
+        Plot q=warehouseForChest(home,chest,true);
+        if(!readable||q==null)return List.of();
+        List<Location> result=new ArrayList<>();
+        int cx=chest.getBlockX()-q.x,cz=chest.getBlockZ()-q.z;
+        for(int x=-1;x<=2;x++)for(int z=-1;z<=2;z++){
+            if(!StockAccessPolicy.servicePanel(x,z,cx,cz))continue;
+            Location panel=q.cell(home.getWorld(),x,z);
+            if(loaded(panel))result.add(panel);
+        }
+        return result;
+    }
     Location stockSideOpening(Location home,Location chest){
         // Only a recorded former warehouse module: active construction
         // must not rebuild the intentionally removed wall.

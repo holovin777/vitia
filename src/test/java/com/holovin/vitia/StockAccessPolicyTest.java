@@ -37,6 +37,18 @@ class StockAccessPolicyTest {
         assertFalse(StockAccessPolicy.entranceLane(0,1));
         assertFalse(StockAccessPolicy.entranceLane(0,-3));
     }
+    @Test void serviceHatchCanFaceEitherSideOfEachChest(){
+        assertTrue(StockAccessPolicy.servicePanel(2,0,1,0));
+        assertTrue(StockAccessPolicy.servicePanel(1,-1,1,0));
+        assertTrue(StockAccessPolicy.servicePanel(-1,1,0,1));
+        assertTrue(StockAccessPolicy.servicePanel(0,2,0,1));
+        assertTrue(StockAccessPolicy.servicePanel(2,1,1,1));
+        assertTrue(StockAccessPolicy.servicePanel(1,2,1,1));
+        assertFalse(StockAccessPolicy.servicePanel(2,2,1,1));
+        assertFalse(StockAccessPolicy.servicePanel(0,-1,0,0));
+        assertFalse(StockAccessPolicy.servicePanel(-1,0,1,0));
+        assertFalse(StockAccessPolicy.servicePanel(1,1,1,0));
+    }
     @Test void stockExceptionOnlyForFloorBelowChest(){
         assertTrue(StockAccessPolicy.stockFloorLevel(63,64));
         assertFalse(StockAccessPolicy.stockFloorLevel(64,64));

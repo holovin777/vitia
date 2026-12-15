@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.154 — Alternative warehouse service hatches
+
+- Survey chest-facing non-corner panels on every side of a recorded completed warehouse. If normal chest access is unavailable, choose a reachable exterior work stand and cut an actual visible panel one block at a time, retaining the roof, corners, real drops, and mine/scaffold/pen protections. A direct ray to a chest is not required before opening the panel. Recheck real accessible stands after each cut.
+- Prioritize verified chest access and actual construction over repetitive inspections; if no service panel or protected natural route works, release the completed warehouse target so the scheduler can try another task or chest. Preserve irrigation by allowing a bypass.
+- Report actual service hatch cuts and available work stands. Unit tests cover panel geometry; live construction and transfer must be verified.
+
 ## v1.2.153 — Staged warehouse entrance access
 
 - Treat the recorded owned warehouse doorway and its short exterior lane as intermediate goals. A water floor fill no longer requires direct chest visibility when it improves that lane. Keep independent water/irrigation, material, reachability and placement checks.
