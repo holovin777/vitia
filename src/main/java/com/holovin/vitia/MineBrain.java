@@ -251,7 +251,9 @@ final class MineBrain {
     private final Map<TravelCell,String> undergroundHazards=new java.util.LinkedHashMap<>();
     private record Outpost(UUID world,CaveCell stand,CaveCell chest,CaveCell furnace){}
     private Outpost outpost;
-    private long nextOutpostProbe,nextHazardScan,nextOutpostPack;
+    private long nextOutpostProbe,nextHazardScan,nextOutpostPack,outpostHoldUntil,outpostKitDeadline;
+    private int outpostExcavated,outpostWallCandidates;
+    private String outpostBuildDetail="no wall selected";
     private int outpostPlaced,outpostFoodDeposits,outpostFoodWithdrawals,outpostCandidates,outpostHazardRejects;
     private String outpostState="seeking a lit side alcove",outpostPackState="optional equipment not packed";
     private static String encodeOutpostCell(CaveCell c){return c==null?"-":c.encode();}
@@ -689,7 +691,7 @@ final class MineBrain {
         if(!enoughDay(home.getWorld())&&now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
         if(needs.health()<16||needs.food()<12)return false;
         if(packed(bag,needs)){
-            if(prepareOutpostKit(body,nav,bag,home))return true;
+            if(prepareOutpostKit(body,nav,bag,home,woodwork))return true;
             expeditionPacked=true;packedTrips++;packUntil=0;packState="expedition ready";return true;
         }
         int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-MaterialEconomy.supportCount(bag));
@@ -3364,17 +3366,39 @@ final class MineBrain {
 
     // Optional kit, never a new requirement for departure. Pay real wood
     // only at a workbench and preserve six free inventory slots.
-    private boolean prepareOutpostKit(Mannequin body,WanderController nav,Backpack bag,Location home){
-        if(outpost!=null&&outpost.chest()!=null||bag.count(Material.CHEST)>0||bag.usedSlots()>=27-DEEP_FREE
-                ||System.currentTimeMillis()<nextOutpostPack)return false;
-        if(IslandBuilder.plankCount(bag)<8){outpostPackState="need eight spare planks for chest";return false;}
+    private boolean prepareOutpostKit(Mannequin body,WanderController nav,Backpack bag,Location home,Woodwork woodwork){
+        long now=System.currentTimeMillis();
+        if(outpost!=null&&outpost.chest()!=null||bag.count(Material.CHEST)>0||now<nextOutpostPack)return false;
+        if(outpostKitDeadline==0)outpostKitDeadline=now+30000;
+        if(now>=outpostKitDeadline){outpostKitDeadline=0;nextOutpostPack=now+180000;outpostPackState="optional kit timed out; leave with safe travel kit";return false;}
+        if(bag.usedSlots()>27-DEEP_FREE){outpostPackState="keep expedition free slots";return false;}
+        if(IslandBuilder.plankCount(bag)<8){
+            Material log=Woodwork.carried(bag,Woodwork.LOG_TYPES);
+            if(log!=null){
+                Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
+                if(boards!=null&&(bag.count(boards)>0||bag.count(log)==1||bag.usedSlots()<27-DEEP_FREE)
+                        &&bag.craft(Map.of(log,1),new ItemStack(boards,4))){outpostPackState="made boards for underground cache";return true;}
+            }
+            if(nav.fetchBoards(body,bag,8)){outpostPackState="fetching stored boards for underground cache";return true;}
+            if(bag.usedSlots()<27-DEEP_FREE&&woodwork.supplyTimber(body,nav,bag)){outpostPackState="gathering optional outpost timber";return true;}
+            outpostPackState="no accessible spare wood; build stone alcove first";nextOutpostPack=now+60000;outpostKitDeadline=0;return false;
+        }
+        // At the slot limit, the recipe must actually free a board stack.
+        if(bag.usedSlots()==27-DEEP_FREE){
+            int remaining=8;boolean frees=false;
+            for(Material m:Woodwork.BOARD_TYPES){
+                int n=bag.count(m);if(n>0&&n<=remaining)frees=true;
+                remaining-=Math.min(remaining,n);if(remaining==0)break;
+            }
+            if(!frees){outpostPackState="keep six free slots; optional chest deferred";return false;}
+        }
         int access=nav.workshopAccess(body,bag);
         if(access==1){outpostPackState="approaching workbench for optional outpost chest";return true;}
         if(access!=2){nextOutpostPack=System.currentTimeMillis()+60000;return false;}
         var recipe=new java.util.EnumMap<Material,Integer>(Material.class);int left=8;
         for(Material m:Woodwork.BOARD_TYPES){int n=Math.min(left,bag.count(m));if(n>0)recipe.put(m,n);left-=n;if(left==0)break;}
         nextOutpostPack=System.currentTimeMillis()+60000;
-        if(left==0&&bag.craft(recipe,new ItemStack(Material.CHEST))){outpostPackState="crafted real outpost chest";return true;}
+        if(left==0&&bag.craft(recipe,new ItemStack(Material.CHEST))){outpostKitDeadline=0;outpostPackState="crafted real outpost chest";return true;}
         return false;
     }
     private boolean outpostDanger(Location here,int radius){
@@ -3432,6 +3456,56 @@ final class MineBrain {
         }
         return exits==1;
     }
+    // Natural wall alcove: one horizontal cell and two blocks high. The
+    // floor, roof and all three non-entrance side columns remain intact.
+    // Revalidate the whole envelope before each individual cut.
+    private boolean outpostWall(Location here,Location slot,WanderController nav,Backpack bag){
+        World w=here.getWorld();
+        int dx=slot.getBlockX()-here.getBlockX(),dz=slot.getBlockZ()-here.getBlockZ();
+        if(Math.abs(dx)+Math.abs(dz)!=1||slot.getBlockY()!=here.getBlockY()
+                ||!loaded(w,slot.getBlockX(),slot.getBlockY(),slot.getBlockZ())||!w.getWorldBorder().isInside(slot))return false;
+        Block bottom=slot.getBlock(),top=bottom.getRelative(0,1,0);
+        if(protectRoute(slot)||globallyKnown(slot)||caveProtected(slot)||outpostDanger(slot,2))return false;
+        boolean floor=solid(bottom.getRelative(0,-1,0))&&dry(bottom.getRelative(0,-1,0));
+        boolean roof=solid(top.getRelative(0,1,0))&&dry(top.getRelative(0,1,0));
+        boolean closed=true;
+        for(int[] d:SIDES){
+            if(d[0]==-dx&&d[1]==-dz)continue;
+            for(int y=0;y<2;y++){
+                Block b=bottom.getRelative(d[0],y,d[1]);
+                if(!loaded(w,b.getX(),b.getY(),b.getZ())||!solid(b)||!dry(b)||structureMarker(b.getType()))closed=false;
+            }
+        }
+        boolean natural=true;
+        for(Block b:List.of(bottom,top)){
+            if(!b.getType().isAir()){
+                // Deliberately narrower than general mining: no ore,
+                // construction blocks or architecture-adjacent edits.
+                if(!switch(b.getType()){case STONE,DEEPSLATE,ANDESITE,DIORITE,GRANITE,TUFF->true;default->false;}
+                        ||pick(bag,b.getType())==null||!nav.mineEditAllowed(b)||structureAdjacent(b))natural=false;
+            }
+            for(int[] d:FLUID_NEIGHBORS){
+                Block side=b.getRelative(d[0],d[1],d[2]);
+                if(!loaded(w,side.getX(),side.getY(),side.getZ())||!dry(side))natural=false;
+            }
+        }
+        return (!bottom.getType().isAir()||!top.getType().isAir())
+                &&UndergroundOutpostPolicy.canExcavate(floor,roof,closed,natural,false,false);
+    }
+    private boolean excavateOutpost(Mannequin body,WanderController nav,Backpack bag,Location here,Location slot){
+        if(!outpostWall(here,slot,nav,bag)||!nav.mineBudgetAvailable()||bag.usedSlots()>=26||pickLife(bag)<DEEP_PICK_LIFE+2)return false;
+        for(Block b:List.of(slot.getBlock().getRelative(0,1,0),slot.getBlock())){
+            if(b.getType().isAir()||!visible(body.getEyeLocation(),b)||caveOccupied(body,b))continue;
+            Material tool=pick(bag,b.getType());
+            if(tool==null||!bag.useToolAll(tool,new ArrayList<>(b.getDrops(bag.tool(tool)))))return false;
+            b.setType(Material.AIR,true);nav.countMineEdit();nav.groundsEdited(b);nav.penTerrainChanged();
+            body.swingMainHand();mined++;tripCuts++;outpostExcavated++;dirty=true;
+            nextEdit=System.currentTimeMillis()+700;outpostHoldUntil=System.currentTimeMillis()+9000;
+            outpostBuildDetail="excavated "+b.getX()+","+b.getY()+","+b.getZ()+" for furniture";
+            outpostState="carving safe natural alcove";caveMessage(nav,outpostState);save();return true;
+        }
+        return false;
+    }
     private boolean placeOutpostEquipment(Mannequin body,WanderController nav,Backpack bag,Location here,Location slot,Material m){
         if(!outpostNiche(body,nav,here,slot)||!nav.mineBudgetAvailable())return false;
         if(!bag.consumePlain(m,1)){
@@ -3448,27 +3522,30 @@ final class MineBrain {
         Block block=slot.getBlock();block.setType(m,false);
         if(m==Material.CHEST)StorageBrain.markNew(block);
         nav.countMineEdit();nav.groundsEdited(block);outpostPlaced++;nextEdit=System.currentTimeMillis()+700;
+        outpostHoldUntil=System.currentTimeMillis()+9000;
         body.swingMainHand();return true;
     }
     private boolean outpostTick(Mannequin body,WanderController nav,Backpack bag,Location here,int index){
-        long now=System.currentTimeMillis();if(now<nextOutpostProbe||now<nextEdit||index<12||bag.foodReserve()<45||bag.count(Material.TORCH)<12)return false;
-        nextOutpostProbe=now+2000;World w=here.getWorld();CaveCell stand=CaveCell.of(here);
+        long now=System.currentTimeMillis();World w=here.getWorld();CaveCell stand=CaveCell.of(here);
+        if(index<12||bag.foodReserve()<45||bag.count(Material.TORCH)<12)return false;
         if(outpost!=null&&(!outpost.world().equals(w.getUID())||!outpost.stand().equals(stand)))return false;
+        if(now<nextOutpostProbe||now<nextEdit)return outpost!=null&&now<outpostHoldUntil;
+        nextOutpostProbe=now+2000;
         if(here.getBlock().getLightFromBlocks()<MIN_LIGHT)return false;
         if(outpostDanger(here,3)){outpostHazardRejects++;outpostState="candidate rejected: nearby fluid/hostile structure or unknown cells";return false;}
-        var slots=new ArrayList<Location>();int exits=0;
+        var slots=new ArrayList<Location>();var walls=new ArrayList<Location>();int exits=0;
+        Location previous=cavePath.get(index-1).at(w);
+        if(caveStand(previous,nav)&&nav.mineEdge(here,previous))exits=1;
         for(int[] d:SIDES){
             Location q=here.clone().add(d[0],0,d[1]);
             if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
-            if(caveStand(q,nav)&&nav.mineEdge(here,q)){
-                if(outpostNiche(body,nav,here,q))slots.add(q);else exits++;
-            }
+            if(outpostNiche(body,nav,here,q))slots.add(q);
+            else if(outpostWall(here,q,nav,bag))walls.add(q);
         }
         if(outpost==null){
-            outpostCandidates++;
-            if(!UndergroundOutpostPolicy.canBuild(here.getBlock().getLightFromBlocks(),exits,slots.size(),false)
-                    ||bag.count(Material.CHEST)==0&&slots.size()<2){
-                outpostState="searching: no safe non-route equipment niche";return false;
+            outpostCandidates++;outpostWallCandidates+=walls.size();
+            if(!UndergroundOutpostPolicy.canBuild(here.getBlock().getLightFromBlocks(),exits,slots.size()+walls.size(),false)){
+                outpostState="searching: no safe natural wall or equipment niche";return false;
             }
             outpost=new Outpost(w.getUID(),stand,null,null);dirty=true;save();
             outpostState="selected lit outpost "+stand.encode();
@@ -3504,11 +3581,18 @@ final class MineBrain {
                 outpost=new Outpost(w.getUID(),stand,CaveCell.of(slot),outpost.furnace());dirty=true;save();
                 outpostState="placed marked underground cache";caveMessage(nav,outpostState);return true;
             }
-            if(outpost.furnace()==null&&(outpost.chest()!=null||slots.size()>1)&&placeOutpostEquipment(body,nav,bag,here,slot,Material.FURNACE)){
+            if(outpost.furnace()==null&&(outpost.chest()!=null||slots.size()+walls.size()>1||bag.count(Material.CHEST)==0)&&placeOutpostEquipment(body,nav,bag,here,slot,Material.FURNACE)){
                 outpost=new Outpost(w.getUID(),stand,outpost.chest(),CaveCell.of(slot));dirty=true;save();
                 outpostState="placed real underground furnace";caveMessage(nav,outpostState);return true;
             }
         }
+        // Only carve enough for the missing fixtures, never a speculative tunnel.
+        int needed=(outpost.chest()==null?1:0)+(outpost.furnace()==null?1:0);
+        if(needed>slots.size()){
+            for(Location wall:walls)if(excavateOutpost(body,nav,bag,here,wall))return true;
+        }
+        outpostHoldUntil=0;
+        outpostBuildDetail="ready niches="+slots.size()+" candidate walls="+walls.size()+" missing fixtures="+needed;
         if(outpost.chest()==null)outpostState="lit waypoint; awaiting chest or additional safe niche";
         else outpostState="marked cache; furnace "+(outpost.furnace()==null?"pending":"placed");
         return false;
@@ -3973,6 +4057,8 @@ final class MineBrain {
                 +" | Underground outpost: "+(outpost==null?"not selected":outpost.world()+" stand="+outpost.stand().encode()+" chest="+encodeOutpostCell(outpost.chest())+" furnace="+encodeOutpostCell(outpost.furnace()))
                 +" | Outpost state: "+outpostState+" | Outpost kit: "+outpostPackState
                 +" | Outpost candidates/hazard rejects/placements: "+outpostCandidates+"/"+outpostHazardRejects+"/"+outpostPlaced
+                +" | Outpost wall candidates/excavated: "+outpostWallCandidates+"/"+outpostExcavated
+                +" | Outpost construction detail: "+outpostBuildDetail
                 +" | Outpost bread cached/recovered: "+outpostFoodDeposits+"/"+outpostFoodWithdrawals;
     }
     private Shaft parse(String row,int format){
