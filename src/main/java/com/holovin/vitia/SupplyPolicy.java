@@ -70,6 +70,9 @@ final class SupplyPolicy {
     static boolean restoreKnownAccess(int frontier,int targetStep,long now,long retryUntil){
         return targetStep>frontier&&now>=retryUntil;
     }
+    static boolean productiveGalleryDue(int consecutiveEmpty,long now,long retryUntil){
+        return consecutiveEmpty>=3&&now>=retryUntil;
+    }
     static long surveyRetry(boolean productive){return productive?120000L:600000L;}
     static boolean shortTimberKit(int pickLife,int sticks,int stone){return pickLife>=96&&sticks>=2&&stone>=3;}
     static boolean forestKit(int pickLife,boolean table,int sticks,int stone){

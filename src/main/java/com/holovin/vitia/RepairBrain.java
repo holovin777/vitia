@@ -192,7 +192,7 @@ final class RepairBrain {
         }else if(supported(original)){
             for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.DIRT,Material.COARSE_DIRT,Material.SANDSTONE,Material.STONE})if(bag.count(m)>0)return m;
         }
-        return null;
+        return supported(original)?MaterialEconomy.support(bag,8):null;
     }
     private static boolean supportedPlacement(Block b,Material m,WanderController nav){
         World w=b.getWorld();int x=b.getX(),y=b.getY(),z=b.getZ();
@@ -258,15 +258,18 @@ final class RepairBrain {
                     int horizontal=Math.abs(dx)+Math.abs(dz);
                     if(horizontal<1||horizontal>3)continue;
                     Location stand=new Location(w,p.x()+dx+.5,p.y()+dy,p.z()+dz+.5);
-                    double distance=here.distanceSquared(stand);
-                    if(distance>=score||!nav.repairStandSafe(stand,block)||nav.targetDeferred(stand,false)
+                    if(!nav.repairStandSafe(stand,block)||nav.targetDeferred(stand,false)
                             ||!visible(stand.clone().add(0,1.62,0),block))continue;
+                    int distance=here.distanceSquared(stand)<=.12?0:nav.timberDistance(here,stand);
+                    if(distance==Integer.MAX_VALUE||distance>=score)continue;
                     best=stand;score=distance;
                 }
                 if(best!=null){job=new Job(p,option.original(),best,option.distance());break;}
                 if(nav.scaffoldPlacement(body,bag,block,supply(option.original(),bag))){state="building temporary access to recorded damage";return true;}
                 defer(p,now);
             }
+            if(job==null&&needMaterial&&!restrict&&MaterialEconomy.supportCount(bag)<12&&nav.storedBuildingStone()>0
+                    &&nav.fetchBuildingStone(body,bag,20)){state="fetching owned repair stone";return true;}
             if(job==null){state=pending.isEmpty()?"no recorded damage":restrict&&essential.isEmpty()?"no missing planned home blocks":needMaterial?"waiting for repair materials":"no accessible supported repair";return false;}
         }
         Point p=job.point();Block block=w.getBlockAt(p.x(),p.y(),p.z());
@@ -276,7 +279,7 @@ final class RepairBrain {
             defer(p,now);state="repair site or supplies changed";return false;
         }
         if(here.distanceSquared(job.stand())>.12){
-            if(nav.approach(body,job.stand())){state="walking to damage";nav.setWorkState("walking to repair site");return true;}
+            if(nav.approachProject(body,job.stand())){state="walking to damage";nav.setWorkState("walking to repair site");return true;}
             if(nav.scaffoldPlacement(body,bag,block,mat)){job=null;state="temporary access to damage";return true;}
             defer(p,now);state="repair route unreachable";return false;
         }

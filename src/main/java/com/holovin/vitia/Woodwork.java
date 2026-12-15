@@ -282,7 +282,7 @@ final class Woodwork {
     // permanent block is reserved and never counted as a recoverable support.
     boolean requestPlacement(Mannequin body,WanderController nav,Backpack bag,Block block,Material material){
         Pos p=Pos.of(block.getLocation());
-        if(!readable||stair!=null||!supports.isEmpty()||!logs.isEmpty()||!supportMaterial(material)
+        if(!readable||stair!=null||!supports.isEmpty()||!supportMaterial(material)
                 ||material.hasGravity()||bag.count(material)==0||!p.loaded()||!block.getType().isAir()
                 ||deferred.getOrDefault(p,0L)>System.currentTimeMillis()||!block.getWorld().equals(body.getWorld())
                 ||!block.getWorld().getWorldBorder().isInside(p.center()))return false;
@@ -295,8 +295,13 @@ final class Woodwork {
         state="planned temporary construction stairs";nav.setWorkState(state);return true;
     }
     boolean requestReclaim(Mannequin body,WanderController nav,Backpack bag,Block block){
-        if(!readable||stair!=null||!supports.isEmpty()||!logs.isEmpty()){
-            reclaimBlocker="another journaled stair/tree must finish first";return false;
+        if(!readable)return false;
+        // Reachable owned tops do not require a second scaffold or discarding a tree journal.
+        if(!onStair(body.getLocation())&&!ownsSupport(block.getLocation())&&nav.reclaimPillarFromStair(body,bag,block)){
+            pillarReclaimed++;reclaimBlocker="recovered directly from independent safe stand";return true;
+        }
+        if(stair!=null||!supports.isEmpty()){
+            reclaimBlocker="another journaled stair must finish first for new ascent";return false;
         }
         Pos p=Pos.of(block.getLocation());
         if(!p.loaded()||!p.world.equals(body.getWorld().getUID())||!nav.canReclaimPillar(block)
@@ -436,9 +441,10 @@ final class Woodwork {
                     ||!near(p,q.cell().add(0,1.62,0),false))continue;
             stands.add(q.cell());
         }
-        stands.sort(Comparator.comparingDouble(here::distanceSquared));
+        stands.removeIf(stand->nav.timberDistance(here,stand)==Integer.MAX_VALUE);
+        stands.sort(Comparator.comparingInt(stand->nav.timberDistance(here,stand)));
         for(Location stand:stands.stream().limit(4).toList()){
-            if(nav.approachTree(body,stand))return act(body,nav,"approaching temporary blocks from side");
+            if(nav.approachProject(body,stand))return act(body,nav,"approaching temporary blocks from verified side");
         }
         return false;
     }
@@ -628,6 +634,7 @@ final class Woodwork {
                 }
             }
             if(Math.abs(q.y-here.getBlockY())<=5&&d<=144&&supplyAccessAttempts<12){
+                if(MaterialEconomy.supportCount(bag)<12&&nav.storedBuildingStone()>0&&nav.fetchBuildingStone(body,bag,24)){state="fetching owned stone for timber access";return true;}
                 if(now<nextSupplyAccess){nav.setWorkState("waiting to recheck committed timber access");return true;}
                 supplyAccessAttempts++;nextSupplyAccess=now+1000;
                 int before=nav.timberStandEdits();

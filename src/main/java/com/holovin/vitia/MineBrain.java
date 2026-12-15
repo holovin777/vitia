@@ -235,6 +235,11 @@ final class MineBrain {
     private record TravelCell(UUID world,CaveCell cell){}
     private final MineTravel<TravelCell> mineTravel=new MineTravel<>();
     private long surveyStartNovel;
+    private int emptySurveyStreak, productiveGalleryStarts, productiveGalleryCuts;
+    private long nextProductiveGallery;
+    private Portal productiveGalleryPortal;
+    private boolean productiveGallery;
+    private String productiveGalleryState="waiting for empty survey threshold";
     private final java.util.ArrayDeque<String> blastJournal=new java.util.ArrayDeque<>();
     private final java.util.LinkedHashSet<TravelCell> blastFloors=new java.util.LinkedHashSet<>();
     private int observedBlasts,blastRouteHits,blastFloorRepairs,lowYieldDeferrals;
@@ -308,6 +313,7 @@ final class MineBrain {
         return " | Creeper blasts this session: "+observedBlasts+" | Blast route blocks recorded: "+blastRouteHits
                 +" | Pending blast floor checks: "+blastFloors.size()+" | Blast floors repaired: "+blastFloorRepairs
                 +" | Recent blast journal: "+blastJournal+" | Low-yield survey deferrals: "+lowYieldDeferrals
+                +" | Productive gallery starts/cuts: "+productiveGalleryStarts+"/"+productiveGalleryCuts+" | Empty survey streak: "+emptySurveyStreak+" | Productive gallery: "+productiveGalleryState
                 +" | Empty survey settlement breaks: "+surveyRest.breaks()+" | Settlement break ms: "+surveyRest.remaining(System.currentTimeMillis());
     }
     private int surveyStartOreCuts;
@@ -604,8 +610,34 @@ final class MineBrain {
         }
         return tick(body,nav,bag,home,needs,island,woodwork);
     }
+    private boolean galleryDue(){
+        return shaft!=null&&shaft.slope()==1&&frontier>=24&&SupplyPolicy.productiveGalleryDue(emptySurveyStreak,System.currentTimeMillis(),nextProductiveGallery);
+    }
+    private boolean freshGalleryFace(Portal p,WanderController nav,Backpack bag){
+        World world=shaftWorld();if(world==null)return false;
+        Location q=firstSide(p,world);
+        if(!loaded(world,q.getBlockX(),q.getBlockY(),q.getBlockZ())||fatalNearby(q)||nearLandmark(q)||!tunnelCandidate(q,nav,bag))return false;
+        Block foot=q.getBlock(),head=foot.getRelative(0,1,0);
+        if(!naturalProspect(foot)&&!naturalProspect(head))return false;
+        for(Block b:new Block[]{foot,head})
+            if(!open(b)&&(!naturalProspect(b)||structureAdjacent(b)||protectRoute(b.getLocation())))return false;
+        return true;
+    }
+    private Portal selectProductiveGallery(Mannequin body,WanderController nav,Backpack bag,long now){
+        if(!galleryDue()||bag.foodReserve()<DEEP_FOOD||bag.count(Material.TORCH)<requiredTorches()||bag.usedSlots()>21||pickLife(bag)<DEEP_PICK_LIFE)return null;
+        // New enclosed rock faces only, on a verified stair. Never turn a mapped city passage into a tunnel.
+        for(int step=frontier;step>=Math.max(12,frontier-36);step--)for(int sign:new int[]{1,-1}){
+            Portal p=new Portal(shaft,step,sign);
+            if(mappedPassages.containsKey(p)||surveyedPortals.contains(p)||deepLandmarks.containsKey(p)||portalRetry.getOrDefault(p,0L)>now)continue;
+            Location anchor=shaft.cell(body.getWorld(),step);
+            if(!loaded(body.getWorld(),anchor.getBlockX(),anchor.getBlockY(),anchor.getBlockZ())||!nav.canStand(anchor)
+                    ||anchor.getBlock().getLightFromBlocks()<MIN_LIGHT||fatalNearby(anchor)||nearLandmark(anchor))continue;
+            if(freshGalleryFace(p,nav,bag)){productiveGalleryState="selected natural side face";return p;}
+        }
+        nextProductiveGallery=now+120000;productiveGalleryState="no verified natural face; preserve known routes";return null;
+    }
     private boolean deepWork(){
-        return surveyCommitted()||rememberedOrePortal()!=null||bottomPortal()!=null||descentPending()||pendingSideSurvey()||nextExtension()!=null||reviewPortal()!=null
+        return galleryDue()||surveyCommitted()||rememberedOrePortal()!=null||bottomPortal()!=null||descentPending()||pendingSideSurvey()||nextExtension()!=null||reviewPortal()!=null
                 ||shaft!=null&&shaft.slope()==0&&(frontier<64||inspectedThrough.getOrDefault(shaft,0)<frontier)||cavePortal!=null;
     }
     private boolean travelStock=true;
@@ -2457,7 +2489,14 @@ final class MineBrain {
         // Keep the selected destination through the long staircase commute.
         if(lightAt<0&&!starterTrip){
             if(surveyCommitted())portal=committedSurveyPortal;
-            else if(portal!=null){committedSurveyPortal=portal;committedSurveyUntil=now+120000;}
+            else{
+                productiveGalleryPortal=null;
+                if(!restoreAccess&&expeditionPacked&&needs.health()>=18&&needs.food()>=16){
+                    Portal fresh=selectProductiveGallery(body,nav,bag,now);
+                    if(fresh!=null){portal=fresh;productiveGalleryPortal=fresh;}
+                }
+                if(portal!=null){committedSurveyPortal=portal;committedSurveyUntil=now+120000;}
+            }
         }
         // Harvest visible safe ores on the current stair rather than creating
         // extra prospecting bays or redirecting a deep expedition upstairs.
@@ -2645,6 +2684,13 @@ final class MineBrain {
     }
     private void finishCave(boolean completed){
         if(cavePortal!=null){
+            if(productiveGallery){
+                int gain=mined-surveyStartCuts;
+                productiveGalleryCuts+=Math.max(0,gain);
+                productiveGalleryState=gain>0?"bounded gallery worked; returned safely":"gallery deferred without a safe cut";
+                if(gain>0)emptySurveyStreak=0;
+                nextProductiveGallery=System.currentTimeMillis()+120000;
+            }
             completed=SupplyPolicy.surveyCompleted(completed||deepMode&&!deepUncertain&&(caveComplete||deepDone.contains(cavePortal)),deepMode&&(deepLimitSeen||surveyLimited.contains(cavePortal)),deepMode&&deepUncertain);
             if(deepMode){
                 // Keep an unfinished frontier, but do not replace the longer
@@ -2655,7 +2701,7 @@ final class MineBrain {
                     rememberPassage(cavePortal);surveyedPortals.add(cavePortal);
                 }
                 boolean productive=mined>surveyStartCuts||mineTravel.novel()>surveyStartNovel||lit>surveyStartLights||caveOreCuts>surveyStartOreCuts;
-                if(productive)productiveSurveyTrips++;else emptySurveyTrips++;
+                if(productive){productiveSurveyTrips++;emptySurveyStreak=0;}else{emptySurveyTrips++;emptySurveyStreak=Math.min(100,emptySurveyStreak+1);}
                 if(surveyRest.finished(productive,!bottomMode())){
                     returning=true;returnReason="three empty surveys; settlement break after safe return";
                     entryCommitUntil=0;
@@ -2690,6 +2736,7 @@ final class MineBrain {
         }
         mineTravel.finish(System.currentTimeMillis(),caveOreCuts-surveyStartOreCuts,mined-surveyStartCuts);
         clearCaveReturn();
+        productiveGallery=false;productiveGalleryPortal=null;
         cavePortal=null;cavePath.clear();caveReturning=false;caveDig=false;caveComplete=false;caveExtending=false;caveProject=false;deepMode=false;deepUncertain=false;deepLimitSeen=false;deepVisitStart=0;deepBacktrack=-1;bottomTarget=null;bottomTripCuts=0;interrupt();save();
     }
     // Search the existing visited-cell graph for a reachable frontier.
@@ -2751,6 +2798,19 @@ final class MineBrain {
         committedSurveyPortal=null;committedSurveyUntil=0;
         surveyStartCuts=mined;surveyStartSteps=deepSteps;surveyStartLights=lit;
         surveyStartNovel=mineTravel.novel();surveyStartOreCuts=caveOreCuts;
+        if(portal.equals(productiveGalleryPortal)){
+            productiveGalleryPortal=null;
+            if(!freshGalleryFace(portal,nav,bag)){
+                portalRetry.put(portal,System.currentTimeMillis()+120000);nextProductiveGallery=System.currentTimeMillis()+120000;
+                productiveGalleryState="planned face changed; no excavation";return true;
+            }
+            cavePortal=portal;cavePath.clear();cavePath.add(CaveCell.of(anchor));
+            caveReturning=false;caveComplete=false;caveDig=true;caveProject=true;caveExtending=false;deepMode=false;
+            productiveGallery=true;projectStartLength=0;projectLimit=TUNNEL_RANGE;productiveGalleryStarts++;
+            nextProductiveGallery=System.currentTimeMillis()+120000;
+            mineTravel.begin(travelCell(anchor),System.currentTimeMillis(),surveyWorkToken());
+            caveTrips++;dirty=true;save();productiveGalleryState="opening bounded natural gallery";caveMessage(nav,productiveGalleryState);return true;
+        }
         if(!bottomPortalKey(portal)&&!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){portalRetry.put(portal,System.currentTimeMillis()+60000);return true;}
         List<CaveCell> remembered=mappedPassages.get(portal);
         if(explorationRegion(portal)&&remembered!=null){
@@ -3102,14 +3162,15 @@ final class MineBrain {
         int limit=caveProject?projectLimit:caveExtending?EXTENDED_RANGE:caveDig?TUNNEL_RANGE:CAVE_RANGE;
         if(index>=limit){caveReturning=true;caveComplete=true;return true;}
         List<Location> choices=new ArrayList<>();
-        if(index==0||caveDig&&!caveProject)choices.add(firstSide(cavePortal,w).add(portalDx(cavePortal)*index,0,portalDz(cavePortal)*index));
+        if(index==0||productiveGallery||caveDig&&!caveProject)choices.add(firstSide(cavePortal,w).add(portalDx(cavePortal)*index,0,portalDz(cavePortal)*index));
         else for(int[] d:SIDES)choices.add(here.clone().add(d[0],0,d[1]));
         choices.removeIf(q->!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()));
         choices.sort(java.util.Comparator.comparingInt((Location q)->q.getBlock().getLightFromBlocks()).reversed());
         boolean temporary=false;
         for(Location q:choices){
             if(cavePath.contains(CaveCell.of(q))||caveProtected(q)||!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
-            if(!caveStand(q,nav)&&repairFloor(body,nav,bag,q))return true;
+            if(productiveGallery&&(nearLandmark(q)||fatalNearby(q)||structureAdjacent(q.getBlock())||structureAdjacent(q.getBlock().getRelative(0,1,0))))continue;
+            if(!productiveGallery&&!caveStand(q,nav)&&repairFloor(body,nav,bag,q))return true;
             if(caveStand(q,nav)){
                 if(q.getBlock().getLightFromBlocks()<MIN_LIGHT){
                     if(System.currentTimeMillis()<nextEdit)return true;
@@ -3130,6 +3191,12 @@ final class MineBrain {
         // face; never cut an existing route, unsupported roof or liquid bank.
         if(caveDig||caveProject)for(Location q:choices){
             if(cavePath.contains(CaveCell.of(q))||caveProtected(q)||!tunnelCandidate(q,nav,bag))continue;
+            if(productiveGallery){
+                if(nearLandmark(q)||fatalNearby(q)||bag.count(Material.TORCH)<8||bag.usedSlots()>=25)continue;
+                boolean safe=true;
+                for(int h=0;h<2;h++){Block b=q.clone().add(0,h,0).getBlock();if(structureAdjacent(b)||!open(b)&&!naturalProspect(b)&&!ore(b.getType()))safe=false;}
+                if(!safe)continue;
+            }
             for(int h=1;h>=0;h--){Block b=q.clone().add(0,h,0).getBlock();if(!open(b)&&caveCut(body,nav,bag,b,true))return true;}
             temporary=true;
         }

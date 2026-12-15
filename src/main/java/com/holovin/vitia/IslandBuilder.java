@@ -722,7 +722,7 @@ final class IslandBuilder {
     }
     private boolean upperScaffold(Mannequin body,WanderController nav,Backpack bag,List<Block> jobs){
         long now=System.currentTimeMillis();if(now<nextUpperScaffold)return false;nextUpperScaffold=now+8000;
-        Material m=null;for(Material candidate:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE})if(bag.count(candidate)>12){m=candidate;break;}
+        Material m=MaterialEconomy.support(bag,12);
         if(m==null)for(Material p:PLANKS)if(bag.count(p)>12){m=p;break;}
         if(m==null)return false;
         for(Block b:jobs.stream().limit(8).toList())if(b.getType().isAir()&&nav.upperBuildAllowed(b.getLocation())&&nav.scaffoldPlacement(body,bag,b,m)){
@@ -777,12 +777,13 @@ final class IslandBuilder {
     }
     private boolean placeUpper(Mannequin body,WanderController nav,Backpack bag,Block target,List<Location> stands){
         if(!nav.upperBuildAllowed(target.getLocation())||!target.getType().isAir()&&target.getType()!=Material.WATER)return false;
-        Location here=body.getLocation(),best=null;
+        Location here=body.getLocation(),best=null;int bestDistance=Integer.MAX_VALUE;
         for(Location stand:stands){
             if(!upperWithinReach(stand.getBlockX()-target.getX(),stand.getBlockY()-target.getY(),
                     stand.getBlockZ()-target.getZ()))continue;
             if(!nav.repairStandSafe(stand,target)||!upperVisible(stand.clone().add(0,1.62,0),target))continue;
-            best=stand;break;
+            int distance=here.distanceSquared(stand)<=.12?0:nav.timberDistance(here,stand);
+            if(distance<bestDistance){best=stand;bestDistance=distance;}
         }
         if(best==null){blockedUpperTarget=target.getLocation();return false;}
         Material material=null;
