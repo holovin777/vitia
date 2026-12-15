@@ -81,13 +81,77 @@ final class StorageBrain {
     private final Map<String,Long> infrastructureRetry=new java.util.HashMap<>();
     private int infrastructureAttempts,infrastructureFailures;
     private String infrastructureState="waiting for missing expedition supplies";
+    private long nextInfrastructureStockScan;
+    private int infrastructureStoneStock,stockRoomDeposits;
+    private String stockRoomState="not needed";
+    boolean needsStockAccess(Location home,Backpack bag){
+        if(home==null||MaterialEconomy.supportCount(bag)>=16)return false;
+        long now=System.currentTimeMillis();
+        if(now>=nextInfrastructureStockScan){
+            nextInfrastructureStockScan=now+3000;infrastructureStoneStock=buildingStoneStock(home);
+        }
+        return accessChest!=null||infrastructureStoneStock>0;
+    }
+    private boolean stockNeedsRoom(Backpack bag,Location home,int free){
+        if(bag.usedSlots()<27-free)return false;
+        for(Material mat:MaterialEconomy.STONE)
+            if(StockLogistics.fit(1,bag.count(mat),mat.getMaxStackSize(),false)>0&&stock(home,mat)>0)return false;
+        return true;
+    }
+    // Store one complete nonessential stack in a real, reachable, owned
+    // chest. Never discard inventory or reserve another expedition slot.
+    private boolean makeStockRoom(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(compactBag(bag)){stockRoomState="compacted backpack";return work(nav,stockRoomState);}
+        long now=System.currentTimeMillis();
+        for(Location p:ownedSlots(home)){
+            Chest c=chestAt(p);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();ItemStack surplus=null;
+            for(ItemStack item:bag.snapshot()){
+                Material m=item.getType();
+                if(!StockAccessPolicy.roomMaterial(m.name())||reservedSupply(m)||exactRoom(inv,item)<item.getAmount())continue;
+                surplus=item;break;
+            }
+            if(surplus==null)continue;
+            Location stand=supplyStand(body,nav,home,p);
+            if(stand==null)continue;
+            if(body.getLocation().distanceSquared(stand)>.12){
+                if(stockApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
+                    stockRoomState="walking to unload surplus "+surplus.getType();return work(nav,stockRoomState);
+                }
+                deferStand(p,stand,now);continue;
+            }
+            if(!visible(body,c.getBlock())){deferStand(p,stand,now);continue;}
+            if(now<nextTransfer)return work(nav,"waiting for room transfer");
+            if(exactRoom(inv,surplus)<surplus.getAmount())continue;
+            ItemStack moved=bag.takeExact(surplus,surplus.getAmount());if(moved==null)continue;
+            var leftovers=inv.addItem(moved);for(ItemStack left:leftovers.values())bag.add(left);
+            stored+=surplus.getAmount()-leftovers.values().stream().mapToInt(ItemStack::getAmount).sum();
+            stockRoomDeposits++;nextTransfer=now+700;nextProbe=0;nextPantryScan=0;planned=null;
+            stockRoomState="stored surplus "+surplus.getType()+"; slots "+bag.usedSlots()+"/27";
+            body.swingMainHand();chestReached(p);return work(nav,stockRoomState);
+        }
+        stockRoomState="no reachable chest for nonessential stack";
+        return false;
+    }
     boolean ensureStockAccess(Mannequin body,WanderController nav,Backpack bag,Location home,int target,int free){
         long now=System.currentTimeMillis();
-        if(home==null||movingStock()||MaterialEconomy.supportCount(bag)>=target)return false;
-        if(accessChest!=null&&(!registered(accessChest)||now>=accessDeadline)){
-            infrastructureRetry.put(cellKey(accessChest),now+90000);accessChest=null;nav.cancelStockAccess();infrastructureFailures++;
+        if(home==null||movingStock())return false;
+        if(MaterialEconomy.supportCount(bag)>=target){
+            accessChest=null;nav.cancelStockAccess();return false;
         }
-        // A directly reachable stack is always preferable to construction.
+        // Keep a committed chest across scheduler pauses; an expired work
+        // window is not a failed construction before work was attempted.
+        if(accessChest!=null&&!registered(accessChest)){
+            accessChest=null;nav.cancelStockAccess();infrastructureFailures++;
+        }
+        if(accessChest!=null&&now>=accessDeadline){
+            infrastructureRetry.put(cellKey(accessChest),now+90000);accessChest=null;nav.cancelStockAccess();infrastructureFailures++;
+            infrastructureState="committed window expired";
+        }
+        if(accessChest==null&&stockNeedsRoom(bag,home,free)){
+            if(makeStockRoom(body,nav,bag,home))return true;
+            infrastructureState="need spare slot; trying physical chest inspection";
+        }
         if(accessChest==null&&packSupport(body,nav,bag,home,target,free))return true;
         if(accessChest==null){
             if(now<nextAccessProbe)return false;
@@ -96,27 +160,32 @@ final class StorageBrain {
             for(Location p:ownedSlots(home)){
                 Chest c=chestAt(p);if(!owned(c)||infrastructureRetry.getOrDefault(cellKey(p),0L)>now)continue;
                 Inventory inv=c.getBlockInventory();
-                int amount=MaterialEconomy.STONE.stream().mapToInt(m->amount(inv,m)).sum();
-                if(amount<=0)continue;
-                double score=body.getLocation().distanceSquared(p)-Math.min(amount,64)*.1;
+                int available=MaterialEconomy.STONE.stream().mapToInt(m->amount(inv,m)).sum();
+                if(available<=0)continue;
+                double score=body.getLocation().distanceSquared(p)-Math.min(available,64)*.1;
                 if(score<best){best=score;accessChest=p;}
             }
-            if(accessChest==null){infrastructureState="no eligible owned stock access target";return false;}
+            if(accessChest==null){infrastructureState="all owned stone targets unavailable or cooling";return false;}
             accessDeadline=now+120000;infrastructureAttempts++;
         }
-        // Existing per-chest retries do not prevent intentional repair work.
         int result=nav.repairStockAccess(body,accessChest);
-        if(result==1){infrastructureState="committed route to owned stock";return true;}
+        if(result==1){infrastructureState="committed stock goal "+cellKey(accessChest);return true;}
+        if(result==3){
+            infrastructureState="stock goal paused: "+nav.stockAccessDescription();
+            accessDeadline=now+120000;return false;
+        }
         if(result==2){
             chestRouteRetry.remove(cellKey(accessChest));
             final String key=cellKey(accessChest)+"@";
             stockStandRetry.keySet().removeIf(k->k.startsWith(key));
             accessChest=null;infrastructureState="verified access; collecting stone";
+            if(stockNeedsRoom(bag,home,free)&&makeStockRoom(body,nav,bag,home))return true;
             if(packSupport(body,nav,bag,home,target,free))return true;
+            infrastructureState="verified physical access; transfer still blocked";
             return false;
         }
         infrastructureRetry.put(cellKey(accessChest),now+90000);accessChest=null;nav.cancelStockAccess();infrastructureFailures++;
-        infrastructureState="no safe edit/route; other chest or project may proceed";return false;
+        infrastructureState="inspected route failed: "+nav.stockAccessDescription();return false;
     }
     private final Map<String,Long> stockStandRetry=new java.util.HashMap<>();
     private final Map<String,WorkApproach> stockApproaches=new java.util.HashMap<>();
@@ -1121,6 +1190,21 @@ final class StorageBrain {
             registered++;Inventory inv=c.getBlockInventory();out.append(" | slots ").append(used(loc)).append("/").append(inv.getSize())
                 .append(" | route retry ms=").append(Math.max(0,chestRouteRetry.getOrDefault(key,0L)-now))
                 .append(" | last access=").append(chestAccessReasons.getOrDefault(key,"not evaluated")).append('\n');
+            int stone=MaterialEconomy.STONE.stream().mapToInt(m->amount(inv,m)).sum();
+            if(stone>0||!loc.equals(position(home))){
+                var wet=new java.util.ArrayList<String>();int unknown=0;
+                for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-1;dy<=2;dy++){
+                    int x=loc.getBlockX()+dx,y=loc.getBlockY()+dy,z=loc.getBlockZ()+dz;
+                    var world=loc.getWorld();
+                    if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4)){unknown++;continue;}
+                    Block nearby=world.getBlockAt(x,y,z);
+                    if(nearby.getType()==Material.WATER||nearby.getBlockData() instanceof org.bukkit.block.data.Waterlogged data&&data.isWaterlogged()){
+                        if(wet.size()<24)wet.add(x+","+y+","+z+"="+nearby.getBlockData().getAsString());
+                    }
+                }
+                out.append("  Stock surroundings (diagnostic, not agent perception): stone=").append(stone)
+                    .append(" | water cells (max 24)=").append(wet).append(" | unloaded=").append(unknown).append('\n');
+            }
             ItemStack[] slots=inv.getStorageContents();
             for(int j=0;j<slots.length;j++){
                 ItemStack item=slots[j];if(empty(item))continue;
@@ -1133,6 +1217,7 @@ final class StorageBrain {
         out.append("All stored item totals (outer stacks): ").append(all).append('\n');
         out.append("Plain usable stock totals: ").append(plainTotals).append('\n');
         out.append("Last project supply request: ").append(projectSupplyState).append('\n');
+        out.append("Stock room: ").append(stockRoomState).append(" | Surplus transfers: ").append(stockRoomDeposits).append('\n');
         out.append("Stock infrastructure: ").append(infrastructureState).append(" | attempts/failures: ").append(infrastructureAttempts).append('/').append(infrastructureFailures).append('\n');
         out.append("Expedition stone logistics: ").append(expeditionStoneState).append(" | Withdrawn: ").append(expeditionStoneWithdrawn)
                 .append(" | Stock stand plans: ").append(stockRoutePlans).append('\n');
