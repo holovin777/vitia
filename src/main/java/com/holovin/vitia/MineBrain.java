@@ -246,6 +246,20 @@ final class MineBrain {
     private int localSurveyPlans,localSurveyMoves,localSurveyArrivals,localSurveyFailures;
     private String localSurveyState="waiting for open branch";
     private final Map<TravelCell,String> undergroundDiscoveries=new java.util.LinkedHashMap<>();
+    // Persist only actual observations and paid, placed equipment. The
+    // outpost does not replace the home or the verified shaft return.
+    private final Map<TravelCell,String> undergroundHazards=new java.util.LinkedHashMap<>();
+    private record Outpost(UUID world,CaveCell stand,CaveCell chest,CaveCell furnace){}
+    private Outpost outpost;
+    private long nextOutpostProbe,nextHazardScan,nextOutpostPack;
+    private int outpostPlaced,outpostFoodDeposits,outpostFoodWithdrawals,outpostCandidates,outpostHazardRejects;
+    private String outpostState="seeking a lit side alcove",outpostPackState="optional equipment not packed";
+    private static String encodeOutpostCell(CaveCell c){return c==null?"-":c.encode();}
+    private static CaveCell decodeOutpostCell(String row){
+        if(row.equals("-"))return null;
+        String[] v=row.split(",");if(v.length!=3)throw new IllegalArgumentException("outpost cell");
+        return new CaveCell(Integer.parseInt(v[0]),Integer.parseInt(v[1]),Integer.parseInt(v[2]));
+    }
     private int spatialPlans,spatialArrivals,spatialFailures,spatialNoTarget,spatialOreCuts,spatialBridges;
     private String spatialState="waiting for verified target";
     private boolean spatialReady(World w,SpatialKind kind,CaveCell c){
@@ -340,7 +354,7 @@ final class MineBrain {
     }
     private int surveyStartOreCuts;
     private TravelCell travelCell(Location p){return new TravelCell(p.getWorld().getUID(),CaveCell.of(p));}
-    private int surveyWorkToken(){return mined+lit+supportedFloors+caveBerries;}
+    private int surveyWorkToken(){return mined+lit+supportedFloors+caveBerries+outpostPlaced;}
     private void seedTravelMemory(){
         for(var e:mappedPassages.entrySet())for(CaveCell c:e.getValue())mineTravel.seed(new TravelCell(e.getKey().shaft().world(),c));
         for(var e:deepVisited.entrySet())for(CaveCell c:e.getValue())mineTravel.seed(new TravelCell(e.getKey().shaft().world(),c));
@@ -674,7 +688,10 @@ final class MineBrain {
         if(!travelStock){packUntil=0;packState="replenishing settlement food before packing";return false;}
         if(!enoughDay(home.getWorld())&&now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
         if(needs.health()<16||needs.food()<12)return false;
-        if(packed(bag,needs)){expeditionPacked=true;packedTrips++;packUntil=0;packState="expedition ready";return true;}
+        if(packed(bag,needs)){
+            if(prepareOutpostKit(body,nav,bag,home))return true;
+            expeditionPacked=true;packedTrips++;packUntil=0;packState="expedition ready";return true;
+        }
         int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-MaterialEconomy.supportCount(bag));
         if(packUntil==0||deficit<bestPackingDeficit){bestPackingDeficit=deficit;packUntil=now+90000;}
         if(now>=packUntil){packingTimeouts++;packStalls++;packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;nextPack=now+60000;packState="no loadout improvement; yielding to survival and settlement";return false;}
@@ -3345,6 +3362,158 @@ final class MineBrain {
                 ||visitedDeep(cavePortal).stream().anyMatch(c->c.y()<=Math.max(here.getWorld().getMinHeight()+3,-54));
     }
 
+    // Optional kit, never a new requirement for departure. Pay real wood
+    // only at a workbench and preserve six free inventory slots.
+    private boolean prepareOutpostKit(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(outpost!=null&&outpost.chest()!=null||bag.count(Material.CHEST)>0||bag.usedSlots()>=27-DEEP_FREE
+                ||System.currentTimeMillis()<nextOutpostPack)return false;
+        if(IslandBuilder.plankCount(bag)<8){outpostPackState="need eight spare planks for chest";return false;}
+        int access=nav.workshopAccess(body,bag);
+        if(access==1){outpostPackState="approaching workbench for optional outpost chest";return true;}
+        if(access!=2){nextOutpostPack=System.currentTimeMillis()+60000;return false;}
+        var recipe=new java.util.EnumMap<Material,Integer>(Material.class);int left=8;
+        for(Material m:Woodwork.BOARD_TYPES){int n=Math.min(left,bag.count(m));if(n>0)recipe.put(m,n);left-=n;if(left==0)break;}
+        nextOutpostPack=System.currentTimeMillis()+60000;
+        if(left==0&&bag.craft(recipe,new ItemStack(Material.CHEST))){outpostPackState="crafted real outpost chest";return true;}
+        return false;
+    }
+    private boolean outpostDanger(Location here,int radius){
+        World w=here.getWorld();
+        for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++)for(int dy=-1;dy<=2;dy++){
+            int x=here.getBlockX()+dx,y=here.getBlockY()+dy,z=here.getBlockZ()+dz;
+            if(!loaded(w,x,y,z))return true;
+            String name=w.getBlockAt(x,y,z).getType().name();
+            if(name.equals("LAVA")||name.contains("SCULK_SHRIEKER")||name.contains("SCULK_SENSOR")
+                    ||name.equals("SPAWNER")||name.equals("TRIAL_SPAWNER")||name.equals("MAGMA_BLOCK"))return true;
+        }
+        return fatalNearby(here);
+    }
+    private boolean visibleHazard(Location eye,Block b){
+        if(b.getType()!=Material.LAVA)return visibleWithin(eye,b,7);
+        var d=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(d.lengthSquared()<.001||d.lengthSquared()>49)return false;
+        World w=b.getWorld();
+        for(int x=Math.min(eye.getBlockX(),b.getX())>>4;x<=Math.max(eye.getBlockX(),b.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),b.getZ())>>4;z<=Math.max(eye.getBlockZ(),b.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return false;
+        var hit=w.rayTraceBlocks(eye,d.clone().normalize(),d.length(),FluidCollisionMode.ALWAYS,true);
+        return hit!=null&&b.equals(hit.getHitBlock());
+    }
+    private void observeUndergroundHazards(Mannequin body,Location here){
+        long now=System.currentTimeMillis();if(now<nextHazardScan)return;
+        nextHazardScan=now+2500;World w=here.getWorld();boolean changed=false;
+        for(int dx=-5;dx<=5;dx++)for(int dz=-5;dz<=5;dz++)for(int dy=-3;dy<=3;dy++){
+            int x=here.getBlockX()+dx,y=here.getBlockY()+dy,z=here.getBlockZ()+dz;
+            if(!loaded(w,x,y,z))continue;
+            Block b=w.getBlockAt(x,y,z);String m=b.getType().name();
+            if(!(m.equals("LAVA")||m.contains("SCULK_SENSOR")||m.contains("SCULK_SHRIEKER")||m.equals("SPAWNER")||m.equals("TRIAL_SPAWNER")))continue;
+            TravelCell key=travelCell(b.getLocation());
+            if(undergroundHazards.containsKey(key)||!visibleHazard(body.getEyeLocation(),b))continue;
+            if(undergroundHazards.size()>=256)undergroundHazards.remove(undergroundHazards.keySet().iterator().next());
+            undergroundHazards.put(key,m);changed=true;
+        }
+        if(changed){dirty=true;save();}
+    }
+    // A one-exit dead-end niche is a furniture slot, not a corridor.
+    // Reject all known return columns, adjacent existing chests, fluids,
+    // unstable ceilings, occupied blocks and inaccessible placement rays.
+    private boolean outpostNiche(Mannequin body,WanderController nav,Location here,Location slot){
+        World w=here.getWorld();Block b=slot.getBlock();
+        if(!loaded(w,b.getX(),b.getY(),b.getZ())||!b.getType().isAir()
+                ||!slot.clone().add(0,1,0).getBlock().getType().isAir()
+                ||!caveStand(slot,nav)||!nav.mineEdge(here,slot)||protectRoute(slot)
+                ||!nav.mineEditAllowed(b)||!nav.roofPlacementVisible(body.getEyeLocation(),b)||caveOccupied(body,b))return false;
+        int exits=0;
+        for(int[] d:SIDES)for(int dy:new int[]{0,-1,1}){
+            Location q=slot.clone().add(d[0],dy,d[1]);
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))return false;
+            if(q.getBlock().getType().name().endsWith("CHEST"))return false;
+            if(caveStand(q,nav)&&nav.mineEdge(slot,q)){if(!CaveCell.of(q).equals(CaveCell.of(here)))return false;exits++;}
+        }
+        return exits==1;
+    }
+    private boolean placeOutpostEquipment(Mannequin body,WanderController nav,Backpack bag,Location here,Location slot,Material m){
+        if(!outpostNiche(body,nav,here,slot)||!nav.mineBudgetAvailable())return false;
+        if(!bag.consumePlain(m,1)){
+            if(m!=Material.FURNACE||!UndergroundOutpostPolicy.canSpendStone(MaterialEconomy.supportCount(bag),8)
+                    ||!bag.has(Material.CRAFTING_TABLE))return false;
+            var recipe=new java.util.EnumMap<Material,Integer>(Material.class);int left=8;
+            for(Material stone:List.of(Material.COBBLESTONE,Material.COBBLED_DEEPSLATE)){
+                int n=Math.min(left,bag.count(stone));if(n>0)recipe.put(stone,n);left-=n;
+            }
+            // The portable bench remains with the expedition; the standard
+            // eight-block furnace recipe uses only cobblestone/deepslate.
+            if(left!=0||!bag.craft(recipe,new ItemStack(Material.FURNACE))||!bag.consumePlain(Material.FURNACE,1))return false;
+        }
+        Block block=slot.getBlock();block.setType(m,false);
+        if(m==Material.CHEST)StorageBrain.markNew(block);
+        nav.countMineEdit();nav.groundsEdited(block);outpostPlaced++;nextEdit=System.currentTimeMillis()+700;
+        body.swingMainHand();return true;
+    }
+    private boolean outpostTick(Mannequin body,WanderController nav,Backpack bag,Location here,int index){
+        long now=System.currentTimeMillis();if(now<nextOutpostProbe||now<nextEdit||index<12||bag.foodReserve()<45||bag.count(Material.TORCH)<12)return false;
+        nextOutpostProbe=now+2000;World w=here.getWorld();CaveCell stand=CaveCell.of(here);
+        if(outpost!=null&&(!outpost.world().equals(w.getUID())||!outpost.stand().equals(stand)))return false;
+        if(here.getBlock().getLightFromBlocks()<MIN_LIGHT)return false;
+        if(outpostDanger(here,3)){outpostHazardRejects++;outpostState="candidate rejected: nearby fluid/hostile structure or unknown cells";return false;}
+        var slots=new ArrayList<Location>();int exits=0;
+        for(int[] d:SIDES){
+            Location q=here.clone().add(d[0],0,d[1]);
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
+            if(caveStand(q,nav)&&nav.mineEdge(here,q)){
+                if(outpostNiche(body,nav,here,q))slots.add(q);else exits++;
+            }
+        }
+        if(outpost==null){
+            outpostCandidates++;
+            if(!UndergroundOutpostPolicy.canBuild(here.getBlock().getLightFromBlocks(),exits,slots.size(),false)
+                    ||bag.count(Material.CHEST)==0&&slots.size()<2){
+                outpostState="searching: no safe non-route equipment niche";return false;
+            }
+            outpost=new Outpost(w.getUID(),stand,null,null);dirty=true;save();
+            outpostState="selected lit outpost "+stand.encode();
+        }
+        if(outpost.chest()!=null){
+            Location chest=outpost.chest().at(w);
+            if(loaded(w,chest.getBlockX(),chest.getBlockY(),chest.getBlockZ())&&StorageBrain.registered(chest)
+                    &&visible(body.getEyeLocation(),chest.getBlock())&&chest.getBlock().getState() instanceof org.bukkit.block.Chest c){
+                var inv=c.getBlockInventory();
+                for(int j=0;j<inv.getSize();j++){
+                    ItemStack s=inv.getItem(j);
+                    if(s!=null&&s.getType()==Material.BREAD&&!s.hasItemMeta()&&UndergroundOutpostPolicy.canTakeFood(bag.foodReserve(),5)){
+                        if(bag.add(new ItemStack(Material.BREAD,1))){
+                            if(s.getAmount()==1)inv.setItem(j,null);else{s.setAmount(s.getAmount()-1);inv.setItem(j,s);}
+                            outpostFoodWithdrawals++;outpostState="recovered one cached bread";return true;
+                        }
+                    }
+                }
+                if(UndergroundOutpostPolicy.canCacheFood(bag.foodReserve(),5)&&bag.count(Material.BREAD)>0){
+                    for(int j=0;j<inv.getSize();j++){
+                        ItemStack s=inv.getItem(j);
+                        if(s!=null&&!s.getType().isAir()&&!(s.getType()==Material.BREAD&&!s.hasItemMeta()&&s.getAmount()<s.getMaxStackSize()))continue;
+                        if(!bag.consumePlain(Material.BREAD,1))break;
+                        if(s==null||s.getType().isAir())inv.setItem(j,new ItemStack(Material.BREAD,1));else{s.setAmount(s.getAmount()+1);inv.setItem(j,s);}
+                        outpostFoodDeposits++;outpostState="cached spare bread; travel reserve preserved";return true;
+                    }
+                }
+            }else outpostState="recorded chest missing, unloaded or not visible";
+        }
+        if(exits<1)return false;
+        for(Location slot:slots){
+            if(outpost.chest()==null&&bag.count(Material.CHEST)>0&&placeOutpostEquipment(body,nav,bag,here,slot,Material.CHEST)){
+                outpost=new Outpost(w.getUID(),stand,CaveCell.of(slot),outpost.furnace());dirty=true;save();
+                outpostState="placed marked underground cache";caveMessage(nav,outpostState);return true;
+            }
+            if(outpost.furnace()==null&&(outpost.chest()!=null||slots.size()>1)&&placeOutpostEquipment(body,nav,bag,here,slot,Material.FURNACE)){
+                outpost=new Outpost(w.getUID(),stand,outpost.chest(),CaveCell.of(slot));dirty=true;save();
+                outpostState="placed real underground furnace";caveMessage(nav,outpostState);return true;
+            }
+        }
+        if(outpost.chest()==null)outpostState="lit waypoint; awaiting chest or additional safe niche";
+        else outpostState="marked cache; furnace "+(outpost.furnace()==null?"pending":"placed");
+        return false;
+    }
+
     // Record visible structure points of interest without opening or editing
     // unknown containers. Only loaded blocks and real line of sight.
     private void observeUndergroundDiscoveries(Mannequin body,Location here){
@@ -3438,7 +3607,8 @@ final class MineBrain {
         World w=body.getWorld();Location here=cavePath.get(index).at(w);
         if(body.getLocation().distanceSquared(here)>.0001)return nav.treeStep(body,here);
         var visited=visitedDeep(cavePortal);
-        if(index>0){observeDeepLandmark(body,here);observeUndergroundDiscoveries(body,here);}
+        if(index>0){observeDeepLandmark(body,here);observeUndergroundDiscoveries(body,here);observeUndergroundHazards(body,here);}
+        if(index>0&&deepBacktrack<0&&localSurveyRoute.isEmpty()&&outpostTick(body,nav,bag,here,index))return true;
         if(!localSurveyRoute.isEmpty()){
             if(index==cavePath.size()-1&&followLocalSurvey(body,nav,bag,here))return true;
             localSurveyRoute.clear();localSurveyTarget=null;
@@ -3798,7 +3968,12 @@ final class MineBrain {
                 supply.describe(System.currentTimeMillis())+" | Shaft ore observations/memory: "+observedShaftOres+"/"+shaftOreMemory.values().stream().mapToInt(java.util.Set::size).sum()+" | Supply frontier steps/lights/directed cuts: "+supplyFrontierSteps+"/"+supplyFrontierLights+"/"+directedProspects+" | Upper coal prospect cuts: "+upperCoalCuts+" | Supply ore candidates/invisible/tool blocked/unsafe: "+supplyOreCandidates+"/"+supplyOreInvisible+"/"+supplyOreToolBlocked+"/"+supplyOreUnsafe+" | Supply target: "+supplyTargetState+" | Barren supply branches deferred: "+barrenSupplyUntil.values().stream().filter(until->until>System.currentTimeMillis()).count()+" | Supply passage steps/prospect cuts: "+resourcePathSteps+"/"+sessionProspects+" | Supply run: "+resourceRunState+" | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Remembered entrance locations: "+retired.stream().map(s->s.x()+","+s.y()+","+s.z()+(sealed.contains(s)?" (recorded sealed)":" (not recorded sealed)")).toList()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Portal approach actions: "+portalApproachRepairs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Entrance reopening: "+reopeningState+" | Reopened entrances/cuts: "+reopenedEntrances+"/"+reopeningCuts+" | Protected surface approach cells: "+surfaceApproaches.values().stream().mapToInt(java.util.Set::size).sum()+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Threat retreats: "+dangerRetreats+" | Last threat cell: "+lastThreatCell+" | Danger cooldown ms: "+(shaft==null?0:Math.max(0,dangerShafts.getOrDefault(shaft,0L)-System.currentTimeMillis()))+" | Last fatal combat: "+lastFatalCombat+" | Fatal area cooldown ms: "+Math.max(0,fatalUntil-System.currentTimeMillis())+" | Local recovery actions: "+localRecoveryActions+" | Underground policy: "+undergroundPolicy+" | Distant ores observed: "+distantOresSeen+" | Ore approach steps: "+oreApproachSteps+" | Natural access steps: "+naturalAccessSteps+" | Open survey steps: "+protectedSurveySteps+" | Water plugs: "+waterPlugs+" | Water plugs this trip: "+waterPlugsThisTrip+" | Water control: "+waterControl+" | Face diversions: "+faceDiversions+" | Blocked face cell: "+blockedFaceCell+" | Face engineering: "+faceEngineering+" | Face support blocks: "+faceSupports+" | Face preparation cuts: "+facePreparationCuts+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable")+mineTravel.describe(System.currentTimeMillis(),c->c.cell().encode())+blastDescription()
                 +" | Local survey plans/moves/arrivals/failures: "+localSurveyPlans+"/"+localSurveyMoves+"/"+localSurveyArrivals+"/"+localSurveyFailures
                 +" | Local survey: "+localSurveyState+" | Local route remaining: "+localSurveyRoute.size()
-                +" | Visible underground discoveries (session): "+undergroundDiscoveries.values();
+                +" | Visible underground discoveries (session): "+undergroundDiscoveries.values()
+                +" | Underground hazard memory: "+undergroundHazards.entrySet().stream().map(e->e.getValue()+"@"+e.getKey().cell().encode()).toList()
+                +" | Underground outpost: "+(outpost==null?"not selected":outpost.world()+" stand="+outpost.stand().encode()+" chest="+encodeOutpostCell(outpost.chest())+" furnace="+encodeOutpostCell(outpost.furnace()))
+                +" | Outpost state: "+outpostState+" | Outpost kit: "+outpostPackState
+                +" | Outpost candidates/hazard rejects/placements: "+outpostCandidates+"/"+outpostHazardRejects+"/"+outpostPlaced
+                +" | Outpost bread cached/recovered: "+outpostFoodDeposits+"/"+outpostFoodWithdrawals;
     }
     private Shaft parse(String row,int format){
         String[] a=row.split(",",-1);if(a.length!=(format==1?9:10))throw new IllegalArgumentException("mine record");
@@ -3820,6 +3995,16 @@ final class MineBrain {
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());int format=y.getInt("format",-1);
             if(format!=1&&format!=2)throw new IllegalArgumentException("mine format");
+            for(String row:y.getStringList("undergroundHazards")){
+                if(undergroundHazards.size()>=256)break;
+                try{String[] a=row.split(";",3);if(a.length==3)undergroundHazards.put(new TravelCell(UUID.fromString(a[0]),decodeOutpostCell(a[1])),a[2]);}
+                catch(IllegalArgumentException ignored){}
+            }
+            String savedOutpost=y.getString("undergroundOutpost");
+            if(savedOutpost!=null)try{
+                String[] a=savedOutpost.split(";",4);
+                if(a.length==4&&decodeOutpostCell(a[1])!=null)outpost=new Outpost(UUID.fromString(a[0]),decodeOutpostCell(a[1]),decodeOutpostCell(a[2]),decodeOutpostCell(a[3]));
+            }catch(IllegalArgumentException ignored){}
             for(String row:y.getStringList("blastJournal")){if(blastJournal.size()>=16)break;if(row.length()<=300)blastJournal.addLast(row);}
             for(String row:y.getStringList("blastFloors")){
                 if(blastFloors.size()>=128)break;
@@ -4017,6 +4202,8 @@ final class MineBrain {
             y.set("spatialRetries",spatialRetries.snapshot(System.currentTimeMillis()).entrySet().stream()
                     .map(e->e.getKey().world()+","+e.getKey().kind()+","+e.getKey().target().encode()+","+e.getValue()).toList());
             y.set("blastJournal",List.copyOf(blastJournal));
+            y.set("undergroundHazards",undergroundHazards.entrySet().stream().map(e->e.getKey().world()+";"+e.getKey().cell().encode()+";"+e.getValue()).toList());
+            if(outpost!=null)y.set("undergroundOutpost",outpost.world()+";"+outpost.stand().encode()+";"+encodeOutpostCell(outpost.chest())+";"+encodeOutpostCell(outpost.furnace()));
             y.set("blastFloors",blastFloors.stream().map(c->c.world()+","+c.cell().encode()).toList());
             if(deepestReachedY!=Integer.MAX_VALUE)y.set("deepestReachedY",deepestReachedY);
             y.set("retired",retired.stream().map(Shaft::encode).toList());
