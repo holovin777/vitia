@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.149 — Essential settlement stock access
+
+- Independent high-priority settlement logistics before optional projects; no dependency on mine readiness or preferred expedition food.
+- Preserve a selected chest across planning cooldowns and distinguish guard pauses from real access failures. Move to a progressively closer dry inspection stand before declaring the approach blocked.
+- Make space by physically storing an eligible nonessential full stack in owned storage; preserve tools, food, bucket and support material. No remote transfer.
+- Report actual guard reasons, inspection moves, room transfers and bounded loaded water diagnostics around owned chests (diagnostic census, not agent perception).
+- Tests cover daylight, protected inventory and monotonic inspection priority. Water source and live route remain to be verified in the world.
+
 ## v1.2.148 — Infrastructure
 
 - Essential expedition stock access receives priority over optional projects. A bounded committed work window targets one marked owned chest and uses a separate reversible construction plan.

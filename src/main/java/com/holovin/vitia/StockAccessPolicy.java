@@ -1,0 +1,12 @@
+package com.holovin.vitia;
+
+import java.util.Set;
+
+/** Small, testable policy for independent settlement access work. */
+final class StockAccessPolicy {
+    private static final Set<String> SURPLUS=Set.of("GOLD_INGOT","COPPER_INGOT","RAW_GOLD","RAW_COPPER",
+            "REDSTONE","LAPIS_LAZULI","SAND","GRAVEL","CLAY_BALL","POPPY","FEATHER","LEAD","OAK_FENCE","OAK_FENCE_GATE");
+    static boolean roomMaterial(String name){return SURPLUS.contains(name);}
+    static boolean workTime(long time){return time<12000||time>=23000;}
+    static boolean closer(double bestSquared,double candidateSquared){return candidateSquared<bestSquared-1.0;}
+}
