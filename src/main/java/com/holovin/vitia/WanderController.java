@@ -5027,6 +5027,57 @@ final class WanderController {
     private World stockPlugWorld;
     private final WorkApproach stockPlugLease=new WorkApproach();
     private String stockPlugState="not inspected";
+    private String stockPlugOutcome="no floor source filled";
+    private static final BlockFace[] STOCK_ANCHORS={BlockFace.DOWN,BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST};
+    private boolean stockAnchor(Block b){
+        return b.getWorld().isChunkLoaded(b.getX()>>4,b.getZ()>>4)
+                &&StockAccessPolicy.stableAnchor(b.getType().isOccluding(),b.getType().hasGravity(),hazardous(b));
+    }
+    private boolean hasStockAnchor(Block source){
+        for(BlockFace face:STOCK_ANCHORS)if(stockAnchor(source.getRelative(face)))return true;
+        return false;
+    }
+    private String stockAnchorDetail(Block source){
+        var parts=new ArrayList<String>();
+        for(BlockFace face:STOCK_ANCHORS){
+            Block n=source.getRelative(face);
+            parts.add(face+"="+(n.getWorld().isChunkLoaded(n.getX()>>4,n.getZ()>>4)?n.getType().name():"unloaded"));
+        }
+        return String.join(",",parts);
+    }
+    private boolean stockPlacementVisible(Location eye,Block source){
+        // Water is replaceable. A visible source adjacent to a real solid
+        // anchor is a valid local simulated placement, even without support
+        // below. Also accept an actual ray to the exposed anchor face.
+        if(!hasStockAnchor(source))return false;
+        if(stockWaterVisible(eye,source))return true;
+        World world=source.getWorld();
+        for(BlockFace face:STOCK_ANCHORS){
+            Block anchor=source.getRelative(face);if(!stockAnchor(anchor))continue;
+            BlockFace exposed=face.getOppositeFace();
+            Location hitPoint=anchor.getLocation().add(.5,.5,.5).add(exposed.getDirection().multiply(.499));
+            Vector delta=hitPoint.toVector().subtract(eye.toVector());
+            if(delta.lengthSquared()<.001||delta.lengthSquared()>9)continue;
+            boolean loaded=true;
+            for(int x=Math.min(eye.getBlockX(),anchor.getX())>>4;x<=Math.max(eye.getBlockX(),anchor.getX())>>4;x++)
+                for(int z=Math.min(eye.getBlockZ(),anchor.getZ())>>4;z<=Math.max(eye.getBlockZ(),anchor.getZ())>>4;z++)
+                    if(!world.isChunkLoaded(x,z))loaded=false;
+            if(!loaded)continue;
+            var hit=world.rayTraceBlocks(eye,delta.clone().normalize(),delta.length()+.01,FluidCollisionMode.NEVER,true);
+            if(hit!=null&&anchor.equals(hit.getHitBlock())&&exposed==hit.getHitBlockFace())return true;
+        }
+        return false;
+    }
+    private int reachableStockStands(Location here,Location chest){
+        buildStockGraph(here);
+        int count=0;
+        for(Cell cell:stockGraph.keySet()){
+            Location stand=cell.at(here.getWorld());
+            if(stand.distanceSquared(chest)<=16&&repairStandSafe(stand,chest.getBlock())
+                    &&EstateBrain.view(stand,chest.getBlock(),true))count++;
+        }
+        return count;
+    }
     // A floor-level source should be replaced with footing, not emptied
     // into an unsupported hole. Use carried dirt or planks if stone is gone.
     private Material stockPlugMaterial(){
@@ -5059,7 +5110,8 @@ final class WanderController {
         if(mine!=null&&mine.protectRoute(p))return "protected mine or remembered approach";
         if(!StockAccessPolicy.stockFloorLevel(p.getBlockY(),chest.getBlockY()))return "not at owned chest floor level";
         if(!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return "world border";
-        if(!solidFooting(source.getRelative(0,-1,0))||source.getRelative(0,-1,0).getType().hasGravity())return "unsupported or falling floor below source";
+        // Non-gravity blocks can attach to a horizontal solid neighbor.
+        if(!hasStockAnchor(source))return "no stable lower or side anchor ["+stockAnchorDetail(source)+"]";
         if(!clearColumn(w,source.getX(),source.getY()+1,source.getZ()))return "no dry headroom above source";
         for(int h=1;h<=2;h++){
             Block above=source.getRelative(0,h,0);
@@ -5133,12 +5185,12 @@ final class WanderController {
                     Cell cell=new Cell(x+d[0],y+sy,z+d[1]);
                     Node node=stockGraph.get(cell);if(node==null)continue;
                     Location stand=cell.at(w);
-                    if(!stockPlugEdge(stand,source)||!stockWaterVisible(stand.clone().add(0,1.62,0),source))continue;
+                    if(!stockPlugEdge(stand,source)||!stockPlacementVisible(stand.clone().add(0,1.62,0),source))continue;
                     reachable=true;
                     if(node.cost()>=best)continue;
                     stockPlugSource=Cell.of(source.getLocation());stockPlugStand=cell;stockPlugWorld=w;best=node.cost();
                 }
-                if(!reachable&&refusals.size()<12)refusals.add(x+","+y+","+z+"=no reachable reversible placement stand");
+                if(!reachable&&refusals.size()<12)refusals.add(x+","+y+","+z+"=no reachable reversible placement stand ["+stockAnchorDetail(source)+"]");
             }
             if(stockPlugSource==null){stockPlugState="sources="+sources+"; "+refusals;return false;}
         }
@@ -5151,13 +5203,21 @@ final class WanderController {
         }
         if(!mineBudgetAvailable()){stockPlugState="waiting for edit budget";return true;}
         String blocker=stockPlugBlocker(source,chest);
-        if(blocker!=null||!stockPlugEdge(here,source)||!stockWaterVisible(body.getEyeLocation(),source)){
+        if(blocker!=null||!stockPlugEdge(here,source)||!stockPlacementVisible(body.getEyeLocation(),source)){
             resetStockPlug();stockPlugState=blocker!=null?blocker:"placement geometry changed";return false;
         }
         BoundingBox box=new BoundingBox(source.getX(),source.getY(),source.getZ(),source.getX()+1,source.getY()+1,source.getZ()+1);
         if(body.getBoundingBox().overlaps(box)||w.getNearbyEntities(box).stream().anyMatch(e->e instanceof LivingEntity)){resetStockPlug();stockPlugState="occupied source";return false;}
+        int before=reachableStockStands(here,chest);
+        String anchors=stockAnchorDetail(source);
         if(!trailBag.consumePlain(material,1)){resetStockPlug();stockPlugState="plug material unavailable";return false;}
         source.setType(material,true);stockWaterPlugged++;countMineEdit();groundsEdited(source);
+        int after=reachableStockStands(here,chest);
+        Location landing=source.getLocation().add(.5,1,.5);
+        boolean landingReachable=stockGraph.containsKey(Cell.of(landing))&&canStand(landing);
+        stockPlugOutcome="source "+source.getX()+","+source.getY()+","+source.getZ()
+                +" actual="+source.getType()+"; chest "+Cell.of(chest)+"; reachable visible stands before/after="+before+"/"+after
+                +"; filled floor reachable="+landingReachable+"; anchors before=["+anchors+"]";
         stockPlugState="filled source "+source.getX()+","+source.getY()+","+source.getZ()+" with "+material;
         resetStockPlug();cancelStockAccess();body.swingMainHand();setWorkState(stockPlugState);return true;
     }
@@ -5234,7 +5294,7 @@ final class WanderController {
         stockWaterState="collected isolated approach water; verifying new route";
         body.swingMainHand();setWorkState(stockWaterState);return true;
     }
-    String stockAccessDescription(){return stockAccessState+" | plans/cuts/fills/completed: "+stockAccessPlans+"/"+stockAccessCuts+"/"+stockAccessFills+"/"+stockAccessCompleted+" | Water collected: "+stockWaterCollected+" | Water plugged: "+stockWaterPlugged+" | Plug approach: "+stockPlugState+" | Water approach: "+stockWaterState+" | Guard: "+stockGuard+" | Requests/pauses/inspection moves: "+stockAccessRequests+"/"+stockAccessPauses+"/"+stockInspectionMoves;}
+    String stockAccessDescription(){return stockAccessState+" | plans/cuts/fills/completed: "+stockAccessPlans+"/"+stockAccessCuts+"/"+stockAccessFills+"/"+stockAccessCompleted+" | Water collected: "+stockWaterCollected+" | Water plugged: "+stockWaterPlugged+" | Plug approach: "+stockPlugState+" | Last plug result: "+stockPlugOutcome+" | Water approach: "+stockWaterState+" | Guard: "+stockGuard+" | Requests/pauses/inspection moves: "+stockAccessRequests+"/"+stockAccessPauses+"/"+stockInspectionMoves;}
     boolean stockAccessActive(Location chest){
         return stockAccessPlan!=null&&stockAccessWorld.equals(chest.getWorld())&&Cell.of(chest).equals(stockAccessChest)&&System.currentTimeMillis()<stockAccessUntil;
     }
