@@ -204,7 +204,7 @@ final class WanderController {
             boolean fieldKit=SupplyPolicy.forestKit(MineBrain.pickLife(bag),bag.has(Material.CRAFTING_TABLE),bag.count(Material.STICK),Math.max(bag.count(Material.COBBLESTONE),bag.count(Material.COBBLED_DEEPSLATE)));
             boolean replacementTrip=!bag.has(Material.CRAFTING_TABLE)&&SupplyPolicy.shortTimberKit(MineBrain.pickLife(bag),bag.count(Material.STICK),Math.max(bag.count(Material.COBBLESTONE),bag.count(Material.COBBLED_DEEPSLATE)));
             boolean durableLocal=SupplyPolicy.durableLocalTimberKit(MineBrain.pickLife(bag),bag.has(Material.CRAFTING_TABLE),
-                    bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE));
+                    MaterialEconomy.supportCount(bag));
             daylightRadius=SupplyPolicy.localTimberRadius(daylightRadius,forestMisses,fieldKit&&!replacementTrip);
             String kitBlocker=MineBrain.pickLife(bag)<32?"pickaxe durability too low":!bag.has(Material.CRAFTING_TABLE)?"missing portable workbench":
                     bag.count(Material.STICK)<2?"missing replacement-pick sticks; durable local kit unavailable":"missing emergency stone";
@@ -6227,7 +6227,7 @@ final class WanderController {
             }
             if(!passable(feet)||!passable(head)||!base.getType().isAir()||!mineEditAllowed(base)||burialOccupied(body,base)
                     ||!landscapeVisible(body.getEyeLocation(),base,true)||!solidFooting(base.getRelative(0,-1,0)))continue;
-            Material material=trailBag.count(Material.COBBLESTONE)>6?Material.COBBLESTONE:trailBag.count(Material.COBBLED_DEEPSLATE)>6?Material.COBBLED_DEEPSLATE:null;
+            Material material=MaterialEconomy.support(trailBag,8);
             if(material==null||!trailBag.consumePlain(material,1))continue;
             base.setType(material,false);body.swingMainHand();countMineEdit();groundsEdited(base);penTerrainChanged();timberGraphUntil=0;timberStandEdits++;
             setWorkState("built supported timber work step");return true;

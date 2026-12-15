@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.145 — Productive work recovery
+
+- Three consecutive empty cave surveys can switch a subsequent prepared expedition to a new bounded natural side gallery. Require verified lit stair access, real supplies, safe dry rock and no nearby protected structure. Keep the existing return, ore, lighting and survival rules; report starts, cuts and empty streak.
+- Recognize compatible solid stone for durable local timber trips and timber steps; retrieve owned construction stone when a committed timber stand needs materials.
+- Recover directly reachable owned pillar tops without replacing an active journal, allow construction/reclaim when only a tree queue remains, and prefer verified side routes to recover old scaffold supports. Never discard an installed scaffold journal or dismantle unidentified structures.
+- Select reachable upper-floor and repair stands by real path distance, allow compatible stone for scaffolds/repair and use owned repair supplies. Actual game behavior remains to be verified.
+
 ## v1.2.144 — Owned stock and material economy
 
 - Report every journaled storage location, loaded owned chest slot, aggregate plain stock and transfer blockers; include bundle contents and tool durability where available. Do not inspect foreign or unloaded chests.
