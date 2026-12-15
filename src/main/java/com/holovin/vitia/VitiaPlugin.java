@@ -18,6 +18,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -482,8 +483,30 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         player.sendMessage(isActive() ? "Vitia: I will find a place for my shelter." : "Arrival saved; Vitia could not spawn yet.");
     }
 
+    // The descriptor protects normal dispatch; these entry-point checks
+    // also protect direct executor calls and prevent unauthorized completions.
+    static boolean privateCommandLabel(String label) {
+        return "vitia".equalsIgnoreCase(label)||"vitia:vitia".equalsIgnoreCase(label);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void hidePrivateCommands(PlayerCommandSendEvent event) {
+        if(!event.getPlayer().hasPermission("vitia.manage"))
+            event.getCommands().removeIf(VitiaPlugin::privateCommandLabel);
+    }
+
+    @Override
+    public java.util.List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if(!sender.hasPermission("vitia.manage"))return java.util.List.of();
+        return super.onTabComplete(sender,command,alias,args);
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if(!sender.hasPermission("vitia.manage")){
+            sender.sendMessage("Unknown command.");
+            return true;
+        }
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
         if(action.equals("enemies")||action.equals("enemy")||action.equals("forgive")){

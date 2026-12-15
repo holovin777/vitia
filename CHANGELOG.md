@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.158 — Private administrative commands
+
+- Require `vitia.manage` (operator by default) for the entire `/vitia` command, including previously public diagnostics, empty or invalid arguments, and namespaced dispatch.
+- Hide the root and namespaced command from unauthorized player command trees, and return no tab-completion candidates to unauthorized senders. Preserve console/RCON and authorized administrator behavior.
+- Add descriptor and command-label regression checks. Gameplay behavior, outpost logic, and reports are unchanged.
+
 ## v1.2.157 — First underground outpost
 
 - Select an optional lit underground waypoint with non-route dead-end furniture niches, rechecking local hazards, placement reach and independent exit. Pay for a real furnace from spare stone and a marked cache chest from carried equipment or eight spare planks packed at the surface. Keep at least sixteen support blocks, and keep the portable crafting table.
