@@ -18,7 +18,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerDropItemEvent;
-import org.bukkit.event.entity.ItemMergeEvent;
+import org.bukkit.event.player.AsyncPlayerChatEvent;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.Material;
@@ -87,6 +88,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
+        out.append("Social: ").append(socialDecision).append(" | Picked up/declined/discarded/chat: ")
+                .append(socialAccepted).append('/').append(socialDeclined).append('/').append(socialDiscarded).append('/').append(socialMessages).append('\n');
         Location home=island==null?null:island.site();
         if(isActive()){
             out.append(needs.describe()).append(" | Food reserve: ").append(backpack.foodReserve()).append('\n')
@@ -187,6 +190,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Woodwork woodwork;
     private final CraftingBrain crafting = new CraftingBrain();
     private final Map<UUID, Long> droppedGifts = new HashMap<>();
+    private long nextSocialChat,nextSocialDiscard;
+    private int socialAccepted,socialDeclined,socialDiscarded,socialMessages;
+    private String socialDecision="waiting for nearby dropped items";
 
     @Override
     public void onEnable() {
@@ -251,7 +257,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
                 gear.inviteHostileTargets(vitia);
-                collectGifts();
+                if(!wander.isPaused()){
+                    collectGifts();
+                    discardSocialSurplus();
+                }
                 if(!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
         }, 20L, 20L);
@@ -482,8 +491,34 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         player.sendMessage(isActive() ? "Vitia: I will find a place for my shelter." : "Arrival saved; Vitia could not spawn yet.");
     }
 
+    // The descriptor protects normal dispatch; these entry-point checks
+    // also protect direct executor calls and prevent unauthorized completions.
+    static boolean privateCommandLabel(String label) {
+        return "vitia".equalsIgnoreCase(label)||"vitia:vitia".equalsIgnoreCase(label);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void hidePrivateCommands(PlayerCommandSendEvent event) {
+        event.getCommands().removeIf(VitiaPlugin::privateCommandLabel);
+    }
+
+    @Override
+    public java.util.List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if(!consoleAccess(sender))return java.util.List.of();
+        return super.onTabComplete(sender,command,alias,args);
+    }
+
+    private static boolean consoleAccess(CommandSender sender){
+        return (sender instanceof org.bukkit.command.ConsoleCommandSender
+                ||sender instanceof org.bukkit.command.RemoteConsoleCommandSender)&&sender.hasPermission("vitia.manage");
+    }
+
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if(!consoleAccess(sender)){
+            sender.sendMessage("Unknown command.");
+            return true;
+        }
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
         if(action.equals("enemies")||action.equals("enemy")||action.equals("forgive")){
@@ -495,7 +530,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if(player==null){sender.sendMessage("Player must be online (exact Java/Floodgate name).");return true;}
             gear.markEnemy(player);sender.sendMessage("Vitia: remembered enemy "+player.getName());return true;
         }
-        if(args.length!=1&&!action.equals("take"))return false;
+        boolean playerTarget=action.equals("spawn")||action.equals("sethome")||action.equals("island")||action.equals("markwood");
+        if(args.length!=1&&!(playerTarget&&args.length==2))return false;
         if (action.equals("plan")) {
             if (!sender.hasPermission("vitia.manage")) {
                 sender.sendMessage("You do not have permission to inspect Vitia's plan.");
@@ -613,9 +649,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("Tree task cancelled. Recorded temporary stairs will be dismantled.");
                 return true;
             }
-            if (!(sender instanceof Player player) || !isActive()
-                    || !player.getWorld().equals(vitia.getWorld())) {
-                sender.sendMessage("Spawn Vitia and stand in his world first.");
+            Player player=args.length==2?getServer().getPlayerExact(args[1]):null;
+            if (player==null || !isActive() || !player.getWorld().equals(vitia.getWorld())) {
+                sender.sendMessage("Use vitia markwood <online-player> while that player aims at a tree.");
                 return true;
             }
             Block block = player.getTargetBlockExact(5, FluidCollisionMode.NEVER);
@@ -626,41 +662,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("Vitia: Tree selected. Pending work: " + woodwork.count());
             return true;
         }
-        if (action.equals("inventory") || action.equals("take")) {
-            if (!sender.hasPermission("vitia.manage")) {
-                sender.sendMessage("You do not have permission to manage Vitia's inventory.");
-                return true;
-            }
-            if (action.equals("inventory")) {
-                sender.sendMessage(backpack.describe());
-                return true;
-            }
-            if (!(sender instanceof Player player) || !canGive(player) || !near(player, 3.0)) {
-                sender.sendMessage("Stand near Vitia in survival or adventure mode.");
-                return true;
-            }
-            int slot = player.getInventory().firstEmpty();
-            if (slot < 0 || slot >= 36) {
-                sender.sendMessage("Make room in your inventory first.");
-                return true;
-            }
-            Material wanted=null;int quantity=Integer.MAX_VALUE;
-            if(args.length>=2){
-                wanted=Material.matchMaterial(args[1]);
-                if(wanted==null||!wanted.isItem()||wanted.isAir()){
-                    sender.sendMessage("Unknown item. Example: /vitia take diamond_sword");return true;
-                }
-            }
-            if(args.length==3){
-                try{quantity=Integer.parseInt(args[2]);}catch(NumberFormatException e){quantity=0;}
-                if(quantity<1||quantity>64){sender.sendMessage("Quantity must be 1..64.");return true;}
-            }
-            ItemStack stack = wanted==null?backpack.takeFirst():backpack.take(wanted,quantity);
-            if (stack == null) sender.sendMessage(wanted==null?"No item available or inventory save failed.":"Vitia: "+wanted.name()+" not in backpack, or inventory save failed. Check home chest.");
-            else {
-                player.getInventory().setItem(slot, stack);
-                sender.sendMessage("Vitia returned " + stack.getType().name() + " x" + stack.getAmount());
-            }
+        if (action.equals("inventory")) {
+            sender.sendMessage(backpack.describe());
             return true;
         }
         if (action.equals("needs")) {
@@ -780,8 +783,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             sender.sendMessage("Vitia removed; automatic restoration disabled. Backpack kept.");
             return true;
         }
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage("Run this command in the game.");
+        Player player=args.length==2?getServer().getPlayerExact(args[1]):null;
+        if(player==null&&(action.equals("island")||action.equals("sethome")||savedLife==null)){
+            sender.sendMessage("Specify an online player: vitia "+action+" <player>.");
             return true;
         }
         if (action.equals("island")) {
@@ -929,72 +933,87 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGiftDrop(PlayerDropItemEvent event) {
-        Player player = event.getPlayer();
-        if (!canGive(player) || !player.isSneaking() || !near(player, 3.0)) return;
-        if (droppedGifts.size() >= 64) return;
-        droppedGifts.put(event.getItemDrop().getUniqueId(), System.currentTimeMillis() + 30_000);
-        player.sendMessage("Vitia: I will try to collect your gift.");
+        Player player=event.getPlayer();
+        if(!canGive(player)||!near(player,5.0)||droppedGifts.size()>=64)return;
+        // An ordinary thrown item, not an instruction or forced gift.
+        droppedGifts.put(event.getItemDrop().getUniqueId(),System.currentTimeMillis()+30_000);
     }
 
-    @EventHandler(ignoreCancelled = true)
-    public void onGiftMerge(ItemMergeEvent event) {
-        if (droppedGifts.containsKey(event.getEntity().getUniqueId())
-                || droppedGifts.containsKey(event.getTarget().getUniqueId())) event.setCancelled(true);
+    private void socialChat(String message){
+        long now=System.currentTimeMillis();
+        if(!isActive()||now<nextSocialChat)return;
+        boolean sent=false;
+        for(Player player:vitia.getWorld().getPlayers())if(near(player,20)){
+            player.sendMessage(Component.text("<Vitia> "+message));sent=true;
+        }
+        if(sent){nextSocialChat=now+25000;socialMessages++;}
     }
 
     private void collectGifts() {
-        long now = System.currentTimeMillis();
-        droppedGifts.values().removeIf(expiry -> expiry <= now);
-        if (droppedGifts.isEmpty()) return;
-        for (Entity entity : vitia.getNearbyEntities(2.0, 2.0, 2.0)) {
-            if (!(entity instanceof Item item) || !item.isValid() || item.isDead()
-                    || !droppedGifts.containsKey(item.getUniqueId())
-                    || item.getPickupDelay() > 0
-                    || item.getLocation().distanceSquared(vitia.getLocation()) > 4.0
-                    || !vitia.hasLineOfSight(item)) continue;
-            if (backpack.add(item.getItemStack())) {
-                droppedGifts.remove(item.getUniqueId());
-                item.remove();
-                break; // At most one persisted pickup per second.
+        long now=System.currentTimeMillis();
+        droppedGifts.values().removeIf(expiry->expiry<=now);
+        if(droppedGifts.isEmpty())return;
+        for(Entity entity:vitia.getNearbyEntities(1.5,1.5,1.5)){
+            if(!(entity instanceof Item item)||!item.isValid()||item.isDead()
+                    ||!droppedGifts.containsKey(item.getUniqueId())||item.getPickupDelay()>0
+                    ||item.getLocation().distanceSquared(vitia.getLocation())>2.25
+                    ||item.getOwner()!=null&&!item.getOwner().equals(vitia.getUniqueId())
+                    ||!vitia.hasLineOfSight(item))continue;
+            ItemStack stack=item.getItemStack();Material m=stack.getType();
+            int nutrition=stack.hasItemMeta()?0:SurvivalNeeds.nutrition(m);
+            int n=SocialPickupPolicy.desired(m.name(),nutrition,backpack.foodReserve(),backpack.count(m),
+                    backpack.has(m),stack.getAmount(),backpack.usedSlots());
+            // Only take a useful quantity; the remaining real items stay on the ground.
+            if(n<=0){
+                droppedGifts.remove(item.getUniqueId());socialDeclined++;
+                socialDecision="left unnecessary "+m.name()+" on ground";
+                socialChat("I don't need that right now.");continue;
             }
+            ItemStack accepted=stack.clone();accepted.setAmount(n);
+            if(!backpack.add(accepted)){
+                droppedGifts.remove(item.getUniqueId());socialDeclined++;
+                socialDecision="could not fit "+m.name()+"; left on ground";continue;
+            }
+            droppedGifts.remove(item.getUniqueId());
+            if(n==stack.getAmount())item.remove();
+            else{ItemStack remaining=stack.clone();remaining.setAmount(stack.getAmount()-n);item.setItemStack(remaining);}
+            socialAccepted+=n;socialDecision="picked up "+m.name()+" x"+n;
+            socialChat("Thanks, I can use that.");break;
         }
+    }
+
+    private void discardSocialSurplus(){
+        long now=System.currentTimeMillis();
+        if(now<nextSocialDiscard||backpack.usedSlots()<25||!wander.canStand(vitia.getLocation()))return;
+        nextSocialDiscard=now+60000;
+        for(ItemStack item:backpack.snapshot()){
+            Material m=item.getType();
+            if(item.hasItemMeta()||!SocialPickupPolicy.discard(m.name(),backpack.count(m),item.getAmount(),backpack.usedSlots()))continue;
+            ItemStack removed=backpack.takeExact(item,item.getAmount());
+            if(removed==null)return;
+            Item dropped=vitia.getWorld().dropItemNaturally(vitia.getLocation(),removed);
+            dropped.setPickupDelay(40);dropped.setThrower(vitia.getUniqueId());
+            socialDiscarded+=removed.getAmount();socialDecision="discarded spare "+m.name()+" x"+removed.getAmount();
+            socialChat("I need to make some room in my backpack.");return;
+        }
+    }
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onNearbyChat(AsyncPlayerChatEvent event){
+        String message=event.getMessage().toLowerCase(Locale.ROOT);
+        if(!message.contains("vitia")&&!message.contains("вітя")&&!message.contains("вітія"))return;
+        UUID id=event.getPlayer().getUniqueId();
+        getServer().getScheduler().runTask(this,()->{
+            Player player=getServer().getPlayer(id);
+            if(player!=null&&isActive()&&wander!=null&&!wander.isPaused()&&near(player,12)){
+                socialChat(needs!=null&&needs.food()<12?"I'm looking for food.":"Hello! I'm busy with my work.");
+            }
+        });
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onInteract(PlayerInteractEntityEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND || !isActive()
-                || !event.getRightClicked().getUniqueId().equals(vitia.getUniqueId())) {
-            return;
-        }
-        event.setCancelled(true);
-        Player player = event.getPlayer();
-        if (player.getGameMode() == GameMode.SPECTATOR || needs == null) return;
-        ItemStack held = player.getInventory().getItemInMainHand();
-        if (player.isSneaking() && !held.getType().isAir()) {
-            if (!canGive(player) || !near(player, 3.0)) {
-                player.sendMessage("Vitia: Gifts require survival or adventure mode and close range.");
-                return;
-            }
-            if (backpack.add(held)) {
-                player.getInventory().setItemInMainHand(null);
-                player.sendMessage("Vitia: Thank you for the gift!");
-            } else player.sendMessage("Vitia: I cannot store that gift right now.");
-            return;
-        }
-        int nutrition = SurvivalNeeds.nutrition(held.getType());
-        if (nutrition > 0) {
-            if (needs.isFull()) {
-                player.sendMessage("Vitia: Thank you, but I am full.");
-                return;
-            }
-            if (player.getGameMode() != GameMode.CREATIVE) {
-                if (held.getAmount() <= 1) player.getInventory().setItemInMainHand(null);
-                else held.setAmount(held.getAmount() - 1);
-            }
-            needs.eat(nutrition);
-            player.sendMessage("Vitia: Thank you, " + player.getName() + "! " + needs.describe());
-            return;
-        }
-        player.sendMessage("Vitia: Hello, " + player.getName() + "! " + needs.describe());
+        // No right-click feeding, inventory transfer, or hidden interaction UI.
+        if(isActive()&&event.getRightClicked().getUniqueId().equals(vitia.getUniqueId()))event.setCancelled(true);
     }
 }
