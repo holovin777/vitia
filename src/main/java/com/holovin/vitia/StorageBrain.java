@@ -76,6 +76,48 @@ final class StorageBrain {
     private String projectSupplyState="no request yet";
     private String expeditionStoneState="no request yet";
     private int expeditionStoneWithdrawn,stockRoutePlans;
+    private Location accessChest;
+    private long accessDeadline,nextAccessProbe;
+    private final Map<String,Long> infrastructureRetry=new java.util.HashMap<>();
+    private int infrastructureAttempts,infrastructureFailures;
+    private String infrastructureState="waiting for missing expedition supplies";
+    boolean ensureStockAccess(Mannequin body,WanderController nav,Backpack bag,Location home,int target,int free){
+        long now=System.currentTimeMillis();
+        if(home==null||movingStock()||MaterialEconomy.supportCount(bag)>=target)return false;
+        if(accessChest!=null&&(!registered(accessChest)||now>=accessDeadline)){
+            infrastructureRetry.put(cellKey(accessChest),now+90000);accessChest=null;nav.cancelStockAccess();infrastructureFailures++;
+        }
+        // A directly reachable stack is always preferable to construction.
+        if(accessChest==null&&packSupport(body,nav,bag,home,target,free))return true;
+        if(accessChest==null){
+            if(now<nextAccessProbe)return false;
+            nextAccessProbe=now+3000;infrastructureRetry.values().removeIf(t->t<=now);
+            double best=Double.POSITIVE_INFINITY;
+            for(Location p:ownedSlots(home)){
+                Chest c=chestAt(p);if(!owned(c)||infrastructureRetry.getOrDefault(cellKey(p),0L)>now)continue;
+                Inventory inv=c.getBlockInventory();
+                int amount=MaterialEconomy.STONE.stream().mapToInt(m->amount(inv,m)).sum();
+                if(amount<=0)continue;
+                double score=body.getLocation().distanceSquared(p)-Math.min(amount,64)*.1;
+                if(score<best){best=score;accessChest=p;}
+            }
+            if(accessChest==null){infrastructureState="no eligible owned stock access target";return false;}
+            accessDeadline=now+120000;infrastructureAttempts++;
+        }
+        // Existing per-chest retries do not prevent intentional repair work.
+        int result=nav.repairStockAccess(body,accessChest);
+        if(result==1){infrastructureState="committed route to owned stock";return true;}
+        if(result==2){
+            chestRouteRetry.remove(cellKey(accessChest));
+            final String key=cellKey(accessChest)+"@";
+            stockStandRetry.keySet().removeIf(k->k.startsWith(key));
+            accessChest=null;infrastructureState="verified access; collecting stone";
+            if(packSupport(body,nav,bag,home,target,free))return true;
+            return false;
+        }
+        infrastructureRetry.put(cellKey(accessChest),now+90000);accessChest=null;nav.cancelStockAccess();infrastructureFailures++;
+        infrastructureState="no safe edit/route; other chest or project may proceed";return false;
+    }
     private final Map<String,Long> stockStandRetry=new java.util.HashMap<>();
     private final Map<String,WorkApproach> stockApproaches=new java.util.HashMap<>();
     private boolean stockApproachAllowed(Location chest,Location stand,Location here,long now){
@@ -1091,6 +1133,7 @@ final class StorageBrain {
         out.append("All stored item totals (outer stacks): ").append(all).append('\n');
         out.append("Plain usable stock totals: ").append(plainTotals).append('\n');
         out.append("Last project supply request: ").append(projectSupplyState).append('\n');
+        out.append("Stock infrastructure: ").append(infrastructureState).append(" | attempts/failures: ").append(infrastructureAttempts).append('/').append(infrastructureFailures).append('\n');
         out.append("Expedition stone logistics: ").append(expeditionStoneState).append(" | Withdrawn: ").append(expeditionStoneWithdrawn)
                 .append(" | Stock stand plans: ").append(stockRoutePlans).append('\n');
         out.append("Construction supplies: stone carried/stored=").append(MaterialEconomy.supportCount(bag)).append('/').append(buildingStoneStock(home))
