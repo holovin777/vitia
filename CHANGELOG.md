@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.159 — Self-carved underground outpost
+
+- Accept a lit verified return stand beside suitable natural wall, even without a ready niche. Carve one-block-wide, two-high furniture alcoves one real paid tool cut at a time; keep roof, floor and three closed sides intact, reject adjacent fluid, structures, protected/known routes and unloaded geometry.
+- Count actual excavation and use recovered stone for real furnace; preserve support reserve. Hold the work stand briefly between edits, release when no safe action remains. Optional surface chest preparation can fetch boards or gather timber within a bounded time and preserves expedition kit.
+- Report natural wall candidates, real cuts and construction detail. Still one open outpost, not a fully enclosed shelter. CI/live validation pending.
+
 ## v1.2.158 — Private administrative commands
 
 - Require `vitia.manage` (operator by default) for the entire `/vitia` command, including previously public diagnostics, empty or invalid arguments, and namespaced dispatch.

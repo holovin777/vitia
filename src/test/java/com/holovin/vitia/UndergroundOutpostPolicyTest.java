@@ -11,6 +11,14 @@ class UndergroundOutpostPolicyTest {
         assertFalse(UndergroundOutpostPolicy.canBuild(12,2,0,false));
         assertTrue(UndergroundOutpostPolicy.canBuild(8,1,1,false));
     }
+    @Test void requiresContainedNaturalWall(){
+        assertTrue(UndergroundOutpostPolicy.canExcavate(true,true,true,true,false,false));
+        assertFalse(UndergroundOutpostPolicy.canExcavate(true,true,false,true,false,false));
+        assertFalse(UndergroundOutpostPolicy.canExcavate(true,false,true,true,false,false));
+        assertFalse(UndergroundOutpostPolicy.canExcavate(true,true,true,false,false,false));
+        assertFalse(UndergroundOutpostPolicy.canExcavate(true,true,true,true,true,false));
+        assertFalse(UndergroundOutpostPolicy.canExcavate(true,true,true,true,false,true));
+    }
     @Test void retainsSixteenStone(){
         assertFalse(UndergroundOutpostPolicy.canSpendStone(23,8));
         assertTrue(UndergroundOutpostPolicy.canSpendStone(24,8));
