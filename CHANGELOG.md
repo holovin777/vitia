@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.156 — Local underground exploration
+
+- At a dead end in an open cave survey, search the nearby verified reversible graph from the actual body position before retracing to the shaft. Prefer short routes to new cells, with small bonuses for light and observed architecture; retain a bounded loop-erased exit route after every actual arrival. Preserve existing danger, lighting and survival checks.
+- Report local route plans, moves, arrivals and failures, plus visible underground points of interest such as chests, spawners, vaults and shriekers. Do not open or modify unknown containers. Discovery journal is session-only and bounded.
+- Unit tests cover scoring and exit-route loop erasure. Live exploration remains to be verified.
+
 ## v1.2.155 — Stock access observability
 
 - Keep bounded session-only diagnostic snapshots of the actual chest stand scans, with per-height maps of safe visible reachable cells, cooldowns, unsafe geometry, ray obstruction and missing routes. Record origin, selected stand and sampled reasons, including actual floor/head material and ray hit.
