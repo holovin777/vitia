@@ -1561,7 +1561,7 @@ final class WanderController {
     boolean fetchExpeditionStone(Mannequin body,Backpack bag,Location home,int target,int free){return storage.packSupport(body,this,bag,home,target,free);}
     boolean fetchBuildingStone(Mannequin body,Backpack bag,int target){return storage.takeBuildingStone(body,this,bag,shelterSite,target);}
     int storedBuildingStone(){return storage.buildingStoneStock(shelterSite);}
-    String storageInventoryDescription(Backpack bag){return "Stock access engineering: "+stockAccessDescription()+"\n"+storage.inventoryReport(shelterSite,bag);}
+    String storageInventoryDescription(Backpack bag){return "Stock access engineering: "+stockAccessDescription()+"\n"+storage.inventoryReport(shelterSite,bag)+"\nRECENT STOCK ROUTES (max 32; session only)\n"+String.join("\n",stockRouteTrace);}
     private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
@@ -5658,19 +5658,32 @@ final class WanderController {
         if(!here.getWorld().equals(target.getWorld()))return Integer.MAX_VALUE;
         buildStockGraph(here);Node n=stockGraph.get(Cell.of(target));return n==null?Integer.MAX_VALUE:n.cost();
     }
+    private final ArrayDeque<String> stockRouteTrace=new ArrayDeque<>();
+    private String lastStockRouteEvent="";
+    private void traceStockRoute(String event){
+        if(event.equals(lastStockRouteEvent))return;
+        lastStockRouteEvent=event;
+        if(stockRouteTrace.size()>=32)stockRouteTrace.removeFirst();
+        stockRouteTrace.addLast(java.time.Instant.now()+" "+event);
+    }
     boolean approachStock(Mannequin body,Location target){
         Location here=body.getLocation();
         if(!here.getWorld().equals(target.getWorld()))return false;
         if(moveCooldown>0)return true;
         buildStockGraph(here);
-        Node n=stockGraph.get(Cell.of(target));if(n==null)return false;
+        Node n=stockGraph.get(Cell.of(target));if(n==null){
+            traceStockRoute("no route "+Cell.of(here)+" -> "+Cell.of(target)+" graph="+stockGraph.size());return false;
+        }
         if(Cell.of(here).equals(Cell.of(target))){
             if(centered(here,Cell.of(here)))return false;
             boolean previous=mineAccessMove;mineAccessMove=true;
             try{return center(body,Cell.of(here));}finally{mineAccessMove=previous;}
         }
         List<Cell> path=unwind(n);if(path.isEmpty())return false;
-        if(mineReturnStep(body,path.getFirst().at(here.getWorld())))return true;
+        if(mineReturnStep(body,path.getFirst().at(here.getWorld()))){
+            traceStockRoute("route step "+Cell.of(here)+" -> "+Cell.of(body.getLocation())+" target="+Cell.of(target)+" remaining="+path.size());return true;
+        }
+        traceStockRoute("step rejected "+Cell.of(here)+" -> "+path.getFirst()+" target="+Cell.of(target));
         stockGraphUntil=0;return false;
     }
     boolean approachProject(Mannequin body,Location target){
@@ -7758,6 +7771,16 @@ final class WanderController {
         return true;
     }
 
+    // Diagnostic explanation for a rejected centered candidate. This is
+    // read-only and called only for a few sampled cells in an actual scan.
+    String stockStandDetail(Location location){
+        World w=location.getWorld();int y=location.getBlockY(),x=location.getBlockX(),z=location.getBlockZ();
+        if(y<=w.getMinHeight()||y+1>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return "unloaded or height limit";
+        if(!w.getWorldBorder().isInside(location))return "world border";
+        Block floor=w.getBlockAt(x,y-1,z),feet=w.getBlockAt(x,y,z),head=w.getBlockAt(x,y+1,z);
+        return "floor="+floor.getType()+" solid="+solidFooting(floor)+" feet="+feet.getType()+" passable="+passable(feet)
+                +" head="+head.getType()+" passable="+passable(head);
+    }
     boolean canStand(Location location) {
         World world=location.getWorld();
         int y=location.getBlockY();
