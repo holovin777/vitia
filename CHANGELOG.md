@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.150 — Dry stock footing
+
+- Fill an isolated floor-level water source at a verified future chest interaction stand before trying bucket removal. Use carried compatible stone, dirt or solid planks; never falling sand or gravel.
+- Validate a reversible adjacent dry approach and visible placement, actual crop hydration, connected source/waterlogged protection, stable foundation and ownership before consuming one block. Keep existing construction and bucket fallback. No remote edits or automatic draining of irrigation.
+- Report source fills and concrete rejected-source reasons. Test material policy; live geometry still requires verification.
+
 ## v1.2.149 — Essential settlement stock access
 
 - Independent high-priority settlement logistics before optional projects; no dependency on mine readiness or preferred expedition food.
