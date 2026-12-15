@@ -76,6 +76,38 @@ final class StorageBrain {
     private String projectSupplyState="no request yet";
     private String expeditionStoneState="no request yet";
     private int expeditionStoneWithdrawn,stockRoutePlans;
+    // Observability only: bounded in-memory history, never consulted by AI.
+    private final Map<String,String> stockStandScans=new java.util.LinkedHashMap<>();
+    private final java.util.ArrayDeque<String> stockTrace=new java.util.ArrayDeque<>();
+    private final Map<String,Long> stockTraceRecent=new java.util.LinkedHashMap<>();
+    private void traceStock(String event){
+        long now=System.currentTimeMillis();
+        Long last=stockTraceRecent.get(event);
+        if(last!=null&&now-last<5000)return;
+        if(stockTraceRecent.size()>=128&&!stockTraceRecent.containsKey(event))
+            stockTraceRecent.remove(stockTraceRecent.keySet().iterator().next());
+        stockTraceRecent.put(event,now);
+        if(stockTrace.size()>=64)stockTrace.removeFirst();
+        stockTrace.addLast(java.time.Instant.ofEpochMilli(now)+" "+event);
+    }
+    private void saveStandScan(Location chest,String scan){
+        String key=cellKey(chest);
+        if(stockStandScans.size()>=32&&!stockStandScans.containsKey(key))
+            stockStandScans.remove(stockStandScans.keySet().iterator().next());
+        stockStandScans.put(key,java.time.Instant.now()+" "+scan);
+    }
+    private static String xyz(Location p){return p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ();}
+    private String stockRayDetail(Location eye,Block target){
+        var d=target.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(d.lengthSquared()<.001||d.lengthSquared()>9)return "range="+String.format(java.util.Locale.ROOT,"%.2f",d.length());
+        var w=target.getWorld();
+        for(int x=Math.min(eye.getBlockX(),target.getX())>>4;x<=Math.max(eye.getBlockX(),target.getX())>>4;x++)
+            for(int z=Math.min(eye.getBlockZ(),target.getZ())>>4;z<=Math.max(eye.getBlockZ(),target.getZ())>>4;z++)
+                if(!w.isChunkLoaded(x,z))return "unloaded ray chunk";
+        var hit=w.rayTraceBlocks(eye,d.clone().normalize(),d.length(),FluidCollisionMode.NEVER,true);
+        Block b=hit==null?null:hit.getHitBlock();
+        return b==null?"clear":b.equals(target)?"chest hit":b.getType()+"@"+xyz(b.getLocation());
+    }
     private Location accessChest;
     private long accessDeadline,nextAccessProbe;
     private final Map<String,Long> infrastructureRetry=new java.util.HashMap<>();
@@ -201,6 +233,7 @@ final class StorageBrain {
         if(stockStandRetry.size()>=128)stockStandRetry.clear();
         stockStandRetry.put(standKey(chest,stand),now+90000);stockApproaches.remove(standKey(chest,stand));
         chestApproaches.remove(cellKey(chest));accessReason(chest,"stand deferred; checking alternate");
+        traceStock("stand deferred chest="+xyz(chest)+" stand="+xyz(stand));
     }
     private final WorkApproach compostApproach=new WorkApproach();
     private final Map<String,Long> chestRouteRetry=new java.util.HashMap<>();
@@ -209,7 +242,8 @@ final class StorageBrain {
     private void accessReason(Location p,String reason){
         if(p==null)return;
         if(chestAccessReasons.size()>=96&&!chestAccessReasons.containsKey(cellKey(p)))chestAccessReasons.remove(chestAccessReasons.keySet().iterator().next());
-        chestAccessReasons.put(cellKey(p),reason);
+        String old=chestAccessReasons.put(cellKey(p),reason);
+        if(!reason.equals(old))traceStock("chest "+xyz(p)+" "+reason);
     }
     private void deferChestAt(Location p,long now){
         if(p==null)return;
@@ -405,18 +439,43 @@ final class StorageBrain {
     private Location supplyStand(Mannequin body,WanderController nav,Location home,Location p){
         Chest c=chestAt(p);if(!owned(c))return null;
         Location here=body.getLocation();
-        if(nav.repairStandSafe(here,c.getBlock())&&visible(body,c.getBlock()))return here;
+        if(nav.repairStandSafe(here,c.getBlock())&&visible(body,c.getBlock())){
+            saveStandScan(p,"actual body stand="+xyz(here)+"; visible; no grid scan needed");return here;
+        }
         // A chest can be reached from two blocks away or from another level.
         // Match the exact interaction ray and the actual reversible route.
         Location best=null;int distance=Integer.MAX_VALUE;long now=System.currentTimeMillis();
+        int deferred=0,unsafe=0,hidden=0,unreachable=0,reachable=0;
+        var examples=new java.util.ArrayList<String>();
+        char[][][] grid=new char[4][5][5];
+        for(char[][] layer:grid)for(char[] row:layer)java.util.Arrays.fill(row,'C');
         for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=2;dy++){
             if(dx==0&&dz==0)continue;
             Location q=new Location(p.getWorld(),p.getBlockX()+dx+.5,p.getBlockY()+dy,p.getBlockZ()+dz+.5);
-            if(stockStandRetry.getOrDefault(standKey(p,q),0L)>now||!nav.canStand(q)||!EstateBrain.view(q,c.getBlock(),true))continue;
-            int d=nav.stockDistance(here,q);
-            if(d<distance){best=q;distance=d;}
+            char code;
+            if(stockStandRetry.getOrDefault(standKey(p,q),0L)>now){deferred++;code='D';}
+            else if(!nav.canStand(q)){unsafe++;code='X';
+                if(examples.size()<12)examples.add(xyz(q)+" footing/headroom: "+nav.stockStandDetail(q));}
+            else if(!EstateBrain.view(q,c.getBlock(),true)){hidden++;code='V';
+                if(examples.size()<12)examples.add(xyz(q)+" ray: "+stockRayDetail(q.clone().add(0,1.62,0),c.getBlock()));}
+            else {
+                int d=nav.stockDistance(here,q);
+                if(d==Integer.MAX_VALUE){unreachable++;code='R';
+                    if(examples.size()<12)examples.add(xyz(q)+" visible but no bounded reversible route");}
+                else {reachable++;code='O';}
+                if(d<distance){best=q;distance=d;}
+            }
+            grid[dy+1][dz+2][dx+2]=code;
         }
         if(best!=null)stockRoutePlans++;
+        var map=new StringBuilder();
+        for(int i=0;i<grid.length;i++){
+            map.append(" y=").append(p.getBlockY()+i-1).append(':');
+            for(char[] row:grid[i])map.append(' ').append(row);
+        }
+        saveStandScan(p,"origin="+xyz(here)+" best="+(best==null?"none":xyz(best)+" steps="+distance)
+                +" | reachable="+reachable+" deferred="+deferred+" unsafe="+unsafe+" hidden="+hidden+" noRoute="+unreachable
+                +" |"+map+" | examples="+examples);
         return best;
     }
     boolean takeSupply(Mannequin body,WanderController nav,Backpack bag,Location home,Material m,int target){
@@ -455,6 +514,7 @@ final class StorageBrain {
                 ItemStack item=old.clone();item.setAmount(n);
                 if(!bag.add(item)){projectSupplyState+="; backpack cannot fit "+n;accessReason(p,"backpack capacity");continue;}
                 if(n==old.getAmount())inv.setItem(j,null);else{ItemStack left=old.clone();left.setAmount(old.getAmount()-n);inv.setItem(j,left);}
+                traceStock("project withdrawal chest="+xyz(p)+" slot="+(j+1)+" "+m+" x"+n+" carried="+bag.count(m));
                 projectReserve.put(m,now+90000);projectWithdrawals++;projectItems+=n;taken+=n;
                 nextTransfer=now+700;nextProbe=0;nextPantryScan=0;planned=null;body.swingMainHand();
                 projectSupplyState+="; withdrew "+n+" from "+cellKey(p);
@@ -499,12 +559,13 @@ final class StorageBrain {
         if(need<=0||home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24||movingStock())return false;
         long now=System.currentTimeMillis();
         expeditionStoneState="need "+need+"; owned stock="+buildingStoneStock(home);
+        traceStock("expedition request need="+need+" target="+target+" slots="+bag.usedSlots()+" reservedFree="+free+" origin="+xyz(body.getLocation()));
         var candidates=new java.util.ArrayList<StoneAccess>();
         for(Location p:ownedSlots(home)){
             Chest c=chestAt(p);if(!owned(c))continue;
             Inventory inv=c.getBlockInventory();
             boolean eligible=MaterialEconomy.STONE.stream().anyMatch(mat->amount(inv,mat)>0&&(bag.count(mat)>0||bag.usedSlots()<27-free));
-            if(!eligible)continue;
+            if(!eligible){traceStock("expedition skip chest="+xyz(p)+" no fitting plain stone or reserved slot limit");continue;}
             if(routeDeferred(p,now)){accessReason(p,"temporarily deferred");continue;}
             Location stand=supplyStand(body,nav,home,p);
             if(stand==null){deferChestAt(p,now);accessReason(p,"no reversible visible stock stand");continue;}
@@ -537,10 +598,11 @@ final class StorageBrain {
                 int n=Math.min(need,old.getAmount());
                 // Existing stacks may be merged even at the slot limit.
                 n=StockLogistics.fit(n,bag.count(option.material()),option.material().getMaxStackSize(),bag.usedSlots()<27-free);
-                if(n<=0)continue;
+                if(n<=0){traceStock("expedition fit rejected chest="+xyz(p)+" material="+option.material()+" slots="+bag.usedSlots());continue;}
                 ItemStack item=old.clone();item.setAmount(n);
-                if(!bag.add(item))continue;
+                if(!bag.add(item)){traceStock("expedition bag insertion rejected chest="+xyz(p)+" "+option.material()+" x"+n);continue;}
                 if(n==old.getAmount())inv.setItem(j,null);else{ItemStack left=old.clone();left.setAmount(old.getAmount()-n);inv.setItem(j,left);}
+                traceStock("withdrawal chest="+xyz(p)+" slot="+(j+1)+" "+option.material()+" x"+n+" chest stack "+old.getAmount()+"->"+(old.getAmount()-n)+" carriedSupport="+MaterialEconomy.supportCount(bag));
                 taken+=n;expeditionStoneWithdrawn+=n;projectReserve.put(option.material(),now+90000);
                 nextTransfer=now+700;nextProbe=0;nextPantryScan=0;planned=null;
                 expeditionStoneState="withdrew "+n+" "+option.material()+"; carried "+MaterialEconomy.supportCount(bag)+"/"+target;
@@ -935,9 +997,13 @@ final class StorageBrain {
     }
     private boolean visible(Mannequin body,Block block){
         var eye=body.getEyeLocation();var d=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
-        if(d.lengthSquared()<.001||d.lengthSquared()>9)return false;
+        if(d.lengthSquared()<.001||d.lengthSquared()>9){
+            traceStock("actual chest ray rejected "+xyz(block.getLocation())+" from="+xyz(body.getLocation())+" distance="+Math.sqrt(d.lengthSquared()));return false;
+        }
         var hit=body.getWorld().rayTraceBlocks(eye,d.clone().normalize(),d.length(),FluidCollisionMode.NEVER,true);
-        return hit==null||hit.getHitBlock()!=null&&hit.getHitBlock().equals(block);
+        boolean ok=hit==null||hit.getHitBlock()!=null&&hit.getHitBlock().equals(block);
+        if(!ok){Block obstacle=hit.getHitBlock();traceStock("actual chest ray blocked chest="+xyz(block.getLocation())+" from="+xyz(body.getLocation())+" hit="+(obstacle==null?"unknown":obstacle.getType()+"@"+xyz(obstacle.getLocation())));}
+        return ok;
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,SurvivalNeeds needs,boolean needSeeds){
         Location home=island==null?null:island.site();
@@ -1227,6 +1293,11 @@ final class StorageBrain {
             .append(" | dirt carried/stored=").append(bag.count(Material.DIRT)).append('/').append(stock(home,Material.DIRT))
             .append(" | chests carried/stored=").append(bag.count(Material.CHEST)).append('/').append(stock(home,Material.CHEST));
         out.append("\nCarried item details: ").append(bag.snapshot().stream().map(StorageBrain::slotDescription).toList());
+        out.append("\nSTOCK ACCESS DIAGNOSTICS (last evaluated scans, session only; no new planning)\n");
+        out.append("Grid: each layer 5x5, rows z=-2..+2, columns x=-2..+2 relative to chest; C=excluded chest column, O=reachable visible, X=unsafe footing/headroom, V=ray rejected, R=no bounded route, D=cooldown\n");
+        stockStandScans.forEach((key,value)->out.append("  ").append(key).append(" | ").append(value).append('\n'));
+        out.append("RECENT STOCK EVENTS (max 64, repeated identical events suppressed for 5s)\n");
+        for(String event:stockTrace)out.append("  ").append(event).append('\n');
         return out.toString();
     }
     String describe(Location home){

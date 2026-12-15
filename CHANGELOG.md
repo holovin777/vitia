@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.155 — Stock access observability
+
+- Keep bounded session-only diagnostic snapshots of the actual chest stand scans, with per-height maps of safe visible reachable cells, cooldowns, unsafe geometry, ray obstruction and missing routes. Record origin, selected stand and sampled reasons, including actual floor/head material and ray hit.
+- Record recent stock decisions, withdrawals, capacity rejection and actual stock movement attempts. Diagnostics never drive AI decisions, and report generation does not trigger route planning. Preserve 1.2.154 behavior.
+
 ## v1.2.154 — Alternative warehouse service hatches
 
 - Survey chest-facing non-corner panels on every side of a recorded completed warehouse. If normal chest access is unavailable, choose a reachable exterior work stand and cut an actual visible panel one block at a time, retaining the roof, corners, real drops, and mine/scaffold/pen protections. A direct ray to a chest is not required before opening the panel. Recheck real accessible stands after each cut.
