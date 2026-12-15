@@ -350,6 +350,59 @@ final class EstateBrain {
         b.setBlockData(data,false);StorageBrain.markNew(b);body.swingMainHand();cachesInstalled++;nextInspect=0;cacheState="indoor reserve installed";return work(nav,"installed covered reserve chest");
     }
     String describe(Location home){return "Estate: "+state+" | Warehouse: "+(plot==null||!plot.matches(home)?"not chosen":plot.x+","+plot.y+","+plot.z)+" | Foundation fills: "+foundationFills+" | Shell: "+built+"/"+TOTAL+" | Chests: "+chests+"/2"+" | Reserve chest state: "+cacheState+" | Reserve chests installed: "+cachesInstalled+" | Warehouse modules: "+(completedWarehouses.size()+(plot==null?0:1))+" | Capacity expansion needed: "+needsReserve(home)+(readable?"":" | Journal unavailable");}
+    private Plot warehouseForChest(Location home,Location chest,boolean completedOnly){
+        if(home==null||chest==null||!StorageBrain.registered(chest))return null;
+        var plots=new ArrayList<>(completedWarehouses);
+        if(!completedOnly&&plot!=null)plots.add(plot);
+        for(Plot q:plots)if(q.matches(home)&&q.world.equals(chest.getWorld().getUID())&&chest.getBlockY()==q.y
+                &&slot(chest.getBlockX()-q.x,chest.getBlockZ()-q.z,0))return q;
+        return null;
+    }
+    Location stockEntrance(Location home,Location chest){
+        Plot q=warehouseForChest(home,chest,false);
+        return q==null?null:q.cell(home.getWorld(),0,-1);
+    }
+    Location stockSideOpening(Location home,Location chest){
+        // Only a recorded former warehouse module: active construction
+        // must not rebuild the intentionally removed wall.
+        Plot q=warehouseForChest(home,chest,true);
+        return q==null?null:q.cell(home.getWorld(),1,-1);
+    }
+    boolean moveComposterFromEntrance(Mannequin body,WanderController nav,Backpack bag,Location home,Location chest){
+        Location old=composter(home),entry=stockEntrance(home,chest);
+        if(!readable||old==null||entry==null||!loaded(old)||old.getBlock().getType()!=Material.COMPOSTER)return false;
+        int dx=old.getBlockX()-entry.getBlockX(),dz=old.getBlockZ()-entry.getBlockZ();
+        // Do not move merely because it is nearby. It must occupy the
+        // entrance lane or the immediately adjacent alternative lane.
+        if(old.getBlockY()!=entry.getBlockY()||!StockAccessPolicy.entranceLane(dx,dz))return false;
+        Block block=old.getBlock();
+        if(!(block.getBlockData() instanceof org.bukkit.block.data.Levelled level)||level.getLevel()!=0)return false;
+        if(!nav.stockComposterBlocksApproach(body.getLocation(),old,entry,chest))return false;
+        Location here=body.getLocation(),stand=nav.stockVisibleWorkStand(here,block,null);
+        if(stand==null)return false;
+        Location best=null;double score=Double.POSITIVE_INFINITY;
+        for(int x=-8;x<=8;x++)for(int z=-8;z<=8;z++){
+            if(Math.max(Math.abs(x),Math.abs(z))<5)continue;
+            Location q=home.clone().add(x,0,z);
+            if(q.distanceSquared(entry)<16||reserved(q,home)||!cacheSite(q,nav)
+                    ||q.clone().add(0,-1,0).getBlock().getType()==Material.FARMLAND)continue;
+            boolean anotherEntrance=false;
+            var plots=new ArrayList<>(completedWarehouses);if(plot!=null)plots.add(plot);
+            for(Plot qplot:plots)if(qplot.matches(home)&&q.distanceSquared(qplot.cell(home.getWorld(),0,-1))<9){anotherEntrance=true;break;}
+            if(anotherEntrance||workStand(q,here,nav,false)==null)continue;
+            double n=q.distanceSquared(home)+q.distanceSquared(here);if(n<score){score=n;best=q;}
+        }
+        if(best==null)return false;
+        if(here.distanceSquared(stand)>.12)return nav.approachStock(body,stand)&&work(nav,"walking to reclaim obstructing owned composter");
+        if(!view(here,block,true)||!clear(body,block)||!nav.mineBudgetAvailable()
+                ||block.getType()!=Material.COMPOSTER||!(block.getBlockData() instanceof org.bukkit.block.data.Levelled now)||now.getLevel()!=0)return false;
+        if(!bag.add(new ItemStack(Material.COMPOSTER)))return false;
+        Plot previous=compost;
+        compost=new Plot(home.getWorld().getUID(),home.getBlockX(),home.getBlockY(),home.getBlockZ(),best.getBlockX(),best.getBlockY(),best.getBlockZ());
+        if(!save()){compost=previous;bag.consumePlain(Material.COMPOSTER,1);return false;}
+        block.setType(Material.AIR,true);nav.countMineEdit();nav.groundsEdited(block);body.swingMainHand();
+        return work(nav,"reclaimed owned empty composter; new placement reserved away from warehouse entry");
+    }
     Location composter(Location home){
         return compost!=null&&compost.matches(home)?compost.cell(home.getWorld(),0,0):null;
     }
