@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.146 — Spatial Intelligence
+
+- Select an explicit physical frontier, visible remembered ore or conservative supported dry-floor bridge from the verified 3D standing-cell graph. Revalidate each edge, light and block edit on arrival. Share known cells and failed target cooldowns across intersecting portals; persist bounded per-agent target deferrals without replacing old map data.
+- Distinguish no verified target from completed exploration; report actual target arrivals, failed targets, ore cuts and bridge edits.
+- Permit previously inspected but unmapped natural shaft faces to become bounded galleries if all existing protection checks pass. Include common natural igneous stone. Do not cut structures or force unsafe water crossings.
+- Regression tests cover target priority, shared cooldown, persistence and memory bounds. Live-world verification pending.
+
 ## v1.2.145 — Productive work recovery
 
 - Three consecutive empty cave surveys can switch a subsequent prepared expedition to a new bounded natural side gallery. Require verified lit stair access, real supplies, safe dry rock and no nearby protected structure. Keep the existing return, ore, lighting and survival rules; report starts, cuts and empty streak.
