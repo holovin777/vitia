@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.152 — Stock floor side anchor and access verification
+
+- Ordinary solid plug blocks no longer require a supporting block directly below the water. A stable lower OR horizontal anchor is sufficient; still require a reachable dry work stand, local visibility, actual carried material and existing crop/structure checks.
+- Diagnostic records exact anchor materials when rejected. After a successful physical fill, invalidate navigation caches and measure reachable visible chest stands before/after plus reachability of the filled floor. Retain the result separately from later scan status; actual withdrawals remain the independent success metric.
+- Unit regression for anchor stability. Live water geometry and impact on the chest route still need verification.
+
 ## v1.2.151 — Owned storage floor exception and functional home resizing
 
 - After ordinary annex work, choose a side of the actual enclosed room according to furnishing and inventory space demand. Construct an adjacent enclosure and simulate the enlarged room before reclaiming two blocks of an original owned wall. Use actual carried supplies and reachable stands; forget intentional repair entries. Actual living area and remodel counts in report. Retain the original door, furnishings, and adjacent owned infrastructure; no arbitrary demolition, relocation or shrinking in this first step.
