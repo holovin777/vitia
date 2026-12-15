@@ -77,11 +77,18 @@ final class StorageBrain {
     private String expeditionStoneState="no request yet";
     private int expeditionStoneWithdrawn,stockRoutePlans;
     private final Map<String,Long> stockStandRetry=new java.util.HashMap<>();
+    private final Map<String,WorkApproach> stockApproaches=new java.util.HashMap<>();
+    private boolean stockApproachAllowed(Location chest,Location stand,Location here,long now){
+        String key=standKey(chest,stand);
+        if(stockStandRetry.getOrDefault(key,0L)>now)return false;
+        if(stockApproaches.size()>=128&&!stockApproaches.containsKey(key))stockApproaches.clear();
+        return stockApproaches.computeIfAbsent(key,k->new WorkApproach()).allowed(key,here.distanceSquared(stand),now);
+    }
     private String standKey(Location chest,Location stand){return cellKey(chest)+"@"+cellKey(stand);}
     private void deferStand(Location chest,Location stand,long now){
         stockStandRetry.values().removeIf(t->t<=now);
         if(stockStandRetry.size()>=128)stockStandRetry.clear();
-        stockStandRetry.put(standKey(chest,stand),now+90000);
+        stockStandRetry.put(standKey(chest,stand),now+90000);stockApproaches.remove(standKey(chest,stand));
         chestApproaches.remove(cellKey(chest));accessReason(chest,"stand deferred; checking alternate");
     }
     private final WorkApproach compostApproach=new WorkApproach();
@@ -107,7 +114,7 @@ final class StorageBrain {
         if(chestApproaches.computeIfAbsent(key,k->new WorkApproach()).allowed(key,here.distanceSquared(stand),now))return true;
         deferChestAt(p,now);return false;
     }
-    private void chestReached(Location p){chestApproaches.remove(cellKey(p));accessReason(p,"reached and visible");}
+    private void chestReached(Location p){stockApproaches.keySet().removeIf(k->k.startsWith(cellKey(p)+"@"));chestApproaches.remove(cellKey(p));accessReason(p,"reached and visible");}
     private boolean deferChest(String reason){
         deferChestAt(selected,System.currentTimeMillis());
         state=reason;planned=null;priority=0;nextProbe=0;nextRetry=System.currentTimeMillis()+1000;return false;
@@ -321,7 +328,7 @@ final class StorageBrain {
         for(SupplyAccess option:options){
             Location p=option.chest(),stand=option.stand();Chest c=chestAt(p);if(!owned(c))continue;
             if(body.getLocation().distanceSquared(stand)>.12){
-                if(chestApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
+                if(stockApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
                     projectReserve.put(m,now+90000);projectSupplyState+="; approaching "+cellKey(p);
                     return work(nav,"fetching project supply "+m.name());
                 }
@@ -378,7 +385,7 @@ final class StorageBrain {
     private record StoneAccess(Location chest,Location stand,Material material,int distance,int quantity,int score){}
     boolean packSupport(Mannequin body,WanderController nav,Backpack bag,Location home,int target,int free){
         int need=target-MaterialEconomy.supportCount(bag);
-        if(need<=0||home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24)return false;
+        if(need<=0||home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24||movingStock())return false;
         long now=System.currentTimeMillis();
         expeditionStoneState="need "+need+"; owned stock="+buildingStoneStock(home);
         var candidates=new java.util.ArrayList<StoneAccess>();
@@ -404,7 +411,7 @@ final class StorageBrain {
             Location p=option.chest(),stand=option.stand();Chest c=chestAt(p);
             if(!owned(c)||routeDeferred(p,now)||stockStandRetry.getOrDefault(standKey(p,stand),0L)>now)continue;
             if(body.getLocation().distanceSquared(stand)>.12){
-                if(chestApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
+                if(stockApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
                     expeditionStoneState="walking to owned "+option.material()+" via "+option.distance()+" reversible steps";
                     return work(nav,expeditionStoneState);
                 }
@@ -993,7 +1000,7 @@ final class StorageBrain {
             Location stand=indoorOnly?home:supplyStand(body,nav,home,location);
             if(stand==null||!nav.canStand(stand)){deferChestAt(location,now);continue;}
             if(body.getLocation().distanceSquared(stand)>.12){
-                if(!indoorOnly&&chestApproachAllowed(location,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){state="walking to expedition storage";return work(nav);}
+                if(!indoorOnly&&stockApproachAllowed(location,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){state="walking to expedition storage";return work(nav);}
                 if(!indoorOnly)deferStand(location,stand,now);continue;
             }
             if(!visible(body,c.getBlock())){deferChestAt(location,now);continue;}

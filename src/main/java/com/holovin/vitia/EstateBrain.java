@@ -202,7 +202,7 @@ final class EstateBrain {
         }
         return false;
     }
-    private static boolean view(Location stand,Block b,boolean existing){
+    static boolean view(Location stand,Block b,boolean existing){
         Location eye=stand.clone().add(0,1.62,0);
         var d=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
         if(d.lengthSquared()<.001||d.lengthSquared()>9)return false;
