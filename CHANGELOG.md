@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.151 — Owned storage floor exception
+
+- Allow an isolated water-to-solid floor replacement in broad estate or garden planning footprints next to an owned chest, only one block below chest level. Keep home buffer, real annex, upper stairs, pen, timber supports, and mine routes protected. Require clear air above, stable foundation, visible chest and reversible adjacent dry stand. Preserve every affected cultivated farmland's independent water supply and connected sources.
+- Report separate rejection reasons for each source rather than overwriting them with the last result. No global protection bypass, no coordinate hardcoding, no remote edits.
+- Regression test for floor-level restriction; live geometry and irrigation eligibility remain to be verified.
+
 ## v1.2.150 — Dry stock footing
 
 - Fill an isolated floor-level water source at a verified future chest interaction stand before trying bucket removal. Use carried compatible stone, dirt or solid planks; never falling sand or gravel.

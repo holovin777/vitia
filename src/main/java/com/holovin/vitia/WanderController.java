@@ -5025,10 +5025,28 @@ final class WanderController {
         World w=source.getWorld();Location p=source.getLocation();
         if(!stockWaterSource(source))return "not ordinary source water";
         if(!w.equals(chest.getWorld())||!StorageBrain.registered(chest)||p.distanceSquared(chest)>16)return "outside owned chest approach";
-        if(protectedGround(p)||farmArea(p,shelterSite)||mine!=null&&mine.protectRoute(p))return "protected plot or route";
+        // This is a water-to-solid FLOOR replacement only. Broad estate and
+        // garden planning footprints are not immutable structures. Keep the
+        // actual house, stairs, pen, annex and underground routes protected.
+        // Irrigation is checked against every affected farmland cell below.
+        if(activeWoodwork!=null&&activeWoodwork.ownsSupport(p))return "protected timber support";
+        if(workshopIsland!=null&&workshopIsland.upperReserved(p))return "protected upper stairs";
+        if(workshopIsland!=null&&workshopIsland.annexReserved(p))return "protected house annex";
+        if(pen!=null&&pen.protects(p,shelterSite))return "protected livestock pen";
+        if(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1
+                &&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)return "protected original home";
+        if(shelterSite==null||!p.getWorld().equals(shelterSite.getWorld())
+                ||Math.abs(p.getBlockX()-shelterSite.getBlockX())<=4&&Math.abs(p.getBlockZ()-shelterSite.getBlockZ())<=4)
+            return "protected shelter buffer";
+        if(mine!=null&&mine.protectRoute(p))return "protected mine or remembered approach";
+        if(!StockAccessPolicy.stockFloorLevel(p.getBlockY(),chest.getBlockY()))return "not at owned chest floor level";
         if(!w.getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return "world border";
-        if(!solidFooting(source.getRelative(0,-1,0)))return "unsupported floor below source";
+        if(!solidFooting(source.getRelative(0,-1,0))||source.getRelative(0,-1,0).getType().hasGravity())return "unsupported or falling floor below source";
         if(!clearColumn(w,source.getX(),source.getY()+1,source.getZ()))return "no dry headroom above source";
+        for(int h=1;h<=2;h++){
+            Block above=source.getRelative(0,h,0);
+            if(!above.getType().isAir())return "floor is under a plant or structure";
+        }
         // Only a floor source that would create a real dry chest approach.
         Location landing=p.clone().add(.5,1,.5);
         if(!EstateBrain.view(landing,chest.getBlock(),true))return "filled floor would not expose chest";
@@ -5081,23 +5099,30 @@ final class WanderController {
                 ||!stockPlugEdge(stockPlugStand.at(w),stockPlugSource.at(w).getBlock())
                 ||!stockGraph.containsKey(stockPlugStand)))resetStockPlug();
         if(stockPlugSource==null){
-            int best=Integer.MAX_VALUE,sources=0;String blocker="no source";
+            int best=Integer.MAX_VALUE,sources=0;
+            List<String> refusals=new ArrayList<>();
             for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-2;dy<=1;dy++){
                 int x=chest.getBlockX()+dx,y=chest.getBlockY()+dy,z=chest.getBlockZ()+dz;
                 if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))continue;
                 Block source=w.getBlockAt(x,y,z);if(!stockWaterSource(source))continue;sources++;
                 String reason=stockPlugBlocker(source,chest);
-                if(reason!=null){blocker=reason;continue;}
-                blocker="no reachable reversible placement stand";
+                if(reason!=null){
+                    if(refusals.size()<12)refusals.add(x+","+y+","+z+"="+reason);
+                    continue;
+                }
+                boolean reachable=false;
                 for(int[] d:DIRECTIONS)for(int sy=0;sy<=2;sy++){
                     Cell cell=new Cell(x+d[0],y+sy,z+d[1]);
-                    Node node=stockGraph.get(cell);if(node==null||node.cost()>=best)continue;
+                    Node node=stockGraph.get(cell);if(node==null)continue;
                     Location stand=cell.at(w);
                     if(!stockPlugEdge(stand,source)||!stockWaterVisible(stand.clone().add(0,1.62,0),source))continue;
+                    reachable=true;
+                    if(node.cost()>=best)continue;
                     stockPlugSource=Cell.of(source.getLocation());stockPlugStand=cell;stockPlugWorld=w;best=node.cost();
                 }
+                if(!reachable&&refusals.size()<12)refusals.add(x+","+y+","+z+"=no reachable reversible placement stand");
             }
-            if(stockPlugSource==null){stockPlugState="sources="+sources+"; "+blocker;return false;}
+            if(stockPlugSource==null){stockPlugState="sources="+sources+"; "+refusals;return false;}
         }
         Block source=stockPlugSource.at(w).getBlock();Location stand=stockPlugStand.at(w);
         if(here.distanceSquared(stand)>.12){
