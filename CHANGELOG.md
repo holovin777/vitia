@@ -4,7 +4,9 @@
 
 - Require `vitia.manage` (operator by default) for the entire `/vitia` command, including previously public diagnostics, empty or invalid arguments, and namespaced dispatch.
 - Hide the root and namespaced command from unauthorized player command trees, and return no tab-completion candidates to unauthorized senders. Preserve console/RCON and authorized administrator behavior.
-- Add descriptor and command-label regression checks. Gameplay behavior, outpost logic, and reports are unchanged.
+- All player command access (including operators) is hidden and refused; maintenance remains console/RCON only. Console setup commands accept an online player name as a location/aim reference. Remove forced /vitia take and right-click feeding/gifts.
+- Evaluate ordinary nearby player drops by usefulness, existing stock and inventory pressure; take only useful quantities, leave unwanted items, and occasionally discard cheap surplus when crowded. No automatic pickup of untracked player inventory or creative-mode drops.
+- Add throttled nearby chat for pickup, refusal, discard and mentions, and social counters in the report. Messages are fixed local game responses, not a language model. Add descriptor, command-label and pickup-policy tests. Outpost logic unchanged.
 
 ## v1.2.157 — First underground outpost
 
