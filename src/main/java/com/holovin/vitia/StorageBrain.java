@@ -74,6 +74,23 @@ final class StorageBrain {
     private final Map<String,WorkApproach> chestApproaches=new java.util.HashMap<>();
     private final Map<String,String> chestAccessReasons=new java.util.LinkedHashMap<>();
     private String projectSupplyState="no request yet";
+    private String expeditionStoneState="no request yet";
+    private int expeditionStoneWithdrawn,stockRoutePlans;
+    private final Map<String,Long> stockStandRetry=new java.util.HashMap<>();
+    private final Map<String,WorkApproach> stockApproaches=new java.util.HashMap<>();
+    private boolean stockApproachAllowed(Location chest,Location stand,Location here,long now){
+        String key=standKey(chest,stand);
+        if(stockStandRetry.getOrDefault(key,0L)>now)return false;
+        if(stockApproaches.size()>=128&&!stockApproaches.containsKey(key))stockApproaches.clear();
+        return stockApproaches.computeIfAbsent(key,k->new WorkApproach()).allowed(key,here.distanceSquared(stand),now);
+    }
+    private String standKey(Location chest,Location stand){return cellKey(chest)+"@"+cellKey(stand);}
+    private void deferStand(Location chest,Location stand,long now){
+        stockStandRetry.values().removeIf(t->t<=now);
+        if(stockStandRetry.size()>=128)stockStandRetry.clear();
+        stockStandRetry.put(standKey(chest,stand),now+90000);stockApproaches.remove(standKey(chest,stand));
+        chestApproaches.remove(cellKey(chest));accessReason(chest,"stand deferred; checking alternate");
+    }
     private final WorkApproach compostApproach=new WorkApproach();
     private final Map<String,Long> chestRouteRetry=new java.util.HashMap<>();
     private int chestAccessDeferrals,bagCompactions,slotsRecovered;
@@ -97,7 +114,7 @@ final class StorageBrain {
         if(chestApproaches.computeIfAbsent(key,k->new WorkApproach()).allowed(key,here.distanceSquared(stand),now))return true;
         deferChestAt(p,now);return false;
     }
-    private void chestReached(Location p){chestApproaches.remove(cellKey(p));accessReason(p,"reached and visible");}
+    private void chestReached(Location p){stockApproaches.keySet().removeIf(k->k.startsWith(cellKey(p)+"@"));chestApproaches.remove(cellKey(p));accessReason(p,"reached and visible");}
     private boolean deferChest(String reason){
         deferChestAt(selected,System.currentTimeMillis());
         state=reason;planned=null;priority=0;nextProbe=0;nextRetry=System.currentTimeMillis()+1000;return false;
@@ -278,7 +295,18 @@ final class StorageBrain {
         Chest c=chestAt(p);if(!owned(c))return null;
         Location here=body.getLocation();
         if(nav.repairStandSafe(here,c.getBlock())&&visible(body,c.getBlock()))return here;
-        return estate==null?null:estate.workStand(p,here,nav,true);
+        // A chest can be reached from two blocks away or from another level.
+        // Match the exact interaction ray and the actual reversible route.
+        Location best=null;int distance=Integer.MAX_VALUE;long now=System.currentTimeMillis();
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=2;dy++){
+            if(dx==0&&dz==0)continue;
+            Location q=new Location(p.getWorld(),p.getBlockX()+dx+.5,p.getBlockY()+dy,p.getBlockZ()+dz+.5);
+            if(stockStandRetry.getOrDefault(standKey(p,q),0L)>now||!nav.canStand(q)||!EstateBrain.view(q,c.getBlock(),true))continue;
+            int d=nav.stockDistance(here,q);
+            if(d<distance){best=q;distance=d;}
+        }
+        if(best!=null)stockRoutePlans++;
+        return best;
     }
     boolean takeSupply(Mannequin body,WanderController nav,Backpack bag,Location home,Material m,int target){
         if(home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24
@@ -292,7 +320,7 @@ final class StorageBrain {
             if(routeDeferred(p,now)){accessReason(p,"temporarily deferred");continue;}
             Location stand=supplyStand(body,nav,home,p);
             if(stand==null){deferChestAt(p,now);accessReason(p,"no verified visible work stand");continue;}
-            int d=body.getLocation().distanceSquared(stand)<=.12?0:nav.timberDistance(body.getLocation(),stand);
+            int d=body.getLocation().distanceSquared(stand)<=.12?0:nav.stockDistance(body.getLocation(),stand);
             if(d==Integer.MAX_VALUE){deferChestAt(p,now);accessReason(p,"work stand route unavailable");continue;}
             options.add(new SupplyAccess(p,stand,d));
         }
@@ -300,13 +328,13 @@ final class StorageBrain {
         for(SupplyAccess option:options){
             Location p=option.chest(),stand=option.stand();Chest c=chestAt(p);if(!owned(c))continue;
             if(body.getLocation().distanceSquared(stand)>.12){
-                if(chestApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachProject(body,stand)){
+                if(stockApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
                     projectReserve.put(m,now+90000);projectSupplyState+="; approaching "+cellKey(p);
                     return work(nav,"fetching project supply "+m.name());
                 }
-                deferChestAt(p,now);continue;
+                deferStand(p,stand,now);continue;
             }
-            if(!visible(body,c.getBlock())){deferChestAt(p,now);accessReason(p,"chest not visible from stand");continue;}
+            if(!visible(body,c.getBlock())){deferStand(p,stand,now);continue;}
             chestReached(p);
             if(now<nextTransfer)return work(nav,"opening owned supply chest");
             Inventory inv=c.getBlockInventory();
@@ -350,6 +378,65 @@ final class StorageBrain {
         }
         for(Material m:Woodwork.BOARD_TYPES)if(stock(home,m)>0&&takeSupply(body,nav,bag,home,m,bag.count(m)+need))return true;
         for(Material m:Material.values())if(m.name().endsWith("_LOG")&&stock(home,m)>0&&takeSupply(body,nav,bag,home,m,bag.count(m)+Math.max(1,(need+3)/4)))return true;
+        return false;
+    }
+    // Rank actual accessible chest/stack pairs rather than picking a material
+    // first. A reserved expedition slot may be used only if free slots remain.
+    private record StoneAccess(Location chest,Location stand,Material material,int distance,int quantity,int score){}
+    boolean packSupport(Mannequin body,WanderController nav,Backpack bag,Location home,int target,int free){
+        int need=target-MaterialEconomy.supportCount(bag);
+        if(need<=0||home==null||!home.getWorld().equals(body.getWorld())||body.getLocation().distanceSquared(home)>24*24||movingStock())return false;
+        long now=System.currentTimeMillis();
+        expeditionStoneState="need "+need+"; owned stock="+buildingStoneStock(home);
+        var candidates=new java.util.ArrayList<StoneAccess>();
+        for(Location p:ownedSlots(home)){
+            Chest c=chestAt(p);if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();
+            boolean eligible=MaterialEconomy.STONE.stream().anyMatch(mat->amount(inv,mat)>0&&(bag.count(mat)>0||bag.usedSlots()<27-free));
+            if(!eligible)continue;
+            if(routeDeferred(p,now)){accessReason(p,"temporarily deferred");continue;}
+            Location stand=supplyStand(body,nav,home,p);
+            if(stand==null){deferChestAt(p,now);accessReason(p,"no reversible visible stock stand");continue;}
+            int d=nav.stockDistance(body.getLocation(),stand);
+            if(d==Integer.MAX_VALUE)continue;
+            for(Material mat:MaterialEconomy.STONE){
+                int qty=Math.min(need,amount(inv,mat));
+                if(qty<=0||bag.count(mat)==0&&bag.usedSlots()>=27-free)continue;
+                int score=StockLogistics.score(d,bag.count(mat)>0,qty);
+                candidates.add(new StoneAccess(p,stand,mat,d,qty,score));
+            }
+        }
+        candidates.sort(java.util.Comparator.comparingInt(StoneAccess::score).reversed());
+        for(StoneAccess option:candidates){
+            Location p=option.chest(),stand=option.stand();Chest c=chestAt(p);
+            if(!owned(c)||routeDeferred(p,now)||stockStandRetry.getOrDefault(standKey(p,stand),0L)>now)continue;
+            if(body.getLocation().distanceSquared(stand)>.12){
+                if(stockApproachAllowed(p,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){
+                    expeditionStoneState="walking to owned "+option.material()+" via "+option.distance()+" reversible steps";
+                    return work(nav,expeditionStoneState);
+                }
+                deferStand(p,stand,now);continue;
+            }
+            if(!visible(body,c.getBlock())){deferStand(p,stand,now);continue;}
+            chestReached(p);
+            if(now<nextTransfer)return work(nav,"opening expedition stone chest");
+            Inventory inv=c.getBlockInventory();
+            for(int j=0;j<inv.getSize();j++){
+                ItemStack old=inv.getItem(j);if(!plain(old,option.material()))continue;
+                int n=Math.min(need,old.getAmount());
+                // Existing stacks may be merged even at the slot limit.
+                n=StockLogistics.fit(n,bag.count(option.material()),option.material().getMaxStackSize(),bag.usedSlots()<27-free);
+                if(n<=0)continue;
+                ItemStack item=old.clone();item.setAmount(n);
+                if(!bag.add(item))continue;
+                if(n==old.getAmount())inv.setItem(j,null);else{ItemStack left=old.clone();left.setAmount(old.getAmount()-n);inv.setItem(j,left);}
+                taken+=n;expeditionStoneWithdrawn+=n;projectReserve.put(option.material(),now+90000);
+                nextTransfer=now+700;nextProbe=0;nextPantryScan=0;planned=null;
+                expeditionStoneState="withdrew "+n+" "+option.material()+"; carried "+MaterialEconomy.supportCount(bag)+"/"+target;
+                body.swingMainHand();return work(nav,expeditionStoneState);
+            }
+        }
+        expeditionStoneState+="; no reachable fitting stack";
         return false;
     }
     boolean takeBuildingStone(Mannequin body,WanderController nav,Backpack bag,Location home,int target){
@@ -831,6 +918,7 @@ final class StorageBrain {
     }
     boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){
         if(home==null||!home.getWorld().equals(body.getWorld())||movingStock())return false;
+        if(!indoorOnly&&bag.usedSlots()<=27-free&&MaterialEconomy.supportCount(bag)<16&&packSupport(body,nav,bag,home,16,free))return true;
         if(bag.usedSlots()>27-free&&compactBag(bag)){state="compacted expedition backpack";return work(nav);}
         java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));
         if(!indoorOnly&&estate!=null)locations.addAll(estate.storageSlots(home));
@@ -901,7 +989,7 @@ final class StorageBrain {
                     int score=toolQuality(item);if(score>best){best=score;withdraw=j;qty=1;}
                 }
             }
-            if(deposit==null&&withdraw<0&&MaterialEconomy.supportCount(bag)<16){
+            if(indoorOnly&&deposit==null&&withdraw<0&&MaterialEconomy.supportCount(bag)<16){
                 for(int j=0;j<inv.getSize();j++){
                     ItemStack item=inv.getItem(j);if(empty(item)||item.hasItemMeta()||!MaterialEconomy.stone(item.getType()))continue;
                     if(bag.usedSlots()>=27-free&&bag.count(item.getType())==0)continue;
@@ -912,8 +1000,8 @@ final class StorageBrain {
             Location stand=indoorOnly?home:supplyStand(body,nav,home,location);
             if(stand==null||!nav.canStand(stand)){deferChestAt(location,now);continue;}
             if(body.getLocation().distanceSquared(stand)>.12){
-                if(!indoorOnly&&chestApproachAllowed(location,stand,body.getLocation(),now)&&nav.approachProject(body,stand)){state="walking to expedition storage";return work(nav);}
-                if(!indoorOnly)deferChestAt(location,now);continue;
+                if(!indoorOnly&&stockApproachAllowed(location,stand,body.getLocation(),now)&&nav.approachStock(body,stand)){state="walking to expedition storage";return work(nav);}
+                if(!indoorOnly)deferStand(location,stand,now);continue;
             }
             if(!visible(body,c.getBlock())){deferChestAt(location,now);continue;}
             chestReached(location);
@@ -1003,6 +1091,8 @@ final class StorageBrain {
         out.append("All stored item totals (outer stacks): ").append(all).append('\n');
         out.append("Plain usable stock totals: ").append(plainTotals).append('\n');
         out.append("Last project supply request: ").append(projectSupplyState).append('\n');
+        out.append("Expedition stone logistics: ").append(expeditionStoneState).append(" | Withdrawn: ").append(expeditionStoneWithdrawn)
+                .append(" | Stock stand plans: ").append(stockRoutePlans).append('\n');
         out.append("Construction supplies: stone carried/stored=").append(MaterialEconomy.supportCount(bag)).append('/').append(buildingStoneStock(home))
             .append(" | planks carried/stored=").append(IslandBuilder.plankCount(bag)).append('/').append(Woodwork.BOARD_TYPES.stream().mapToInt(q->stock(home,q)).sum())
             .append(" | logs stored=").append(Woodwork.LOG_TYPES.stream().mapToInt(q->stock(home,q)).sum())

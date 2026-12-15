@@ -1558,6 +1558,7 @@ final class WanderController {
     int restoreStoredTool(Mannequin body,Backpack bag,Material desired,boolean indoorOnly){return storage.restoreTool(body,this,bag,shelterSite,desired,indoorOnly);}
     boolean smeltRecycled(Mannequin body,Backpack bag,Material raw,ItemStack fuel,Material output){return furnace.submitRecycled(body,this,bag,shelterSite,raw,fuel,output);}
     boolean fetchBoards(Mannequin body,Backpack bag,int target){return storage.takeBoards(body,this,bag,shelterSite,target);}
+    boolean fetchExpeditionStone(Mannequin body,Backpack bag,Location home,int target,int free){return storage.packSupport(body,this,bag,home,target,free);}
     boolean fetchBuildingStone(Mannequin body,Backpack bag,int target){return storage.takeBuildingStone(body,this,bag,shelterSite,target);}
     int storedBuildingStone(){return storage.buildingStoneStock(shelterSite);}
     String storageInventoryDescription(Backpack bag){return storage.inventoryReport(shelterSite,bag);}
@@ -4972,6 +4973,50 @@ final class WanderController {
         clearRoute();
         if(!move(body,from,to,"walking verified timber route")){timberPath.clear();return false;}
         timberPath.removeFirst();timberPathFrom=to;return true;
+    }
+    // Dedicated chest routes are dry, reversible, bounded and cached per
+    // origin. Do not inherit temporary timber-goal exclusions.
+    private final java.util.Map<Cell,Node> stockGraph=new java.util.HashMap<>();
+    private Cell stockOrigin;
+    private World stockWorld;
+    private long stockGraphUntil;
+    private void buildStockGraph(Location here){
+        World world=here.getWorld();Cell origin=Cell.of(here);
+        if(origin.equals(stockOrigin)&&world.equals(stockWorld)&&clock<stockGraphUntil)return;
+        stockOrigin=origin;stockWorld=world;stockGraphUntil=clock+10;stockGraph.clear();
+        if(!canStand(origin.at(world)))return;
+        ArrayDeque<Node> pending=new ArrayDeque<>();
+        Node root=new Node(origin,null,0,0);stockGraph.put(origin,root);pending.add(root);
+        while(!pending.isEmpty()&&stockGraph.size()<1200){
+            Node n=pending.removeFirst();if(n.cost()>=48)continue;
+            Cell from=n.cell();
+            for(int[] d:DIRECTIONS)for(int dy:new int[]{0,1,-1}){
+                Cell q=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+                if(Math.abs(q.x()-origin.x())>24||Math.abs(q.z()-origin.z())>24||Math.abs(q.y()-origin.y())>6
+                        ||stockGraph.containsKey(q)||!world.isChunkLoaded(q.x()>>4,q.z()>>4)
+                        ||!mineEdge(from.at(world),q.at(world)))continue;
+                Node next=new Node(q,n,n.cost()+1,0);stockGraph.put(q,next);pending.addLast(next);
+                if(stockGraph.size()>=1200)break;
+            }
+        }
+    }
+    int stockDistance(Location here,Location target){
+        if(!here.getWorld().equals(target.getWorld()))return Integer.MAX_VALUE;
+        buildStockGraph(here);Node n=stockGraph.get(Cell.of(target));return n==null?Integer.MAX_VALUE:n.cost();
+    }
+    boolean approachStock(Mannequin body,Location target){
+        Location here=body.getLocation();
+        if(!here.getWorld().equals(target.getWorld()))return false;
+        if(moveCooldown>0)return true;
+        buildStockGraph(here);
+        Node n=stockGraph.get(Cell.of(target));if(n==null)return false;
+        if(Cell.of(here).equals(Cell.of(target))){
+            if(centered(here,Cell.of(here)))return false;
+            return mineReturnStep(body,target);
+        }
+        List<Cell> path=unwind(n);if(path.isEmpty())return false;
+        if(mineReturnStep(body,path.getFirst().at(here.getWorld())))return true;
+        stockGraphUntil=0;return false;
     }
     boolean approachProject(Mannequin body,Location target){
         boolean previous=mineAccessMove;mineAccessMove=true;
