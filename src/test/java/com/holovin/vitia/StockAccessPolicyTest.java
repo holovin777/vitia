@@ -30,6 +30,13 @@ class StockAccessPolicyTest {
         assertFalse(StockAccessPolicy.stableAnchor(true,true,false));
         assertFalse(StockAccessPolicy.stableAnchor(true,false,true));
     }
+    @Test void entranceLaneIncludesIntermediateExteriorSquares(){
+        assertTrue(StockAccessPolicy.entranceLane(0,-1));
+        assertTrue(StockAccessPolicy.entranceLane(1,-2));
+        assertFalse(StockAccessPolicy.entranceLane(2,-1));
+        assertFalse(StockAccessPolicy.entranceLane(0,1));
+        assertFalse(StockAccessPolicy.entranceLane(0,-3));
+    }
     @Test void stockExceptionOnlyForFloorBelowChest(){
         assertTrue(StockAccessPolicy.stockFloorLevel(63,64));
         assertFalse(StockAccessPolicy.stockFloorLevel(64,64));

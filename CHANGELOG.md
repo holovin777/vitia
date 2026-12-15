@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.153 — Staged warehouse entrance access
+
+- Treat the recorded owned warehouse doorway and its short exterior lane as intermediate goals. A water floor fill no longer requires direct chest visibility when it improves that lane. Keep independent water/irrigation, material, reachability and placement checks.
+- Recheck actual reachable chest interaction stands before additional construction. Relocate a recorded empty composter only if it blocks a connection toward the entrance; reserve and save another suitable site before reclaiming the real item. Widen a recorded completed warehouse side entrance only if a real reachable exterior stand has its chest ray obstructed by that exact wall. Keep roof and recover real drops; forget obsolete repair entries. No arbitrary player structure edits or hardcoded world coordinates.
+- Report entrance work and actual widening counts. Tests cover entrance lane geometry; live path and conditional edits remain unverified.
+
 ## v1.2.152 — Stock floor side anchor and access verification
 
 - Ordinary solid plug blocks no longer require a supporting block directly below the water. A stable lower OR horizontal anchor is sufficient; still require a reachable dry work stand, local visibility, actual carried material and existing crop/structure checks.
