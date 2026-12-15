@@ -24,6 +24,12 @@ class StockAccessPolicyTest {
         for(String name:new String[]{"SAND","GRAVEL","BUCKET","CHEST","DIAMOND_BLOCK","WATER"})
             assertFalse(StockAccessPolicy.plugMaterial(name,false));
     }
+    @Test void stockExceptionOnlyForFloorBelowChest(){
+        assertTrue(StockAccessPolicy.stockFloorLevel(63,64));
+        assertFalse(StockAccessPolicy.stockFloorLevel(64,64));
+        assertFalse(StockAccessPolicy.stockFloorLevel(62,64));
+        assertFalse(StockAccessPolicy.stockFloorLevel(65,64));
+    }
     @Test void inspectionMustActuallyApproach(){
         assertTrue(StockAccessPolicy.closer(100,81));
         assertFalse(StockAccessPolicy.closer(81,100));
