@@ -2813,6 +2813,16 @@ final class WanderController {
         boolean harvestUrgent=foodShort&&farming.hasRipe();
         boolean wheatNeedsCooking=carried<foodTarget&&backpack.count(Material.WHEAT)>=3;
         survivalPolicy=foodShort?"rebuilding food reserve":!travelStock?"replenishing food before distant work":"normal";
+        // Finish a bounded carried-seed batch before competing optional goals
+        // reverse the approach. Real hunger, emergency movement and mine exits already won above.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
+                &&clock-lastDangerAt>=80&&carried>=40&&current.distanceSquared(shelter)<=18*18
+                &&!storage.movingStock()&&storage.carriedCompostReady(backpack,System.currentTimeMillis())){
+            long before=backpack.revision();
+            if(storage.recycle(entity,this,backpack,shelter)){
+                decision="committed carried seed recycling";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
+            }
+        }
         // Clear capacity before farming, mining or timber goals can repeatedly fail.
         if(settled&&daylight&&backpack.usedSlots()>=23&&needs.food()>8&&needs.health()>=12
                 &&storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=225){
