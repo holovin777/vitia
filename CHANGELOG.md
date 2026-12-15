@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.143 — Bounded settlement approaches and productive surveys
+
+- Bound composter and chest approaches by progress toward the work position and a fixed deadline; defer inaccessible stands/chests, preserve normal emergency and food priorities. Recycle carried surplus before competing optional projects; avoid collecting more seeds into a crowded backpack and retain planting stock when packing.
+- After three consecutive empty ordinary cave surveys, return via the existing verified route and spend five minutes on settlement work before another ordinary deep expedition. Preserve map, ore memory, existing resource and safety routines. Add approach/rest policy tests and report counters. Live verification pending.
+
 ## v1.2.132 — Verified cave exit handoff
 
 - Retire obsolete active cave routes at a physically verified main stair or mine mouth, without deleting permanent passage/ore memory. Clear transient return and expedition state on death. Rejoin an alternative verified earlier shaft landing after blocked cave return probes; exponentially back off failed searches to 30 seconds. Allow existing surface recovery after repeated failed home routes.

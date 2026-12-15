@@ -238,6 +238,7 @@ final class MineBrain {
     private final java.util.ArrayDeque<String> blastJournal=new java.util.ArrayDeque<>();
     private final java.util.LinkedHashSet<TravelCell> blastFloors=new java.util.LinkedHashSet<>();
     private int observedBlasts,blastRouteHits,blastFloorRepairs,lowYieldDeferrals;
+    private final SurveyRest surveyRest=new SurveyRest();
     private boolean nearBlast(Location center,CaveCell c,int radius){
         return Math.abs((long)c.x()-center.getBlockX())<=radius&&Math.abs((long)c.y()-center.getBlockY())<=radius
                 &&Math.abs((long)c.z()-center.getBlockZ())<=radius;
@@ -306,7 +307,8 @@ final class MineBrain {
     private String blastDescription(){
         return " | Creeper blasts this session: "+observedBlasts+" | Blast route blocks recorded: "+blastRouteHits
                 +" | Pending blast floor checks: "+blastFloors.size()+" | Blast floors repaired: "+blastFloorRepairs
-                +" | Recent blast journal: "+blastJournal+" | Low-yield survey deferrals: "+lowYieldDeferrals;
+                +" | Recent blast journal: "+blastJournal+" | Low-yield survey deferrals: "+lowYieldDeferrals
+                +" | Empty survey settlement breaks: "+surveyRest.breaks()+" | Settlement break ms: "+surveyRest.remaining(System.currentTimeMillis());
     }
     private int surveyStartOreCuts;
     private TravelCell travelCell(Location p){return new TravelCell(p.getWorld().getUID(),CaveCell.of(p));}
@@ -572,7 +574,7 @@ final class MineBrain {
     private boolean deep(){return shaft!=null&&Math.max(frontier,inspectedThrough.getOrDefault(shaft,0))>=16;}
     int torchSupplyTarget(){return shaft==null?4:requiredTorches();}
     private int requiredTorches(){return deep()?16:DEEP_TORCHES;}
-    boolean wantsPreparation(Location home){return readable&&home!=null&&shaft!=null&&shaft.matches(home)&&deep()&&deepWork()&&!returning&&!dangerDeferred();}
+    boolean wantsPreparation(Location home){return readable&&home!=null&&shaft!=null&&shaft.matches(home)&&deep()&&deepWork()&&!returning&&!dangerDeferred()&&!surveyRest.cooling(System.currentTimeMillis());}
     int foodTarget(Location home){return wantsPreparation(home)?PREFERRED_FOOD:0;}
     boolean waitingForMorning(Location home,Backpack bag,SurvivalNeeds needs){return wantsPreparation(home)&&packed(bag,needs)&&!enoughDay(home.getWorld());}
     boolean reserveLoadout(Location home){return wantsPreparation(home);}
@@ -615,7 +617,7 @@ final class MineBrain {
 
     boolean prepareExpedition(Mannequin body,WanderController nav,Backpack bag,Location home,SurvivalNeeds needs,IslandBuilder island,Woodwork woodwork){
         long now=System.currentTimeMillis();
-        if(home==null||!deep()||!deepWork()||returning||dangerDeferred()||inMine(home,body.getLocation())||entryCommitUntil>now||expeditionPacked||now<nextPack)return false;
+        if(home==null||!deep()||!deepWork()||returning||dangerDeferred()||inMine(home,body.getLocation())||entryCommitUntil>now||expeditionPacked||now<nextPack||surveyRest.cooling(now))return false;
         if(!travelStock){packUntil=0;packState="replenishing settlement food before packing";return false;}
         if(!enoughDay(home.getWorld())&&now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
         if(needs.health()<16||needs.food()<12)return false;
@@ -666,7 +668,7 @@ final class MineBrain {
         return false;
     }
     boolean readyDeparture(Location home,Location here,Backpack bag,SurvivalNeeds needs){
-        if(!travelStock||!expeditionPacked||home==null||!deep()||returning||dangerDeferred()||inMine(home,here)||entryCommitUntil>System.currentTimeMillis())return false;
+        if(!travelStock||!expeditionPacked||home==null||!deep()||returning||dangerDeferred()||inMine(home,here)||entryCommitUntil>System.currentTimeMillis()||surveyRest.cooling(System.currentTimeMillis()))return false;
         if(!packed(bag,needs)){expeditionPacked=false;packState="loadout changed; repacking";return false;}
         if(!enoughDay(home.getWorld())){packState="packed; awaiting verified night commute";return false;}
         return deepWork()&&System.currentTimeMillis()>=nextRetry;
@@ -1856,6 +1858,10 @@ final class MineBrain {
             if(!returning)returnReason=!able?needs.health()<14?"health":bag.usedSlots()>=26?"backpack full":pick(bag,Material.STONE)==null?"pickaxe depleted":!stocked&&!starter?"nutrition reserve":"resource goal complete":!lighting(bag)&&here.getBlock().getLightFromBlocks()<MIN_LIGHT?"no safe light":"shift block quota";
             eligibility="returning safely";return 240;}
         if(returning&&n==0){eligibility="returning home";return 240;}
+        if(n==0&&surveyRest.cooling(now)&&!inMine(home,here)){
+            if(here.distanceSquared(home)<=4)surveyRest.arrived(now);
+            entryCommitUntil=0;eligibility="settlement break after empty surveys";return 0;
+        }
         if(n==0&&dangerDeferred()){entryCommitUntil=0;eligibility="remembered underground danger; settlement work until cooldown";return 0;}
         if(n>0&&deep()&&!deepWork()&&!returning){returnReason="no currently eligible survey objective; preserve routes for later review";eligibility="returning safely";return 240;}
         if(n==0&&deep()&&!deepWork()&&!returning){eligibility=waitingDeepPassage()?"deep passage deferred; returning after cooldown":"no currently verified open objective; recheck as conditions change";return 0;}
@@ -1977,7 +1983,7 @@ final class MineBrain {
             shaft=null;frontier=0;maxVerifiedFrontier=0;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
             nextRetiredScan=0;replaceAfterExit=false;dirty=true;save();
         }
-        returning=false;surfaceReturnFailures=0;completedMineReturns++;returnBlocker="none";dirty=true;save();
+        returning=false;surveyRest.arrived(System.currentTimeMillis());surfaceReturnFailures=0;completedMineReturns++;returnBlocker="none";dirty=true;save();
         expeditionPacked=false;accessRepairExpedition=false;packUntil=0;tripCuts=0;waterPlugsThisTrip=0;starterTrip=false;starterUntil=0;nextRetry=System.currentTimeMillis()+12000;transitState="return completed";nextSurfaceReturnAttempt=0;nav.clearEntranceRecovery();
         state=deferAfterExit?"blocked mine preserved; seeking alternate entrance":"home; restock and resume";
         deferAfterExit=false;return false;
@@ -2645,6 +2651,10 @@ final class MineBrain {
                 }
                 boolean productive=mined>surveyStartCuts||mineTravel.novel()>surveyStartNovel||lit>surveyStartLights||caveOreCuts>surveyStartOreCuts;
                 if(productive)productiveSurveyTrips++;else emptySurveyTrips++;
+                if(surveyRest.finished(productive,!bottomMode())){
+                    returning=true;returnReason="three empty surveys; settlement break after safe return";
+                    entryCommitUntil=0;
+                }
                 if(completed&&!deepUncertain){
                     deepDone.add(cavePortal);surveyLimited.remove(cavePortal);surveyedPortals.add(cavePortal);
                     surveyReviewAfter.put(cavePortal,System.currentTimeMillis()+SURVEY_REVIEW_DELAY);
