@@ -1,6 +1,9 @@
 # Changelog
 
-## v1.2.151 — Owned storage floor exception
+## v1.2.151 — Owned storage floor exception and functional home resizing
+
+- After ordinary annex work, choose a side of the actual enclosed room according to furnishing and inventory space demand. Construct an adjacent enclosure and simulate the enlarged room before reclaiming two blocks of an original owned wall. Use actual carried supplies and reachable stands; forget intentional repair entries. Actual living area and remodel counts in report. Retain the original door, furnishings, and adjacent owned infrastructure; no arbitrary demolition, relocation or shrinking in this first step.
+- Survey functional rooms beyond original blueprint; suppress obsolete missing-shell entries while a verified adapted room exists. Partially completed exterior additions remain physically present on restart and candidates can be reassessed; project intent is not separately persisted yet.
 
 - Allow an isolated water-to-solid floor replacement in broad estate or garden planning footprints next to an owned chest, only one block below chest level. Keep home buffer, real annex, upper stairs, pen, timber supports, and mine routes protected. Require clear air above, stable foundation, visible chest and reversible adjacent dry stand. Preserve every affected cultivated farmland's independent water supply and connected sources.
 - Report separate rejection reasons for each source rather than overwriting them with the last result. No global protection bypass, no coordinate hardcoding, no remote edits.

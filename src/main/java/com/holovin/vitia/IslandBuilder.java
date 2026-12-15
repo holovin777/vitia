@@ -81,10 +81,11 @@ final class IslandBuilder {
     private Room inspectRoom(){return inspectRoom(false);}
     // A read-only simulation of removing exactly the two planned passage blocks.
     // Never use the simulated room as proof of actual shelter safety.
-    private Room inspectRoom(boolean plannedPassage){
+    private Room inspectRoom(boolean plannedPassage){return inspectRoom(plannedPassage,null);}
+    private Room inspectRoom(boolean plannedPassage,RoomCell remodelOpening){
         if(site==null)return rejectRoom("no home");
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();
-        if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-4,z-4,x+5,z+7))return rejectRoom("room area not loaded");
+        if(y<=w.getMinHeight()||y+2>=w.getMaxHeight()||!loaded(w,x-7,z-7,x+7,z+9))return rejectRoom("room area not loaded");
         RoomCell start=new RoomCell(x,z);
         if(!roomAir(w.getBlockAt(x,y,z))||!roomAir(w.getBlockAt(x,y+1,z)))return rejectRoom("home work cell obstructed");
         java.util.Set<RoomCell> seen=new java.util.HashSet<>(),walkable=new java.util.HashSet<>();
@@ -94,11 +95,11 @@ final class IslandBuilder {
         Location entrance=null;
         while(!queue.isEmpty()){
             RoomCell p=queue.removeFirst();
-            if(Math.abs(p.x-x)>3||p.z<z-3||p.z>z+6||seen.size()>48)return rejectRoom("room open beyond survey");
+            if(Math.abs(p.x-x)>6||p.z<z-6||p.z>z+8||seen.size()>96)return rejectRoom("room open beyond survey");
             Block low=w.getBlockAt(p.x,y,p.z),high=w.getBlockAt(p.x,y+1,p.z);
             if(!roomFloor(w.getBlockAt(p.x,y-1,p.z)))return rejectRoom("floor gap at "+p.x+","+(y-1)+","+p.z);
             if(!roomSolid(w.getBlockAt(p.x,y+2,p.z)))return rejectRoom("roof gap at "+p.x+","+(y+2)+","+p.z);
-            if(plannedPassage&&p.x==x&&p.z==z+2||roomAir(low)&&roomAir(high))walkable.add(p);
+            if(p.equals(remodelOpening)||plannedPassage&&p.x==x&&p.z==z+2||roomAir(low)&&roomAir(high))walkable.add(p);
             else if(!(roomFurniture(low)&&roomAir(high)))return rejectRoom("interior obstruction at "+p.x+","+y+","+p.z);
             for(int[] d:ROOM_SIDES){
                 RoomCell q=new RoomCell(p.x+d[0],p.z+d[1]);
@@ -109,7 +110,7 @@ final class IslandBuilder {
                     if(!roomFloor(w.getBlockAt(q.x,y-1,q.z))||!roomSolid(w.getBlockAt(q.x,y+2,q.z)))return rejectRoom("door foundation or lintel missing");
                     entrance=doorPos;entrances.put(p,doorPos);continue;
                 }
-                if(!(plannedPassage&&q.x==x&&q.z==z+2)&&roomSolid(a)&&roomSolid(b))continue;
+                if(!q.equals(remodelOpening)&&!(plannedPassage&&q.x==x&&q.z==z+2)&&roomSolid(a)&&roomSolid(b))continue;
                 if(seen.add(q))queue.addLast(q);
             }
         }
@@ -169,6 +170,7 @@ final class IslandBuilder {
         String coordinates = site == null ? "not chosen" :
                 site.getBlockX() + "," + site.getBlockY() + "," + site.getBlockZ();
         return "Island: " + state + " | House: " + coordinates + " | " + built + "/" + TOTAL
+                + " | Living cells: "+(room==null?0:room.cells.size())+" | Resize: "+resizeState+" | Resize blocks/reclaimed/completed: "+resizeBuilt+"/"+resizeReclaimed+"/"+resizeCompleted
                 + " | Floor: " + floors + "/4 | Windows: " + windows + "/2"
                 + " | Light: " + lit + " | Workbench: " + workbench + " | Chest: " + chest + " | Door: " + door + " | " + renovation + " | Annex: "+annexBlocks+"/"+ANNEX_TOTAL+" | "+expansionState+" | Passage: "+passageState+" | Passages completed: "+passagesCompleted+" | Inspection: "+inspectionIssue+" | Safety: "+roomIssue+" | Adapted: "+adaptedRoom+" | Upper floor: "+upperState+" | Upper blocks: "+upperPlaced+" | Upper supply withdrawals: "+upperSupplyWithdrawals+" | Upper doorway cleared: "+upperAccessCleared+" | Upper scaffold requests/blocks: "+upperScaffoldRequests+"/"+upperScaffoldBlocks;
     }
@@ -379,6 +381,8 @@ final class IslandBuilder {
     }
     String repairBlocker(){return inspectionIssue+" | "+roomIssue;}
     List<Block> missingShell(){
+        // A verified functional room supersedes the original blueprint.
+        if(adaptedRoom&&room!=null)return new ArrayList<>();
         List<Block> missing=new ArrayList<>();
         if(site!=null)inspect(missing);
         return missing;
@@ -533,6 +537,9 @@ final class IslandBuilder {
     }
     boolean wantsExpansion(Backpack bag){return System.currentTimeMillis()>=Math.max(nextExpansion,nextExpansionEdit)&&expansionPending(bag);}
     boolean expansionPending(Backpack bag){
+        return legacyExpansionPending(bag)||resizeNeeded(bag);
+    }
+    private boolean legacyExpansionPending(Backpack bag){
         if(!complete||site==null||!door)return false;
         if(adaptedRoom){
             if(room==null||!room.door.equals(site.clone().add(0,0,-1)))return false;
@@ -549,6 +556,163 @@ final class IslandBuilder {
         // equipped, crowded, or already under construction.
         return annexBlocks>0||workbench&&chest||bag.usedSlots()>=18;
     }
+    // A purpose-driven extension: choose a side of the actual enclosed
+    // room, build the new enclosure, then reclaim the obsolete wall.
+    // The original owned shell is the only demolition target in this phase.
+    private record ResizePlan(RoomCell wall,RoomCell pocket,int dx,int dz){}
+    private ResizePlan resizePlan;
+    private long nextResizeProbe;
+    private int resizeBuilt,resizeReclaimed,resizeCompleted;
+    private String resizeState="evaluating living space";
+    private int desiredLivingCells(Backpack bag){
+        int furnishings=0;
+        if(room!=null&&site!=null)for(RoomCell c:room.cells)
+            if(roomFurniture(site.getWorld().getBlockAt(c.x,site.getBlockY(),c.z)))furnishings++;
+        return HomeResizePolicy.desiredCells(furnishings,bag.usedSlots());
+    }
+    private boolean resizeNeeded(Backpack bag){
+        return complete&&door&&room!=null&&site!=null
+                &&(resizePlan!=null||room.cells.size()<desiredLivingCells(bag));
+    }
+    private boolean originalResizeWall(RoomCell wall){
+        int a=wall.x-site.getBlockX(),b=wall.z-site.getBlockZ();
+        // Keep the doorway, lintel and installed furniture. Only original
+        // house/finished annex wall geometry is eligible for reclamation.
+        if(a==0&&b==-1)return false;
+        if(a>=-1&&a<=2&&b>=-1&&b<=2&&(a==-1||a==2||b==-1||b==2))return true;
+        return annexBlocks==ANNEX_TOTAL&&a>=-1&&a<=2&&b>=3&&b<=5&&annexWall(a,b);
+    }
+    private List<Block> resizeShell(ResizePlan plan){
+        World w=site.getWorld();int y=site.getBlockY();
+        int x=plan.pocket.x,z=plan.pocket.z;
+        var blocks=new ArrayList<Block>();
+        // Roof first. The three outer edges close the extension; the old
+        // wall remains intact until every new block has been verified.
+        blocks.add(w.getBlockAt(x,y+2,z));
+        for(int[] d:ROOM_SIDES){
+            if(d[0]==-plan.dx&&d[1]==-plan.dz)continue;
+            for(int h=0;h<=1;h++)blocks.add(w.getBlockAt(x+d[0],y+h,z+d[1]));
+        }
+        return blocks;
+    }
+    private boolean resizeValid(ResizePlan plan,WanderController nav){
+        World w=site.getWorld();int y=site.getBlockY();
+        int x=plan.pocket.x,z=plan.pocket.z,wx=plan.wall.x,wz=plan.wall.z;
+        if(!originalResizeWall(plan.wall)||!loaded(w,x-2,z-2,x+2,z+2))return false;
+        if(room==null||room.cells.contains(plan.pocket)||room.cells.contains(plan.wall))return false;
+        if(!room.cells.contains(new RoomCell(wx-plan.dx,wz-plan.dz)))return false;
+        Block low=w.getBlockAt(wx,y,wz),high=w.getBlockAt(wx,y+1,wz);
+        if(!shellMaterial(low.getType())||!shellMaterial(high.getType())||plank(low.getType())!=plank(high.getType()))return false;
+        if(!roomFloor(low.getRelative(0,-1,0))||!roomSolid(low.getRelative(0,2,0)))return false;
+        if(!roomFloor(w.getBlockAt(x,y-1,z))||!w.getBlockAt(x,y,z).getType().isAir()
+                ||!w.getBlockAt(x,y+1,z).getType().isAir()||!nav.homeResizeExteriorAllowed(w.getBlockAt(x,y,z)))return false;
+        for(Block b:resizeShell(plan)){
+            if(!nav.homeResizeExteriorAllowed(b)||!roomFloor(b.getWorld().getBlockAt(b.getX(),y-1,b.getZ())))return false;
+            if(!b.getType().isAir()&&!shellMaterial(b.getType()))return false;
+            if(room.cells.contains(new RoomCell(b.getX(),b.getZ())))return false;
+        }
+        return true;
+    }
+    private ResizePlan chooseResize(Mannequin body,WanderController nav){
+        ResizePlan best=null;double score=Double.POSITIVE_INFINITY;
+        for(RoomCell interior:room.cells)for(int[] d:ROOM_SIDES){
+            RoomCell wall=new RoomCell(interior.x+d[0],interior.z+d[1]);
+            RoomCell pocket=new RoomCell(wall.x+d[0],wall.z+d[1]);
+            ResizePlan candidate=new ResizePlan(wall,pocket,d[0],d[1]);
+            if(!resizeValid(candidate,nav))continue;
+            long missing=resizeShell(candidate).stream().filter(b->b.getType().isAir()).count();
+            double cost=missing*4+body.getLocation().distanceSquared(new Location(site.getWorld(),pocket.x+.5,site.getBlockY(),pocket.z+.5))*.1;
+            if(cost<score){score=cost;best=candidate;}
+        }
+        return best;
+    }
+    private Material resizeMaterial(Backpack bag){
+        for(Material m:PLANKS)if(bag.count(m)>0)return m;
+        for(Material m:MaterialEconomy.STONE)if(shellMaterial(m)&&m.isOccluding()&&!m.hasGravity()&&bag.count(m)>0)return m;
+        return null;
+    }
+    private boolean resizeOccupied(Mannequin body,Block b){
+        BoundingBox box=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1);
+        return body.getBoundingBox().overlaps(box)||b.getWorld().getNearbyEntities(box).stream().anyMatch(e->e instanceof LivingEntity);
+    }
+    private Location resizeStand(Mannequin body,WanderController nav,Block b,boolean removal,Block second){
+        Location here=body.getLocation();World w=b.getWorld();Location best=null;int distance=Integer.MAX_VALUE;
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-2;dy<=1;dy++){
+            if(dx==0&&dz==0)continue;
+            Location stand=new Location(w,b.getX()+dx+.5,b.getY()+dy,b.getZ()+dz+.5);
+            if(!nav.repairStandSafe(stand,b)||!annexVisible(stand.clone().add(0,1.62,0),b,removal))continue;
+            if(second!=null&&!annexVisible(stand.clone().add(0,1.62,0),second,true))continue;
+            int n=nav.stockDistance(here,stand);
+            if(n<distance){distance=n;best=stand;}
+        }
+        return best;
+    }
+    private boolean resizeHome(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
+        long now=System.currentTimeMillis();
+        if(!resizeNeeded(bag)||now<nextResizeProbe||now<nextExpansionEdit)return false;
+        if(resizePlan!=null&&!resizeValid(resizePlan,nav))resizePlan=null;
+        if(resizePlan==null)resizePlan=chooseResize(body,nav);
+        if(resizePlan==null){resizeState="no suitable owned-wall extension; reassess later";nextResizeProbe=now+30000;return false;}
+        List<Block> shell=resizeShell(resizePlan);
+        var missing=shell.stream().filter(b->b.getType().isAir()).toList();
+        if(!missing.isEmpty()){
+            Material material=resizeMaterial(bag);
+            if(material==null){
+                resizeState="gathering extension supplies";
+                if(nav.fetchBoards(body,bag,7)||nav.fetchBuildingStone(body,bag,7)||gather(body.getLocation(),nav,bag,woodwork))return true;
+                nextResizeProbe=now+5000;return false;
+            }
+            // Never replace an unrelated block. Each new wall uses a real item.
+            for(Block b:missing){
+                Location stand=resizeStand(body,nav,b,false,null);
+                if(stand==null)continue;
+                if(body.getLocation().distanceSquared(stand)>.12){
+                    if(nav.approachStock(body,stand)){resizeState="walking to remodel work stand";nav.setWorkState(resizeState);return true;}
+                    continue;
+                }
+                if(!b.getType().isAir()||!nav.homeResizeExteriorAllowed(b)||!annexVisible(body.getEyeLocation(),b,false)||resizeOccupied(body,b))continue;
+                if(!nav.mineBudgetAvailable()){resizeState="waiting for edit budget";return true;}
+                if(!bag.consumePlain(material,1))return false;
+                b.setType(material,false);resizeBuilt++;nav.countMineEdit();nav.groundsEdited(b);body.swingMainHand();
+                resizeState="building chosen extension before removing old wall";nav.setWorkState(resizeState);nextExpansionEdit=now+800;return true;
+            }
+            resizeState="extension has no reachable building stand";nextResizeProbe=now+8000;return false;
+        }
+        // Simulate the opening using actual blocks around it. No speculative
+        // removal and no need to keep an obsolete wall once the new room works.
+        String oldIssue=roomIssue;
+        Room proposed=inspectRoom(false,resizePlan.wall);
+        String simulatedIssue=roomIssue;roomIssue=oldIssue;
+        if(proposed==null||!proposed.door.equals(room.door)||!proposed.cells.contains(resizePlan.pocket)
+                ||proposed.cells.size()<=room.cells.size()){
+            resizeState="proposed room rejected: "+simulatedIssue;nextResizeProbe=now+15000;return false;
+        }
+        Block low=site.getWorld().getBlockAt(resizePlan.wall.x,site.getBlockY(),resizePlan.wall.z),high=low.getRelative(0,1,0);
+        Location stand=resizeStand(body,nav,low,true,high);
+        if(stand==null){resizeState="no reachable stand for old wall";nextResizeProbe=now+8000;return false;}
+        if(body.getLocation().distanceSquared(stand)>.12){
+            if(nav.approachStock(body,stand)){resizeState="walking to reclaim old wall";nav.setWorkState(resizeState);return true;}
+            nextResizeProbe=now+4000;return false;
+        }
+        if(!annexVisible(body.getEyeLocation(),low,true)||!annexVisible(body.getEyeLocation(),high,true)
+                ||resizeOccupied(body,low)||resizeOccupied(body,high)||!resizeValid(resizePlan,nav))return false;
+        if(!nav.mineBudgetAvailable(2))return true;
+        Material tool=CraftingBrain.bestTool(bag,plank(low.getType())?"AXE":"PICKAXE");
+        if(tool==null&&!plank(low.getType())){resizeState="need tool to reclaim wall";nextResizeProbe=now+5000;return false;}
+        var drops=new ArrayList<ItemStack>(tool==null?low.getDrops():low.getDrops(bag.tool(tool)));
+        var upperDrops=tool==null?high.getDrops():high.getDrops(bag.tool(tool));
+        if(drops.isEmpty()||upperDrops.isEmpty())return false;
+        drops.addAll(upperDrops);
+        if(!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops))){resizeState="need room for reclaimed wall";nextResizeProbe=now+5000;return false;}
+        // Both blocks form one deliberate opening. Commit the geometry and
+        // forget their obsolete repair entries in the same controller step.
+        low.setType(Material.AIR,false);high.setType(Material.AIR,true);
+        nav.countMineEdit();nav.countMineEdit();nav.groundsEdited(low);nav.groundsEdited(high);
+        resizeReclaimed+=2;resizeCompleted++;resizePlan=null;
+        room=inspectRoom();adaptedRoom=room!=null;inspectionClock=0;
+        resizeState="accepted larger functional room";nav.setWorkState(resizeState);body.swingMainHand();nextResizeProbe=now+30000;return true;
+    }
+
     private static boolean annexVisible(Location eye,Block block,boolean remove){
         var delta=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
         if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
@@ -609,6 +773,7 @@ final class IslandBuilder {
     }
     boolean expand(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork){
         if(!wantsExpansion(bag)||!body.getWorld().equals(site.getWorld()))return false;
+        if(!legacyExpansionPending(bag))return resizeHome(body,nav,bag,woodwork);
         long now=System.currentTimeMillis();
         if(now<nextExpansionEdit)return false;
         World w=site.getWorld();int x=site.getBlockX(),y=site.getBlockY(),z=site.getBlockZ();

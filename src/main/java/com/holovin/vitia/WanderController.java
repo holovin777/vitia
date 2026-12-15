@@ -4876,6 +4876,24 @@ final class WanderController {
 
     boolean annexReserved(Location p){return estateReserved(p)||workshopIsland!=null&&workshopIsland.annexReserved(p);}
     boolean irrigationAllowed(Location p){return !protectedGround(p);}
+    // Scoped to new exterior air cells around the known home. A general
+    // protectedGround check would forbid any home enlargement at all.
+    boolean homeResizeExteriorAllowed(Block b){
+        Location p=b.getLocation();
+        if(shelterSite==null||!p.getWorld().equals(shelterSite.getWorld())
+                ||p.distanceSquared(shelterSite)>12*12||!p.getWorld().isChunkLoaded(b.getX()>>4,b.getZ()>>4)
+                ||!p.getWorld().getWorldBorder().isInside(p.clone().add(.5,.5,.5)))return false;
+        if(estateReserved(p)||scaffoldBlock(p)||pen!=null&&pen.protects(p,shelterSite)
+                ||mine!=null&&mine.protectRoute(p)||workshopIsland!=null&&workshopIsland.upperReserved(p))return false;
+        if(workshopIsland!=null&&workshopIsland.annexReserved(p))return false;
+        int y=shelterSite.getBlockY();
+        for(int h=-1;h<=2;h++){
+            Block n=p.getWorld().getBlockAt(b.getX(),y+h,b.getZ());
+            if(n.isLiquid()||accessCrop(n.getType())||n.getType()==Material.FARMLAND
+                    ||StorageBrain.registered(n.getLocation()))return false;
+        }
+        return b.getType().isAir()||IslandBuilder.shellMaterial(b.getType());
+    }
 
     private Woodwork activeWoodwork;
     private FarmingBrain activeFarming;
