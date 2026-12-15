@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.144 — Owned stock and material economy
+
+- Report every journaled storage location, loaded owned chest slot, aggregate plain stock and transfer blockers; include bundle contents and tool durability where available. Do not inspect foreign or unloaded chests.
+- Prefer reachable owned supplies, accept solid masonry in warehouse shells and use a shared non-falling stone support allowlist for mine packing and cave repair. Preserve emergency reserve, never replace real soil with stone for farming.
+- Check upper work access before withdrawing materials. Try existing journaled, bounded temporary stairs to reclaim a verified abandoned pillar top; defer if there is no safe plan, supplies or prior scaffold cleanup. No forced ascent or unidentified demolition. Live validation pending.
+
 ## v1.2.143 — Bounded settlement approaches and productive surveys
 
 - Bound composter and chest approaches by progress toward the work position and a fixed deadline; defer inaccessible stands/chests, preserve normal emergency and food priorities. Recycle carried surplus before competing optional projects; avoid collecting more seeds into a crowded backpack and retain planting stock when packing.

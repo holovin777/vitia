@@ -73,7 +73,7 @@ final class EstateBrain {
             for(int h=0;h<=2;h++){
                 Block block=pos.clone().add(0,h,0).getBlock();Material m=block.getType();
                 if(fresh&&!m.isAir())return null;
-                if(shell(a,b,h)){if(m.isAir())missing.add(block);else if(!plank(m))return null;}
+                if(shell(a,b,h)){if(m.isAir())missing.add(block);else if(!IslandBuilder.shellMaterial(m))return null;}
                 else if(!m.isAir()&&!(slot(a,b,h)&&m==Material.CHEST))return null;
             }
         }
@@ -155,18 +155,17 @@ final class EstateBrain {
         if(home==null||plot==null||!plot.matches(home))return List.of();
         World w=home.getWorld();return List.of(plot.cell(w,1,0),plot.cell(w,0,1));
     }
-    List<Location> storageSlots(Location home){
+    List<Location> knownStorageSlots(Location home){
         if(home==null)return List.of();
-        List<Location> out=new ArrayList<>();
-        for(Plot c:caches)if(c.matches(home)&&StorageBrain.registered(c.cell(home.getWorld(),0,0)))out.add(c.cell(home.getWorld(),0,0));
-        for(Plot old:completedWarehouses)if(old.matches(home)){
-            for(Location p:List.of(old.cell(home.getWorld(),1,0),old.cell(home.getWorld(),0,1),old.cell(home.getWorld(),1,1)))
-                if(StorageBrain.registered(p)&&!out.contains(p))out.add(p);
-        }
-        for(Location p:slots(home))if(StorageBrain.registered(p)&&!out.contains(p))out.add(p);
-        Location reserve=reserveSlot(home);if(reserve!=null&&StorageBrain.registered(reserve)&&!out.contains(reserve))out.add(reserve);
-        return out;
+        var out=new java.util.LinkedHashSet<Location>();
+        for(Plot c:caches)if(c.matches(home))out.add(c.cell(home.getWorld(),0,0));
+        for(Plot old:completedWarehouses)if(old.matches(home))
+            out.addAll(List.of(old.cell(home.getWorld(),1,0),old.cell(home.getWorld(),0,1),old.cell(home.getWorld(),1,1)));
+        out.addAll(slots(home));
+        Location reserve=reserveSlot(home);if(reserve!=null)out.add(reserve);
+        return new ArrayList<>(out);
     }
+    List<Location> storageSlots(Location home){return knownStorageSlots(home).stream().filter(StorageBrain::registered).toList();}
     List<Location> outdoorStorage(Location home){return caches.stream().filter(c->c.matches(home)).map(c->c.cell(home.getWorld(),0,0)).filter(StorageBrain::registered).toList();}
     void forgetCache(Location home,Location p){caches.removeIf(c->c.matches(home)&&c.cell(home.getWorld(),0,0).getBlock().equals(p.getBlock()));save();}
     Location storageStand(Location home){return plot!=null&&plot.matches(home)?plot.cell(home.getWorld(),0,0):null;}
@@ -259,8 +258,9 @@ final class EstateBrain {
         for(var e:b.getWorld().getNearbyEntities(b.getLocation().add(.5,.5,.5),1,2,1))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return false;
         return true;
     }
-    private static Material board(Backpack bag){
-        for(Material m:Material.values())if(plank(m)&&bag.count(m)>0)return m;return null;
+    private static Material shellBlock(Backpack bag){
+        for(Material m:Woodwork.BOARD_TYPES)if(bag.count(m)>0)return m;
+        return MaterialEconomy.support(bag,8);
     }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs){
         Location home=island.site();if(priority(home,bag,needs,nav)==0)return false;
@@ -272,8 +272,13 @@ final class EstateBrain {
         List<Block> missing=inspect(plot,w,false,nav);if(missing==null)return prepareFoundation(body,nav,bag,island,home);
         built=TOTAL-missing.size();
         if(!missing.isEmpty()){
-            Material m=board(bag);
-            if(m==null){if(nav.fetchBoards(body,bag,Math.min(32,missing.size()+16)))return work(nav,"fetching stored warehouse timber");if(island.gather(body.getLocation(),nav,bag,woodwork))return true;return fail("gathering warehouse timber");}
+            Material m=shellBlock(bag);
+            if(m==null){
+                if(nav.fetchBoards(body,bag,Math.min(16,missing.size())))return work(nav,"fetching stored warehouse timber");
+                if(nav.fetchBuildingStone(body,bag,Math.min(32,missing.size()+8)))return work(nav,"fetching stored warehouse masonry");
+                if(island.gather(body.getLocation(),nav,bag,woodwork))return true;
+                return fail("warehouse needs accessible timber or masonry");
+            }
             if(!nav.canStand(stand))return fail("warehouse work cell unavailable");
             // Prefer a visible nearby work position, including all interior cells.
             for(Block b:missing){
