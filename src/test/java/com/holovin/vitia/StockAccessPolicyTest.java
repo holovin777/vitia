@@ -17,6 +17,13 @@ class StockAccessPolicyTest {
         for(String name:new String[]{"BUCKET","WATER_BUCKET","TORCH","BREAD","DIAMOND_PICKAXE","ANDESITE","OAK_PLANKS","STICK","WHEAT_SEEDS"})
             assertFalse(StockAccessPolicy.roomMaterial(name));
     }
+    @Test void plugUsesSolidOrdinaryBuildingMaterial(){
+        assertTrue(StockAccessPolicy.plugMaterial("DIRT",false));
+        assertTrue(StockAccessPolicy.plugMaterial("OAK_PLANKS",false));
+        assertTrue(StockAccessPolicy.plugMaterial("COBBLESTONE",true));
+        for(String name:new String[]{"SAND","GRAVEL","BUCKET","CHEST","DIAMOND_BLOCK","WATER"})
+            assertFalse(StockAccessPolicy.plugMaterial(name,false));
+    }
     @Test void inspectionMustActuallyApproach(){
         assertTrue(StockAccessPolicy.closer(100,81));
         assertFalse(StockAccessPolicy.closer(81,100));
