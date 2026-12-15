@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.147 — Owned stock logistics
+
+- Dedicated bounded reversible dry storage routing, wider visible chest stands, and alternate stand retry memory. No remote transfer or edits to player property.
+- Expedition stone withdrawal ranks actual accessible chest/stack pairs and preserves free slots, including merging into carried stacks. Prioritize missing support before preferred food top-ups, report reasons and transfers.
+- Tests cover stack fitting and route priority. Live geometry and access still require observation.
+
 ## v1.2.146 — Spatial Intelligence
 
 - Select an explicit physical frontier, visible remembered ore or conservative supported dry-floor bridge from the verified 3D standing-cell graph. Revalidate each edge, light and block edit on arrival. Share known cells and failed target cooldowns across intersecting portals; persist bounded per-agent target deferrals without replacing old map data.

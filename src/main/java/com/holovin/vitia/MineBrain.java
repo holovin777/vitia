@@ -692,7 +692,7 @@ final class MineBrain {
             packState="need torch materials";nextPack=now+5000;return false;
         }
         if(MaterialEconomy.supportCount(bag)<16){
-            if(bag.usedSlots()<27-DEEP_FREE&&nav.fetchBuildingStone(body,bag,16)){packState="fetching compatible owned support blocks";return true;}
+            if(nav.fetchExpeditionStone(body,bag,home,16,DEEP_FREE)){packState="fetching compatible owned support blocks";return true;}
             packState="need support blocks "+MaterialEconomy.supportCount(bag)+"/16; owned stock="+nav.storedBuildingStone();
         }else packState="waiting for health or food";
         nextPack=now+5000;return false;
