@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.157 — First underground outpost
+
+- Select an optional lit underground waypoint with non-route dead-end furniture niches, rechecking local hazards, placement reach and independent exit. Pay for a real furnace from spare stone and a marked cache chest from carried equipment or eight spare planks packed at the surface. Keep at least sixteen support blocks, and keep the portable crafting table.
+- Persist the first outpost coordinates and observed lava/sculk/spawner hazards in the existing mine snapshot. Record visible hazards without opening lava or modifying unknown containers. A marked cache can store surplus bread and recover it when visited, without draining the travel reserve.
+- Report outpost selection, equipment coordinates, material readiness, candidate rejections and actual placements/transfers. This is an open waypoint, not a sealed shelter or autonomous resupply destination yet.
+- Unit tests cover construction gates and travel reserves. CI/live validation pending.
+
 ## v1.2.156 — Local underground exploration
 
 - At a dead end in an open cave survey, search the nearby verified reversible graph from the actual body position before retracing to the shaft. Prefer short routes to new cells, with small bonuses for light and observed architecture; retain a bounded loop-erased exit route after every actual arrival. Preserve existing danger, lighting and survival checks.
