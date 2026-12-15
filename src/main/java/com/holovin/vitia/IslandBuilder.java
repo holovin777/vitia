@@ -777,21 +777,6 @@ final class IslandBuilder {
     }
     private boolean placeUpper(Mannequin body,WanderController nav,Backpack bag,Block target,List<Location> stands){
         if(!nav.upperBuildAllowed(target.getLocation())||!target.getType().isAir()&&target.getType()!=Material.WATER)return false;
-        Material material=null;
-        for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE})
-            if(bag.count(m)>8){material=m;break;}
-        if(material==null)for(Material m:PLANKS)if(bag.count(m)>4){material=m;break;}
-        if(material==null){
-            long before=bag.revision();
-            for(Material m:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE,Material.SANDSTONE,Material.STONE,Material.ANDESITE,Material.DIORITE,Material.GRANITE}){
-                if(nav.storedSupply(m)>0&&bag.count(m)+nav.storedSupply(m)>8&&nav.fetchSupply(body,bag,m,Math.min(32,bag.count(m)+nav.storedSupply(m)))){
-                    if(bag.revision()!=before)upperSupplyWithdrawals++;
-                    nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching owned upper floor stone";return true;
-                }
-            }
-            if(nav.fetchBoards(body,bag,20)){if(bag.revision()!=before)upperSupplyWithdrawals++;nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching upper floor boards";return true;}
-            upperNeedsMaterials=true;upperState="waiting for building materials";return false;
-        }
         Location here=body.getLocation(),best=null;
         for(Location stand:stands){
             if(!upperWithinReach(stand.getBlockX()-target.getX(),stand.getBlockY()-target.getY(),
@@ -800,6 +785,18 @@ final class IslandBuilder {
             best=stand;break;
         }
         if(best==null){blockedUpperTarget=target.getLocation();return false;}
+        Material material=null;
+        material=MaterialEconomy.support(bag,8);
+        if(material==null)for(Material m:PLANKS)if(bag.count(m)>4){material=m;break;}
+        if(material==null){
+            long before=bag.revision();
+            if(nav.fetchBuildingStone(body,bag,20)){
+                if(bag.revision()!=before)upperSupplyWithdrawals++;
+                nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching owned upper floor stone";return true;
+            }
+            if(nav.fetchBoards(body,bag,20)){if(bag.revision()!=before)upperSupplyWithdrawals++;nextUpperProbe=System.currentTimeMillis()+100;upperState="fetching upper floor boards";return true;}
+            upperNeedsMaterials=true;upperState="waiting for building materials";return false;
+        }
         if(here.distanceSquared(best)>.12){
             long now=System.currentTimeMillis();
             double distance=here.distanceSquared(best);

@@ -1464,6 +1464,20 @@ final class WanderController {
             if(count>=4&&suspectedPillars.size()<32)suspectedPillars.put(Cell.of(top.getLocation()),count);
         }
     }
+    boolean canReclaimPillar(Block b){
+        return shelterSite!=null&&b.getWorld().equals(shelterSite.getWorld())&&cleanupTopSafe(b,shelterSite)&&cleanupOwned(b,shelterSite);
+    }
+    boolean reclaimPillarFromStair(Mannequin body,Backpack bag,Block b){
+        Location here=body.getLocation();
+        if(!canReclaimPillar(b)||!repairStandSafe(here,b)||!landscapeVisible(body.getEyeLocation(),b,false)
+                ||here.getBlockX()==b.getX()&&here.getBlockZ()==b.getZ()
+                ||burialOccupied(body,b)||burialOccupied(body,b.getRelative(0,1,0))||burialOccupied(body,b.getRelative(0,2,0))
+                ||body.getBoundingBox().overlaps(new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+3,b.getZ()+1)))return false;
+        Material tool=CraftingBrain.bestTool(bag,"PICKAXE");
+        if(tool==null||MineBrain.pickLife(bag)<64||!bag.useToolAll(tool,new ArrayList<ItemStack>(b.getDrops(bag.tool(tool)))))return false;
+        emergencyPillarSupports.remove(Cell.of(b.getLocation()));b.setType(Material.AIR,true);groundsEdited(b);body.swingMainHand();
+        cleanupCuts++;cleanupState="recovered owned pillar top from verified stairs";return true;
+    }
     private void clearCleanup(){cleanupTarget=null;cleanupStand=null;cleanupExpected=null;cleanupWork=0;cleanupDeadline=0;}
     private boolean cleanupSettlement(Mannequin body,Backpack bag,Location site){
         long now=System.currentTimeMillis();World w=body.getWorld();Location here=body.getLocation();
@@ -1491,7 +1505,15 @@ final class WanderController {
                 double score=here.distanceSquared(stand);
                 if(score<best){best=score;cleanupTarget=b.getLocation();cleanupStand=stand;cleanupExpected=b.getType();}
             }
-            if(cleanupTarget==null){cleanupDeferrals++;cleanupState="owned pillar top unreachable; no unsafe ascent";nextCleanupSurvey=now+30000;return false;}
+            if(cleanupTarget==null){
+                if(activeWoodwork!=null){
+                    for(Block target:candidates)if(activeWoodwork.requestReclaim(body,this,bag,target)){
+                        cleanupState="planned journaled stairs for owned pillar recovery";nextCleanupSurvey=now+30000;return true;
+                    }
+                    cleanupState="owned pillar top unreachable: "+activeWoodwork.reclaimBlocker();
+                }else cleanupState="owned pillar top unreachable; no verified stair project";
+                cleanupDeferrals++;nextCleanupSurvey=now+60000;return false;
+            }
             cleanupDeadline=now+25000;
         }
         if(!w.equals(cleanupTarget.getWorld())||!w.isChunkLoaded(cleanupTarget.getBlockX()>>4,cleanupTarget.getBlockZ()>>4)){
@@ -1536,6 +1558,9 @@ final class WanderController {
     int restoreStoredTool(Mannequin body,Backpack bag,Material desired,boolean indoorOnly){return storage.restoreTool(body,this,bag,shelterSite,desired,indoorOnly);}
     boolean smeltRecycled(Mannequin body,Backpack bag,Material raw,ItemStack fuel,Material output){return furnace.submitRecycled(body,this,bag,shelterSite,raw,fuel,output);}
     boolean fetchBoards(Mannequin body,Backpack bag,int target){return storage.takeBoards(body,this,bag,shelterSite,target);}
+    boolean fetchBuildingStone(Mannequin body,Backpack bag,int target){return storage.takeBuildingStone(body,this,bag,shelterSite,target);}
+    int storedBuildingStone(){return storage.buildingStoneStock(shelterSite);}
+    String storageInventoryDescription(Backpack bag){return storage.inventoryReport(shelterSite,bag);}
     private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
@@ -3923,14 +3948,13 @@ final class WanderController {
         Material fill=null;
         if(job.kind()!=1){
             if(job.kind()==0&&b.getY()<site.getBlockY()-1){
-                if(bag.count(Material.COBBLESTONE)>8)fill=Material.COBBLESTONE;
-                else if(bag.count(Material.COBBLED_DEEPSLATE)>8)fill=Material.COBBLED_DEEPSLATE;
+                fill=MaterialEconomy.support(bag,16);
             }
             if(fill==null&&bag.count(Material.DIRT)>0)fill=Material.DIRT;
             if(fill==null){
                 yardState="collecting soil outside courtyard";
                 if(job.kind()==0&&b.getY()<site.getBlockY()-1){
-                    for(Material m:new Material[]{Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})if(storedSupply(m)+bag.count(m)>8&&fetchSupply(body,bag,m,Math.min(32,storedSupply(m)+bag.count(m))))return true;
+                    if(MaterialEconomy.supportCount(bag)+storedBuildingStone()>16&&fetchBuildingStone(body,bag,24))return true;
                 }
                 if(fetchSupply(body,bag,Material.DIRT,8)||island.gatherGardenSoil(body,this,bag))return true;
                 yardJob=null;nextYardSurvey=now+8000;return false;

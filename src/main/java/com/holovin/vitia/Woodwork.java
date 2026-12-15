@@ -110,7 +110,10 @@ final class Woodwork {
     private boolean readable=true,dirty,cleaning,started;
     private Stair stair;
     private Pos working,stairTarget;
-    private Material activeAxe, constructionMaterial;
+    private Material activeAxe, constructionMaterial,reclaimMaterial;
+    private String reclaimBlocker="not evaluated";
+    private int pillarReclaimed;
+    String reclaimBlocker(){return reclaimBlocker;}
     private int constructionPlaced;
     private int progress,harvested,trees,placed,reclaimed,retry;
     private long nextEdit,cleanupRetry;
@@ -118,7 +121,7 @@ final class Woodwork {
     private long nextAlternateTree;
     int projectProgress(){return harvested+trees+placed+reclaimed;}
     String projectPhase(){return state;}
-    boolean constructionActive(){return readable&&constructionMaterial!=null&&stair!=null;}
+    boolean constructionActive(){return readable&&(constructionMaterial!=null||reclaimMaterial!=null)&&stair!=null;}
     boolean recoveringStairs(){return readable&&cleaning&&stair!=null;}
     boolean cleanupDeferred(){return recoveringStairs()&&System.currentTimeMillis()<cleanupRetry;}
     private String state="idle";
@@ -127,7 +130,7 @@ final class Woodwork {
     private static boolean log(Material m){return m.name().endsWith("_LOG")&&!m.name().startsWith("STRIPPED_");}
     private static boolean leaves(Block b){return Tag.LEAVES.isTagged(b.getType())&&b.getBlockData() instanceof Leaves l&&!l.isPersistent();}
     private static boolean supportMaterial(Material m){
-        return m==Material.DIRT||m==Material.COARSE_DIRT||m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE||m.name().endsWith("_PLANKS");
+        return m==Material.DIRT||m==Material.COARSE_DIRT||MaterialEconomy.stone(m)||m.name().endsWith("_PLANKS");
     }
     private static boolean floor(Block b){return b.getType().isOccluding()&&!b.getType().hasGravity()&&!b.isLiquid();}
     boolean ownsSupport(Location p){return supports.containsKey(Pos.of(p));}
@@ -206,7 +209,7 @@ final class Woodwork {
     boolean finishing(){return started||stair!=null||!supports.isEmpty();}
     String describe(){return "Wood: "+state+" | Remaining tree logs: "+logs.size()+" | Harvested: "+harvested+" | Trees completed: "+trees+
             " | Temporary blocks: "+supports.size()+" | Placed/recovered: "+placed+"/"+reclaimed+" | Cleaning: "+cleaning+
-            " | Scaffold placements: "+constructionPlaced+" | Project: "+(constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
+            " | Scaffold placements: "+constructionPlaced+" | Pillar stair recoveries: "+pillarReclaimed+" | Pillar access: "+reclaimBlocker+" | Project: "+(reclaimMaterial!=null?"pillar recovery":constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
             +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply area deferrals: "+supplyAreaDeferrals+" | Timber stand plans/edits/log cuts/rejected trees: "+supplyStandPlans+"/"+supplyStandEdits+"/"+supplyVisibleCuts+"/"+supplyRejectedTrees+" | Timber blocker: "+supplyBlocker+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
@@ -259,8 +262,9 @@ final class Woodwork {
     }
     private boolean spare(Backpack bag,Material m){return bag.count(m)>(m==constructionMaterial?1:0);}
     private Material buildingMaterial(Backpack bag){
-        for(Material m:new Material[]{Material.DIRT,Material.COARSE_DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE})
-            if(spare(bag,m)&&(!m.name().contains("COBBLE")||CraftingBrain.bestTool(bag,"PICKAXE")!=null))return m;
+        for(Material m:new Material[]{Material.DIRT,Material.COARSE_DIRT})if(spare(bag,m))return m;
+        for(Material m:MaterialEconomy.STONE)
+            if(spare(bag,m)&&CraftingBrain.bestTool(bag,"PICKAXE")!=null)return m;
         for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&spare(bag,m))return m;
         return null;
     }
@@ -290,6 +294,31 @@ final class Woodwork {
         if(!save()){stair=null;stairTarget=null;constructionMaterial=null;return false;}
         state="planned temporary construction stairs";nav.setWorkState(state);return true;
     }
+    boolean requestReclaim(Mannequin body,WanderController nav,Backpack bag,Block block){
+        if(!readable||stair!=null||!supports.isEmpty()||!logs.isEmpty()){
+            reclaimBlocker="another journaled stair/tree must finish first";return false;
+        }
+        Pos p=Pos.of(block.getLocation());
+        if(!p.loaded()||!p.world.equals(body.getWorld().getUID())||!nav.canReclaimPillar(block)
+                ||deferred.getOrDefault(p,0L)>System.currentTimeMillis()){
+            reclaimBlocker="target not verified or deferred";return false;
+        }
+        reclaimMaterial=block.getType();
+        Stair plan=chooseStair(body,nav,p);
+        if(plan==null){reclaimMaterial=null;defer(p);reclaimBlocker="no reversible stair from reachable ground within "+MAX_RISE+" rises";return false;}
+        int missing=0;for(int n=1;n<=plan.rise;n++){
+            if(!floor(plan.lower(n).block()))missing++;
+            missing++;
+        }
+        int available=bag.count(Material.DIRT)+bag.count(Material.COARSE_DIRT)+MaterialEconomy.supportCount(bag)
+                +IslandBuilder.plankCount(bag);
+        if(!MaterialEconomy.canSpend(available,missing,8)){
+            reclaimMaterial=null;reclaimBlocker="need "+missing+" temporary blocks plus 8 emergency reserve; carried="+available;return false;
+        }
+        stair=plan;stairTarget=p;cleaning=false;dirty=true;
+        if(!save()){stair=null;stairTarget=null;reclaimMaterial=null;reclaimBlocker="cannot journal safe ascent";return false;}
+        reclaimBlocker="journaled staircase planned";return act(body,nav,"planned temporary pillar recovery stairs");
+    }
     private boolean permanentAnchor(Pos p){
         for(int[] d:new int[][]{{0,-1,0},{0,1,0},{1,0,0},{-1,0,0},{0,0,1},{0,0,-1}}){
             Pos q=p.add(d[0],d[1],d[2]);
@@ -318,11 +347,12 @@ final class Woodwork {
                 if(Math.abs(s.base.y-here.getBlockY())>4||!s.base.loaded()||!nav.canStand(s.base.cell())||nav.targetDeferred(s.base.cell(),false))continue;
                 double n=here.distanceSquared(s.base.cell())+rise*12;
                 if(n>=score)continue;
+                if(reclaimMaterial!=null&&nav.timberDistance(here,s.base.cell())==Integer.MAX_VALUE)continue;
                 boolean ok=true;
                 for(int i=1;i<=rise&&ok;i++){
                     Pos lo=s.lower(i),up=s.upper(i),stand=s.stand(i);
                     if(!lo.loaded()||!(floor(lo.block())||space(lo,nav))||!space(up,nav)||lo.equals(target)||up.equals(target))ok=false;
-                    if(constructionMaterial!=null&&stand.x==target.x&&stand.z==target.z&&target.y>=lo.y)ok=false;
+                    if((constructionMaterial!=null||reclaimMaterial!=null)&&stand.x==target.x&&stand.z==target.z&&target.y>=lo.y)ok=false;
                     for(int h=0;h<=2&&ok;h++)if(!space(stand.add(0,h,0),nav))ok=false;
                 }
                 if(ok&&space(s.base.add(0,2,0),nav)){score=n;best=s;}
@@ -339,6 +369,7 @@ final class Woodwork {
         return act(body,nav,"clearing leaves for temporary stairs");
     }
     private boolean place(Mannequin body,WanderController nav,Backpack bag,Pos p){
+        if(reclaimMaterial!=null&&bag.count(Material.DIRT)+bag.count(Material.COARSE_DIRT)+MaterialEconomy.supportCount(bag)+IslandBuilder.plankCount(bag)<=8)return false;
         if(!editable(p,nav)||!p.block().getType().isAir()||!near(p,body.getEyeLocation(),true)||occupied(body,p))return false;
         Material m=buildingMaterial(bag);
         if(m==null){
@@ -359,9 +390,9 @@ final class Woodwork {
         // Never remove a support beneath a later foreign structure.
         Pos above=p.add(0,1,0);
         if(!above.loaded()||!above.block().getType().isAir())return false;
-        Material tool=m.name().contains("COBBLE")?CraftingBrain.bestTool(bag,"PICKAXE"):
+        Material tool=MaterialEconomy.stone(m)?CraftingBrain.bestTool(bag,"PICKAXE"):
                 m.name().endsWith("_PLANKS")?CraftingBrain.bestTool(bag,"AXE"):CraftingBrain.bestTool(bag,"SHOVEL");
-        if(m.name().contains("COBBLE")&&tool==null)return false;
+        if(MaterialEconomy.stone(m)&&tool==null)return false;
         var drops=new ArrayList<>(tool==null?p.block().getDrops():p.block().getDrops(bag.tool(tool)));
         if(drops.isEmpty()||!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops)))return false;
         p.block().setType(Material.AIR,true);supports.remove(p);reclaimed++;dirty=true;save();
@@ -429,7 +460,7 @@ final class Woodwork {
         int last=0;
         for(int i=1;i<=stair.rise;i++)if(supports.containsKey(stair.upper(i))||supports.containsKey(stair.lower(i)))last=i;
         if(last==0){
-            stair=null;stairTarget=null;constructionMaterial=null;cleaning=false;dirty=true;save();
+            stair=null;stairTarget=null;constructionMaterial=null;reclaimMaterial=null;cleaning=false;dirty=true;save();
             state=logs.isEmpty()?"tree work complete; stairs recovered":"continuing tree";return false;
         }
         int workAt=last-1;
@@ -457,13 +488,16 @@ final class Woodwork {
     private void deferUnbuiltStair(){
         if(stair==null||!supports.isEmpty())return;
         if(stairTarget!=null)defer(stairTarget);
-        stair=null;stairTarget=null;constructionMaterial=null;cleaning=false;
+        stair=null;stairTarget=null;constructionMaterial=null;reclaimMaterial=null;cleaning=false;
         dirty=true;save();state="unreachable unbuilt stairs; retry another approach";
     }
     private boolean buildStair(Mannequin body,WanderController nav,Backpack bag){
         if(stair==null)return false;
         if(stairTarget!=null&&stairTarget.loaded()&&logs.containsKey(stairTarget)&&stairTarget.block().getType()!=logs.get(stairTarget)){logs.remove(stairTarget);dirty=true;save();}
-        if(stairTarget==null||(constructionMaterial==null?!logs.containsKey(stairTarget):stairTarget.loaded()&&!stairTarget.block().getType().isAir())){cleaning=true;dirty=true;save();return finishStair(body,nav,bag);}
+        if(stairTarget==null||(reclaimMaterial!=null?stairTarget.loaded()&&stairTarget.block().getType()!=reclaimMaterial:
+                constructionMaterial==null?!logs.containsKey(stairTarget):stairTarget.loaded()&&!stairTarget.block().getType().isAir())){
+            cleaning=true;dirty=true;save();return finishStair(body,nav,bag);
+        }
         if(!stair.base.world.equals(body.getWorld().getUID()))return false;
         if(!stair.base.loaded()){
             if(nav.approachTree(body,stair.base.cell()))return true;
@@ -479,12 +513,21 @@ final class Woodwork {
             return finishStair(body,nav,bag);
         }
         if(System.currentTimeMillis()<nextEdit)return act(body,nav,"building temporary tree stairs");
+        if(reclaimMaterial!=null){
+            if(!stairTarget.loaded()||!nav.canReclaimPillar(stairTarget.block())){
+                reclaimBlocker="pillar changed or protected; recovering stairs";cleaning=true;dirty=true;save();return finishStair(body,nav,bag);
+            }
+            if(nav.reclaimPillarFromStair(body,bag,stairTarget.block())){
+                pillarReclaimed++;reclaimBlocker="top recovered; dismantling owned staircase";cleaning=true;dirty=true;save();
+                nextEdit=System.currentTimeMillis()+700;return act(body,nav,"recovered abandoned pillar block");
+            }
+        }
         if(constructionMaterial!=null){
             if(bag.count(constructionMaterial)==0||!permanentAnchor(stairTarget)){cleaning=true;dirty=true;save();return finishStair(body,nav,bag);}
             if(projectPlacement(body,nav,bag))return true;
         }
         // Finish reachable logs without ever removing the step supporting the body.
-        if(constructionMaterial==null)for(Pos p:new ArrayList<>(logs.keySet()))if(p.loaded()&&p.block().getType()==logs.get(p)&&near(p,body.getEyeLocation(),false)
+        if(constructionMaterial==null&&reclaimMaterial==null)for(Pos p:new ArrayList<>(logs.keySet()))if(p.loaded()&&p.block().getType()==logs.get(p)&&near(p,body.getEyeLocation(),false)
                 &&!occupied(body,p)&&!isDeferred(p.block()))return cutLog(body,nav,bag,p);
         if(at<top){if(nav.treeStep(body,stair.stand(at+1).cell()))return act(body,nav,"climbing temporary stairs");return false;}
         if(top>=stair.rise){
@@ -673,7 +716,7 @@ final class Woodwork {
                 return false;
             }
             // Prefer useful nearby logs even when the old scaffold cooldown expires.
-            if(cleaning&&constructionMaterial==null&&!onStair(body.getLocation())&&alternateTimber(body,nav,bag))return true;
+            if(cleaning&&constructionMaterial==null&&reclaimMaterial==null&&!onStair(body.getLocation())&&alternateTimber(body,nav,bag))return true;
             boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
             if(!ok&&stair!=null)retry=10;
             return ok;
@@ -737,6 +780,7 @@ final class Woodwork {
             String s=y.getString("stair");if(s!=null)stair=Stair.parse(s);
             String t=y.getString("target");if(t!=null)stairTarget=Pos.parse(t);
             String mat=y.getString("construction");if(mat!=null){constructionMaterial=Material.valueOf(mat);if(!supportMaterial(constructionMaterial)||stair==null||stairTarget==null)throw new IllegalArgumentException("construction journal");}
+            String reclaim=y.getString("pillarReclaim");if(reclaim!=null){reclaimMaterial=Material.valueOf(reclaim);if((reclaimMaterial!=Material.COBBLESTONE&&reclaimMaterial!=Material.COBBLED_DEEPSLATE)||stair==null||stairTarget==null||constructionMaterial!=null)throw new IllegalArgumentException("pillar reclaim journal");}
             if(!supports.isEmpty()&&stair==null)throw new IllegalArgumentException("missing stair plan");
             if(stair!=null)for(Pos p:supports.keySet()){
                 boolean match=false;for(int n=1;n<=stair.rise;n++)if(p.equals(stair.upper(n))||p.equals(stair.lower(n)))match=true;
@@ -753,7 +797,7 @@ final class Woodwork {
             y.set("logs",logs.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
             y.set("supports",supports.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
             y.set("supplyLogs",supplyLogs.entrySet().stream().map(e->e.getKey().encode()+","+e.getValue().name()).toList());
-            if(stair!=null)y.set("stair",stair.encode());if(stairTarget!=null)y.set("target",stairTarget.encode());if(constructionMaterial!=null)y.set("construction",constructionMaterial.name());
+            if(stair!=null)y.set("stair",stair.encode());if(stairTarget!=null)y.set("target",stairTarget.encode());if(constructionMaterial!=null)y.set("construction",constructionMaterial.name());if(reclaimMaterial!=null)y.set("pillarReclaim",reclaimMaterial.name());
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"wood-",".tmp");
             Files.writeString(temp,y.saveToString());Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);dirty=false;return true;
         }catch(Exception e){logger.warning("Cannot save wood journal: "+e);return false;}

@@ -404,11 +404,7 @@ final class MineBrain {
         supplyOreRetry.remove(c);
     }
     private int rememberedOreCount(){return rememberedOres.values().stream().mapToInt(java.util.Set::size).sum();}
-    private Material oreSupport(Backpack bag){
-        if(bag.count(Material.COBBLED_DEEPSLATE)>4)return Material.COBBLED_DEEPSLATE;
-        if(bag.count(Material.COBBLESTONE)>4)return Material.COBBLESTONE;
-        return null;
-    }
+    private Material oreSupport(Backpack bag){return MaterialEconomy.support(bag,4);}
     // A solid ore exchanged directly for a solid support never opens a hole.
     // Preserve route floors/ceilings and do not mine occupied columns.
     private boolean replaceableOre(Block b,Mannequin body,WanderController nav,Backpack bag){
@@ -581,7 +577,7 @@ final class MineBrain {
     boolean canSpareTorch(Backpack bag){return bag.count(Material.TORCH)>requiredTorches();}
     private boolean packed(Backpack bag,SurvivalNeeds needs){
         return bag.foodReserve()>=DEEP_FOOD&&needs.food()>=16&&needs.health()>=16&&bag.count(Material.TORCH)>=(accessRepairExpedition?ACCESS_REPAIR_TORCHES:requiredTorches())
-                &&bag.usedSlots()<=27-DEEP_FREE&&pickLife(bag)>=DEEP_PICK_LIFE&&bag.count(Material.COBBLESTONE)+bag.count(Material.COBBLED_DEEPSLATE)>=16;
+                &&bag.usedSlots()<=27-DEEP_FREE&&pickLife(bag)>=DEEP_PICK_LIFE&&MaterialEconomy.supportCount(bag)>=16;
     }
     // Ordinary departures may start throughout daylight; curfew dispatch
     // separately verifies the night commute. Do not impose a morning-only shift.
@@ -622,7 +618,7 @@ final class MineBrain {
         if(!enoughDay(home.getWorld())&&now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
         if(needs.health()<16||needs.food()<12)return false;
         if(packed(bag,needs)){expeditionPacked=true;packedTrips++;packUntil=0;packState="expedition ready";return true;}
-        int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-bag.count(Material.COBBLESTONE)-bag.count(Material.COBBLED_DEEPSLATE));
+        int deficit=Math.max(0,DEEP_FOOD-bag.foodReserve())+5*Math.max(0,requiredTorches()-bag.count(Material.TORCH))+5*Math.max(0,bag.usedSlots()-(27-DEEP_FREE))+Math.max(0,DEEP_PICK_LIFE-pickLife(bag))+Math.max(0,16-MaterialEconomy.supportCount(bag));
         if(packUntil==0||deficit<bestPackingDeficit){bestPackingDeficit=deficit;packUntil=now+90000;}
         if(now>=packUntil){packingTimeouts++;packStalls++;packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;nextPack=now+60000;packState="no loadout improvement; yielding to survival and settlement";return false;}
         // Convert carried fuel before enforcing free expedition slots: crafting can free a slot.
@@ -644,7 +640,11 @@ final class MineBrain {
             if(makeLight(body,nav,bag,island,woodwork)){packActions++;packState="preparing charcoal and light";return true;}
             packState="need torch materials";nextPack=now+5000;return false;
         }
-        packState="waiting for health, food or support blocks";nextPack=now+5000;return false;
+        if(MaterialEconomy.supportCount(bag)<16){
+            if(bag.usedSlots()<27-DEEP_FREE&&nav.fetchBuildingStone(body,bag,16)){packState="fetching compatible owned support blocks";return true;}
+            packState="need support blocks "+MaterialEconomy.supportCount(bag)+"/16; owned stock="+nav.storedBuildingStone();
+        }else packState="waiting for health or food";
+        nextPack=now+5000;return false;
     }
     // At night, only work in the existing secure home and its owned chest.
     // Do not invoke the exterior furnace, timber gathering or warehouse travel.
@@ -666,6 +666,11 @@ final class MineBrain {
                 ||pickLife(bag)<DEEP_PICK_LIFE&&bag.craft(Map.of(Material.COBBLESTONE,3,Material.STICK,2),new ItemStack(Material.STONE_PICKAXE));
         if(made){nightPackActions++;packState="crafted night expedition supplies";body.swingMainHand();nav.setWorkState(packState);return true;}
         return false;
+    }
+    String loadoutDescription(Backpack bag){
+        return "Mine loadout: nutrition="+bag.foodReserve()+"/"+DEEP_FOOD+" | torches="+bag.count(Material.TORCH)+"/"+requiredTorches()
+                +" | free slots="+(27-bag.usedSlots())+"/"+DEEP_FREE+" | pick durability="+pickLife(bag)+"/"+DEEP_PICK_LIFE
+                +" | compatible support="+MaterialEconomy.supportCount(bag)+"/16 | packing="+packState;
     }
     boolean readyDeparture(Location home,Location here,Backpack bag,SurvivalNeeds needs){
         if(!travelStock||!expeditionPacked||home==null||!deep()||returning||dangerDeferred()||inMine(home,here)||entryCommitUntil>System.currentTimeMillis()||surveyRest.cooling(System.currentTimeMillis()))return false;
@@ -1082,8 +1087,8 @@ final class MineBrain {
         boolean support=solid(b.getRelative(0,-1,0));
         for(int[] d:SIDES){Block side=b.getRelative(d[0],0,d[1]);if(!loaded(w,side.getX(),side.getY(),side.getZ())||!dry(side))return false;if(solid(side))support=true;}
         if(!support||System.currentTimeMillis()<nextEdit)return false;
-        Material material=bag.count(Material.COBBLESTONE)>0?Material.COBBLESTONE:Material.COBBLED_DEEPSLATE;
-        if(!bag.consumePlain(material,1))return false;
+        Material material=MaterialEconomy.support(bag,0);
+        if(material==null||!bag.consumePlain(material,1))return false;
         b.setType(material,false);supportedFloors++;nav.groundsEdited(b);nextSurvey=0;nextEdit=System.currentTimeMillis()+700;
         body.swingMainHand();caveMessage(nav,"bridged dangerous mine floor opening");return true;
     }
