@@ -298,6 +298,16 @@ final class Backpack {
         }
         return null;
     }
+    boolean takeWholeStack(ItemStack expected){
+        if(!available||expected==null||expected.getAmount()<=0)return false;
+        List<ItemStack> next=copy();
+        for(int i=0;i<next.size();i++){
+            ItemStack stack=next.get(i);
+            if(stack.getAmount()!=expected.getAmount()||!stack.isSimilar(expected))continue;
+            next.remove(i);return commit(next);
+        }
+        return false;
+    }
     ItemStack takeExact(ItemStack expected,int maxAmount){
         if(!available||maxAmount<=0)return null;
         List<ItemStack> next=copy();

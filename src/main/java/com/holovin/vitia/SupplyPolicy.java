@@ -31,6 +31,20 @@ final class SupplyPolicy {
         return Math.max(60000L,90000L/(1+Math.clamp(misses,0,3)));
     }
 
+    // Lower ranks leave first. A farm reserve may live in storage during a trip.
+    static int expeditionStowRank(String item,int used,int free,int amount,int room,boolean reserved){
+        if(reserved||used<=27-free||amount<=0||room<amount)return Integer.MAX_VALUE;
+        return switch(item){
+            case "BONE_MEAL" -> 0;
+            case "WHEAT_SEEDS","BEETROOT_SEEDS","PUMPKIN_SEEDS","MELON_SEEDS" -> 1;
+            case "DIRT" -> 2;
+            default -> item.endsWith("_HOE")?3:Integer.MAX_VALUE;
+        };
+    }
+    static boolean compostFits(boolean preparing,int used){
+        return !preparing||used<21;
+    }
+
     static int packingFreeSlots(int free,int torches,int target,int fuel,boolean hasLog) {
         return fuelGoal(torches,target,fuel)>0&&fuel==0&&!hasLog?Math.min(26,free+1):free;
     }
