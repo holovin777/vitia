@@ -20,6 +20,21 @@ class SpatialTargetsTest {
         for(int i=0;i<SpatialTargets.LIMIT+10;i++)restored.defer("target"+i,2000);
         assertEquals(SpatialTargets.LIMIT,restored.size(2000));
     }
+    @Test void lightingFailureOnlyBlocksOneDirectionUntilExpiry(){
+        var memory=new SpatialTargets<SpatialTargets.Approach<String>>();
+        var failed=new SpatialTargets.Approach<>("a","b");
+        memory.defer(failed,100);
+        assertFalse(memory.ready(new SpatialTargets.Approach<>("a","b"),101));
+        assertTrue(memory.ready(new SpatialTargets.Approach<>("c","b"),101));
+        assertTrue(memory.ready(new SpatialTargets.Approach<>("b","a"),101));
+        assertTrue(memory.ready(failed,100+SpatialTargets.RETRY_MS));
+    }
+    @Test void cacheTripRequiresChestAndBothReserves(){
+        assertTrue(UndergroundSurveyPolicy.cacheSupplies(1,45,12));
+        assertFalse(UndergroundSurveyPolicy.cacheSupplies(0,45,12));
+        assertFalse(UndergroundSurveyPolicy.cacheSupplies(1,44,12));
+        assertFalse(UndergroundSurveyPolicy.cacheSupplies(1,45,11));
+    }
     @Test void preferUsefulNearbyTargets(){
         assertTrue(SpatialTargets.score(2,5,true,45)>SpatialTargets.score(1,5,true,0));
         assertTrue(SpatialTargets.score(1,5,true,0)>SpatialTargets.score(1,40,true,0));

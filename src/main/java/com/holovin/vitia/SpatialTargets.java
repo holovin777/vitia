@@ -5,6 +5,7 @@ import java.util.Map;
 
 /** Bounded, per-agent retry memory for physical targets shared by intersecting routes. */
 final class SpatialTargets<K> {
+    record Approach<T>(T from,T to){}
     static final long RETRY_MS=30*60_000L;
     static final int LIMIT=2048;
     private final LinkedHashMap<K,Long> retry=new LinkedHashMap<>();
