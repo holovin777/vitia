@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.162 — Free expedition slots from farm supplies
+
+- Allow deep-trip packing to stow a complete farm stack, including the planting reserve or a lone hoe, in reachable owned storage after ordinary surplus options. Preserve a prepared outpost chest and project reservations.
+- Plan matching chest merges before committing the exact carried stack. Avoid refilling reserved slots through optional compost work.
+- Check Expedition slots freed, Last expedition deposit, Mine loadout and actual shaft transitions. Full or inaccessible storage may still delay departure. Live verification pending.
+
 ## v1.2.161 — Grounded edge recovery and cave wall lighting
 
 - Recheck stationary grounded bodies with missing central footing near home before ordinary rest and burial planning. Require a loaded, dry, unobstructed adjacent landing with full support. Preserve gravity during falls.

@@ -859,7 +859,7 @@ final class StorageBrain {
         Block block=comp.getBlock();
         if(!(block.getBlockData() instanceof org.bukkit.block.data.Levelled level))return false;
         if(bag.count(Material.WHEAT_SEEDS)<=24&&level.getLevel()<7){
-            if(total<=64||bag.usedSlots()>=24)return false;
+            if(total<=64||bag.usedSlots()>=24||!SupplyPolicy.compostFits(reserveExpedition,bag.usedSlots()))return false;
             for(Location p:places){
                 Chest c=chestAt(p);if(!owned(c)||routeDeferred(p,now))continue;
                 Inventory inv=c.getBlockInventory();int n=Math.min(32,Math.min(total-64,amount(inv,Material.WHEAT_SEEDS)));if(n<=0)continue;
@@ -896,6 +896,7 @@ final class StorageBrain {
         compostApproach.reset();
         if(level.getLevel()==7){level.setLevel(Math.min(8,level.getMaximumLevel()));block.setBlockData(level,false);nextRecycle=now+1000;return work(nav,"compost maturing");}
         if(level.getLevel()>=8){
+            if(!SupplyPolicy.compostFits(reserveExpedition,bag.usedSlots()))return false;
             if(!bag.add(new ItemStack(Material.BONE_MEAL,1))){compostRetry=now+30000;compostReserveUntil=0;state="composter output needs backpack space";return false;}
             level.setLevel(0);block.setBlockData(level,false);mealMade++;body.swingMainHand();return work(nav,"collected bone meal");
         }
@@ -1093,6 +1094,41 @@ final class StorageBrain {
         if(surplus==0)return false;
         return takeSupply(body,nav,bag,home,Material.DIRT,bag.count(Material.DIRT)+Math.min(32,surplus));
     }
+    private int expeditionSlotsFreed;
+    private String lastExpeditionDeposit="none";
+    private ItemStack farmLoad(Backpack bag,Inventory inv,int free){
+        ItemStack best=null;int rank=Integer.MAX_VALUE;
+        for(ItemStack item:bag.snapshot()){
+            Material type=item.getType();
+            int score=SupplyPolicy.expeditionStowRank(type.name(),bag.usedSlots(),free,
+                    item.getAmount(),exactRoom(inv,item),reservedSupply(type));
+            if(score<rank){rank=score;best=item;}
+        }
+        return best;
+    }
+    // Allocate the entire stack before touching the bag. Fill partial matching
+    // stacks first, then empty slots. Keep damage and custom metadata intact.
+    private boolean storeExpeditionStack(Backpack bag,Inventory inv,ItemStack item){
+        int left=item.getAmount();
+        var changes=new java.util.LinkedHashMap<Integer,ItemStack>();
+        int limit=Math.min(inv.getMaxStackSize(),item.getMaxStackSize());
+        for(int pass=0;pass<2&&left>0;pass++)for(int j=0;j<inv.getSize()&&left>0;j++){
+            ItemStack old=inv.getItem(j);
+            if(empty(old)!=(pass==1)||!empty(old)&&!old.isSimilar(item))continue;
+            int existing=empty(old)?0:old.getAmount();
+            int n=Math.min(left,limit-existing);if(n<=0)continue;
+            ItemStack stack=item.clone();stack.setAmount(existing+n);
+            changes.put(j,stack);left-=n;
+        }
+        if(left!=0)return false;
+        int before=bag.usedSlots();
+        if(!bag.takeWholeStack(item))return false;
+        changes.forEach(inv::setItem);
+        stored+=item.getAmount();expeditionSlotsFreed+=before-bag.usedSlots();
+        lastExpeditionDeposit=item.getType().name();
+        planned=null;nextTransfer=System.currentTimeMillis()+1000;nextProbe=0;nextPantryScan=0;
+        return true;
+    }
     boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){
         if(home==null||!home.getWorld().equals(body.getWorld())||movingStock())return false;
         if(!indoorOnly&&bag.usedSlots()<=27-free&&MaterialEconomy.supportCount(bag)<16&&packSupport(body,nav,bag,home,16,free))return true;
@@ -1108,9 +1144,8 @@ final class StorageBrain {
                     bag.count(Material.COAL)+bag.count(Material.CHARCOAL),
                     bag.snapshot().stream().anyMatch(i->Woodwork.LOG_TYPES.contains(i.getType())));
             if(bag.usedSlots()>27-packingFree){
-                // Never deposit a stack needed by the next packing step:
-                // wheat, seeds, logs, fuel, food and sticks stay in the backpack.
-                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.RAW_COPPER,Material.COPPER_INGOT,Material.RAW_GOLD,Material.GRAVEL,Material.BAMBOO,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD,Material.CHEST,Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE}){
+                // Keep travel supplies and a prepared underground chest.
+                for(Material m:new Material[]{Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.MOSS_BLOCK,Material.RAW_COPPER,Material.COPPER_INGOT,Material.RAW_GOLD,Material.GRAVEL,Material.BAMBOO,Material.RAW_IRON,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD,Material.DIRT,Material.COBBLESTONE,Material.COBBLED_DEEPSLATE}){
                     for(ItemStack item:bag.snapshot()){
                         if(item.getType()!=m||reservedSupply(m)||exactRoom(inv,item)<item.getAmount())continue;
                         if(m==Material.DIRT&&bag.count(m)-item.getAmount()<8)continue;
@@ -1138,6 +1173,7 @@ final class StorageBrain {
                         if(count>1&&better&&(family.equals(toolFamily(Material.STONE_PICKAXE))?MineBrain.pickLife(bag)-item.getType().getMaxDurability()>=durability:true)){deposit=item;break;}
                     }
                 }
+                if(deposit==null&&free>=6)deposit=farmLoad(bag,inv,packingFree);
             }
             if(deposit==null&&bag.foodReserve()<food){
                 int available=amount(inv,Material.BREAD);
@@ -1184,14 +1220,8 @@ final class StorageBrain {
             chestReached(location);
             if(now<nextTransfer){state="expedition transfer cooldown";return false;}
             if(deposit!=null){
-                for(int j=0;j<inv.getSize();j++){
-                    ItemStack old=inv.getItem(j);if(!empty(old)&&!old.isSimilar(deposit))continue;
-                    int existing=empty(old)?0:old.getAmount(),n=Math.min(deposit.getAmount(),deposit.getMaxStackSize()-existing);
-                    if(n<=0)continue;
-                    ItemStack moved=bag.takeExact(deposit,n);if(moved==null)return false;
-                    stored+=moved.getAmount();moved.setAmount(existing+moved.getAmount());inv.setItem(j,moved);state="unloaded expedition surplus "+deposit.getType();
-                    nextTransfer=now+1000;nextProbe=0;nextPantryScan=0;body.swingMainHand();return work(nav);
-                }
+                if(!storeExpeditionStack(bag,inv,deposit))continue;
+                body.swingMainHand();return work(nav,"unloaded expedition surplus "+deposit.getType());
             }else{
                 ItemStack old=inv.getItem(withdraw);if(empty(old)||qty<=0)continue;
                 int n=Math.min(qty,old.getAmount());ItemStack item=old.clone();item.setAmount(n);if(!bag.add(item))continue;
@@ -1285,6 +1315,7 @@ final class StorageBrain {
         out.append("Last project supply request: ").append(projectSupplyState).append('\n');
         out.append("Stock room: ").append(stockRoomState).append(" | Surplus transfers: ").append(stockRoomDeposits).append('\n');
         out.append("Stock infrastructure: ").append(infrastructureState).append(" | attempts/failures: ").append(infrastructureAttempts).append('/').append(infrastructureFailures).append('\n');
+        out.append("Expedition slots freed: ").append(expeditionSlotsFreed).append(" | Last expedition deposit: ").append(lastExpeditionDeposit).append('\n');
         out.append("Expedition stone logistics: ").append(expeditionStoneState).append(" | Withdrawn: ").append(expeditionStoneWithdrawn)
                 .append(" | Stock stand plans: ").append(stockRoutePlans).append('\n');
         out.append("Construction supplies: stone carried/stored=").append(MaterialEconomy.supportCount(bag)).append('/').append(buildingStoneStock(home))

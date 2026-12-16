@@ -302,4 +302,27 @@ class SupplyPolicyTest {
         assertFalse(SupplyPolicy.prioritizeSeedRecycling(128,27,27));
         assertFalse(SupplyPolicy.prioritizeSeedRecycling(700,20,18));
     }
+    @Test void deepTripCanStowTheLastPlantingStackBeforeTheOnlyHoe(){
+        int seeds=SupplyPolicy.expeditionStowRank("WHEAT_SEEDS",22,6,24,24,false);
+        int hoe=SupplyPolicy.expeditionStowRank("IRON_HOE",22,6,1,1,false);
+        assertTrue(seeds<hoe);
+        assertTrue(hoe<Integer.MAX_VALUE);
+        assertEquals(Integer.MAX_VALUE,SupplyPolicy.expeditionStowRank("WHEAT_SEEDS",21,6,24,24,false));
+    }
+    @Test void rejectInsufficientRoomAndReservedFarmItems(){
+        assertEquals(Integer.MAX_VALUE,SupplyPolicy.expeditionStowRank("WHEAT_SEEDS",22,6,24,23,false));
+        assertEquals(Integer.MAX_VALUE,SupplyPolicy.expeditionStowRank("IRON_HOE",22,6,1,1,true));
+        assertTrue(SupplyPolicy.expeditionStowRank("DIRT",22,6,6,64,false)<Integer.MAX_VALUE);
+    }
+    @Test void farmFallbackNeverStowsExpeditionEquipment(){
+        for(String item:new String[]{"DIAMOND_PICKAXE","IRON_AXE","TORCH","COBBLESTONE","COBBLED_DEEPSLATE",
+                "WATER_BUCKET","BREAD","COAL","STICK","CHEST","OAK_PLANKS","SHIELD","CRAFTING_TABLE"})
+            assertEquals(Integer.MAX_VALUE,SupplyPolicy.expeditionStowRank(item,22,6,1,64,false),item);
+    }
+    @Test void compostCannotRefillTheSixthReservedSlot(){
+        assertFalse(SupplyPolicy.compostFits(true,21));
+        assertFalse(SupplyPolicy.compostFits(true,22));
+        assertTrue(SupplyPolicy.compostFits(true,20));
+        assertTrue(SupplyPolicy.compostFits(false,21));
+    }
 }
