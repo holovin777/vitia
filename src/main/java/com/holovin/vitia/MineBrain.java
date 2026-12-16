@@ -235,11 +235,18 @@ final class MineBrain {
     private record TravelCell(UUID world,CaveCell cell){}
     private final MineTravel<TravelCell> mineTravel=new MineTravel<>();
     private long surveyStartNovel;
-    private enum SpatialKind { FRONTIER, ORE, BRIDGE, LIGHT, OUTPOST }
+    private enum SpatialKind { FRONTIER, ORE, BRIDGE, LIGHT, OUTPOST, WIDEN }
     private record SpatialGoal(SpatialKind kind,CaveCell stand,CaveCell target){}
     private record SpatialKey(UUID world,SpatialKind kind,CaveCell target){}
     private final SpatialTargets<SpatialKey> spatialRetries=new SpatialTargets<>();
     private SpatialGoal spatialGoal;
+    private int cacheScans,cachePlans,cacheOffset,widenPlans,widenCuts,adaptivePlans,darkPlans;
+    private long nextCacheSearch;
+    private boolean adaptiveSurvey(){return UndergroundSurveyPolicy.adapt(emptySurveyStreak);}
+    private boolean cacheRange(CaveCell c){
+        CaveCell origin=outpost.stand();
+        return UndergroundSurveyPolicy.inCacheRange(c.x()-origin.x(),c.y()-origin.y(),c.z()-origin.z());
+    }
     private final SpatialTargets<SpatialTargets.Approach<TravelCell>> missedLights=new SpatialTargets<>();
     private int standLights,lightMisses,lightReplans,surveyStartFixtures;
     private boolean lightBlocked(Location from,Location to){
@@ -2547,8 +2554,9 @@ final class MineBrain {
             else{
                 productiveGalleryPortal=null;
                 if(!restoreAccess&&expeditionPacked&&needs.health()>=18&&needs.food()>=16){
-                    Portal lead=cachePortal(w,bag,now);
-                    if(lead==null)lead=pendingLeadPortal(w,now);
+                    Portal lead=adaptiveSurvey()?pendingLeadPortal(w,now):null;
+                    if(lead==null)lead=cachePortal(w,bag,now);
+                    if(lead==null&&!adaptiveSurvey())lead=pendingLeadPortal(w,now);
                     if(lead!=null)portal=lead;
                     Portal fresh=lead==null?selectProductiveGallery(body,nav,bag,now):null;
                     if(fresh!=null){portal=fresh;productiveGalleryPortal=fresh;}
@@ -2826,7 +2834,7 @@ final class MineBrain {
     private boolean cacheNeeded(World w,Backpack bag){
         return outpost!=null&&outpost.world().equals(w.getUID())&&outpost.chest()==null
                 &&UndergroundSurveyPolicy.cacheSupplies(bag.count(Material.CHEST),bag.foodReserve(),bag.count(Material.TORCH))
-                &&spatialReady(w,SpatialKind.OUTPOST,outpost.stand());
+                &&System.currentTimeMillis()>=nextCacheSearch;
     }
     private Portal cachePortal(World w,Backpack bag,long now){
         if(!cacheNeeded(w,bag))return null;
@@ -2844,10 +2852,39 @@ final class MineBrain {
             Portal p=e.getValue();CaveCell c=e.getKey().cell();
             if(!p.shaft().equals(shaft)||p.step()>frontier||!mappedPassages.containsKey(p)
                     ||portalRetry.getOrDefault(p,0L)>now||mineTravel.known(e.getKey())
-                    ||frontierDeferred(p,c)||!spatialReady(w,SpatialKind.FRONTIER,c))continue;
-            if(!fatalMappedRoute(p)&&loaded(w,c.x(),c.y(),c.z())&&!fatalNearby(c.at(w)))return p;
+                    ||!loaded(w,c.x(),c.y(),c.z()))continue;
+            boolean deferred=frontierDeferred(p,c)||!spatialReady(w,SpatialKind.FRONTIER,c);
+            if(deferred&&(!adaptiveSurvey()||!spatialReady(w,SpatialKind.LIGHT,c)
+                    ||c.at(w).getBlock().getLightFromBlocks()>=MIN_LIGHT))continue;
+            if(!fatalMappedRoute(p)&&!fatalNearby(c.at(w)))return p;
         }
         return null;
+    }
+    // A single obstructing block in an otherwise open passage. Never start a blind tunnel.
+    private Block narrowCut(Location from,Location q,WanderController nav,Backpack bag){
+        World w=q.getWorld();
+        int dx=q.getBlockX()-from.getBlockX(),dz=q.getBlockZ()-from.getBlockZ(),dy=q.getBlockY()-from.getBlockY();
+        Block foot=q.getBlock(),head=foot.getRelative(0,1,0),roof=foot.getRelative(0,2,0);
+        if(!UndergroundSurveyPolicy.throat(dx,dy,dz,foot.getType().isAir(),head.getType().isAir())
+                ||!naturalGalleryRock(foot.getType().isAir()?head:foot)||!solid(foot.getRelative(0,-1,0))
+                ||!dry(foot.getRelative(0,-1,0))||!dry(roof)||roof.getType().hasGravity()
+                ||dy<0&&!open(roof)||dy>0&&!open(from.getBlock().getRelative(0,2,0)))return null;
+        Block cut=foot.getType().isAir()?head:foot;
+        Location beyond=q.clone().add(dx,0,dz);
+        if(!w.getWorldBorder().isInside(q)||!w.getWorldBorder().isInside(beyond)
+                ||!loaded(w,beyond.getBlockX(),beyond.getBlockY(),beyond.getBlockZ())
+                ||!caveStand(beyond,nav)||fatalNearby(beyond)||nearLandmark(beyond)||outpostDanger(q,2)
+                ||structureAdjacent(foot)||structureAdjacent(head)||caveProtected(cut.getLocation())
+                ||protectRoute(cut.getLocation())||approachConstructionProtected(cut.getLocation())
+                ||!safeCut(cut,nav,bag)||!visible(from.clone().add(0,1.62,0),cut))return null;
+        // A torch, furniture or a known upper walkway must never lose its support.
+        if(!cut.getRelative(0,1,0).getType().isAir()&&!naturalGalleryRock(cut.getRelative(0,1,0))
+                ||globallyKnown(cut.getLocation().add(0,1,0)))return null;
+        for(int[] d:SIDES){
+            Block side=cut.getRelative(d[0],0,d[1]);
+            if(!side.getType().isAir()&&!naturalGalleryRock(side)&&!ore(side.getType()))return null;
+        }
+        return cut;
     }
     private boolean spatialBridgeCandidate(Location here,Location q,WanderController nav,Backpack bag){
         World w=q.getWorld();
@@ -2855,6 +2892,22 @@ final class MineBrain {
                 ||!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())||nearLandmark(q)||fatalNearby(q)
                 ||!w.getWorldBorder().isInside(q)||routeOf(shaft,q,frontier))return false;
         Block floor=q.getBlock().getRelative(0,-1,0),roof=q.getBlock().getRelative(0,2,0);
+        // Fill a dead end below a two-high ledge. Never seal a lateral exit.
+        if(q.getBlockY()>here.getBlockY()){
+            int dx=q.getBlockX()-here.getBlockX(),dz=q.getBlockZ()-here.getBlockZ();
+            Location landing=q.clone().add(dx,1,dz);
+            if(!floor.getType().isAir()||!open(roof)||!open(here.getBlock().getRelative(0,2,0))
+                    ||!solid(floor.getRelative(0,-1,0))||!w.getWorldBorder().isInside(landing)
+                    ||!caveStand(landing,nav)||fatalNearby(landing)||nearLandmark(landing)
+                    ||!naturalGalleryRock(landing.getBlock().getRelative(0,-1,0))
+                    ||outpostDanger(q,2)||globallyKnown(floor.getLocation())
+                    ||approachConstructionProtected(floor.getLocation()))return false;
+            for(int[] d:SIDES){
+                if(d[0]==-dx&&d[1]==-dz)continue;
+                Block side=floor.getRelative(d[0],0,d[1]);
+                if(!naturalGalleryRock(side)||!naturalGalleryRock(side.getRelative(0,1,0)))return false;
+            }
+        }
         // A descending step must leave overhead clearance in both directions.
         if(q.getBlockY()<here.getBlockY()&&(!open(roof)||!solid(floor.getRelative(0,-1,0))))return false;
         return open(q.getBlock())&&open(q.getBlock().getRelative(0,1,0))&&dry(roof)&&!roof.getType().hasGravity()
@@ -2887,12 +2940,14 @@ final class MineBrain {
         var queue=new java.util.ArrayDeque<CaveCell>();
         queue.add(start);parent.put(start,start);depth.put(start,0);
         CaveCell cache=cacheNeeded(world,bag)?outpost.stand():null;
+        var cacheStands=new ArrayList<CaveCell>();
+        boolean adapt=adaptiveSurvey(),canWiden=adapt&&bag.usedSlots()<26&&pickLife(bag)>DEEP_PICK_LIFE+1&&bag.count(Material.TORCH)>5;
+        int throatChecks=0;
         SpatialGoal best=null;int bestScore=Integer.MIN_VALUE,scanned=0;
         while(!queue.isEmpty()&&scanned++<DEEP_VISIT_LIMIT){
             CaveCell cell=queue.removeFirst();Location here=cell.at(world);int n=depth.get(cell);
-            if(n>0&&cell.equals(cache)){
-                best=new SpatialGoal(SpatialKind.OUTPOST,cell,cell);break;
-            }
+            if(n>0&&cache!=null&&cacheRange(cell)&&spatialReady(world,SpatialKind.OUTPOST,cell)
+                    &&here.getBlock().getLightFromBlocks()>=MIN_LIGHT)cacheStands.add(cell);
             if(n>=DEEP_ROUTE_LIMIT)continue;
             for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=3;dy++){
                 CaveCell oreCell=new CaveCell(cell.x()+dx,cell.y()+dy,cell.z()+dz);
@@ -2915,10 +2970,19 @@ final class MineBrain {
                 boolean visited=known.contains(next)||globallyKnown(q);
                 if(caveStand(q,nav)&&nav.mineEdge(here,q)){
                     if(!visited){
-                        if(!spatialReady(world,SpatialKind.FRONTIER,next)||frontierDeferred(portal,next))continue;
                         boolean pending=caveLeads.containsKey(travelCell(q));
+                        boolean dark=q.getBlock().getLightFromBlocks()<MIN_LIGHT;
+                        if(!spatialReady(world,SpatialKind.FRONTIER,next)||frontierDeferred(portal,next)){
+                            // A movement cooldown still allows illumination from a verified neighbour.
+                            int lightScore=1100-n*6;
+                            if(adapt&&pending&&dark&&bag.count(Material.TORCH)>5
+                                    &&spatialReady(world,SpatialKind.LIGHT,next)&&lightScore>bestScore){
+                                bestScore=lightScore;best=new SpatialGoal(SpatialKind.LIGHT,cell,next);
+                            }
+                            continue;
+                        }
                         rememberLead(portal,next);
-                        int score=SpatialTargets.score(1,n,q.getBlock().getLightFromBlocks()>=MIN_LIGHT,0)+(pending?80:0);
+                        int score=UndergroundSurveyPolicy.frontierScore(n,dark,pending,adapt);
                         if(score>bestScore){bestScore=score;best=new SpatialGoal(SpatialKind.FRONTIER,cell,next);}
                         continue;
                     }
@@ -2928,10 +2992,31 @@ final class MineBrain {
                     }
                     parent.put(next,cell);depth.put(next,n+1);queue.addLast(next);
                 }else if(!visited&&spatialReady(world,SpatialKind.BRIDGE,next)&&spatialBridgeCandidate(here,q,nav,bag)){
-                    int score=SpatialTargets.score(0,n,false,0)+(next.y()<cell.y()?4:0);
+                    int score=next.y()>cell.y()?UndergroundSurveyPolicy.frontierScore(n,true,true,adapt)+1
+                            :SpatialTargets.score(0,n,false,0)+(next.y()<cell.y()?4:0);
                     if(score>bestScore){bestScore=score;best=new SpatialGoal(SpatialKind.BRIDGE,cell,next);}
+                }else if(canWiden&&!visited&&n>0&&throatChecks<48&&780-n*6>bestScore
+                        &&q.getBlock().getType().isAir()!=q.getBlock().getRelative(0,1,0).getType().isAir()
+                        &&spatialReady(world,SpatialKind.WIDEN,next)&&spatialReady(world,SpatialKind.FRONTIER,next)
+                        &&!frontierDeferred(portal,next)){
+                    throatChecks++;
+                    if(narrowCut(here,q,nav,bag)!=null){
+                        bestScore=780-n*6;best=new SpatialGoal(SpatialKind.WIDEN,cell,next);
+                    }
                 }
             }
+        }
+        // Rotate a bounded batch of reachable work stands, not the furniture itself.
+        if(!cacheStands.isEmpty()&&!(adapt&&best!=null&&best.kind()==SpatialKind.FRONTIER)){
+            var batch=UndergroundSurveyPolicy.cacheBatch(cacheStands,cacheOffset);
+            for(CaveCell c:batch){
+                cacheScans++;
+                if(cacheSite(c.at(world),nav,bag)){
+                    best=new SpatialGoal(SpatialKind.OUTPOST,c,c);cachePlans++;break;
+                }
+            }
+            cacheOffset=(cacheOffset+batch.size())%cacheStands.size();
+            if(best==null||best.kind()!=SpatialKind.OUTPOST)nextCacheSearch=System.currentTimeMillis()+60000;
         }
         if(best==null){
             // Preserve sightings and allow a different approach through another portal.
@@ -2940,6 +3025,9 @@ final class MineBrain {
         List<CaveCell> route=new ArrayList<>();
         for(CaveCell q=best.stand();;q=parent.get(q)){route.add(q);if(q.equals(start))break;}
         java.util.Collections.reverse(route);surveyFrontierPlans++;spatialPlans++;spatialGoal=best;
+        if(adapt)adaptivePlans++;
+        if(best.kind()==SpatialKind.WIDEN)widenPlans++;
+        if(best.kind()==SpatialKind.LIGHT||best.kind()==SpatialKind.FRONTIER&&best.target().at(world).getBlock().getLightFromBlocks()<MIN_LIGHT)darkPlans++;
         spatialState="selected "+best.kind().name().toLowerCase(java.util.Locale.ROOT)+" target via "+(route.size()-1)+" verified steps";
         surveyFrontierState=spatialState;
         return route;
@@ -2967,6 +3055,10 @@ final class MineBrain {
         Location q=goal.target().at(w);
         if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())||fatalNearby(q))return failSpatial(w,"target unloaded or dangerous; deferred");
         if(goal.kind()==SpatialKind.OUTPOST){
+            if(outpost!=null&&outpost.chest()==null&&outpost.world().equals(w.getUID())&&cacheRange(goal.stand())){
+                if(System.currentTimeMillis()<Math.max(nextEdit,nextOutpostProbe))return true;
+                if(outpostTick(body,nav,bag,here,index))return true;
+            }
             if(outpost!=null&&outpost.world().equals(w.getUID())&&goal.target().equals(outpost.stand())&&outpost.chest()!=null){
                 spatialArrivals++;spatialState="outpost cache installed";
             }else{
@@ -2996,11 +3088,31 @@ final class MineBrain {
             return true;
         }
         if(globallyKnown(q))return failSpatial(w,"target already explored through another branch");
+        if(goal.kind()==SpatialKind.WIDEN&&!caveStand(q,nav)){
+            if(System.currentTimeMillis()<nextEdit||!nav.mineBudgetAvailable())return true;
+            Block cut=narrowCut(here,q,nav,bag);
+            if(cut==null||pickLife(bag)<=DEEP_PICK_LIFE+1||bag.usedSlots()>=26||bag.count(Material.TORCH)<=5)
+                return failSpatial(w,"passage clearance or reserves changed");
+            int before=mined;
+            if(!caveCut(body,nav,bag,cut,true))return failSpatial(w,"passage cut rejected");
+            if(mined>before){
+                nav.countMineEdit();nav.groundsEdited(cut);widenCuts++;
+                spatialGoal=new SpatialGoal(SpatialKind.FRONTIER,goal.stand(),goal.target());
+                spatialState="passage widened; verify light and return edge";
+            }
+            return true;
+        }
         if(goal.kind()==SpatialKind.BRIDGE&&!caveStand(q,nav)){
             if(!spatialBridgeCandidate(here,q,nav,bag))return failSpatial(w,"bridge target changed or reserve too low");
             if(System.currentTimeMillis()<nextEdit)return true;
+            if(!nav.mineBudgetAvailable())return true;
             if(!repairFloor(body,nav,bag,q))return failSpatial(w,"bridge could not be placed safely");
-            if(q.getBlockY()<here.getBlockY())stepSupports++;
+            nav.countMineEdit();
+            if(q.getBlockY()>here.getBlockY()){
+                caveLeads.remove(travelCell(q.clone().subtract(0,1,0)));
+                dirty=true;
+            }
+            if(q.getBlockY()!=here.getBlockY())stepSupports++;
             spatialBridges++;spatialState="supported dry floor repaired";return true;
         }
         if(!caveStand(q,nav)||!nav.mineEdge(here,q))return failSpatial(w,"target has no reversible edge; deferred");
@@ -3591,12 +3703,26 @@ final class MineBrain {
     // A one-exit dead-end niche is a furniture slot, not a corridor.
     // Reject all known return columns, adjacent existing chests, fluids,
     // unstable ceilings, occupied blocks and inaccessible placement rays.
+    private boolean cacheSite(Location here,WanderController nav,Backpack bag){
+        if(outpostDanger(here,3))return false;
+        for(int[] d:SIDES){
+            Location slot=here.clone().add(d[0],0,d[1]);
+            if(!cacheRange(CaveCell.of(slot))||!loaded(slot.getWorld(),slot.getBlockX(),slot.getBlockY(),slot.getBlockZ()))continue;
+            if(nicheShape(nav,here,slot)&&nav.roofPlacementVisible(here.clone().add(0,1.62,0),slot.getBlock()))return true;
+            if(bag.usedSlots()<26&&pickLife(bag)>=DEEP_PICK_LIFE+2&&outpostWall(here,slot,nav,bag))return true;
+        }
+        return false;
+    }
     private boolean outpostNiche(Mannequin body,WanderController nav,Location here,Location slot){
+        return nicheShape(nav,here,slot)&&nav.roofPlacementVisible(body.getEyeLocation(),slot.getBlock())
+                &&!caveOccupied(body,slot.getBlock());
+    }
+    private boolean nicheShape(WanderController nav,Location here,Location slot){
         World w=here.getWorld();Block b=slot.getBlock();
         if(!loaded(w,b.getX(),b.getY(),b.getZ())||!b.getType().isAir()
                 ||!slot.clone().add(0,1,0).getBlock().getType().isAir()
                 ||!caveStand(slot,nav)||!nav.mineEdge(here,slot)||protectRoute(slot)
-                ||!nav.mineEditAllowed(b)||!nav.roofPlacementVisible(body.getEyeLocation(),b)||caveOccupied(body,b))return false;
+                ||!nav.mineEditAllowed(b)||!w.getWorldBorder().isInside(slot)||structureAdjacent(b))return false;
         int exits=0;
         for(int[] d:SIDES)for(int dy:new int[]{0,-1,1}){
             Location q=slot.clone().add(d[0],dy,d[1]);
@@ -3615,7 +3741,8 @@ final class MineBrain {
         if(Math.abs(dx)+Math.abs(dz)!=1||slot.getBlockY()!=here.getBlockY()
                 ||!loaded(w,slot.getBlockX(),slot.getBlockY(),slot.getBlockZ())||!w.getWorldBorder().isInside(slot))return false;
         Block bottom=slot.getBlock(),top=bottom.getRelative(0,1,0);
-        if(protectRoute(slot)||globallyKnown(slot)||caveProtected(slot)||outpostDanger(slot,2))return false;
+        if(protectRoute(slot)||globallyKnown(slot)||caveProtected(slot)||outpostDanger(slot,2)
+                ||structureAdjacent(bottom)||structureAdjacent(top)||approachConstructionProtected(slot))return false;
         boolean floor=solid(bottom.getRelative(0,-1,0))&&dry(bottom.getRelative(0,-1,0));
         boolean roof=solid(top.getRelative(0,1,0))&&dry(top.getRelative(0,1,0));
         boolean closed=true;
@@ -3678,7 +3805,9 @@ final class MineBrain {
     private boolean outpostTick(Mannequin body,WanderController nav,Backpack bag,Location here,int index){
         long now=System.currentTimeMillis();World w=here.getWorld();CaveCell stand=CaveCell.of(here);
         if(index<1||(index<12&&outpost==null)||bag.foodReserve()<45||bag.count(Material.TORCH)<12)return false;
-        if(outpost!=null&&(!outpost.world().equals(w.getUID())||!outpost.stand().equals(stand)))return false;
+        boolean placingCache=spatialGoal!=null&&spatialGoal.kind()==SpatialKind.OUTPOST&&spatialGoal.stand().equals(stand);
+        if(outpost!=null&&(!outpost.world().equals(w.getUID())||!outpost.stand().equals(stand)
+                &&!(placingCache&&outpost.chest()==null&&cacheRange(stand))))return false;
         if(now<nextOutpostProbe||now<nextEdit)return outpost!=null&&now<outpostHoldUntil;
         nextOutpostProbe=now+2000;
         if(here.getBlock().getLightFromBlocks()<MIN_LIGHT)return false;
@@ -3689,6 +3818,7 @@ final class MineBrain {
         for(int[] d:SIDES){
             Location q=here.clone().add(d[0],0,d[1]);
             if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
+            if(placingCache&&outpost!=null&&!cacheRange(CaveCell.of(q)))continue;
             if(outpostNiche(body,nav,here,q))slots.add(q);
             else if(outpostWall(here,q,nav,bag))walls.add(q);
         }
@@ -3845,7 +3975,8 @@ final class MineBrain {
         if(body.getLocation().distanceSquared(here)>.0001)return nav.treeStep(body,here);
         var visited=visitedDeep(cavePortal);
         if(index>0){observeBranches(here,nav);observeDeepLandmark(body,here);observeUndergroundDiscoveries(body,here);observeUndergroundHazards(body,here);}
-        if(index>0&&deepBacktrack<0&&localSurveyRoute.isEmpty()&&outpostTick(body,nav,bag,here,index))return true;
+        if(index>0&&deepBacktrack<0&&localSurveyRoute.isEmpty()
+                &&(spatialGoal==null||spatialGoal.kind()!=SpatialKind.OUTPOST)&&outpostTick(body,nav,bag,here,index))return true;
         if(!localSurveyRoute.isEmpty()){
             if(index==cavePath.size()-1&&followLocalSurvey(body,nav,bag,here))return true;
             localSurveyRoute.clear();localSurveyTarget=null;
@@ -4211,6 +4342,8 @@ final class MineBrain {
                 " | Loaded verified prefix: "+frontier+" | Open length: "+frontier+" | Depth: "+(shaft==null?0:frontier*shaft.slope())+" | Geometry: "+(shaft==null?"not chosen":geometryKnown?"verified":"not fully surveyed")+" | Blocks mined: "+mined+" | Torches placed: "+lit+" | Light target: "+MIN_LIGHT+" | Lit shaft cells: "+adequateLightCells+" | Lowest observed block light: "+minObservedLight+" | Wall ores: "+wallOres+" | Review through: "+(shaft==null?0:inspectedThrough.getOrDefault(shaft,0))+" | Inspected steps this session: "+inspectedSteps+" | Review ore cuts: "+reviewOreCuts+" | Older shaft review visits: "+reviewVisits+" | Entry alignment failures: "+entryFailures+" | Entry approaches/arrivals/timeouts: "+entryTrips+"/"+entryArrivals+"/"+entryTimeouts+" | Return route failures: "+returnRouteFailures+" | Return stair/approach/completed: "+returnStairSteps+"/"+returnApproachSteps+"/"+completedMineReturns+" | Return blocker: "+returnBlocker+" | Transit: "+transitState+" | Mine stall retreats: "+stallRetreats+" | Repaired mine floors: "+supportedFloors+" | Unsupported floor deferrals: "+floorDeferrals+" | Floor retry ms: "+Math.max(0,floorRetryUntil-System.currentTimeMillis())+" | Mine inspection: "+inspectionState+" | Expedition packed: "+expeditionPacked+" | Packing: "+packState+" | Required torches: "+requiredTorches()+" | Expedition food target: "+PREFERRED_FOOD+" | Night packing actions: "+nightPackActions+" | Packing timeouts: "+packingTimeouts+" | Packing stagnation breaks: "+packStalls+" | Packed trips/actions: "+packedTrips+"/"+packActions+" | Late departures prevented: "+lateDeparturesPrevented+" | Return reason: "+returnReason+" | Gallery project: "+projectState+" | Gallery new cells/revisited/finished: "+projectNewCells+"/"+projectRevisitSteps+"/"+projectCompleted+" | Finished gallery projects: "+finishedProjects.size()+" | Extended passage trips: "+extendedTrips+" | Bottom access: "+bottomState+" | Bottom excavation blocks: "+bottomCuts+" | Bottom supports: "+bottomSupports+" | Alternate cave lights: "+alternateCaveLights+" | Torch supports: "+caveLightSupports+" | Bottom access steps/descents: "+bottomSteps+"/"+bottomLandings+" | Target depth Y: "+(shaft==null?"not chosen":shaft.y()-descentTarget())+" | Deep objective: "+deepObjective+" | Deep passage cells/backtracks: "+deepSteps+"/"+deepBacktracks+" | Deep ore cuts: "+deepOreCuts+" | Diamond ore cuts: "+diamondOreCuts+" | Floor ore cuts: "+floorOreCuts+" | Ceiling ore cuts: "+ceilingOreCuts+" | Glow berries collected: "+caveBerries+" | Remembered ores: "+rememberedOreCount()+" | Ore resurvey migrations: "+oreResurveys+" | Ore work: "+oreState+" | Deep areas surveyed: "+deepDone.size()+" | Survey budget limited: "+surveyLimited.size()+" | Survey revisits/budget returns: "+surveyRevisits+"/"+surveyBudgetReturns+" | Productive/empty deep shifts: "+productiveSurveyTrips+"/"+emptySurveyTrips+" | Deferred frontier cells: "+frontierDeferrals+" | Committed survey portal: "+(committedSurveyPortal==null?"none":committedSurveyPortal.encode())+" | Survey frontier plans: "+surveyFrontierPlans+" | Survey frontier: "+surveyFrontierState+" | Possible underground structures: "+deepLandmarks.values().stream().map(CaveCell::encode).toList()+" | Side survey: "+caveState+" | Surveyed portals: "+surveyedPortals.size()+" | Remembered passages: "+mappedPassages.size()+" | Deepest reached Y: "+depthLabel(deepestReachedY)+" | Deepest remembered Y: "+depthLabel(deepestRememberedY())+" | Known deep access step: "+rememberedAccessStep()+" | Access recovery: "+accessRecoveryState+" | Access recovery work ticks: "+accessRecoveryAttempts+" | Access repair expedition: "+accessRepairExpedition+" | Access repair departures: "+accessRepairDepartures+" | Mine snapshot status: "+(!readable?"invalid":writer.failed()?"write failed":dirty?"pending changes":"no unsent changes")+" | Cave trips/completions: "+caveTrips+"/"+caveVisits+" | Cave steps: "+caveSteps+" | Cave ore cuts: "+caveOreCuts+" | Horizontal cuts: "+caveTunnelCuts+" | Cave lights: "+caveLights+" | Underground meals: "+caveMeals+" | Saved cave route: "+cavePath.size()+" | Cave return index/target: "+(caveReturnCeiling==Integer.MAX_VALUE?-1:caveReturnCeiling)+"/"+caveReturnGoal+" | Cave return plans/steps/rejections/arrivals: "+caveReturnPlans+"/"+caveReturnSteps+"/"+caveReturnBlocks+"/"+caveReturnArrivals+" | Cave return detour left: "+caveReturnRoute.size()+" | Cave exit handoffs: "+caveExitHandoffs+" | Alternate shaft exits: "+alternateShaftReturns+" | Consecutive cave/surface return failures: "+caveReturnFailuresConsecutive+"/"+surfaceReturnFailures+" | Cave return blocker: "+caveReturnBlocker+" | Prospect cuts: "+prospectCuts+" | Prospect bays: "+prospectBays+
                 supply.describe(System.currentTimeMillis())+" | Shaft ore observations/memory: "+observedShaftOres+"/"+shaftOreMemory.values().stream().mapToInt(java.util.Set::size).sum()+" | Supply frontier steps/lights/directed cuts: "+supplyFrontierSteps+"/"+supplyFrontierLights+"/"+directedProspects+" | Upper coal prospect cuts: "+upperCoalCuts+" | Supply ore candidates/invisible/tool blocked/unsafe: "+supplyOreCandidates+"/"+supplyOreInvisible+"/"+supplyOreToolBlocked+"/"+supplyOreUnsafe+" | Supply target: "+supplyTargetState+" | Barren supply branches deferred: "+barrenSupplyUntil.values().stream().filter(until->until>System.currentTimeMillis()).count()+" | Supply passage steps/prospect cuts: "+resourcePathSteps+"/"+sessionProspects+" | Supply run: "+resourceRunState+" | Starter trips: "+starterTrips+" | Short trip active: "+starterTrip+" | Trip cuts: "+tripCuts+" | Returning: "+returning+" | Old entrances: "+retired.size()+" | Remembered entrance locations: "+retired.stream().map(s->s.x()+","+s.y()+","+s.z()+(sealed.contains(s)?" (recorded sealed)":" (not recorded sealed)")).toList()+" | Restored shafts: "+restoredShafts+" | Max verified length: "+maxVerifiedFrontier+" | Shaft switches: "+shaftSwitches+" | Sealed entrances: "+sealed.size()+" | Closures this session: "+sealedEntrances+" | Entrance fill blocks: "+filledEntranceBlocks+" | Reinforced roofs: "+reinforcedRoofs+" | Portal: "+portalState+" | Portal frame: "+portalReady+"/"+portalTotal+" | Portal built/cleared/lights: "+portalBlocks+"/"+portalCleared+"/"+portalLights+" | Portal supply withdrawals: "+portalSupplyRequests+" | Portal approach actions: "+portalApproachRepairs+" | Entrance roof blocks: "+entranceRoofBlocks+" | Entrance roof: "+entranceRoofState+" | Closure: "+closureState+" | Entrance reopening: "+reopeningState+" | Reopened entrances/cuts: "+reopenedEntrances+"/"+reopeningCuts+" | Protected surface approach cells: "+surfaceApproaches.values().stream().mapToInt(java.util.Set::size).sum()+" | Deferred shafts: "+blockedShafts.values().stream().filter(t->t>System.currentTimeMillis()).count()+" | Face retries: "+faceFailures+" | Food retreat count: "+foodRetreats+" | Exit nutrition estimate: "+String.format(java.util.Locale.ROOT,"%.1f",exitBudget)+" | Night mine readiness: "+nightBlocker+" | Threat retreats: "+dangerRetreats+" | Last threat cell: "+lastThreatCell+" | Danger cooldown ms: "+(shaft==null?0:Math.max(0,dangerShafts.getOrDefault(shaft,0L)-System.currentTimeMillis()))+" | Last fatal combat: "+lastFatalCombat+" | Fatal area cooldown ms: "+Math.max(0,fatalUntil-System.currentTimeMillis())+" | Local recovery actions: "+localRecoveryActions+" | Underground policy: "+undergroundPolicy+" | Distant ores observed: "+distantOresSeen+" | Ore approach steps: "+oreApproachSteps+" | Natural access steps: "+naturalAccessSteps+" | Open survey steps: "+protectedSurveySteps+" | Water plugs: "+waterPlugs+" | Water plugs this trip: "+waterPlugsThisTrip+" | Water control: "+waterControl+" | Face diversions: "+faceDiversions+" | Blocked face cell: "+blockedFaceCell+" | Face engineering: "+faceEngineering+" | Face support blocks: "+faceSupports+" | Face preparation cuts: "+facePreparationCuts+" | Last blocker: "+lastBlocker+(readable?"":" | Memory unavailable")+mineTravel.describe(System.currentTimeMillis(),c->c.cell().encode())+blastDescription()
                 +" | Local survey plans/moves/arrivals/failures: "+localSurveyPlans+"/"+localSurveyMoves+"/"+localSurveyArrivals+"/"+localSurveyFailures
+                +" | Cache stands checked/plans: "+cacheScans+"/"+cachePlans+" | Adaptive plans/dark targets: "+adaptivePlans+"/"+darkPlans
+                +" | Widen plans/cuts: "+widenPlans+"/"+widenCuts
                 +" | Stand lights/blocked approaches/replans: "+standLights+"/"+lightMisses+"/"+lightReplans
                 +" | Wall lights/mount misses: "+wallLights+"/"+lightRejects+" | Cave leads pending/arrivals: "+caveLeads.size()+"/"+leadArrivals+" | Route torches/step supports: "+relitRoutes+"/"+stepSupports
                 +" | Local survey: "+localSurveyState+" | Local route remaining: "+localSurveyRoute.size()
