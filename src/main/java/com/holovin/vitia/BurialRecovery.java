@@ -10,6 +10,13 @@ final class BurialRecovery<C> {
     static final int HAND_STONE_WORK=150;
     static final int MAX_PILLAR_RISE=3, EMERGENCY_BLOCK_RESERVE=4;
     static final long PILLAR_LANDING_TIMEOUT_MS=2000;
+    // Keep the full footprint on the landing even before normal centering.
+    static double edgeCoordinate(double origin,int block,double halfWidth){
+        return Math.clamp(origin,block+halfWidth+.02,block+1-halfWidth-.02);
+    }
+    static boolean edgeLanding(double dx,double dz,double drop){
+        return Double.isFinite(drop)&&drop>=0&&drop<=1.01&&dx*dx+dz*dz<=2.0001;
+    }
     static boolean adjacentPillarLanding(double rise,boolean sameColumn,boolean supported,boolean clear,boolean occupied){
         return Double.isFinite(rise)&&rise>=0&&rise<=1.01&&sameColumn&&supported&&clear&&!occupied;
     }

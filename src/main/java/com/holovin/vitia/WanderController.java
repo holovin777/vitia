@@ -1034,6 +1034,64 @@ final class WanderController {
         planner.observe(LifePlanner.Goal.REST,false,0);return true;
     }
 
+    private Location edgeOrigin;
+    private long edgeSince;
+    private int edgeChecks,edgeRecoveries;
+
+    // The entity can rest on a corner while its grid cell has no floor.
+    // Only recenter across a clear, dry volume after a stationary interval.
+    private boolean recoverGroundEdge(Mannequin body){
+        Location here=body.getLocation();World w=here.getWorld();
+        if(shelterSite==null||!w.equals(shelterSite.getWorld())||here.distanceSquared(shelterSite)>32*32
+                ||!body.isOnGround()||falling||expectedPillarLanding!=null||moveCooldown>0
+                ||canTravel(here)||touchesWater(here)||!here.getBlock().getRelative(0,-1,0).getType().isAir()){
+            edgeOrigin=null;return false;
+        }
+        long now=System.currentTimeMillis();
+        if(edgeOrigin==null||!w.equals(edgeOrigin.getWorld())||here.distanceSquared(edgeOrigin)>.0001){
+            edgeOrigin=here.clone();edgeSince=now;return false;
+        }
+        if(now-edgeSince<1500)return false;
+        edgeSince=now;edgeChecks++;
+        Cell from=Cell.of(here);
+        Location best=null;double cost=Double.MAX_VALUE;
+        for(int dy:new int[]{0,-1})for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++){
+            Location q=new Cell(from.x()+dx,from.y()+dy,from.z()+dz).at(w);
+            if(!canStand(q))continue;
+            if(!BurialRecovery.edgeLanding(q.getX()-here.getX(),q.getZ()-here.getZ(),here.getY()-q.getY())){
+                q.setX(BurialRecovery.edgeCoordinate(here.getX(),q.getBlockX(),HALF_WIDTH));
+                q.setZ(BurialRecovery.edgeCoordinate(here.getZ(),q.getBlockZ(),HALF_WIDTH));
+            }
+            if(!BurialRecovery.edgeLanding(q.getX()-here.getX(),q.getZ()-here.getZ(),here.getY()-q.getY())
+                    ||!canStand(q)||!clearEdgeSweep(body,here,q))continue;
+            double score=here.distanceSquared(q)-dy*3+q.distanceSquared(shelterSite)*.001;
+            if(score<cost){best=q;cost=score;}
+        }
+        if(best==null)return false;
+        best.setYaw(here.getYaw());best.setPitch(here.getPitch());
+        if(!body.teleport(best)||!body.getWorld().equals(w)||body.getLocation().distanceSquared(best)>.0001
+                ||!canStand(body.getLocation()))return false;
+        body.setVelocity(new Vector(0,0,0));body.setGravity(true);
+        clearRoute();resetDryWatch();clearBurial();homeward.clear();nextHomeward=0;litMineRoute.clear();
+        edgeOrigin=null;edgeRecoveries++;moveCooldown=4;
+        state=dryRecoveryState="recovered adjacent footing; replanning";return true;
+    }
+    private boolean clearEdgeSweep(Mannequin body,Location a,Location b){
+        World w=a.getWorld();
+        int minX=(int)Math.floor(Math.min(a.getX(),b.getX())-HALF_WIDTH);
+        int maxX=(int)Math.floor(Math.max(a.getX(),b.getX())+HALF_WIDTH);
+        int minZ=(int)Math.floor(Math.min(a.getZ(),b.getZ())-HALF_WIDTH);
+        int maxZ=(int)Math.floor(Math.max(a.getZ(),b.getZ())+HALF_WIDTH);
+        for(int x=minX;x<=maxX;x++)for(int z=minZ;z<=maxZ;z++){
+            if(!w.isChunkLoaded(x>>4,z>>4))return false;
+            for(int y=b.getBlockY();y<Math.ceil(a.getY()+body.getHeight());y++){
+                Block part=w.getBlockAt(x,y,z);
+                if(!burialLoaded(part)||!part.isPassable()||hazardous(part)||burialOccupied(body,part))return false;
+            }
+        }
+        return true;
+    }
+
     private boolean dryRestRecovery(Mannequin body,Backpack bag,Location site,LifePlanner planner,boolean returnRequired){
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
         if(site==null||!w.equals(site.getWorld())||!canStand(from.at(w))||!returnRequired&&here.distanceSquared(site)>36*36){resetDryWatch();return false;}
@@ -2322,7 +2380,7 @@ final class WanderController {
     Location stableLocation(Mannequin body){return motion!=null&&canStand(motion.start())?motion.start().clone():body.getLocation();}
     private boolean paused, falling;
     private int supportLosses;
-    String physicsDescription(Mannequin body){return "Physics: gravity="+body.hasGravity()+" | Immovable="+body.isImmovable()+" | Ground="+body.isOnGround()+" | Falling="+falling+" | Support losses="+supportLosses;}
+    String physicsDescription(Mannequin body){return "Physics: gravity="+body.hasGravity()+" | Immovable="+body.isImmovable()+" | Ground="+body.isOnGround()+" | Falling="+falling+" | Support losses="+supportLosses+" | Edge checks/recoveries: "+edgeChecks+"/"+edgeRecoveries;}
     // Run independently of task scheduling, including while paused. Never
     // use navigation teleports to hold a body whose actual support vanished.
     boolean checkPhysics(Mannequin body){
@@ -2395,6 +2453,7 @@ final class WanderController {
         }
         if(recoverPillar(entity,backpack,planner))return;
         if(physicsWaiting)return;
+        if(recoverGroundEdge(entity))return;
         if(escapeBurial(entity,backpack,planner))return;
         long dayTime=current.getWorld().getTime();
         long timeNow=System.currentTimeMillis();

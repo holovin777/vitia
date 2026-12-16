@@ -48,4 +48,11 @@ class UndergroundSurveyPolicyTest {
         assertTrue(UndergroundSurveyPolicy.extendExit(path,2,3));
         assertEquals(List.of(1,2),path);
     }
+    @Test void wallLightingCoversHeadroomAndNearbySlotsOnly(){
+        assertTrue(UndergroundSurveyPolicy.lightReach(0,1,0));
+        assertTrue(UndergroundSurveyPolicy.lightReach(1,-1,0));
+        assertTrue(UndergroundSurveyPolicy.lightReach(-2,0,0));
+        assertFalse(UndergroundSurveyPolicy.lightReach(1,1,1));
+        assertFalse(UndergroundSurveyPolicy.lightReach(0,2,0));
+    }
 }
