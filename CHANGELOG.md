@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.160 — Remember cave branches and revisit dark routes
+
+- Keep up to 512 unvisited cave leads across expeditions and restarts. Recheck routes, honor retries, and count physical arrivals separately from sightings.
+- Prefer nearby dark frontiers, retain the destination after placing light, and let the spatial planner revisit dark known edges with spare torches. Extend real supported bridge work to dry one-block descents with a solid base.
+- Inspect Cave leads pending/arrivals, Route torches/step supports, Cave lights and new-to-map versus repeated visits. Loaded terrain, route limits, resources and safety still constrain coverage. Live validation pending.
+
 ## v1.2.159 — Self-carved underground outpost
 
 - Accept a lit verified return stand beside suitable natural wall, even without a ready niche. Carve one-block-wide, two-high furniture alcoves one real paid tool cut at a time; keep roof, floor and three closed sides intact, reject adjacent fluid, structures, protected/known routes and unloaded geometry.
