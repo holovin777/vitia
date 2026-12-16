@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.166 — Explore dark cave entrances
+
+- Allow up to two reversible steps from a lit stand after a failed lighting attempt. Recheck the return route, hazards and torch reserve, retry lighting after arrival and retreat at the limit.
+- Use supported air slots on existing architecture without cutting it. Keep failed leads for later approaches and report torch rejection counts, dark steps, relights and retreats. Live verification pending.
+
 ## v1.2.165 — Recover grounded edge stalls before route planning
 
 - Check separate horizontal and vertical body volumes at a grounded ledge. Prefer a dry adjacent landing with a reversible exit, including a one-block rise under clear headroom.

@@ -5,6 +5,10 @@ import java.util.List;
 /** Local exploration scores and bounded, loop-erased exit routes. */
 final class UndergroundSurveyPolicy {
     static final int SEARCH_STEPS=24, SEARCH_CELLS=512;
+    static final int DARK_LIMIT=2;
+    static boolean allowDark(int distanceToLight,int torches,boolean reversible,boolean danger){
+        return distanceToLight>=0&&distanceToLight<DARK_LIMIT&&torches>5&&reversible&&!danger;
+    }
     static int score(int steps,boolean lit,boolean landmark){
         return 1000-steps*35+(lit?0:18)+(landmark?24:0);
     }
