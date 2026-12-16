@@ -100,6 +100,17 @@ class BurialRecoveryTest {
         assertTrue(BurialRecovery.edgeLanding(x+.4,z-.4,0));
         assertEquals(.5,BurialRecovery.edgeCoordinate(.5,0,.3));
     }
+    @Test void diagonalIgnoresUnusedCornerButKeepsContinuousCollisionChecks(){
+        var corner=new BoundingBox(0,1,1,1,3,2);
+        var middle=new BoundingBox(1.05,1,.75,1.1,2,.8);
+        for(boolean reverse:new boolean[]{false,true}){
+            double a=reverse ? 1.7 : 1.05,b=reverse ? 1.05 : .2;
+            var boxes=BurialRecovery.edgeSweep(a,1,b,reverse ? 1.05 : 1.7,1,reverse ? .2 : 1.05,.3,1.8);
+            assertTrue(boxes.stream().noneMatch(corner::overlaps));
+            assertTrue(boxes.stream().anyMatch(middle::overlaps));
+            for(int i=1;i<boxes.size();i++)assertTrue(boxes.get(i-1).overlaps(boxes.get(i)));
+        }
+    }
     @Test void descendingClearsLipButChecksLandingAndHeadroom(){
         var boxes=BurialRecovery.edgeSweep(1.1,2,.5,1.5,1,.5,.3,1.8);
         var lip=new BoundingBox(0,1,0,1,2,1);
