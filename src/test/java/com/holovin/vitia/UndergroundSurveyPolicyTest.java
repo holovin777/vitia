@@ -6,6 +6,17 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UndergroundSurveyPolicyTest {
+    @Test void twoDarkStepsRequireALitAnchor(){
+        assertTrue(UndergroundSurveyPolicy.allowDark(0,6,true,false));
+        assertTrue(UndergroundSurveyPolicy.allowDark(1,6,true,false));
+        assertFalse(UndergroundSurveyPolicy.allowDark(2,32,true,false));
+        assertFalse(UndergroundSurveyPolicy.allowDark(-1,32,true,false));
+    }
+    @Test void darkSurveyPreservesExitSafetyAndTorchReserve(){
+        assertFalse(UndergroundSurveyPolicy.allowDark(0,5,true,false));
+        assertFalse(UndergroundSurveyPolicy.allowDark(1,32,false,false));
+        assertFalse(UndergroundSurveyPolicy.allowDark(0,32,true,true));
+    }
     @Test void darkPassagesWinAtEqualDistanceButDoNotDisplaceNearbyOre(){
         assertTrue(UndergroundSurveyPolicy.score(3,false,false)>UndergroundSurveyPolicy.score(3,true,false));
         assertTrue(SpatialTargets.score(1,8,false,0)>SpatialTargets.score(1,8,true,0));
