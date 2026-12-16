@@ -94,4 +94,20 @@ class MinePersistenceTest {
         assertEquals(65,result.getInt("maxVerifiedFrontier"));
         assertEquals(data.getStringList("mappedPassages"),result.getStringList("mappedPassages"));
     }
+    @Test void pendingBranchesSurviveRestartWithoutBecomingVisits() throws Exception {
+        Path file=directory.resolve("branches.yml");
+        String shaft="00000000-0000-0000-0000-000000000001,0,64,0,8,64,0,1,0,1";
+        String portal=shaft+"|4|1";
+        String lead=portal+";12,60,2";
+        var data=new YamlConfiguration();
+        data.set("format",2);
+        data.set("shaft",shaft);
+        data.set("caveLeads",java.util.List.of("invalid;cell",lead,lead,portal+";999,60,2"));
+        data.save(file.toFile());
+        for(int i=0;i<2;i++)new MineBrain(file,Logger.getAnonymousLogger()).close();
+        data.load(file.toFile());
+        assertEquals(java.util.List.of(lead),data.getStringList("caveLeads"));
+        assertTrue(data.getStringList("deepVisited").isEmpty());
+        assertTrue(data.getStringList("deepDone").isEmpty());
+    }
 }

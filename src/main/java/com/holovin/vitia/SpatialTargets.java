@@ -19,6 +19,6 @@ final class SpatialTargets<K> {
     int size(long now){retry.values().removeIf(until->until<=now);return retry.size();}
     Map<K,Long> snapshot(long now){size(now);return new LinkedHashMap<>(retry);}
     static int score(int kind,int steps,boolean lit,int oreValue){
-        return (kind==2?1500+Math.max(0,oreValue)*4:kind==1?1000:650)-steps*8+(lit?100:0);
+        return (kind==2?1500+Math.max(0,oreValue)*4:kind==1?1000:650)-steps*8+(kind==1&&!lit?120:0);
     }
 }
