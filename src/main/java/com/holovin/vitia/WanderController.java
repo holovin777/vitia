@@ -6904,7 +6904,8 @@ final class WanderController {
                 &&block.getRelative(0,1,0).getType().isAir()&&block.getRelative(0,-1,0).getType().isOccluding()
                 &&!hazardous(block.getRelative(0,-1,0));
     }
-    private boolean torchVisible(Location eye,Block block){
+    // Visibility only. The caller also checks which materials may be replaced.
+    boolean torchVisible(Location eye,Block block){
         var delta=block.getLocation().add(.5,.4,.5).toVector().subtract(eye.toVector());
         if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
         World world=block.getWorld();
