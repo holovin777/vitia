@@ -233,6 +233,7 @@ final class MineBrain {
     private boolean deepLimitSeen;
     private Portal committedSurveyPortal;
     private long committedSurveyUntil;
+    private int committedWorkToken;
     private int surveyStartCuts,surveyStartSteps,surveyStartLights,emptySurveyTrips,productiveSurveyTrips,frontierDeferrals;
     private record TravelCell(UUID world,CaveCell cell){}
     private final MineTravel<TravelCell> mineTravel=new MineTravel<>();
@@ -763,7 +764,7 @@ final class MineBrain {
         return portal;
     }
     private void commitSurvey(Portal portal,long now){
-        committedSurveyPortal=portal;committedSurveyUntil=now+120000;
+        committedSurveyPortal=portal;committedSurveyUntil=now+120000;committedWorkToken=surveyWorkToken();
     }
     // Both day and night commuters need a job before leaving. Probe one portal
     // per interval, without recording a trip, moving the bot or editing terrain.
@@ -780,17 +781,13 @@ final class MineBrain {
             boolean incomplete=!loaded(w,anchor.getBlockX(),anchor.getBlockY(),anchor.getBlockZ());
             boolean verified=p.equals(productiveGalleryPortal)||bottomPortalKey(p)&&(path==null||!hasMappedTargetAccess());
             if(!verified&&!incomplete){
-                if(path!=null){
-                    verified=surveyFrontierRoute(p,w,nav,bag,anchor,path,true)!=null;
-                    if(!verified){
-                        incomplete=path.stream().anyMatch(c->!loaded(w,c.x(),c.y(),c.z()));
-                        var local=rememberedOres.get(p);
-                        if(local!=null&&!incomplete)incomplete=local.stream().anyMatch(c->!loaded(w,c.x(),c.y(),c.z()));
-                    }
-                }else{
-                    Location q=firstSide(p,w);
-                    incomplete=!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ());
-                    verified=!incomplete&&!fatalNearby(q)&&!caveProtected(q)&&caveStand(q,nav)&&nav.mineEdge(anchor,q);
+                Location side=firstSide(p,w);
+                incomplete=!bottomPortalKey(p)&&!loaded(w,side.getBlockX(),side.getBlockY(),side.getBlockZ());
+                if(!incomplete)verified=surveyFrontierRoute(p,w,nav,bag,anchor,path,true)!=null;
+                if(!verified&&!incomplete){
+                    incomplete=path!=null&&path.stream().anyMatch(c->!loaded(w,c.x(),c.y(),c.z()));
+                    var local=rememberedOres.get(p);
+                    if(local!=null&&!incomplete)incomplete=local.stream().anyMatch(c->!loaded(w,c.x(),c.y(),c.z()));
                 }
             }
             if(surveyRest.canDepart(verified,incomplete,now)){
@@ -1358,11 +1355,7 @@ final class MineBrain {
         for(int n=frontier;n>=3;n--)for(int sign:n==frontier?new int[]{0,1,-1}:new int[]{1,-1}){
             Portal key=new Portal(shaft,n,sign);
             if(!explorationRegion(key)||((deepDone.contains(key)||surveyDeferred(key))&&!hasOreRetry(key))||mappedPassages.containsKey(key)||portalRetry.getOrDefault(key,0L)>now)continue;
-            Location q=firstSide(key,w);
-            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
-            Block floor=q.getBlock().getRelative(0,-1,0),roof=q.getBlock().getRelative(0,2,0);
-            if(floor.getType().isOccluding()&&!floor.getType().hasGravity()&&dry(floor)&&dry(roof)&&!roof.getType().hasGravity()
-                    &&q.getBlock().isPassable()&&q.getBlock().getRelative(0,1,0).isPassable()&&dry(q.getBlock())&&dry(q.getBlock().getRelative(0,1,0)))return key;
+            if(sideOpening(key,w,null)!=null)return key;
         }
         return null;
     }
@@ -2811,6 +2804,21 @@ final class MineBrain {
     private int portalDx(Portal p){return p.sign()==0?p.shaft().dx():-p.shaft().dz()*p.sign();}
     private int portalDz(Portal p){return p.sign()==0?p.shaft().dz():p.shaft().dx()*p.sign();}
     private Location firstSide(Portal p,World w){return p.shaft().cell(w,p.step()).add(portalDx(p),0,portalDz(p));}
+    // Eligibility uses a cheap geometry check. Planning and execution also
+    // require the actual reversible edge and a safe, loaded landing.
+    private Location sideOpening(Portal p,World w,WanderController nav){
+        Location level=firstSide(p,w);
+        if(!w.isChunkLoaded(level.getBlockX()>>4,level.getBlockZ()>>4))return null;
+        return UndergroundSurveyPolicy.firstOpening(dy->{
+            Location q=level.clone().add(0,dy,0);
+            if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))return null;
+            Block foot=q.getBlock(),head=foot.getRelative(0,1,0),floor=foot.getRelative(0,-1,0),roof=foot.getRelative(0,2,0);
+            if(!floor.getType().isOccluding()||floor.getType().hasGravity()||!dry(floor)||!dry(roof)||roof.getType().hasGravity()
+                    ||!foot.isPassable()||!head.isPassable()||!dry(foot)||!dry(head))return null;
+            if(nav!=null&&(fatalNearby(q)||caveProtected(q)||!caveStand(q,nav)||!nav.mineEdge(p.shaft().cell(w,p.step()),q)))return null;
+            return q;
+        });
+    }
     private boolean caveStand(Location q,WanderController nav){
         World w=q.getWorld();
         if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())||!nav.canStand(q))return false;
@@ -3022,8 +3030,10 @@ final class MineBrain {
     private record SurveyPlan(SpatialGoal goal,List<CaveCell> route){}
     private SurveyPlan surveyFrontierRoute(Portal portal,World world,WanderController nav,Backpack bag,
                                            Location anchor,List<CaveCell> remembered,boolean preview){
-        if(remembered==null||remembered.isEmpty())return null;
-        var known=new java.util.HashSet<CaveCell>(remembered);
+        // A newly discovered entrance can connect directly to an already
+        // surveyed network. Require useful work beyond it just like a saved route.
+        var known=new java.util.HashSet<CaveCell>();
+        if(remembered!=null)known.addAll(remembered);
         var visitedHere=deepVisited.get(portal);
         if(visitedHere!=null)known.addAll(visitedHere);
         final int graphLimit=8192;
@@ -3068,7 +3078,11 @@ final class MineBrain {
             }
             if(n>=DEEP_ROUTE_LIMIT)continue;
             List<Location> choices=new ArrayList<>();
-            if(n==0&&!bottomPortalKey(portal))choices.add(firstSide(portal,world));
+            if(n==0&&!bottomPortalKey(portal)){
+                Location opening=sideOpening(portal,world,nav);
+                if(opening!=null)choices.add(opening);
+                else if(mappedPassages.containsKey(portal))choices.add(firstSide(portal,world));
+            }
             else for(int[] d:SIDES)for(int dy:new int[]{0,-1,1})choices.add(here.clone().add(d[0],dy,d[1]));
             for(Location q:choices){
                 CaveCell next=CaveCell.of(q);
@@ -3249,6 +3263,7 @@ final class MineBrain {
         World w=body.getWorld();Location q=firstSide(portal,w),anchor=shaft.cell(w,portal.step());
         if(body.getLocation().distanceSquared(anchor)>.0001)return nav.treeStep(body,anchor);
         checkedDark=null;
+        boolean workedOnApproach=portal.equals(committedSurveyPortal)&&surveyWorkToken()!=committedWorkToken;
         committedSurveyPortal=null;committedSurveyUntil=0;spatialGoal=null;
         localSurveyRoute.clear();localSurveyTarget=null;walkOre=null;nextLocalSurvey=0;
         surveyStartFixtures=outpostPlaced;surveyStartCuts=mined;surveyStartSteps=deepSteps;surveyStartLights=lit;
@@ -3268,21 +3283,24 @@ final class MineBrain {
         }
         if(!bottomPortalKey(portal)&&!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){portalRetry.put(portal,System.currentTimeMillis()+60000);return true;}
         List<CaveCell> remembered=mappedPassages.get(portal);
-        if(explorationRegion(portal)&&remembered!=null){
+        if(explorationRegion(portal)&&(remembered!=null||!bottomPortalKey(portal))){
             SurveyPlan planned=surveyFrontierRoute(portal,w,nav,bag,anchor,remembered,false);
             if(planned!=null){beginPlan(w,planned);remembered=planned.route();}
             else if(!bottomPortalKey(portal)||hasMappedTargetAccess()){
                 spatialNoTarget++;spatialState="no verified new target; unknown space retained";surveyFrontierState=spatialState;
-                if(surveyRest.finished(false,true)){
+                if(surveyRest.finished(workedOnApproach,true)){
                     returning=true;returnReason="three empty surveys including rejected routes; settlement break after safe return";
                     entryCommitUntil=0;
                 }
                 portalRetry.merge(portal,System.currentTimeMillis()+600000,Math::max);
-                surveyReviewAfter.put(portal,System.currentTimeMillis()+SURVEY_REVIEW_DELAY);
-                // Keep previous completion/limited status. An unverified
-                // frontier is deferred, not proof that the gallery is empty.
-                if(!deepDone.contains(portal))surveyLimited.add(portal);
-                emptySurveyStreak=Math.min(100,emptySurveyStreak+1);dirty=true;save();caveMessage(nav,"no verified new target; defer repeated gallery");return true;
+                // An unmapped entrance needs to become eligible again after
+                // cooldown. Only persisted passages have a later review cycle.
+                if(remembered!=null){
+                    surveyReviewAfter.put(portal,System.currentTimeMillis()+SURVEY_REVIEW_DELAY);
+                    if(!deepDone.contains(portal))surveyLimited.add(portal);
+                }
+                emptySurveyStreak=workedOnApproach?0:Math.min(100,emptySurveyStreak+1);
+                dirty=true;save();caveMessage(nav,"no verified new target; defer repeated gallery");return true;
             }
         }
         beginSurveyReview(portal);
@@ -3309,9 +3327,8 @@ final class MineBrain {
             bottomState="engineering access from deepest staircase";caveTrips++;dirty=true;save();caveMessage(nav,bottomState);return true;
         }
         boolean project=surveyedPortals.contains(portal)&&!finishedProjects.contains(portal);
-        if(explorationRegion(portal)&&(remembered!=null||caveStand(q,nav)&&!caveProtected(q))){
-            cavePortal=portal;cavePath.clear();
-            if(remembered!=null)cavePath.addAll(remembered);else cavePath.add(CaveCell.of(anchor));
+        if(explorationRegion(portal)&&remembered!=null){
+            cavePortal=portal;cavePath.clear();cavePath.addAll(remembered);
             deepMode=true;deepUncertain=false;deepBacktrack=-1;caveReturning=false;caveComplete=false;caveDig=false;caveProject=false;caveExtending=false;
             if(deepDone.contains(portal)&&hasOreRetry(portal)){
                 oreRetryAttempted.add(portal);deepDone.remove(portal);visitedDeep(portal).clear();oreResurveys++;
@@ -4280,7 +4297,10 @@ final class MineBrain {
             deepObjective="survey memory/shift budget reached; frontier not exhausted";caveReturning=true;caveComplete=false;deepUncertain=true;return true;
         }
         List<Location> choices=new ArrayList<>();
-        if(index==0&&!bottomMode())choices.add(firstSide(cavePortal,w));
+        if(index==0&&!bottomMode()){
+            Location opening=sideOpening(cavePortal,w,nav);
+            if(opening!=null)choices.add(opening);
+        }
         else for(int[] d:SIDES)for(int dy:new int[]{0,-1,1})choices.add(here.clone().add(d[0],dy,d[1]));
         choices.removeIf(q->visited.contains(CaveCell.of(q))||cavePath.contains(CaveCell.of(q))||globallyKnown(q));
         choices.sort(java.util.Comparator.comparingInt((Location q)->

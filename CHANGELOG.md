@@ -2,7 +2,7 @@
 
 ## v1.2.168 — Verify cave work before departure and follow reachable ore stands
 
-- Check one candidate before a day or night commute. Recheck the route on arrival. Defer empty mapped passages without claiming trips, discoveries or successful edits. Allow a limited scouting trip when the relevant terrain is unloaded.
+- Check one candidate before a day or night commute. Recheck the route on arrival. Check side openings at the stair height and one block above or below. Defer empty passages, including new entrances into known territory, without claiming trips, discoveries or successful edits. Allow a limited scouting trip when the relevant terrain is unloaded.
 - Count rejected targets at the actual stair towards the three-empty-survey break. Start the break after a safe return. Track the direction of travel to a shallower committed stair.
 - Check distinct ore sightings in the active shaft, preserve unloaded sightings and prune only confirmed absences. Evaluate exposed faces within normal reach and keep tool, support, visibility, occupancy and terrain checks at harvest.
 - Follow short reversible detours through known cells to reach a work position. Recheck edges, lighting and the loop-erased exit. Count ore only after a successful cut.
