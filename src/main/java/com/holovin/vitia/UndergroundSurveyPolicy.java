@@ -15,6 +15,22 @@ final class UndergroundSurveyPolicy {
         leads.put(cell,portal);
         return true;
     }
+    static boolean adapt(int emptyAttempts){return emptyAttempts>=3;}
+    static int frontierScore(int steps,boolean dark,boolean pending,boolean adaptive){
+        return SpatialTargets.score(1,steps,!dark,0)+(pending?80:0)+(adaptive&&dark?500:0);
+    }
+    static <T> List<T> cacheBatch(List<T> stands,int offset){
+        int count=Math.min(16,stands.size());
+        var batch=new java.util.ArrayList<T>(count);
+        for(int i=0;i<count;i++)batch.add(stands.get((offset+i)%stands.size()));
+        return batch;
+    }
+    static boolean inCacheRange(int x,int y,int z){
+        return Math.abs((long)x)<=8&&Math.abs((long)y)<=8&&Math.abs((long)z)<=8&&x*x+y*y+z*z<=64;
+    }
+    static boolean throat(int dx,int dy,int dz,boolean feetAir,boolean headAir){
+        return Math.abs(dx)+Math.abs(dz)==1&&Math.abs(dy)<=1&&feetAir!=headAir;
+    }
     static boolean cacheSupplies(int chests,int food,int torches){
         return chests>0&&food>=45&&torches>=12;
     }
@@ -23,7 +39,7 @@ final class UndergroundSurveyPolicy {
         return distance<=2&&Math.abs(dy)<=1;
     }
     static boolean supportHeight(int delta,int supports){
-        return supports>16&&(delta==0||delta==-1);
+        return supports>16&&delta>=-1&&delta<=1;
     }
     static <T> boolean extendExit(List<T> path,T next,int maxCells){
         int at=path.indexOf(next);

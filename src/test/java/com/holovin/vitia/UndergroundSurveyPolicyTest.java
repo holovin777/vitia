@@ -15,7 +15,9 @@ class UndergroundSurveyPolicyTest {
         assertTrue(UndergroundSurveyPolicy.supportHeight(-1,17));
         assertTrue(UndergroundSurveyPolicy.supportHeight(0,17));
         assertFalse(UndergroundSurveyPolicy.supportHeight(-2,64));
-        assertFalse(UndergroundSurveyPolicy.supportHeight(1,64));
+        assertTrue(UndergroundSurveyPolicy.supportHeight(1,17));
+        assertFalse(UndergroundSurveyPolicy.supportHeight(1,16));
+        assertFalse(UndergroundSurveyPolicy.supportHeight(2,64));
         assertFalse(UndergroundSurveyPolicy.supportHeight(-1,16));
     }
     @Test void sightingsAreBoundedAndDuplicateRoutesDoNotReplaceTheFirstApproach(){
@@ -27,6 +29,40 @@ class UndergroundSurveyPolicyTest {
         assertEquals(UndergroundSurveyPolicy.LEAD_LIMIT,leads.size());
         assertFalse(leads.containsKey(0));
         assertEquals("south",leads.get(1));
+    }
+    @Test void repeatedSearchCanReachLaterStandsWithoutUnboundedScans(){
+        var stands=java.util.stream.IntStream.range(0,37).boxed().toList();
+        var seen=new java.util.HashSet<Integer>();
+        for(int offset:new int[]{0,16,32}){
+            var batch=UndergroundSurveyPolicy.cacheBatch(stands,offset);
+            assertEquals(16,batch.size());
+            seen.addAll(batch);
+        }
+        assertEquals(37,seen.size());
+        assertTrue(UndergroundSurveyPolicy.cacheBatch(List.of(),16).isEmpty());
+        assertEquals(List.of(2,1),UndergroundSurveyPolicy.cacheBatch(List.of(1,2),33));
+    }
+    @Test void cacheSearchUsesThreeDimensionalRadius(){
+        assertTrue(UndergroundSurveyPolicy.inCacheRange(-8,0,0));
+        assertTrue(UndergroundSurveyPolicy.inCacheRange(3,-4,6));
+        assertFalse(UndergroundSurveyPolicy.inCacheRange(8,1,0));
+        assertFalse(UndergroundSurveyPolicy.inCacheRange(6,0,6));
+        assertFalse(UndergroundSurveyPolicy.inCacheRange(Integer.MIN_VALUE,0,0));
+    }
+    @Test void widenOnlyOneObstructionOnCardinalSingleSteps(){
+        assertTrue(UndergroundSurveyPolicy.throat(-1,1,0,true,false));
+        assertTrue(UndergroundSurveyPolicy.throat(0,-1,1,false,true));
+        assertFalse(UndergroundSurveyPolicy.throat(0,0,1,false,false));
+        assertFalse(UndergroundSurveyPolicy.throat(1,0,0,true,true));
+        assertFalse(UndergroundSurveyPolicy.throat(1,0,1,false,true));
+        assertFalse(UndergroundSurveyPolicy.throat(1,-2,0,false,true));
+    }
+    @Test void repeatedMissesPrioritizeFartherDarkLeadUntilProgress(){
+        int nearby=UndergroundSurveyPolicy.frontierScore(3,false,false,false);
+        for(int misses:new int[]{0,2,3,100,0}){
+            int dark=UndergroundSurveyPolicy.frontierScore(60,true,true,UndergroundSurveyPolicy.adapt(misses));
+            assertEquals(misses>=3,dark>nearby);
+        }
     }
     @Test void nearFrontierWinsOverLongKnownRoute(){
         assertTrue(UndergroundSurveyPolicy.score(2,false,false)>UndergroundSurveyPolicy.score(4,true,true));

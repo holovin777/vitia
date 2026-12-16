@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.164 — Underground cache search and passage clearance
+
+- Check up to 16 reachable lit stands per search within eight blocks of the outpost. Carve a protected side alcove when needed and retain the original furnace record.
+- After three empty survey attempts, prioritize dark leads. Allow lighting from a safe neighbour during a movement cooldown. Preserve all movement checks.
+- Allow a single natural obstruction to be removed at a narrow passage with an open continuation. Support a one-block rise to an existing landing with real materials. Verify light and reversible movement before counting an arrival.
+- Inspect Cache stands checked/plans, Adaptive plans/dark targets, Widen plans/cuts, actual placements and new map cells. Live verification pending.
+
 ## v1.2.163 — Alternate approaches to dark passages
 
 - Try a supported floor torch at the agent's own feet before building a pedestal. Keep other occupants protected and recheck light before moving.
