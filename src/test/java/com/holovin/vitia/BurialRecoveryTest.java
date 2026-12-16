@@ -92,4 +92,19 @@ class BurialRecoveryTest {
         assertFalse(BurialRecovery.pillarLandingTimedOut(1999));
         assertTrue(BurialRecovery.pillarLandingTimedOut(2000));
     }
+    @Test void diagonalLandingKeepsTheWholeFootprintOnTheBlock(){
+        double x=BurialRecovery.edgeCoordinate(-.4,-2,.30);
+        double z=BurialRecovery.edgeCoordinate(.4,1,.30);
+        assertTrue(x+.30 < -1 && z-.30 > 1);
+        assertTrue(BurialRecovery.edgeLanding(x+.4,z-.4,0));
+        assertEquals(.5,BurialRecovery.edgeCoordinate(.5,0,.3));
+    }
+    @Test void edgeRecoveryStaysWithinOneCellAndNeverClimbs(){
+        assertTrue(BurialRecovery.edgeLanding(1,-1,0));
+        assertTrue(BurialRecovery.edgeLanding(.4,0,1));
+        assertFalse(BurialRecovery.edgeLanding(1.5,0,0));
+        assertFalse(BurialRecovery.edgeLanding(0,0,1.5));
+        assertFalse(BurialRecovery.edgeLanding(0,1,-1));
+        assertFalse(BurialRecovery.edgeLanding(Double.NaN,0,0));
+    }
 }

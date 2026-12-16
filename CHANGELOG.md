@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.161 — Grounded edge recovery and cave wall lighting
+
+- Recheck stationary grounded bodies with missing central footing near home before ordinary rest and burial planning. Require a loaded, dry, unobstructed adjacent landing with full support. Preserve gravity during falls.
+- Search visible air slots within two light steps, including overhead and wall mounts on stable surfaces, before spending stone. Preserve target lighting checks before movement.
+- Inspect Edge checks/recoveries, Wall lights/mount misses, Cave lights, spatial failures and actual new-to-map visits. Live validation pending.
+
 ## v1.2.160 — Remember cave branches and revisit dark routes
 
 - Keep up to 512 unvisited cave leads across expeditions and restarts. Recheck routes, honor retries, and count physical arrivals separately from sightings.

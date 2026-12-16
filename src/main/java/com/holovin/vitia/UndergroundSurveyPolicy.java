@@ -15,6 +15,10 @@ final class UndergroundSurveyPolicy {
         leads.put(cell,portal);
         return true;
     }
+    static boolean lightReach(int dx,int dy,int dz){
+        int distance=Math.abs(dx)+Math.abs(dy)+Math.abs(dz);
+        return distance<=2&&Math.abs(dy)<=1;
+    }
     static boolean supportHeight(int delta,int supports){
         return supports>16&&(delta==0||delta==-1);
     }
