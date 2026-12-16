@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.168 — Verify cave work before departure and follow reachable ore stands
+
+- Check one candidate before a day or night commute. Recheck the route on arrival. Defer empty mapped passages without claiming trips, discoveries or successful edits. Allow a limited scouting trip when the relevant terrain is unloaded.
+- Count rejected targets at the actual stair towards the three-empty-survey break. Start the break after a safe return. Track the direction of travel to a shallower committed stair.
+- Check distinct ore sightings in the active shaft, preserve unloaded sightings and prune only confirmed absences. Evaluate exposed faces within normal reach and keep tool, support, visibility, occupancy and terrain checks at harvest.
+- Follow short reversible detours through known cells to reach a work position. Recheck edges, lighting and the loop-erased exit. Count ore only after a successful cut.
+- Compare Departure checks/skips/scouts, Active ore present/unloaded last scan, Ore stand checks/blocked sight/unsafe, Ore plans/detours, Cave ore cuts and new map cells in subsequent reports.
+
 ## v1.2.167 — Support cave torches on covered floors and stop repeated dark approaches
 
 - Search up to three connected steps for a visible, supported torch slot, including higher walls. Prefer air. Only use listed dry, passable natural cover when Paper allows immediate replacement. Check both halves of tall grass and use only its base. Never replace rails, wiring, crops or existing lights.
