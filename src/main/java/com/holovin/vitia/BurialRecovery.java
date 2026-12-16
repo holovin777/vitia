@@ -2,6 +2,8 @@ package com.holovin.vitia;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.List;
+import org.bukkit.util.BoundingBox;
 
 /** Bounded, session-local memory retained across retries of the same emergency. */
 final class BurialRecovery<C> {
@@ -16,6 +18,18 @@ final class BurialRecovery<C> {
     }
     static boolean edgeLanding(double dx,double dz,double drop){
         return Double.isFinite(drop)&&drop>=0&&drop<=1.01&&dx*dx+dz*dz<=2.0001;
+    }
+    static boolean edgeStep(double dx,double dz,double rise){
+        return edgeLanding(dx,dz,Math.abs(rise));
+    }
+    static List<BoundingBox> edgeSweep(double x,double y,double z,double tx,double ty,double tz,double half,double height){
+        double high=Math.max(y,ty);
+        var across=new BoundingBox(Math.min(x,tx)-half,high,Math.min(z,tz)-half,
+                Math.max(x,tx)+half,high+height,Math.max(z,tz)+half);
+        if(y==ty)return List.of(across);
+        double vx=y<ty?x:tx,vz=y<ty?z:tz;
+        var vertical=new BoundingBox(vx-half,Math.min(y,ty),vz-half,vx+half,high+height,vz+half);
+        return y<ty?List.of(vertical,across):List.of(across,vertical);
     }
     static boolean adjacentPillarLanding(double rise,boolean sameColumn,boolean supported,boolean clear,boolean occupied){
         return Double.isFinite(rise)&&rise>=0&&rise<=1.01&&sameColumn&&supported&&clear&&!occupied;
