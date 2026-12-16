@@ -15,11 +15,10 @@ final class CaveLighting {
     private static final int RANGE=3;
 
     // A passable cell (e.g. a rail) can transmit light without being ours to replace.
-    static Space space(String material,boolean air,boolean dry,boolean passable,boolean replaceable){
-        if(!dry||!passable)return Space.BLOCKED;
-        if(air)return Space.AIR;
+    static Space surface(String material,boolean replaceable,boolean tallBase){
         if(!replaceable)return Space.PASSAGE;
         return switch(material){
+            case "TALL_GRASS" -> tallBase?Space.COVER:Space.PASSAGE;
             case "SCULK_VEIN","GLOW_LICHEN","SHORT_GRASS","SHORT_DRY_GRASS","FERN","DEAD_BUSH" -> Space.COVER;
             default -> Space.PASSAGE;
         };

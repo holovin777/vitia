@@ -5,6 +5,8 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.data.Bisected;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
@@ -3407,15 +3409,19 @@ final class MineBrain {
     private int wallLights,lightRejects,coverLights,darkDeferrals;
     private String lastTorchTarget="none",lastTorchResult="none";
     private final Map<String,Integer> darkFooting=new java.util.LinkedHashMap<>();
-    private record TorchMount(Block slot,org.bukkit.block.data.BlockData data,boolean ownFeet) {}
+    private record TorchMount(Block slot,BlockData data,boolean ownFeet) {}
 
     private CaveLighting.Space lightSpace(Block origin,CaveLighting.Offset offset){
         World w=origin.getWorld();
         int x=origin.getX()+offset.x(),y=origin.getY()+offset.y(),z=origin.getZ()+offset.z();
         if(!loaded(w,x,y,z))return CaveLighting.Space.BLOCKED;
         Block b=w.getBlockAt(x,y,z);
-        if(b.getType().isAir())return CaveLighting.Space.AIR;
-        return CaveLighting.space(b.getType().name(),false,dry(b),b.isPassable(),b.isReplaceable());
+        Material type=b.getType();
+        if(type.isAir())return CaveLighting.Space.AIR;
+        if(!b.isPassable()||!dry(b))return CaveLighting.Space.BLOCKED;
+        boolean tallBase=type==Material.TALL_GRASS&&b.getBlockData() instanceof Bisected grass
+                &&grass.getHalf()==Bisected.Half.BOTTOM;
+        return CaveLighting.surface(type.name(),b.isReplaceable(),tallBase);
     }
 
     private TorchMount rejectedMount(String reason){
@@ -3425,20 +3431,33 @@ final class MineBrain {
         if(slot.getLightFromBlocks()>=12)return rejectedMount("already bright");
         if(!nav.mineEditAllowed(slot))return rejectedMount("protected or unsafe");
         if(!slot.getWorld().getWorldBorder().isInside(slot.getLocation().add(.5,.5,.5)))return rejectedMount("border");
+        BlockData data=supportedTorch(nav,slot);
+        if(data==null)return rejectedMount("no usable support");
         if(!nav.torchVisible(body.getEyeLocation(),slot))return rejectedMount("sight or reach");
         if(!slot.getType().isAir()&&outpostDanger(slot.getLocation(),1))return rejectedMount("unsafe cover");
         boolean own=slot.equals(body.getLocation().getBlock());
         if(own&&(!nav.mineBudgetAvailable()||!caveStand(body.getLocation(),nav)))return rejectedMount("stand or budget");
-        // A torch occupies one cell. Do not apply the two-block excavation exclusion here.
+        // A torch occupies one cell. Only a paired plant also changes the cell above.
         BoundingBox box=BoundingBox.of(slot);
+        if(slot.getType()==Material.TALL_GRASS){
+            Block top=slot.getRelative(0,1,0);
+            if(top.getType()!=Material.TALL_GRASS||!(top.getBlockData() instanceof Bisected grass)
+                    ||grass.getHalf()!=Bisected.Half.TOP||!dry(top)||!top.isPassable()||!nav.mineEditAllowed(top))
+                return rejectedMount("unpaired or protected grass");
+            box=box.union(BoundingBox.of(top));
+        }
         if(!own&&body.getBoundingBox().overlaps(box))return rejectedMount("self");
         for(var e:slot.getWorld().getNearbyEntities(box))
             if(e instanceof LivingEntity&&!e.getUniqueId().equals(body.getUniqueId()))return rejectedMount("entity");
 
+        return new TorchMount(slot,data,own);
+    }
+
+    private BlockData supportedTorch(WanderController nav,Block slot){
         Block floor=slot.getRelative(0,-1,0);
         if(floor.getType().isSolid()&&dry(floor)&&!floor.getType().hasGravity()){
             var torch=Material.TORCH.createBlockData();
-            if(torch.isSupported(slot))return new TorchMount(slot,torch,own);
+            if(torch.isSupported(slot))return torch;
             rejectTorch("unsupported floor");
         }
         for(int[] side:SIDES){
@@ -3448,10 +3467,10 @@ final class MineBrain {
             if(!wall.getType().isSolid()||wall.getType().hasGravity()||!dry(wall)||!nav.mineEditAllowed(wall))continue;
             var torch=(org.bukkit.block.data.Directional)Material.WALL_TORCH.createBlockData();
             torch.setFacing(wall.getFace(slot));
-            if(torch.isSupported(slot))return new TorchMount(slot,torch,own);
+            if(torch.isSupported(slot))return torch;
             rejectTorch("unsupported wall");
         }
-        return rejectedMount("no usable support");
+        return null;
     }
 
     private boolean mountCaveLight(Mannequin body,WanderController nav,Backpack bag,Block target){

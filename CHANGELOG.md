@@ -2,7 +2,7 @@
 
 ## v1.2.167 — Support cave torches on covered floors and stop repeated dark approaches
 
-- Search up to three connected steps for a visible, supported torch slot, including higher walls. Prefer air. Only use listed dry, passable natural cover when Paper allows immediate replacement. Never replace rails, wiring, crops or existing lights.
+- Search up to three connected steps for a visible, supported torch slot, including higher walls. Prefer air. Only use listed dry, passable natural cover when Paper allows immediate replacement. Check both halves of tall grass and use only its base. Never replace rails, wiring, crops or existing lights.
 - Test actual supports and count candidate failures separately from placements. Protect the five-torch deep reserve and other occupants. Record the material at dark stands and the last target, footing and placement outcome.
 - Remember a failed lighting approach even after a successful movement. Keep the reverse exit, alternate directions and more distant objectives available. Check Cave lights, Dark footing materials, Cover lights/dark approach deferrals, Last torch result and new-to-map cells after deployment. Live verification pending.
 

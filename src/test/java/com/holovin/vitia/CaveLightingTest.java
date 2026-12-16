@@ -11,19 +11,32 @@ class CaveLightingTest {
         // The entire floor is covered. Air at eye height offers neither a floor nor a wall.
         for(String material:new String[]{"SCULK_VEIN","GLOW_LICHEN","SHORT_GRASS","FERN"}){
             Offset slot=find(o->o.y()<0?Space.BLOCKED:o.y()==0?
-                    space(material,false,true,true,true):Space.AIR,
+                    surface(material,true,false):Space.AIR,
                     o->o.y()==0?o:null);
             assertEquals(ORIGIN,slot);
         }
     }
 
-    @Test void waterloggedAndProtectedSlotsCannotBeUsed(){
-        assertEquals(Space.BLOCKED,space("SCULK_VEIN",false,false,true,true));
-        assertEquals(Space.BLOCKED,space("STONE",false,true,false,false));
-        assertEquals(Space.PASSAGE,space("GLOW_LICHEN",false,true,true,false));
+    @Test void tallGrassOnMossUsesOnlyTheLowerHalfWhenOpenAirHasNoSupport(){
+        var bottom=surface("TALL_GRASS",true,true);
+        var top=surface("TALL_GRASS",true,false);
+        assertEquals(Space.PASSAGE,top);
+        assertEquals(Space.PASSAGE,surface("TALL_GRASS",false,true));
+        Offset result=find(o->{
+            if(o.y()<0)return Space.BLOCKED;
+            if(o.x()==0&&o.z()==0&&o.y()<2)return o.y()==0?bottom:top;
+            return o.y()==0?Space.PASSAGE:Space.AIR;
+        },o->{
+            assertNotEquals(new Offset(0,1,0),o);
+            return o.y()==0?o:null;
+        });
+        assertEquals(ORIGIN,result);
+    }
+
+    @Test void passableFixturesAndNonreplaceableCoverAreNotTorchSlots(){
+        assertEquals(Space.PASSAGE,surface("GLOW_LICHEN",false,false));
         for(String type:new String[]{"RAIL","TORCH","REDSTONE_WIRE","WHEAT","LADDER","TRIPWIRE","SCULK_SENSOR","OAK_SIGN"})
-            assertEquals(Space.PASSAGE,space(type,false,true,true,true));
-        assertEquals(Space.AIR,space("CAVE_AIR",true,true,true,true));
+            assertEquals(Space.PASSAGE,surface(type,true,false));
     }
 
     @Test void preferEmptyAirEvenAtTheThirdStepAndNeverReplaceRails(){
