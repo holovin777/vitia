@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.163 — Alternate approaches to dark passages
+
+- Try a supported floor torch at the agent's own feet before building a pedestal. Keep other occupants protected and recheck light before moving.
+- Remember failed dark approaches by directed edge during the session. Try a bounded local detour at the destination and retain other approaches.
+- Route a stocked expedition to the remembered unfinished cache over verified edges. Count fixture placement as survey work.
+- Check Stand lights/blocked approaches/replans, Cave leads pending/arrivals, new cells and outpost placements after installation. Live verification pending.
+
 ## v1.2.162 — Free expedition slots from farm supplies
 
 - Allow deep-trip packing to stow a complete farm stack, including the planting reserve or a lone hoe, in reachable owned storage after ordinary surplus options. Preserve a prepared outpost chest and project reservations.
