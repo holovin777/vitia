@@ -6,6 +6,15 @@ import java.util.List;
 final class UndergroundSurveyPolicy {
     static final int SEARCH_STEPS=24, SEARCH_CELLS=512;
     static final int DARK_LIMIT=2;
+
+    // A lateral opening can start one normal walking step above or below
+    // the stair. A missing candidate never authorizes a jump or excavation.
+    static <T> T firstOpening(java.util.function.IntFunction<T> check){
+        T level=check.apply(0);
+        if(level!=null)return level;
+        T down=check.apply(-1);
+        return down!=null?down:check.apply(1);
+    }
     static boolean allowDark(int distanceToLight,int torches,boolean reversible,boolean danger){
         return distanceToLight>=0&&distanceToLight<DARK_LIMIT&&torches>5&&reversible&&!danger;
     }

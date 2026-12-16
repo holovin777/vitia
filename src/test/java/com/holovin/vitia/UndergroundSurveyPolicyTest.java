@@ -6,6 +6,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UndergroundSurveyPolicyTest {
+    @Test void sideEntranceMayBeAboveOrBelowTheStair(){
+        assertEquals("up",UndergroundSurveyPolicy.firstOpening(dy->dy==1?"up":null));
+        assertEquals("down",UndergroundSurveyPolicy.firstOpening(dy->dy==-1?"down":null));
+        assertEquals("level",UndergroundSurveyPolicy.firstOpening(dy->dy==0?"level":"other"));
+    }
+    @Test void noJumpOrDropToASecondLevel(){
+        var checked=new ArrayList<Integer>();
+        assertNull(UndergroundSurveyPolicy.<String>firstOpening(dy->{
+            checked.add(dy);
+            return Math.abs(dy)>1?"too far":null;
+        }));
+        assertEquals(List.of(0,-1,1),checked);
+    }
     @Test void twoDarkStepsRequireALitAnchor(){
         assertTrue(UndergroundSurveyPolicy.allowDark(0,6,true,false));
         assertTrue(UndergroundSurveyPolicy.allowDark(1,6,true,false));
