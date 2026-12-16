@@ -2,6 +2,8 @@ package com.holovin.vitia;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.List;
+import org.bukkit.util.BoundingBox;
 
 /** Bounded, session-local memory retained across retries of the same emergency. */
 final class BurialRecovery<C> {
@@ -16,6 +18,28 @@ final class BurialRecovery<C> {
     }
     static boolean edgeLanding(double dx,double dz,double drop){
         return Double.isFinite(drop)&&drop>=0&&drop<=1.01&&dx*dx+dz*dz<=2.0001;
+    }
+    static boolean edgeStep(double dx,double dz,double rise){
+        return edgeLanding(dx,dz,Math.abs(rise));
+    }
+    static List<BoundingBox> edgeSweep(double x,double y,double z,double tx,double ty,double tz,double half,double height){
+        double high=Math.max(y,ty);
+        double vx=y<ty?x:tx,vz=y<ty?z:tz;
+        // A single rectangle includes both unused corners of a diagonal.
+        // Overlapping swept boxes cover the entire path, including between samples.
+        int parts=x!=tx&&z!=tz?4:1;
+        var path=new java.util.ArrayList<BoundingBox>(parts+1);
+        if(y<ty)path.add(new BoundingBox(vx-half,y,vz-half,vx+half,high+height,vz+half));
+        double ax=x,az=z;
+        for(int i=1;i<=parts;i++){
+            double bx=i==parts?tx:x+(tx-x)*i/parts;
+            double bz=i==parts?tz:z+(tz-z)*i/parts;
+            path.add(new BoundingBox(Math.min(ax,bx)-half,high,Math.min(az,bz)-half,
+                    Math.max(ax,bx)+half,high+height,Math.max(az,bz)+half));
+            ax=bx;az=bz;
+        }
+        if(y>ty)path.add(new BoundingBox(vx-half,ty,vz-half,vx+half,high+height,vz+half));
+        return path;
     }
     static boolean adjacentPillarLanding(double rise,boolean sameColumn,boolean supported,boolean clear,boolean occupied){
         return Double.isFinite(rise)&&rise>=0&&rise<=1.01&&sameColumn&&supported&&clear&&!occupied;

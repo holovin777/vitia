@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.165 — Recover grounded edge stalls before route planning
+
+- Check separate horizontal and vertical body volumes at a grounded ledge. Prefer a dry adjacent landing with a reversible exit, including a one-block rise under clear headroom.
+- Divide diagonal sweeps into four overlapping volumes so unused corners do not rule out a clear path. Check both directions for continuous coverage.\n- If no landing works, allow one paid support under the feet above a solid base, respecting protected terrain, visibility, occupants and reserves.
+- Reset stale travel plans after a confirmed landing. Check Edge checks/recoveries, Edge no landing/blocked/supports/move failures, Grid, Homeward and mine entry arrivals. Live verification pending.
+
 ## v1.2.164 — Underground cache search and passage clearance
 
 - Check up to 16 reachable lit stands per search within eight blocks of the outpost. Carve a protected side alcove when needed and retain the original furnace record.

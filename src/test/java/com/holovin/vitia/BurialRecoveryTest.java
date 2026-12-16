@@ -1,6 +1,7 @@
 package com.holovin.vitia;
 
 import org.junit.jupiter.api.Test;
+import org.bukkit.util.BoundingBox;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BurialRecoveryTest {
@@ -98,6 +99,40 @@ class BurialRecoveryTest {
         assertTrue(x+.30 < -1 && z-.30 > 1);
         assertTrue(BurialRecovery.edgeLanding(x+.4,z-.4,0));
         assertEquals(.5,BurialRecovery.edgeCoordinate(.5,0,.3));
+    }
+    @Test void diagonalIgnoresUnusedCornerButKeepsContinuousCollisionChecks(){
+        var corner=new BoundingBox(0,1,1,1,3,2);
+        var middle=new BoundingBox(1.05,1,.75,1.1,2,.8);
+        for(boolean reverse:new boolean[]{false,true}){
+            double a=reverse ? 1.7 : 1.05,b=reverse ? 1.05 : .2;
+            var boxes=BurialRecovery.edgeSweep(a,1,b,reverse ? 1.05 : 1.7,1,reverse ? .2 : 1.05,.3,1.8);
+            assertTrue(boxes.stream().noneMatch(corner::overlaps));
+            assertTrue(boxes.stream().anyMatch(middle::overlaps));
+            for(int i=1;i<boxes.size();i++)assertTrue(boxes.get(i-1).overlaps(boxes.get(i)));
+        }
+    }
+    @Test void descendingClearsLipButChecksLandingAndHeadroom(){
+        var boxes=BurialRecovery.edgeSweep(1.1,2,.5,1.5,1,.5,.3,1.8);
+        var lip=new BoundingBox(0,1,0,1,2,1);
+        assertEquals(2,boxes.size());
+        assertTrue(boxes.stream().noneMatch(lip::overlaps));
+        assertTrue(boxes.getLast().overlaps(new BoundingBox(1,1,0,2,2,1)));
+        assertTrue(boxes.getFirst().overlaps(new BoundingBox(1,3,0,2,4,1)));
+    }
+    @Test void upwardStepChecksCeilingBeforeMovingOverObstacle(){
+        var boxes=BurialRecovery.edgeSweep(.5,1,.5,1.5,2,.5,.3,1.8);
+        assertTrue(boxes.getFirst().overlaps(new BoundingBox(0,3,0,1,4,1)));
+        assertTrue(boxes.stream().noneMatch(new BoundingBox(1,1,0,2,2,1)::overlaps));
+        assertTrue(boxes.getLast().overlaps(new BoundingBox(1,2,0,2,3,1)));
+    }
+    @Test void partialHeightAndSingleStepAreBounded(){
+        assertTrue(BurialRecovery.edgeStep(.6,0,.5));
+        assertTrue(BurialRecovery.edgeStep(.6,.4,1));
+        assertFalse(BurialRecovery.edgeStep(.6,0,1.25));
+        assertFalse(BurialRecovery.edgeStep(.6,0,-1.25));
+        assertFalse(BurialRecovery.edgeStep(1.5,0,0));
+        assertFalse(BurialRecovery.edgeStep(0,0,Double.NaN));
+        assertEquals(1,BurialRecovery.edgeSweep(.5,1,.5,1.5,1,.5,.3,1.8).size());
     }
     @Test void edgeRecoveryStaysWithinOneCellAndNeverClimbs(){
         assertTrue(BurialRecovery.edgeLanding(1,-1,0));
