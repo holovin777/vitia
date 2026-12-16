@@ -38,10 +38,6 @@ final class UndergroundSurveyPolicy {
     static boolean cacheSupplies(int chests,int food,int torches){
         return chests>0&&food>=45&&torches>=12;
     }
-    static boolean lightReach(int dx,int dy,int dz){
-        int distance=Math.abs(dx)+Math.abs(dy)+Math.abs(dz);
-        return distance<=2&&Math.abs(dy)<=1;
-    }
     static boolean supportHeight(int delta,int supports){
         return supports>16&&delta>=-1&&delta<=1;
     }

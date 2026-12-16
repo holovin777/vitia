@@ -3355,13 +3355,6 @@ final class MineBrain {
         torchRejects.merge(reason,1,Integer::sum);
         return false;
     }
-    private boolean torchSlot(Mannequin body,WanderController nav,Block slot){
-        if(!slot.getType().isAir())return rejectTorch("occupied block");
-        if(!nav.mineEditAllowed(slot))return rejectTorch("protected or unsafe");
-        if(!slot.getWorld().getWorldBorder().isInside(slot.getLocation().add(.5,.5,.5)))return rejectTorch("border");
-        if(!nav.roofPlacementVisible(body.getEyeLocation(),slot))return rejectTorch("sight or reach");
-        return true;
-    }
     // Never infer a safe retreat from a saved route alone.
     private int darkDistance(Location here,WanderController nav,int index){
         World w=here.getWorld();
@@ -3395,83 +3388,100 @@ final class MineBrain {
             CaveCell current=CaveCell.of(here);
             if(!current.equals(checkedDark)){
                 checkedDark=current;darkSteps++;
-                if(lightFromStand(body,nav,bag,here)||mountCaveLight(body,nav,bag,here.getBlock())){
+                String material=here.getBlock().getType().name();
+                if(darkFooting.size()<12||darkFooting.containsKey(material))darkFooting.merge(material,1,Integer::sum);
+                if(mountCaveLight(body,nav,bag,here.getBlock())){
                     darkRelights++;return true;
                 }
             }
+            // Reaching a dark cell is not a successful relight. Keep other approaches open.
+            Location previous=cavePath.get(index-1).at(here.getWorld());
+            if(!lightBlocked(previous,here)){missLight(previous,here);darkDeferrals++;}
             if(distance<UndergroundSurveyPolicy.DARK_LIMIT)return false;
         }
+        // A failed approach says nothing about an objective farther down this route.
+        if(spatialGoal!=null){spatialGoal=null;spatialFailures++;spatialState="dark approach blocked; retain objective";}
         darkRetreats++;deepUncertain=true;caveComplete=false;caveReturning=true;
         caveMessage(nav,"dark approach limit or unsafe exit; retracing verified route");return true;
     }
-    private int wallLights,lightRejects;
-    private boolean mountCaveLight(Mannequin body,WanderController nav,Backpack bag,Block target){
-        World w=target.getWorld();
-        for(int dy:new int[]{1,0,-1})for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
-            if(!UndergroundSurveyPolicy.lightReach(dx,dy,dz)
-                    ||!loaded(w,target.getX()+dx,target.getY()+dy,target.getZ()+dz))continue;
-            Block slot=target.getRelative(dx,dy,dz);
-            if(slot.getLightFromBlocks()>=12)continue;
-            if(!torchSlot(body,nav,slot))continue;
-            if(caveOccupied(body,slot)){rejectTorch("entity");continue;}
-            // Do not waste a torch around a corner behind solid blocks.
-            if(Math.abs(dx)+Math.abs(dy)+Math.abs(dz)==2){
-                boolean connected=false;
-                for(int[] step:new int[][]{{Integer.signum(dx),0,0},{0,Integer.signum(dy),0},{0,0,Integer.signum(dz)}}){
-                    if(step[0]==0&&step[1]==0&&step[2]==0)continue;
-                    if(loaded(w,target.getX()+step[0],target.getY()+step[1],target.getZ()+step[2])
-                            &&target.getRelative(step[0],step[1],step[2]).getType().isAir()){connected=true;break;}
-                }
-                if(!connected){rejectTorch("blocked light path");continue;}
-            }
-            if(placeCaveTorch(body,nav,bag,slot)){alternateCaveLights++;return true;}
-            for(int[] side:SIDES){
-                if(!loaded(w,slot.getX()+side[0],slot.getY(),slot.getZ()+side[1]))continue;
-                Block wall=slot.getRelative(side[0],0,side[1]);
-                if(!dry(wall)||wall.getType().hasGravity()||!nav.mineEditAllowed(wall)){
-                    rejectTorch("unsafe wall");continue;
-                }
-                var torch=(org.bukkit.block.data.Directional)Material.WALL_TORCH.createBlockData();
-                torch.setFacing(wall.getFace(slot));
-                if(!torch.isSupported(slot)){rejectTorch("unsupported wall");continue;}
-                if(!bag.consumePlain(Material.TORCH,1))return rejectTorch("no plain torch");
-                slot.setBlockData(torch,true);
-                if(slot.getType()!=Material.WALL_TORCH)return rejectTorch("wall placement failed");
-                wallLights++;lit++;caveLights++;nextEdit=System.currentTimeMillis()+700;
-                body.swingMainHand();caveMessage(nav,"mounted cave wall torch");return true;
-            }
-        }
-        lightRejects++;return false;
+    private int wallLights,lightRejects,coverLights,darkDeferrals;
+    private String lastTorchTarget="none",lastTorchResult="none";
+    private final Map<String,Integer> darkFooting=new java.util.LinkedHashMap<>();
+    private record TorchMount(Block slot,org.bukkit.block.data.BlockData data,boolean ownFeet) {}
+
+    private CaveLighting.Space lightSpace(Block origin,CaveLighting.Offset offset){
+        World w=origin.getWorld();
+        int x=origin.getX()+offset.x(),y=origin.getY()+offset.y(),z=origin.getZ()+offset.z();
+        if(!loaded(w,x,y,z))return CaveLighting.Space.BLOCKED;
+        Block b=w.getBlockAt(x,y,z);
+        if(b.getType().isAir())return CaveLighting.Space.AIR;
+        return CaveLighting.space(b.getType().name(),false,dry(b),b.isPassable(),b.isReplaceable());
     }
-    private boolean placeCaveTorch(Mannequin body,WanderController nav,Backpack bag,Block b){
-        if(!torchSlot(body,nav,b))return false;
-        if(caveOccupied(body,b))return rejectTorch("entity");
-        Block floor=b.getRelative(0,-1,0);
-        var torch=Material.TORCH.createBlockData();
-        if(!dry(floor)||floor.getType().hasGravity()||!torch.isSupported(b))return rejectTorch("unsupported floor");
-        if(!bag.consumePlain(Material.TORCH,1))return rejectTorch("no plain torch");
-        b.setBlockData(torch,true);
-        if(b.getType()!=Material.TORCH)return rejectTorch("floor placement failed");
-        lit++;caveLights++;nextEdit=System.currentTimeMillis()+700;
-        body.swingMainHand();caveMessage(nav,"lighting side passage");return true;
+
+    private TorchMount rejectedMount(String reason){
+        rejectTorch(reason);return null;
     }
-    // A non-colliding torch can share our own feet cell, never another occupant's.
-    private boolean lightFromStand(Mannequin body,WanderController nav,Backpack bag,Location target){
-        Location here=body.getLocation();Block slot=here.getBlock();
-        if(bag.count(Material.TORCH)<=5||!nav.mineBudgetAvailable())return rejectTorch("reserve or edit budget");
-        if(!caveStand(here,nav)||(!CaveCell.of(here).equals(CaveCell.of(target))&&!nav.mineEdge(here,target)))
-            return rejectTorch("invalid stand");
-        if(!torchSlot(body,nav,slot))return false;
+    private TorchMount findMount(Mannequin body,WanderController nav,Block slot){
+        if(slot.getLightFromBlocks()>=12)return rejectedMount("already bright");
+        if(!nav.mineEditAllowed(slot))return rejectedMount("protected or unsafe");
+        if(!slot.getWorld().getWorldBorder().isInside(slot.getLocation().add(.5,.5,.5)))return rejectedMount("border");
+        if(!nav.torchVisible(body.getEyeLocation(),slot))return rejectedMount("sight or reach");
+        if(!slot.getType().isAir()&&outpostDanger(slot.getLocation(),1))return rejectedMount("unsafe cover");
+        boolean own=slot.equals(body.getLocation().getBlock());
+        if(own&&(!nav.mineBudgetAvailable()||!caveStand(body.getLocation(),nav)))return rejectedMount("stand or budget");
+        // A torch occupies one cell. Do not apply the two-block excavation exclusion here.
         BoundingBox box=BoundingBox.of(slot);
-        for(var e:body.getNearbyEntities(4,4,4))
-            if(e instanceof LivingEntity&&!e.equals(body)&&e.getBoundingBox().overlaps(box))return rejectTorch("entity");
-        var torch=Material.TORCH.createBlockData();
-        if(!torch.isSupported(slot))return rejectTorch("unsupported stand");
-        if(!bag.consumePlain(Material.TORCH,1))return rejectTorch("no plain torch");
-        slot.setBlockData(torch,true);
-        nav.countMineEdit();nextEdit=System.currentTimeMillis()+700;
-        if(slot.getType()!=Material.TORCH)return rejectTorch("stand placement failed");
-        standLights++;lit++;caveLights++;body.swingMainHand();caveMessage(nav,"lighting passage from current footing");return true;
+        if(!own&&body.getBoundingBox().overlaps(box))return rejectedMount("self");
+        for(var e:slot.getWorld().getNearbyEntities(box))
+            if(e instanceof LivingEntity&&!e.getUniqueId().equals(body.getUniqueId()))return rejectedMount("entity");
+
+        Block floor=slot.getRelative(0,-1,0);
+        if(floor.getType().isSolid()&&dry(floor)&&!floor.getType().hasGravity()){
+            var torch=Material.TORCH.createBlockData();
+            if(torch.isSupported(slot))return new TorchMount(slot,torch,own);
+            rejectTorch("unsupported floor");
+        }
+        for(int[] side:SIDES){
+            int x=slot.getX()+side[0],z=slot.getZ()+side[1];
+            if(!loaded(slot.getWorld(),x,slot.getY(),z))continue;
+            Block wall=slot.getRelative(side[0],0,side[1]);
+            if(!wall.getType().isSolid()||wall.getType().hasGravity()||!dry(wall)||!nav.mineEditAllowed(wall))continue;
+            var torch=(org.bukkit.block.data.Directional)Material.WALL_TORCH.createBlockData();
+            torch.setFacing(wall.getFace(slot));
+            if(torch.isSupported(slot))return new TorchMount(slot,torch,own);
+            rejectTorch("unsupported wall");
+        }
+        return rejectedMount("no usable support");
+    }
+
+    private boolean mountCaveLight(Mannequin body,WanderController nav,Backpack bag,Block target){
+        lastTorchTarget=target.getType().name()+" over "+target.getRelative(0,-1,0).getType().name()
+                +" at light "+target.getLightFromBlocks();
+        if(!CaveLighting.canSpend(bag.count(Material.TORCH),deepMode)){
+            lastTorchResult="torch reserve";return rejectTorch(lastTorchResult);
+        }
+        TorchMount mount=CaveLighting.find(o->lightSpace(target,o),
+                o->findMount(body,nav,target.getRelative(o.x(),o.y(),o.z())));
+        if(mount==null){
+            lightRejects++;lastTorchResult="no supported visible slot";return false;
+        }
+        Block slot=mount.slot();
+        Material original=slot.getType();
+        if(!bag.consumePlain(Material.TORCH,1)){
+            lastTorchResult="inventory rejected";return rejectTorch(lastTorchResult);
+        }
+        slot.setBlockData(mount.data(),true);
+        nextEdit=System.currentTimeMillis()+700;
+        if(slot.getType()!=mount.data().getMaterial()){
+            lastTorchResult="placement failed";return rejectTorch(lastTorchResult);
+        }
+        if(!original.isAir())coverLights++;
+        if(mount.ownFeet()){standLights++;nav.countMineEdit();}
+        if(slot.getType()==Material.WALL_TORCH)wallLights++;
+        if(!target.equals(slot))alternateCaveLights++;
+        lastTorchResult=slot.getType().name()+" in "+original.name();
+        lit++;caveLights++;body.swingMainHand();caveMessage(nav,"lighting cave: "+lastTorchResult);
+        return true;
     }
     private boolean caveLight(Mannequin body,WanderController nav,Backpack bag,Location q){
         if(q.getBlock().getLightFromBlocks()>=MIN_LIGHT)return false;
@@ -3481,10 +3491,11 @@ final class MineBrain {
             if(!bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4)))return false;
             caveMessage(nav,"crafting cave torches");return true;
         }
-        if(placeCaveTorch(body,nav,bag,b))return true;
-        // Try visible floor and wall positions before building a pedestal.
+        if(mountCaveLight(body,nav,bag,b))return true;
+        // A pedestal needs both a spendable torch and a separate terrain edit.
+        if(!CaveLighting.canSpend(bag.count(Material.TORCH),deepMode)
+                ||!nav.mineBudgetAvailable()||System.currentTimeMillis()<nextEdit)return false;
         World w=q.getWorld();
-        if(mountCaveLight(body,nav,bag,b)||lightFromStand(body,nav,bag,q))return true;
         for(int[] d:SIDES){
             Location p=q.clone().add(d[0],0,d[1]);
             if(!loaded(w,p.getBlockX(),p.getBlockY(),p.getBlockZ()))continue;
@@ -3496,7 +3507,7 @@ final class MineBrain {
             if(nav.canStand(p)||nav.canStand(p.clone().add(0,-1,0)))continue;
             Material material=oreSupport(bag);
             if(material==null||!bag.consumePlain(material,1))continue;
-            base.setType(material,false);nav.groundsEdited(base);supportedFloors++;caveLightSupports++;
+            base.setType(material,false);nav.countMineEdit();nav.groundsEdited(base);supportedFloors++;caveLightSupports++;
             nextEdit=System.currentTimeMillis()+700;body.swingMainHand();caveMessage(nav,"building cave torch support");return true;
         }
         return false;
@@ -4427,6 +4438,8 @@ final class MineBrain {
                 +" | Stand lights/blocked approaches/replans: "+standLights+"/"+lightMisses+"/"+lightReplans
                 +" | Dark stands/relights/retreats: "+darkSteps+"/"+darkRelights+"/"+darkRetreats
                 +" | Torch candidate rejects: "+torchRejects
+                +" | Dark footing materials: "+darkFooting+" | Cover lights/dark approach deferrals: "+coverLights+"/"+darkDeferrals
+                +" | Last torch target: "+lastTorchTarget+" | Last torch result: "+lastTorchResult
                 +" | Wall lights/mount misses: "+wallLights+"/"+lightRejects+" | Cave leads pending/arrivals: "+caveLeads.size()+"/"+leadArrivals+" | Route torches/step supports: "+relitRoutes+"/"+stepSupports
                 +" | Local survey: "+localSurveyState+" | Local route remaining: "+localSurveyRoute.size()
                 +" | Visible underground discoveries (session): "+undergroundDiscoveries.values()
