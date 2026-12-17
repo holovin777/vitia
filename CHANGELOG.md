@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.172 — Reach ore across stairs and dry gaps
+
+- Search above and below each adjacent column for a reversible step to a confirmed ore. Check the actual height of the work stand and the headroom needed on the way back. Keep the five-step limit, the exit budget, level-only excavation and the shared limit of 72 terrain probes per portal.
+- Prefer existing steps to optional supports. Plan up to three connected supports from spare stone above the 16-block reserve. Recheck attachment, reach, occupants, dry terrain and protection from the real position before paying for each block. Stop if a support disappears. Validate lighting and both directions before stepping.
+- Compare Vein elevation plans/up/down, Vein bridge plans/placements/crossings/misses, Vein edge rejects support/sight/headroom, Vein plans/access cuts/harvests, Cave ore cuts and completed returns. Placement, physical movement and harvesting are independent events.
+
 ## v1.2.171 — Find another safe approach to remembered ore
 
 - Try a short level detour when the direct approach fails. Inspect adjacent faces, diagonal offsets and earlier exposed work positions within normal reach. Limit the approach to five movements, three rock columns and the remaining verified exit length. Share 72 terrain probes across each portal scan.
