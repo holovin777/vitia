@@ -91,6 +91,9 @@ final class VeinRoute {
         private final java.util.LinkedHashMap<K,Long> visits=new java.util.LinkedHashMap<>();
         private long sequence;
         long rank(K key){return visits.getOrDefault(key,0L);}
+        Comparator<K> priority(java.util.function.ToIntFunction<K> value){
+            return Comparator.<K>comparingLong(this::rank).thenComparing(Comparator.comparingInt(value).reversed());
+        }
         void attempted(K key){
             visits.remove(key);visits.put(key,++sequence);
             if(visits.size()>4096)visits.pollFirstEntry();

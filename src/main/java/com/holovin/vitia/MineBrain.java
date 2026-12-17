@@ -473,6 +473,8 @@ final class MineBrain {
     private final Map<Portal,java.util.LinkedHashSet<CaveCell>> rememberedOres=new java.util.LinkedHashMap<>();
     private int floorOreCuts,ceilingOreCuts,caveBerries,oreResurveys;
     private final java.util.Set<Portal> oreRetryAttempted=new java.util.HashSet<>();
+    private final VeinRoute.Rotation<Portal> orePortalRotation=new VeinRoute.Rotation<>();
+    private int orePortalSelections;
     private String oreState="looking for exposed ores";
     private final Map<Shaft,java.util.LinkedHashSet<CaveCell>> shaftOreMemory=new java.util.LinkedHashMap<>();
     private final Map<CaveCell,Long> supplyOreRetry=new java.util.HashMap<>();
@@ -787,7 +789,7 @@ final class MineBrain {
             if(productiveGalleryPortal!=null)return productiveGalleryPortal;
         }else if(galleryDue()&&!readyForNew)productiveGalleryState="waiting for safe expedition loadout";
         Portal ore=rememberedOrePortal();
-        if(ore!=null)return ore;
+        if(ore!=null){orePortalRotation.attempted(ore);orePortalSelections++;return ore;}
         if((expeditionPacked||packed(bag,needs))&&needs.health()>=18&&needs.food()>=16){
             Portal lead=adaptiveSurvey()?pendingLeadPortal(w,now):null;
             if(lead==null)lead=cachePortal(w,bag,now);
@@ -952,7 +954,8 @@ final class MineBrain {
         if(shaft==null||shaftWorld()==null)return null;long now=System.currentTimeMillis();
         return mappedPassages.keySet().stream().filter(p->p.shaft().equals(shaft)&&p.step()<=frontier&&explorationRegion(p)&&hasOreRetry(p)
                 &&portalRetry.getOrDefault(p,0L)<=now&&!fatalMappedRoute(p))
-                .max(java.util.Comparator.comparingInt(p->rememberedOres.get(p).size())).orElse(null);
+                .min(orePortalRotation.priority(this::knownOreCount)
+                        .thenComparingInt(Portal::step).thenComparingInt(Portal::sign)).orElse(null);
     }
     private Portal nextExtension(){
         if(shaft==null)return null;
@@ -2942,7 +2945,12 @@ final class MineBrain {
                 int gain=mined-surveyStartCuts;
                 productiveGalleryCuts+=Math.max(0,gain);
                 productiveGalleryState=gain>0?"bounded gallery worked; returned safely":"gallery deferred without a safe cut";
-                if(gain>0)emptySurveyStreak=0;
+                // Fresh galleries are real work, not an empty ordinary shift.
+                // Clear both consecutive-empty trackers so a successful cut
+                // cannot be followed by an early mandatory settlement break.
+                if(gain>0||mineTravel.novel()>surveyStartNovel||lit>surveyStartLights){
+                    emptySurveyStreak=0;surveyRest.finished(true,false);
+                }
                 nextProductiveGallery=System.currentTimeMillis()+120000;
             }
             completed=SupplyPolicy.surveyCompleted(completed||deepMode&&!deepUncertain&&(caveComplete||deepDone.contains(cavePortal)),deepMode&&(deepLimitSeen||surveyLimited.contains(cavePortal)),deepMode&&deepUncertain);
@@ -5140,6 +5148,7 @@ final class MineBrain {
                 +" | Vein rejects danger/tool/unsafe ore/no route: "+veinDanger+"/"+veinTool+"/"+veinUnsafe+"/"+veinNoRoute
                 +" | Vein blocked columns: "+veinBlocked+" | Vein probe budget hits: "+veinBudgetStops
                 +" | Vein scheduled/rechecks/invalidations: "+veinScheduled+"/"+veinMemoRechecks+"/"+veinMemoInvalidations
+                +" | Remembered ore portal selections: "+orePortalSelections
                 +" | Vein walking-only/turning plans: "+veinWalks+"/"+veinTurns
                 +" | Vein elevation plans/up/down: "+veinHeightPlans+"/"+veinAscents+"/"+veinDescents
                 +" | Vein bridge plans/placements/crossings/misses: "+veinBuildPlans+"/"+veinSupports+"/"+veinCrossings+"/"+veinBuildMisses
