@@ -315,7 +315,7 @@ final class MineBrain {
     private boolean globallyKnown(Location q){return mineTravel.known(travelCell(q));}
     private int emptySurveyStreak, productiveGalleryStarts, productiveGalleryCuts;
     private long nextProductiveGallery;
-    private int galleryFollowups,galleryFollowupStarts;
+    private int galleryFollowups,galleryFollowupStarts,galleryReloadReturns;
     private boolean productiveGalleryFollowup;
     private Portal productiveGalleryPortal;
     private List<CaveCell> productiveGalleryResume=List.of();
@@ -407,6 +407,7 @@ final class MineBrain {
                 +" | Gallery faces checked/mapped/anchor rejected/unsafe: "+galleryFacesChecked+"/"+galleryFacesMapped+"/"+galleryFacesAnchorRejected+"/"+galleryFacesUnsafe
                 +" | Gallery continuation checks/starts: "+galleryResumeChecks+"/"+galleryResumeStarts
                 +" | Gallery follow-up credits/starts: "+galleryFollowups+"/"+galleryFollowupStarts
+                +" | Gallery reload returns: "+galleryReloadReturns
                 +" | Empty survey settlement breaks: "+surveyRest.breaks()+" | Settlement break ms: "+surveyRest.remaining(System.currentTimeMillis());
     }
     private int surveyStartOreCuts;
@@ -2750,6 +2751,14 @@ final class MineBrain {
         if(frontier<24&&nextExtension()==null&&preferUninspectedOld(home,body,nav))return true;
         int currentStep=stairIndex(body.getLocation(),home);
         Location here=body.getLocation();
+        // A successful gallery can fill several new inventory stacks. Once
+        // safely back on the staircase, do not spend earned follow-ups on
+        // ordinary rejected survey jobs while the required kit is missing.
+        if(SupplyPolicy.galleryNeedsReload(galleryFollowups,currentStep>0,cavePortal!=null,packed(bag,needs),needs.health(),needs.food())){
+            galleryReloadReturns++;returning=true;returnReason="productive gallery; return to unload and repack";
+            productiveGalleryState="follow-up saved; returning to reload";entryCommitUntil=0;
+            return retreat(body,nav,home);
+        }
         // A kit packed indoors overnight can still use the warehouse in daylight.
         if(currentStep==0&&expeditionPacked&&deep()&&topUpSupport(body,nav,bag,home,now))return true;
         if(currentStep==0&&!departureReady(w,nav,bag,needs,now))return false;

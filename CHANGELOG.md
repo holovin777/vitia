@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.181 — Reload after productive mining
+
+- Return along the verified staircase when earned gallery follow-ups remain but the full expedition loadout is no longer ready. Preserve the credits for the next packed trip instead of falling back to empty ore surveys.
+- Expose gallery reload returns and test the stair-only guard.
+
 ## v1.2.180 — Reward productive galleries with limited follow-up shifts
 
 - A gallery that actually cuts blocks earns at most two additional verified gallery selections before returning to ordinary survey priority. The credits are consumed on start, not renewed by follow-ups; failed validation or no safe face clears them.
