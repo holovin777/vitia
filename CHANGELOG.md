@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.171 — Find another safe approach to remembered ore
+
+- Try a short level detour when the direct approach fails. Inspect adjacent faces, diagonal offsets and earlier exposed work positions within normal reach. Limit the approach to five movements, three rock columns and the remaining verified exit length. Share 72 terrain probes across each portal scan.
+- Use existing dry, reversible passages under high ceilings without treating them as excavation sites. Keep natural rock, roof, floor, structure, hazard and tool checks for every cut. Pin the turns and walking-only steps, recheck the route and harvest from the actual eye. Count a revisit separately from a new cell.
+- Compare Vein rejects danger/tool/unsafe ore/no route, Vein blocked columns, Vein probe budget hits, Vein walking-only/turning plans, Vein plans/access cuts/harvests and Cave ore cuts. Repeated probes can involve the same ore. Only a successful ore cut is a harvest.
+
 ## v1.2.170 — Check cave crossings before travelling and recover near the work site
 
 - Test support visibility from the proposed stand and the actual eye within the existing three-block reach. Check the upper portion of a descending slot as well as the usual point. Require a usable route beyond the gap or a safe ore stand. Keep real inventory, dry terrain, occupancy, protection, light and two-way movement checks.
