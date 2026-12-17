@@ -249,6 +249,12 @@ class SupplyPolicyTest {
     }
     @Test void productiveGalleryEarnsOnlyTwoFollowupsWithoutSkippingSafety(){
         assertEquals(2,SupplyPolicy.galleryFollowupCredits(0,false,true));
+        assertTrue(SupplyPolicy.galleryNeedsReload(2,true,false,false,20,18));
+        assertTrue(SupplyPolicy.galleryNeedsReload(2,true,false,true,17,18));
+        assertFalse(SupplyPolicy.galleryNeedsReload(2,true,false,true,20,18));
+        assertFalse(SupplyPolicy.galleryNeedsReload(0,true,false,false,20,18));
+        assertFalse(SupplyPolicy.galleryNeedsReload(2,false,false,false,20,18));
+        assertFalse(SupplyPolicy.galleryNeedsReload(2,true,true,false,20,18));
         assertEquals(1,SupplyPolicy.galleryFollowupCredits(1,true,true));
         assertEquals(0,SupplyPolicy.galleryFollowupCredits(0,true,true));
         assertEquals(0,SupplyPolicy.galleryFollowupCredits(1,true,false));

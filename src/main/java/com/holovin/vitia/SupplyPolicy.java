@@ -97,6 +97,9 @@ final class SupplyPolicy {
     static boolean galleryWorkReady(int empty,int followups,boolean packed,double health,double hunger){
         return (empty>=3||followups>0)&&packed&&health>=18&&hunger>=16;
     }
+    static boolean galleryNeedsReload(int followups,boolean onStair,boolean activeCave,boolean packed,double health,double hunger){
+        return followups>0&&onStair&&!activeCave&&!galleryWorkReady(0,followups,packed,health,hunger);
+    }
     static int galleryFollowupCredits(int remaining,boolean followup,boolean actualCuts){
         return !actualCuts?0:followup?Math.clamp(remaining,0,2):2;
     }
