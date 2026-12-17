@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.180 — Reward productive galleries with limited follow-up shifts
+
+- A gallery that actually cuts blocks earns at most two additional verified gallery selections before returning to ordinary survey priority. The credits are consumed on start, not renewed by follow-ups; failed validation or no safe face clears them.
+- Keep full loadout, health, hunger, route protection, per-project length and settlement-rest safety. Give mapped continuation checks priority during these follow-ups and report credits/starts.
+
 ## v1.2.179 — Continue verified natural galleries when stair faces are exhausted
 
 - After unsuccessful fresh-side search, fairly check up to 24 short mapped level galleries for a genuinely new natural face at the end. Verify every existing return edge and light before departure and again at arrival.

@@ -247,6 +247,19 @@ class SupplyPolicyTest {
         assertEquals(2,SupplyPolicy.furnaceFuelUnits("STICK"));
         assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
     }
+    @Test void productiveGalleryEarnsOnlyTwoFollowupsWithoutSkippingSafety(){
+        assertEquals(2,SupplyPolicy.galleryFollowupCredits(0,false,true));
+        assertEquals(1,SupplyPolicy.galleryFollowupCredits(1,true,true));
+        assertEquals(0,SupplyPolicy.galleryFollowupCredits(0,true,true));
+        assertEquals(0,SupplyPolicy.galleryFollowupCredits(1,true,false));
+        assertTrue(SupplyPolicy.galleryWorkDue(0,1,1000,1000));
+        assertFalse(SupplyPolicy.galleryWorkDue(0,0,1000,1000));
+        assertFalse(SupplyPolicy.galleryWorkDue(0,1,999,1000));
+        assertTrue(SupplyPolicy.galleryWorkReady(0,1,true,18,16));
+        assertFalse(SupplyPolicy.galleryWorkReady(0,1,false,20,20));
+        assertFalse(SupplyPolicy.galleryWorkReady(0,1,true,17,20));
+        assertFalse(SupplyPolicy.galleryWorkReady(0,1,true,20,15));
+    }
     @Test void matureGalleriesCanExtendButNeverExceedTheirTotalBudget(){
         assertFalse(SupplyPolicy.galleryExtensionAllowed(0,32));
         assertTrue(SupplyPolicy.galleryExtensionAllowed(6,32));
