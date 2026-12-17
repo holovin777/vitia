@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.170 — Check cave crossings before travelling and recover near the work site
+
+- Test support visibility from the proposed stand and the actual eye within the existing three-block reach. Check the upper portion of a descending slot as well as the usual point. Require a usable route beyond the gap or a safe ore stand. Keep real inventory, dry terrain, occupancy, protection, light and two-way movement checks.
+- Prefer reachable mining, open branches and lighting to optional crossings. After two failed crossings, suspend only optional bridge jobs for five minutes. Rescue and exit repairs remain available. Include failed bridge shifts in the ordinary empty-survey break even on bottom routes.
+- At a safe lit stand, try nearby ore, a reachable branch or one bounded sample before retreating from a rejected placement. Allow an empty shift at a stair to use the same timed lookout allowance as the surface planner.
+- Compare Bridge plans/placements/crossings/failures, Bridge preview sight/dead ends, Bridge local retries/pauses, Last failed objective, Cave ore cuts and Gallery new cells. A placed block alone does not count as a crossing.
+
 ## v1.2.169 — Scout loaded passages and work short natural faces
 
 - Keep 16 support blocks in reserve for planned crossings. Aim for 48 carried blocks when owned stock fits. Allow the normal minimum after a bounded top-up attempt and preserve the six free expedition slots.
