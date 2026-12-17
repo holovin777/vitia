@@ -48,7 +48,7 @@ final class UndergroundSurveyPolicy {
         return chests>0&&food>=45&&torches>=12;
     }
     static boolean supportHeight(int delta,int supports){
-        return supports>16&&delta>=-1&&delta<=1;
+        return supports>MineProspecting.RESERVE&&delta>=-1&&delta<=1;
     }
     static <T> boolean extendExit(List<T> path,T next,int maxCells){
         int at=path.indexOf(next);

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.169 — Scout loaded passages and work short natural faces
+
+- Keep 16 support blocks in reserve for planned crossings. Aim for 48 carried blocks when owned stock fits. Allow the normal minimum after a bounded top-up attempt and preserve the six free expedition slots.
+- Revisit lit, reachable lookouts on mapped routes even when the surface scan has no verified job. Share one five-minute scouting timer with unloaded searches. Recheck the route and rotate visited lookouts. A lookout arrival alone does not count as new ground or ore.
+- Prefer visible ore and open routes. Check short level approaches to remembered veins, including floor and ceiling targets. At a lookout with no other route, try one sample in natural rock, up to three steps deep. Require a solid floor, a dry stable roof, a reversible lit exit and real tools and materials. Recheck each cut and stop for protected terrain, liquids, hazards or changes.
+- Compare Lookout plans/arrivals, Sample plans/cuts, Vein checks/rejected, Vein plans/access cuts/harvests, Prospect steps/aborts, Cave ore cuts, Gallery new cells and completed returns. Only real edits, movements and harvests count.
+
 ## v1.2.168 — Verify cave work before departure and follow reachable ore stands
 
 - Check one candidate before a day or night commute. Recheck the route on arrival. Check side openings at the stair height and one block above or below. Defer empty passages, including new entrances into known territory, without claiming trips, discoveries or successful edits. Allow a limited scouting trip when the relevant terrain is unloaded.
