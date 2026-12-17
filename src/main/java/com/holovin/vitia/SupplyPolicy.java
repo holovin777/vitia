@@ -87,6 +87,9 @@ final class SupplyPolicy {
     static boolean productiveGalleryDue(int consecutiveEmpty,long now,long retryUntil){
         return consecutiveEmpty>=3&&now>=retryUntil;
     }
+    static boolean preferFreshGallery(int emptyShifts,boolean packed,double health,double hunger){
+        return emptyShifts>=3&&packed&&health>=18&&hunger>=16;
+    }
     static long surveyRetry(boolean productive){return productive?120000L:600000L;}
     static boolean shortTimberKit(int pickLife,int sticks,int stone){return pickLife>=96&&sticks>=2&&stone>=3;}
     static boolean forestKit(int pickLife,boolean table,int sticks,int stone){

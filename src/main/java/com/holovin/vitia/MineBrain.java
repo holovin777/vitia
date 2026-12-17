@@ -772,15 +772,21 @@ final class MineBrain {
     private long nextDepartureProbe;
     private Portal selectSurveyPortal(World w,WanderController nav,Backpack bag,SurvivalNeeds needs,long now){
         productiveGalleryPortal=null;
+        // A remembered ore is not a productive job by itself. After three
+        // empty shifts give a fresh verified rock face a turn before old ores.
+        // The surface preview occurs before expeditionPacked is latched.
+        boolean readyForNew=SupplyPolicy.preferFreshGallery(emptySurveyStreak,packed(bag,needs),needs.health(),needs.food());
+        if(readyForNew&&galleryDue()){
+            productiveGalleryPortal=selectProductiveGallery(w,nav,bag,now);
+            if(productiveGalleryPortal!=null)return productiveGalleryPortal;
+        }else if(galleryDue()&&!readyForNew)productiveGalleryState="waiting for safe expedition loadout";
         Portal ore=rememberedOrePortal();
         if(ore!=null)return ore;
-        if(expeditionPacked&&needs.health()>=18&&needs.food()>=16){
+        if((expeditionPacked||packed(bag,needs))&&needs.health()>=18&&needs.food()>=16){
             Portal lead=adaptiveSurvey()?pendingLeadPortal(w,now):null;
             if(lead==null)lead=cachePortal(w,bag,now);
             if(lead==null&&!adaptiveSurvey())lead=pendingLeadPortal(w,now);
             if(lead!=null)return lead;
-            productiveGalleryPortal=selectProductiveGallery(w,nav,bag,now);
-            if(productiveGalleryPortal!=null)return productiveGalleryPortal;
         }
         Portal portal=bottomPortal();
         if(portal==null)portal=nextExtension();

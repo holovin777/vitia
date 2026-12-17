@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.174 — Give safe new galleries a turn after empty ore surveys
+
+- After at least three empty shifts, prefer a verified natural side face over another remembered ore portal when the complete expedition kit, health and hunger are sufficient. Surface previews may evaluate this fallback before the packed-trip flag is latched.
+- If no safe new face is available, retain the previous ore and survey alternatives and existing cooldowns. Do not remove protections for known passages, structures, fluids or the return route.
+
 ## v1.2.173 — Fair ore searches with short-lived terrain memory
 
 - Rotate stand/ore candidates, considering four independent bounded search slices per portal scan instead of letting the first failed approach consume the entire scan.
