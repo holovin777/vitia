@@ -13,11 +13,19 @@ import static com.holovin.vitia.VeinRoute.Tile.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VeinRouteTest {
+    // These fixtures describe one level only. All other heights are closed.
+    private static List<Step> flat(int x,int y,int z,int remaining,Budget budget,Function<Point,Tile> terrain,
+                                   java.util.function.BiPredicate<Point,Point> edge,java.util.function.Predicate<Point> visible){
+        return find(x,y,z,remaining,budget,p->p.y()==0?terrain.apply(p):PROTECTED,
+                (a,b,from,to)->edge.test(a,b),visible);
+    }
+
     private static Point end(List<Step> path){
         Point at=new Point(0,0);
         Set<Point> seen=new HashSet<>();
         seen.add(at);
         for(Step step:path){
+            assertEquals(0,step.dy());
             assertEquals(1,Math.abs(step.dx())+Math.abs(step.dz()));
             at=new Point(at.x()+step.dx(),at.z()+step.dz());
             assertTrue(seen.add(at),"approach loops into its own exit");
@@ -26,7 +34,7 @@ class VeinRouteTest {
     }
 
     private static List<Step> route(int x,int y,int z,int remaining,Function<Point,Tile> terrain){
-        return find(x,y,z,remaining,new Budget(),terrain,(a,b)->true,p->true);
+        return flat(x,y,z,remaining,new Budget(MineProspecting.RESERVE,true),terrain,(a,b)->true,p->true);
     }
 
     @Test void turnAroundProtectedStraightFaceAndKeepAllThreeRockColumns(){
@@ -34,7 +42,7 @@ class VeinRouteTest {
         var rock=Set.of(new Point(1,1),new Point(2,1),new Point(3,1));
         var air=Set.of(new Point(0,1),new Point(3,0));
         Function<Point,Tile> terrain=p->rock.contains(p)?ROCK:air.contains(p)?OPEN:PROTECTED;
-        var path=find(4,0,0,5,new Budget(),terrain,(a,b)->true,p->p.equals(new Point(3,0)));
+        var path=flat(4,0,0,5,new Budget(MineProspecting.RESERVE,true),terrain,(a,b)->true,p->p.equals(new Point(3,0)));
         assertEquals(5,path.size());
         assertEquals(new Point(3,0),end(path));
         assertEquals(3,path.stream().filter(Step::dig).count());
@@ -54,24 +62,24 @@ class VeinRouteTest {
 
     @Test void walkToExposedFaceBeforeAHoleWithoutDiggingOrCrossingIt(){
         var stand=new Point(1,0);
-        var path=find(4,1,0,5,new Budget(),p->p.equals(stand)?OPEN:FLOOR,(a,b)->true,stand::equals);
+        var path=flat(4,1,0,5,new Budget(MineProspecting.RESERVE,true),p->p.equals(stand)?OPEN:FLOOR,(a,b)->true,stand::equals);
         assertEquals(List.of(new Step(1,0,false)),path);
-        assertTrue(find(4,1,0,5,new Budget(),p->p.equals(stand)?OPEN:FLOOR,(a,b)->true,p->false).isEmpty());
+        assertTrue(flat(4,1,0,5,new Budget(MineProspecting.RESERVE,true),p->p.equals(stand)?OPEN:FLOOR,(a,b)->true,p->false).isEmpty());
     }
 
     @Test void aCompletelyOpenRouteNeedsSightAndAllReversibleEdges(){
         Function<Point,Tile> corridor=p->p.z()==0&&p.x()>0?OPEN:HAZARD;
         var stand=new Point(3,0);
-        var path=find(4,0,0,5,new Budget(),corridor,(a,b)->true,stand::equals);
+        var path=flat(4,0,0,5,new Budget(MineProspecting.RESERVE,true),corridor,(a,b)->true,stand::equals);
         assertEquals(stand,end(path));
         assertTrue(path.stream().noneMatch(Step::dig));
-        assertTrue(find(4,0,0,5,new Budget(),corridor,(a,b)->b.x()!=2,stand::equals).isEmpty());
-        assertTrue(find(4,0,0,5,new Budget(),corridor,(a,b)->true,p->false).isEmpty());
+        assertTrue(flat(4,0,0,5,new Budget(MineProspecting.RESERVE,true),corridor,(a,b)->b.x()!=2,stand::equals).isEmpty());
+        assertTrue(flat(4,0,0,5,new Budget(MineProspecting.RESERVE,true),corridor,(a,b)->true,p->false).isEmpty());
     }
 
     @Test void mixedRouteDoesNotAssumeVisibilityFromAnOpenFinalStand(){
         Function<Point,Tile> corridor=p->p.z()!=0||p.x()<1?HAZARD:p.x()==1?ROCK:OPEN;
-        assertTrue(find(4,0,0,3,new Budget(),corridor,(a,b)->true,p->false).isEmpty());
+        assertTrue(flat(4,0,0,3,new Budget(MineProspecting.RESERVE,true),corridor,(a,b)->true,p->false).isEmpty());
         assertEquals(3,route(4,0,0,3,corridor).size());
     }
 
@@ -106,7 +114,7 @@ class VeinRouteTest {
             assertEquals(new Point(-1,2),end(path));
             assertEquals(3,path.size());
         }
-        for(int y:new int[]{-2,3})assertTrue(route(1,y,2,9,p->fail("unsupported height")).isEmpty());
+        for(int y:new int[]{-2,3})assertTrue(route(1,y,2,9,p->ROCK).isEmpty());
         assertFalse(candidate(Integer.MIN_VALUE,1,0,10));
         assertFalse(candidate(0,0,0,10));
         assertFalse(candidate(0,1,1,10));
@@ -125,12 +133,12 @@ class VeinRouteTest {
 
     @Test void surveyBudgetIsSharedAndExhaustionCannotAuthorizeATunnel(){
         var count=new AtomicInteger();
-        Budget budget=new Budget();
+        Budget budget=new Budget(MineProspecting.RESERVE,true);
         for(int i=0;i<100;i++)
-            assertTrue(find(4,0,0,5,budget,p->{count.incrementAndGet();return HAZARD;},(a,b)->true,p->true).isEmpty());
+            assertTrue(find(4,0,0,5,budget,p->{count.incrementAndGet();return HAZARD;},(a,b,from,to)->true,p->true).isEmpty());
         assertTrue(budget.exhausted());
         assertEquals(MAX_PROBES,count.get());
-        assertTrue(find(4,0,0,5,budget,p->fail("spent budget"),(a,b)->true,p->true).isEmpty());
+        assertTrue(flat(4,0,0,5,budget,p->fail("spent budget"),(a,b)->true,p->true).isEmpty());
     }
 
     @Test void deterministicPathsHaveNoLoopsAndStopOutsideEveryWallTarget(){

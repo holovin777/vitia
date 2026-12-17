@@ -5,18 +5,18 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.PriorityQueue;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-/** A short level approach to one confirmed ore. Only the recorded rock columns can be cut. */
+/** Bounded, reversible approaches to one confirmed ore. Steps pin the exact permitted edit. */
 final class VeinRoute {
-    static final int MAX_STEPS=MineProspecting.MAX_STEPS+2;
+    static final int MAX_STEPS=MineProspecting.MAX_STEPS+2, MAX_SUPPORTS=3;
     static final int MAX_PROBES=MineProspecting.MAX_LANE_CHECKS*MineProspecting.MAX_STEPS;
     private static final int[][] SIDES={{1,0},{-1,0},{0,1},{0,-1}};
+    private static final int[] HEIGHTS={0,-1,1};
 
     enum Tile {
-        OPEN, ROCK, UNLOADED, HAZARD, PROTECTED, FLOOR, ROOF, UNSAFE_CUT, DEFERRED, LIMIT;
+        OPEN, ROCK, GAP, UNLOADED, HAZARD, PROTECTED, FLOOR, ROOF, UNSAFE_CUT, DEFERRED, LIMIT;
         MineProspecting.Column column(){
             return switch(this){
                 case OPEN -> MineProspecting.Column.OPEN;
@@ -25,18 +25,43 @@ final class VeinRoute {
             };
         }
     }
-    record Point(int x,int z) {}
-    record Step(int dx,int dz,boolean dig) {
-        Step {
-            if(Math.abs((long)dx)+Math.abs((long)dz)!=1)throw new IllegalArgumentException("non-cardinal vein step");
-        }
-        boolean accepts(Tile tile){return tile==Tile.OPEN||dig&&tile==Tile.ROCK;}
+    record Point(int x,int y,int z) {
+        Point(int x,int z){this(x,0,z);}
     }
-    private record Node(Point at,List<Step> path,int digs) {}
+    enum Action { WALK, DIG, BUILD, PLACED }
+    record Step(int dx,int dy,int dz,Action action) {
+        Step {
+            if(Math.abs((long)dx)+Math.abs((long)dz)!=1||dy< -1||dy>1||action==null)
+                throw new IllegalArgumentException("invalid vein step");
+        }
+        Step(int dx,int dz,boolean dig){this(dx,0,dz,dig?Action.DIG:Action.WALK);}
+        boolean dig(){return action==Action.DIG;}
+        boolean build(){return action==Action.BUILD;}
+        boolean placed(){return action==Action.PLACED;}
+        boolean accepts(Tile tile){return tile==Tile.OPEN||dig()&&tile==Tile.ROCK||build()&&tile==Tile.GAP;}
+        Step afterPlacement(){
+            if(!build())throw new IllegalStateException("support not planned");
+            return new Step(dx,dy,dz,Action.PLACED);
+        }
+    }
 
-    // One shared allowance across the entire portal scan, including rejected ores.
+    @FunctionalInterface
+    interface Edge {
+        boolean allows(Point from,Point to,Tile previous,Tile next);
+    }
+
+    private record Node(Point at,List<Step> path,int digs,int builds) {}
+    private record State(Point at,int digs,int builds) {}
+
+    static int allowance(int carried,boolean bridgesReady){
+        return bridgesReady?Math.min(MAX_SUPPORTS,Math.max(0,carried-MineProspecting.RESERVE)):0;
+    }
+    // Shared by all ores considered in one portal scan. Materials are charged
+    // only for real placements. Alternate candidate routes share the same stock.
     static final class Budget {
         private int left=MAX_PROBES;
+        private final int supports;
+        Budget(int carried,boolean ready){supports=allowance(carried,ready);}
         boolean exhausted(){return left==0;}
         Tile inspect(Point p,Function<Point,Tile> probe){
             if(exhausted())return Tile.LIMIT;
@@ -45,20 +70,35 @@ final class VeinRoute {
         }
     }
 
+    // Lower bound to a wall stand or a position above/below the ore. One
+    // horizontal move can also gain or lose exactly one level.
     private static int standDistance(int x,int y,int z){
-        int distance=Math.abs(x)+Math.abs(z);
-        return y==0||y==1?Math.abs(distance-1):distance;
+        int horizontal=Math.abs(x)+Math.abs(z);
+        int wall=Math.max(Math.abs(horizontal-1),Math.min(Math.abs(y),Math.abs(y-1)));
+        int vertical=Math.max(horizontal,Math.min(Math.abs(y+1),Math.abs(y-2)));
+        return Math.min(wall,vertical);
     }
     static boolean candidate(int x,int y,int z,int remaining){
-        if(y< -1||y>2||remaining<1||x==0&&z==0||Math.abs((long)x)>MAX_STEPS+1||Math.abs((long)z)>MAX_STEPS+1)return false;
+        if(y< -MAX_STEPS-1||y>MAX_STEPS+2||remaining<1||x==0&&z==0
+                ||Math.abs((long)x)>MAX_STEPS+1||Math.abs((long)z)>MAX_STEPS+1)return false;
         int distance=standDistance(x,y,z);
         return distance>0&&distance<=Math.min(remaining,MAX_STEPS);
     }
 
-    // The final wall face must be adjacent, or the ore directly above/below.
-    // An earlier open stand can finish the job if it already has a real ray.
+    // A second visit above or below the same column can put a support in
+    // the headroom of the way back. Never fold a short approach over itself.
+    private static boolean overlaps(Node node,Point next){
+        int x=node.at().x(),z=node.at().z();
+        for(int i=node.path().size()-1;i>=0;i--){
+            Step step=node.path().get(i);
+            x-=step.dx();z-=step.dz();
+            if(x==next.x()&&z==next.z())return true;
+        }
+        return false;
+    }
+
     static List<Step> find(int x,int y,int z,int remaining,Budget budget,Function<Point,Tile> probe,
-                           BiPredicate<Point,Point> edge,Predicate<Point> visible){
+                           Edge edge,Predicate<Point> visible){
         if(!candidate(x,y,z,remaining)||budget.exhausted())return List.of();
         int limit=Math.min(remaining,MAX_STEPS);
         Point origin=new Point(0,0);
@@ -66,7 +106,7 @@ final class VeinRoute {
         terrain.put(origin,Tile.OPEN);
         Function<Point,Tile> tile=p->terrain.computeIfAbsent(p,q->budget.inspect(q,probe));
 
-        // Keep the old cheap straight check. A rejected lane only rules out that lane.
+        // Preserve the cheap straight excavation check for enclosed level rock.
         var direct=MineProspecting.vein(x,y,z,remaining);
         if(direct!=null){
             var line=new ArrayList<Step>();
@@ -74,7 +114,8 @@ final class VeinRoute {
                 Point at=new Point(direct.dx()*i,direct.dz()*i);
                 Point from=new Point(at.x()-direct.dx(),at.z()-direct.dz());
                 Tile t=tile.apply(at);
-                if((t!=Tile.OPEN&&t!=Tile.ROCK)||!edge.test(from,at))return MineProspecting.Column.BLOCKED;
+                if((t!=Tile.OPEN&&t!=Tile.ROCK)||!edge.allows(from,at,tile.apply(from),t))
+                    return MineProspecting.Column.BLOCKED;
                 line.add(new Step(direct.dx(),direct.dz(),t==Tile.ROCK));
                 return t.column();
             });
@@ -82,36 +123,43 @@ final class VeinRoute {
                 return List.copyOf(line);
         }
 
-        // A shorter, more expensive arrival may still fit the exit budget when
-        // a cheaper detour cannot. Keep that case while eliminating all loops.
-        var queue=new PriorityQueue<Node>(Comparator.comparingInt(Node::digs)
-                .thenComparingInt(n->n.path().size())
-                .thenComparingInt(n->standDistance(x-n.at().x(),y,z-n.at().z()))
-                .thenComparingInt(n->n.at().x()).thenComparingInt(n->n.at().z()));
-        var shortest=new HashMap<Point,Integer>();
-        queue.add(new Node(origin,List.of(),0));
-        while(!queue.isEmpty()){
+        // Try existing stairs before paid changes. Keep separate visits with
+        // different remaining supplies. Search and terrain reads are both bounded.
+        var queue=new PriorityQueue<Node>(Comparator.comparingInt((Node n)->n.digs()+n.builds())
+                .thenComparingInt(n->n.path().size()+standDistance(x-n.at().x(),y-n.at().y(),z-n.at().z()))
+                .thenComparingInt(n->n.path().size()).thenComparingInt(n->Math.abs(n.at().y()))
+                .thenComparingInt(n->n.at().y()).thenComparingInt(n->n.at().x()).thenComparingInt(n->n.at().z()));
+        var shortest=new HashMap<State,Integer>();
+        queue.add(new Node(origin,List.of(),0,0));
+        int expanded=0;
+        while(!queue.isEmpty()&&expanded<MAX_PROBES){
             Node node=queue.remove();
             Point at=node.at();
             int depth=node.path().size();
-            if(shortest.getOrDefault(at,Integer.MAX_VALUE)<=depth)continue;
-            shortest.put(at,depth);
-            int dx=x-at.x(),dz=z-at.z();
-            if(depth>0&&(tile.apply(at)==Tile.ROCK?standDistance(dx,y,dz)==0
-                    :OreSurvey.inRange(dx,y+.5-1.62,dz,3)&&visible.test(at)))return node.path();
+            State key=new State(at,node.digs(),node.builds());
+            if(shortest.getOrDefault(key,Integer.MAX_VALUE)<=depth)continue;
+            shortest.put(key,depth);
+            expanded++;
+            int dx=x-at.x(),dy=y-at.y(),dz=z-at.z();
+            Tile previous=tile.apply(at);
+            if(depth>0&&(previous==Tile.ROCK?standDistance(dx,dy,dz)==0
+                    :OreSurvey.inRange(dx,dy+.5-1.62,dz,3)&&visible.test(at)))return node.path();
             if(depth>=limit)continue;
-            for(int[] d:SIDES){
-                Point next=new Point(at.x()+d[0],at.z()+d[1]);
-                if(shortest.getOrDefault(next,Integer.MAX_VALUE)<=depth+1
-                        ||standDistance(x-next.x(),y,z-next.z())>limit-depth-1
-                        ||(y==0||y==1)&&next.x()==x&&next.z()==z)continue;
+            for(int[] d:SIDES)for(int rise:HEIGHTS){
+                Point next=new Point(at.x()+d[0],at.y()+rise,at.z()+d[1]);
+                int rx=x-next.x(),ry=y-next.y(),rz=z-next.z();
+                if((rx==0&&rz==0&&(ry==0||ry==1))||overlaps(node,next))continue;
+                int distance=standDistance(rx,ry,rz);
+                if(distance>limit-depth-1&&!OreSurvey.inRange(rx,ry+.5-1.62,rz,3))continue;
                 Tile t=tile.apply(next);
-                if(t!=Tile.OPEN&&t!=Tile.ROCK||!edge.test(at,next))continue;
-                int digs=node.digs()+(t==Tile.ROCK?1:0);
-                if(digs>MineProspecting.MAX_STEPS)continue;
+                if(t!=Tile.OPEN&&t!=Tile.ROCK&&t!=Tile.GAP)continue;
+                int digs=node.digs()+(t==Tile.ROCK?1:0),builds=node.builds()+(t==Tile.GAP?1:0);
+                if(digs>MineProspecting.MAX_STEPS||builds>budget.supports
+                        ||shortest.getOrDefault(new State(next,digs,builds),Integer.MAX_VALUE)<=depth+1
+                        ||!edge.allows(at,next,previous,t))continue;
                 var steps=new ArrayList<>(node.path());
-                steps.add(new Step(d[0],d[1],t==Tile.ROCK));
-                queue.add(new Node(next,List.copyOf(steps),digs));
+                steps.add(new Step(d[0],rise,d[1],t==Tile.GAP?Action.BUILD:t==Tile.ROCK?Action.DIG:Action.WALK));
+                queue.add(new Node(next,List.copyOf(steps),digs,builds));
             }
         }
         return List.of();
