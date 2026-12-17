@@ -325,4 +325,12 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.compostFits(true,20));
         assertTrue(SupplyPolicy.compostFits(false,21));
     }
+    @Test void freshGalleryGetsATurnOnlyAfterEmptyShiftsAndSafePacking(){
+        assertFalse(SupplyPolicy.preferFreshGallery(2,true,20,20));
+        assertFalse(SupplyPolicy.preferFreshGallery(8,false,20,20));
+        assertFalse(SupplyPolicy.preferFreshGallery(8,true,17,20));
+        assertFalse(SupplyPolicy.preferFreshGallery(8,true,20,15));
+        assertTrue(SupplyPolicy.preferFreshGallery(3,true,18,16));
+        assertTrue(SupplyPolicy.preferFreshGallery(8,true,20,18.1));
+    }
 }
