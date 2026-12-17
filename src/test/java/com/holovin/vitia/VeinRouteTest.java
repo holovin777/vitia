@@ -154,4 +154,29 @@ class VeinRouteTest {
             assertTrue(path.size()<=MAX_STEPS);
         }
     }
+
+    @Test void failedPhysicalStandDoesNotConsumeAnotherPortalAttempt(){
+        var retry=new Retry<String,String>();
+        long now=1000;
+        assertTrue(retry.ready("iron","stand-A",now));
+        retry.failed("iron","stand-A",now);
+        assertFalse(retry.ready("iron","stand-A",now+1));
+        assertTrue(retry.ready("iron","stand-B",now+1));
+        assertTrue(retry.ready("gold","stand-A",now+1));
+        assertTrue(retry.ready("iron","stand-A",now+Retry.PAIR_MS));
+    }
+
+    @Test void repeatedFailedStandsTemporarilyYieldToOtherOreButDoNotForgetIt(){
+        var retry=new Retry<String,String>();
+        long now=1000;
+        for(int i=0;i<Retry.TARGET_LIMIT;i++){
+            assertTrue(retry.ready("iron","stand-"+i,now+i));
+            retry.failed("iron","stand-"+i,now+i);
+        }
+        assertFalse(retry.ready("iron","untried",now+10));
+        assertTrue(retry.ready("gold","untried",now+10));
+        assertTrue(retry.ready("iron","untried",now+Retry.TARGET_MS));
+        assertFalse(retry.ready("iron","stand-0",now+Retry.TARGET_MS));
+        assertTrue(retry.ready("iron","stand-0",now+Retry.PAIR_MS));
+    }
 }

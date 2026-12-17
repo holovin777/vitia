@@ -248,6 +248,14 @@ final class MineBrain {
     private record VeinCandidate(VeinKey key,int score,long rank){}
     private record VeinMemo(Set<CaveCell> exit,VeinRoute.Memo memo){}
     private final VeinRoute.Rotation<VeinKey> veinRotation=new VeinRoute.Rotation<>();
+    private final VeinRoute.Retry<TravelCell,CaveCell> veinRetry=new VeinRoute.Retry<>();
+    private int veinCooldownSkips,veinTargetCooldownSkips;
+    private boolean veinRetryReady(VeinKey key,long now){
+        var target=new TravelCell(key.world(),key.ore());
+        if(!veinRetry.targetReady(target,now)){veinTargetCooldownSkips++;return false;}
+        if(!veinRetry.ready(target,key.stand(),now)){veinCooldownSkips++;return false;}
+        return true;
+    }
     private final java.util.LinkedHashMap<VeinKey,VeinMemo> veinMemory=new java.util.LinkedHashMap<>(16,.75f,true);
     private int veinScheduled,veinMemoRechecks,veinMemoInvalidations;
     private int veinHeightPlans,veinAscents,veinDescents,veinBuildPlans,veinSupports,veinCrossings,veinBuildMisses;
@@ -3324,6 +3332,7 @@ final class MineBrain {
                     if(n==0||!canProspect||score-240<=bestScore||!VeinRoute.candidate(dx,dy,dz,DEEP_ROUTE_LIMIT-n)
                             ||!spatialReady(world,SpatialKind.VEIN,oreCell))continue;
                     var key=new VeinKey(world.getUID(),portal,cell,oreCell);
+                    if(!veinRetryReady(key,System.currentTimeMillis()))continue;
                     var candidate=new VeinCandidate(key,score-240,veinRotation.rank(key));
                     if(veinCandidates.size()<24)veinCandidates.add(candidate);
                     else if(veinOrder.compare(candidate,veinCandidates.peek())<0){
@@ -3397,8 +3406,9 @@ final class MineBrain {
         int checkedLanes=0;
         for(var candidate:orderedVeins){
             if(candidate.score()<=bestScore)continue;
-            if(checkedLanes++>=4)break;
             var key=candidate.key();
+            if(!veinRetryReady(key,System.currentTimeMillis()))continue;
+            if(checkedLanes++>=4)break;
             veinRotation.attempted(key);veinScheduled++;
             var budget=new VeinRoute.Budget(MaterialEconomy.supportCount(bag),bridges.available(System.currentTimeMillis()));
             var path=veinApproach(portal,key.stand().at(world),key.ore().at(world).getBlock(),nav,bag,
@@ -3625,6 +3635,8 @@ final class MineBrain {
             }
             veinNoRoute++;
         }
+        if(outcome.equals("no_route")||outcome.equals("live_recheck_failed"))
+            veinRetry.failed(new TravelCell(here.getWorld().getUID(),CaveCell.of(oreBlock.getLocation())),start,System.currentTimeMillis());
         noteVeinAttempt(portal,here,oreBlock,outcome,probes,detail);
         laneRejects++;return List.of();
     }
@@ -4410,14 +4422,18 @@ final class MineBrain {
                     ||!loaded(world,oreCell.x(),oreCell.y(),oreCell.z())||!spatialReady(world,SpatialKind.VEIN,oreCell)
                     ||!spatialReady(world,SpatialKind.ORE,oreCell))continue;
             Block target=oreCell.at(world).getBlock();
-            if(ore(target.getType())&&pick(bag,target.getType())!=null)
-                candidates.add(new VeinKey(world.getUID(),cavePortal,stand,oreCell));
+            var key=new VeinKey(world.getUID(),cavePortal,stand,oreCell);
+            if(ore(target.getType())&&pick(bag,target.getType())!=null&&veinRetryReady(key,now))
+                candidates.add(key);
         }
         candidates.sort(veinRotation.priority(key->oreValue(key.ore().at(world).getBlock().getType())));
         if(candidates.isEmpty())return false;
         var parent=new java.util.HashMap<CaveCell,CaveCell>();
         for(int i=0;i<cavePath.size();i++)parent.put(cavePath.get(i),cavePath.get(Math.max(0,i-1)));
-        for(var key:candidates.stream().limit(2).toList()){
+        int attempted=0;
+        for(var key:candidates){
+            if(!veinRetryReady(key,now))continue;
+            if(attempted++>=2)break;
             veinRotation.attempted(key);veinScheduled++;localVeinChecks++;
             var budget=new VeinRoute.Budget(MaterialEconomy.supportCount(bag),bridges.available(now));
             var path=veinApproach(cavePortal,here,key.ore().at(world).getBlock(),nav,bag,remaining,budget,parent,stand);
@@ -5329,6 +5345,7 @@ final class MineBrain {
                 +" | Vein rejects danger/tool/unsafe ore/no route: "+veinDanger+"/"+veinTool+"/"+veinUnsafe+"/"+veinNoRoute
                 +" | Vein blocked columns: "+veinBlocked+" | Vein probe budget hits: "+veinBudgetStops
                 +" | Vein distinct attempted ores: "+veinAttemptTargets.size()+" | Vein reject details: "+veinRejectDetails
+                +" | Vein cooldown stand/target skips: "+veinCooldownSkips+"/"+veinTargetCooldownSkips
                 +" | Vein recent attempts: "+veinAttemptJournal+" | Gallery ore guided choices: "+galleryOreGuidedChoices
                 +" | Cave ore by material: "+minedOreTypes
                 +" | Vein scheduled/rechecks/invalidations: "+veinScheduled+"/"+veinMemoRechecks+"/"+veinMemoInvalidations
