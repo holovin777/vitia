@@ -8,12 +8,13 @@ final class SurveyRest {
     private boolean pending;
     private long until, nextScout;
 
-    // Unknown terrain may need a closer look. Missing evidence alone must not
-    // authorize a fresh trip through every portal sharing the unloaded cells.
-    boolean canDepart(boolean verified,boolean incomplete,long now){
+    // Loaded lookouts and incomplete maps share a single scouting budget.
+    // Previewing routes never consumes it. Ordinary work bypasses that timer.
+    boolean scoutReady(long now){return !cooling(now)&&now>=nextScout;}
+    boolean canDepart(boolean verified,boolean scoutCandidate,long now){
         if(cooling(now))return false;
         if(verified)return true;
-        if(!incomplete||now<nextScout)return false;
+        if(!scoutCandidate||!scoutReady(now))return false;
         nextScout=now+REST_MS;
         return true;
     }

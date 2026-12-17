@@ -790,7 +790,7 @@ final class StorageBrain {
                 if(reservedSupply(m)||m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
                 int keep=m==Material.WHEAT_SEEDS?24:m==Material.SAND?8:0;
                 int n=Math.min(bag.count(m)-keep,room(inv,m));
-                if(MaterialEconomy.stone(m))n=Math.min(n,Math.max(0,MaterialEconomy.supportCount(bag)-16));
+                if(MaterialEconomy.stone(m))n=Math.min(n,Math.max(0,MaterialEconomy.supportCount(bag)-MineProspecting.PREFERRED));
                 if(n>0)return new Transfer(m,Math.min(n,32),false,85);
             }
             return null;
@@ -1131,7 +1131,8 @@ final class StorageBrain {
     }
     boolean packMine(Mannequin body,WanderController nav,Backpack bag,Location home,int food,int torches,int free,int durability,boolean indoorOnly){
         if(home==null||!home.getWorld().equals(body.getWorld())||movingStock())return false;
-        if(!indoorOnly&&bag.usedSlots()<=27-free&&MaterialEconomy.supportCount(bag)<16&&packSupport(body,nav,bag,home,16,free))return true;
+        if(!indoorOnly&&bag.usedSlots()<=27-free&&MaterialEconomy.supportCount(bag)<MineProspecting.RESERVE
+                &&packSupport(body,nav,bag,home,MineProspecting.PREFERRED,free))return true;
         if(bag.usedSlots()>27-free&&compactBag(bag)){state="compacted expedition backpack";return work(nav);}
         java.util.List<Location> locations=new java.util.ArrayList<>();locations.add(position(home));
         if(!indoorOnly&&estate!=null)locations.addAll(estate.storageSlots(home));
@@ -1202,11 +1203,14 @@ final class StorageBrain {
                     int score=toolQuality(item);if(score>best){best=score;withdraw=j;qty=1;}
                 }
             }
-            if(indoorOnly&&deposit==null&&withdraw<0&&MaterialEconomy.supportCount(bag)<16){
+            if(indoorOnly&&deposit==null&&withdraw<0&&MaterialEconomy.supportCount(bag)<MineProspecting.RESERVE){
                 for(int j=0;j<inv.getSize();j++){
                     ItemStack item=inv.getItem(j);if(empty(item)||item.hasItemMeta()||!MaterialEconomy.stone(item.getType()))continue;
                     if(bag.usedSlots()>=27-free&&bag.count(item.getType())==0)continue;
-                    withdraw=j;qty=Math.min(item.getAmount(),16-MaterialEconomy.supportCount(bag));break;
+                    int needed=Math.min(item.getAmount(),MineProspecting.PREFERRED-MaterialEconomy.supportCount(bag));
+                    qty=StockLogistics.fit(needed,bag.count(item.getType()),item.getMaxStackSize(),bag.usedSlots()<27-free);
+                    if(qty<=0)continue;
+                    withdraw=j;break;
                 }
             }
             if(deposit==null&&withdraw<0)continue;
