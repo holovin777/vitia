@@ -72,6 +72,8 @@ final class Woodwork {
     int supplyProjects(){return supplyProjects;}
     int supplyHarvested(){return supplyHarvested;}
     private Location supplyStand;
+    private final java.util.Set<Pos> triedSupplyStands=new java.util.HashSet<>();
+    private int supplyStandRejections;
     private long supplyStandDeadline,nextSupplyAccess;
     private int supplyAccessAttempts,supplyStandPlans,supplyStandEdits,supplyVisibleCuts,supplyRejectedTrees;
     private String supplyBlocker="not evaluated";
@@ -212,7 +214,7 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Pillar stair recoveries: "+pillarReclaimed+" | Pillar access: "+reclaimBlocker+" | Project: "+(reclaimMaterial!=null?"pillar recovery":constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
-            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply area deferrals: "+supplyAreaDeferrals+" | Timber stand plans/edits/log cuts/rejected trees: "+supplyStandPlans+"/"+supplyStandEdits+"/"+supplyVisibleCuts+"/"+supplyRejectedTrees+" | Timber blocker: "+supplyBlocker+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
+            +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply area deferrals: "+supplyAreaDeferrals+" | Timber stand plans/edits/log cuts/rejected trees: "+supplyStandPlans+"/"+supplyStandEdits+"/"+supplyVisibleCuts+"/"+supplyRejectedTrees+" | Timber blocker: "+supplyBlocker+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Timber stand rejections: "+supplyStandRejections+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
     boolean onStair(Location here){
@@ -614,7 +616,7 @@ final class Woodwork {
         if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
         for(Pos q:candidates.stream().limit(12).toList()){
             double d=here.distanceSquared(q.center());
-            if(!q.equals(supplyTarget)||supplyDeadline==0){supplyTarget=q;supplyStand=null;supplyDeadline=now+90000;supplyAccessAttempts=0;nextSupplyAccess=0;supplyStandPlans++;}
+            if(!q.equals(supplyTarget)||supplyDeadline==0){supplyTarget=q;supplyStand=null;supplyDeadline=now+90000;supplyAccessAttempts=0;nextSupplyAccess=0;triedSupplyStands.clear();supplyStandPlans++;}
             if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
                 if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
             }
@@ -624,14 +626,19 @@ final class Woodwork {
                         &&here.distanceSquared(supplyStand)>.12&&nav.approachTimberStand(body,supplyStand)){
                     state="walking to committed timber stand";nav.setWorkState(state);return true;
                 }
+                // The log was checked for an actual cut above. Reaching a
+                // stand without a cut, or failing its route, is not progress.
+                if(triedSupplyStands.add(Pos.of(supplyStand)))supplyStandRejections++;
                 supplyStand=null;
             }
-            for(Location stand:supplyStands(q,here,nav).stream().limit(4).toList()){
-                if(here.distanceSquared(stand)<=.12)continue;
+            for(Location stand:supplyStands(q,here,nav).stream()
+                    .filter(s->SupplyPolicy.retryTimberStand(triedSupplyStands.contains(Pos.of(s)),here.distanceSquared(s)))
+                    .limit(4).toList()){
                 if(nav.approachTimberStand(body,stand)){
                     supplyStand=stand;supplyStandDeadline=Math.min(supplyDeadline,now+45000);
                     state="walking to independent timber";nav.setWorkState(state);return true;
                 }
+                if(triedSupplyStands.add(Pos.of(stand)))supplyStandRejections++;
             }
             if(Math.abs(q.y-here.getBlockY())<=5&&d<=144&&supplyAccessAttempts<12){
                 if(MaterialEconomy.supportCount(bag)<12&&nav.storedBuildingStone()>0&&nav.fetchBuildingStone(body,bag,24)){state="fetching owned stone for timber access";return true;}

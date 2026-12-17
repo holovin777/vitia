@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.175 — Expand safe gallery search and stop repeating timber stands
+
+- Search the entire verified stair down to step 12 for a fresh natural gallery, preserving all mapped route and structure protections. Report candidate counts and rejection categories.
+- Remember unsuccessful work stands per committed log; do not loop back to a stand that failed to produce a cut. Try another stand or defer the tree under existing time limits.
+
 ## v1.2.174 — Give safe new galleries a turn after empty ore surveys
 
 - After at least three empty shifts, prefer a verified natural side face over another remembered ore portal when the complete expedition kit, health and hunger are sufficient. Surface previews may evaluate this fallback before the packed-trip flag is latched.

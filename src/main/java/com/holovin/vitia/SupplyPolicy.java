@@ -90,6 +90,13 @@ final class SupplyPolicy {
     static boolean preferFreshGallery(int emptyShifts,boolean packed,double health,double hunger){
         return emptyShifts>=3&&packed&&health>=18&&hunger>=16;
     }
+    // Deepest first, but include the whole verified stair above the shallow entrance.
+    static int[] gallerySearchSteps(int frontier){
+        return java.util.stream.IntStream.rangeClosed(12,frontier).map(i->frontier+12-i).toArray();
+    }
+    static boolean retryTimberStand(boolean tried,double distanceSquared){
+        return !tried&&distanceSquared>.12;
+    }
     static long surveyRetry(boolean productive){return productive?120000L:600000L;}
     static boolean shortTimberKit(int pickLife,int sticks,int stone){return pickLife>=96&&sticks>=2&&stone>=3;}
     static boolean forestKit(int pickLife,boolean table,int sticks,int stone){

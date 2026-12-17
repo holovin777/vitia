@@ -318,6 +318,7 @@ final class MineBrain {
     private Portal productiveGalleryPortal;
     private boolean productiveGallery;
     private String productiveGalleryState="waiting for empty survey threshold";
+    private int galleryFacesChecked,galleryFacesMapped,galleryFacesAnchorRejected,galleryFacesUnsafe;
     private final java.util.ArrayDeque<String> blastJournal=new java.util.ArrayDeque<>();
     private final java.util.LinkedHashSet<TravelCell> blastFloors=new java.util.LinkedHashSet<>();
     private int observedBlasts,blastRouteHits,blastFloorRepairs,lowYieldDeferrals;
@@ -398,6 +399,7 @@ final class MineBrain {
                 +" | Bridge local retries/pauses: "+bridgeFallbacks+"/"+bridges.pauses()+" | Bridge pause ms: "+bridges.remaining(System.currentTimeMillis())
                 +" | Last failed objective: "+lastTargetFailure
                 +" | Productive gallery starts/cuts: "+productiveGalleryStarts+"/"+productiveGalleryCuts+" | Empty survey streak: "+emptySurveyStreak+" | Productive gallery: "+productiveGalleryState
+                +" | Gallery faces checked/mapped/anchor rejected/unsafe: "+galleryFacesChecked+"/"+galleryFacesMapped+"/"+galleryFacesAnchorRejected+"/"+galleryFacesUnsafe
                 +" | Empty survey settlement breaks: "+surveyRest.breaks()+" | Settlement break ms: "+surveyRest.remaining(System.currentTimeMillis());
     }
     private int surveyStartOreCuts;
@@ -758,13 +760,17 @@ final class MineBrain {
     private Portal selectProductiveGallery(World w,WanderController nav,Backpack bag,long now){
         if(!galleryDue()||bag.foodReserve()<DEEP_FOOD||bag.count(Material.TORCH)<requiredTorches()||bag.usedSlots()>21||pickLife(bag)<DEEP_PICK_LIFE)return null;
         // New enclosed rock faces only, on a verified stair. Never turn a mapped city passage into a tunnel.
-        for(int step=frontier;step>=Math.max(12,frontier-36);step--)for(int sign:new int[]{1,-1}){
-            Portal p=new Portal(shaft,step,sign);
-            if(mappedPassages.containsKey(p)||deepLandmarks.containsKey(p)||portalRetry.getOrDefault(p,0L)>now)continue;
+        // In a mature shaft the deepest 37 steps can all touch mapped
+        // caverns. Search the remaining verified stair as well, but never
+        // open a known passage or sacrifice its support.
+        for(int step:SupplyPolicy.gallerySearchSteps(frontier))for(int sign:new int[]{1,-1}){
+            Portal p=new Portal(shaft,step,sign);galleryFacesChecked++;
+            if(mappedPassages.containsKey(p)||deepLandmarks.containsKey(p)||portalRetry.getOrDefault(p,0L)>now){galleryFacesMapped++;continue;}
             Location anchor=shaft.cell(w,step);
             if(!loaded(w,anchor.getBlockX(),anchor.getBlockY(),anchor.getBlockZ())||!nav.canStand(anchor)
-                    ||anchor.getBlock().getLightFromBlocks()<MIN_LIGHT||fatalNearby(anchor)||nearLandmark(anchor))continue;
+                    ||anchor.getBlock().getLightFromBlocks()<MIN_LIGHT||fatalNearby(anchor)||nearLandmark(anchor)){galleryFacesAnchorRejected++;continue;}
             if(freshGalleryFace(p,nav,bag)){productiveGalleryState="selected natural side face";return p;}
+            galleryFacesUnsafe++;
         }
         nextProductiveGallery=now+120000;productiveGalleryState="no verified natural face; preserve known routes";return null;
     }
