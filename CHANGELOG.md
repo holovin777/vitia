@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.178 — Find ore approaches from newly reached underground stands
+
+- At a physically reached deep frontier with no nearby open branch, try up to two independently budgeted confirmed ore paths every five seconds, using the existing reversible route planner and real exit path. Never mine a speculative ore or bypass safety.
+- Filter candidate ores for each actual work stand before applying the six-target sight-check limit. Record distant observed ore during productive galleries as well as deep surveys.
+- Report local vein checks and selected plans separately.
+
 ## v1.2.177 — Break surface shore loops and continue bounded galleries around obstacles
 
 - Extend the mixed shore watchdog beyond long-distance homeward travel. Preserve its watch through short dry landings and prioritize a connected alternate dry route after repeated exits with no displacement.

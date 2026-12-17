@@ -46,6 +46,10 @@ final class OreSurvey {
         return List.copyOf(offsets);
     }
 
+    static <T> List<T> reachableBatch(List<T> targets,java.util.function.Predicate<T> inReach,
+                                      java.util.Comparator<T> priority,int limit){
+        return targets.stream().filter(inReach).sorted(priority).limit(Math.max(0,limit)).toList();
+    }
     record Walk<C>(List<C> steps,C ore) {}
     private record Node<C>(C cell,int depth) {}
     static <C> Walk<C> approach(C start,Function<C,Iterable<C>> edges,Function<C,C> target){
