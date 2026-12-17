@@ -4,6 +4,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPolicyTest {
+    @Test void gallerySearchIncludesTheWholeVerifiedStair(){
+        int[] steps=SupplyPolicy.gallerySearchSteps(71);
+        assertEquals(60,steps.length);
+        assertEquals(71,steps[0]);
+        assertEquals(12,steps[steps.length-1]);
+        assertEquals(0,SupplyPolicy.gallerySearchSteps(11).length);
+        assertEquals(200,SupplyPolicy.gallerySearchSteps(200)[0]);
+    }
+    @Test void timberDoesNotRepeatAnUnproductiveStandWithinACommitment(){
+        assertFalse(SupplyPolicy.retryTimberStand(true,4));
+        assertFalse(SupplyPolicy.retryTimberStand(false,.1));
+        assertTrue(SupplyPolicy.retryTimberStand(false,4));
+    }
     @Test void failedTimberTripsRetainUsefulTravelTime() {
         assertEquals(90000L,SupplyPolicy.forestHarvestWindow(0));
         assertEquals(60000L,SupplyPolicy.forestHarvestWindow(1));
