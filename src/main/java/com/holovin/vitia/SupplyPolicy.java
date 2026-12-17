@@ -95,6 +95,8 @@ final class SupplyPolicy {
     static int[] gallerySearchSteps(int frontier){
         return java.util.stream.IntStream.rangeClosed(12,frontier).map(i->frontier+12-i).toArray();
     }
+    static boolean galleryExtensionAllowed(int existing,int max){return existing>=1&&existing<max;}
+    static int galleryExtensionLimit(int existing,int increment,int max){return Math.min(max,existing+increment);}
     static int[][] galleryDirections(int dx,int dz){
         if(Math.abs(dx)+Math.abs(dz)!=1)return new int[0][];
         return new int[][]{{dx,dz},{-dz,dx},{dz,-dx}};
