@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.183 — Stop repeating failed ore approaches across entrances
+
+- Remember failed physical stand/ore pairs across all portals for 15 minutes. Six failed stands for one ore in ten minutes temporarily defer directed planning for that ore, allowing other candidates to compete.
+- Recheck eligibility just before consuming a planning slot; keep direct visible harvest and ordinary exploration available. Expired entries allow later changes to be discovered; memory is bounded.
+- Report skipped stand/target candidates separately; test independent targets, alternate stands and expiry.
+
 ## v1.2.182 — Explain failed ore routes and guide safe galleries
 
 - Keep a bounded private journal of 24 recent ore plans, with ore and stand coordinates, material, outcome, probe counts, and specific protection, terrain and edge blockers. Report distinct attempted targets, actual ore cuts by material and ore-guided gallery arrivals.

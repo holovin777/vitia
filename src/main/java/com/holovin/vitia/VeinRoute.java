@@ -88,6 +88,33 @@ final class VeinRoute {
         }
         void clear(){tiles.clear();until=0;}
     }
+    // Failed geometry belongs to a physical stand and ore, not to the
+    // portal used to reach it. Time-limited entries permit later terrain
+    // changes and filter only directed planning, never visible harvesting.
+    static final class Retry<T,S> {
+        static final long PAIR_MS=15*60_000L, TARGET_MS=10*60_000L;
+        static final int TARGET_LIMIT=6;
+        private record Pair<T,S>(T target,S stand){}
+        private record Window(long until,int failures){}
+        private final java.util.LinkedHashMap<Pair<T,S>,Long> pairs=new java.util.LinkedHashMap<>();
+        private final java.util.LinkedHashMap<T,Window> targets=new java.util.LinkedHashMap<>();
+        boolean targetReady(T target,long now){
+            Window w=targets.get(target);
+            return w==null||now>=w.until()||w.failures()<TARGET_LIMIT;
+        }
+        boolean ready(T target,S stand,long now){
+            return targetReady(target,now)&&now>=pairs.getOrDefault(new Pair<>(target,stand),0L);
+        }
+        void failed(T target,S stand,long now){
+            var pair=new Pair<>(target,stand);
+            pairs.remove(pair);pairs.put(pair,now+PAIR_MS);
+            if(pairs.size()>4096)pairs.pollFirstEntry();
+            Window w=targets.remove(target);
+            targets.put(target,w==null||now>=w.until()?new Window(now+TARGET_MS,1):
+                    new Window(w.until(),Math.min(TARGET_LIMIT,w.failures()+1)));
+            if(targets.size()>512)targets.pollFirstEntry();
+        }
+    }
     static final class Rotation<K> {
         private final java.util.LinkedHashMap<K,Long> visits=new java.util.LinkedHashMap<>();
         private long sequence;
