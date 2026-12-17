@@ -247,6 +247,14 @@ class SupplyPolicyTest {
         assertEquals(2,SupplyPolicy.furnaceFuelUnits("STICK"));
         assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
     }
+    @Test void matureGalleriesCanExtendButNeverExceedTheirTotalBudget(){
+        assertFalse(SupplyPolicy.galleryExtensionAllowed(0,32));
+        assertTrue(SupplyPolicy.galleryExtensionAllowed(6,32));
+        assertTrue(SupplyPolicy.galleryExtensionAllowed(31,32));
+        assertFalse(SupplyPolicy.galleryExtensionAllowed(32,32));
+        assertEquals(12,SupplyPolicy.galleryExtensionLimit(6,6,32));
+        assertEquals(32,SupplyPolicy.galleryExtensionLimit(29,6,32));
+    }
     @Test void boundedGalleryCanTurnWithoutCuttingBackIntoItsExit(){
         int[][] directions=SupplyPolicy.galleryDirections(1,0);
         assertArrayEquals(new int[]{1,0},directions[0]);

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.179 — Continue verified natural galleries when stair faces are exhausted
+
+- After unsuccessful fresh-side search, fairly check up to 24 short mapped level galleries for a genuinely new natural face at the end. Verify every existing return edge and light before departure and again at arrival.
+- Reuse the saved passage without excavation, then extend by up to six new cells within the existing 32-cell project limit. Preserve mapped corridors, hazards, structures, and safety checks. Expose continuation checks and starts in diagnostics.
+
 ## v1.2.178 — Find ore approaches from newly reached underground stands
 
 - At a physically reached deep frontier with no nearby open branch, try up to two independently budgeted confirmed ore paths every five seconds, using the existing reversible route planner and real exit path. Never mine a speculative ore or bypass safety.
