@@ -1,6 +1,8 @@
 package com.holovin.vitia;
 
+import java.util.ArrayList;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 
 /** Small, bounded jobs. A checked column is never permission to move or edit later. */
 final class MineProspecting {
@@ -54,6 +56,25 @@ final class MineProspecting {
         int steps=0;
         while(steps<Math.min(remaining,MAX_STEPS)&&inspect.apply(steps+1)==Column.ROCK)steps++;
         return steps;
+    }
+
+    // Keep the most promising lit stands during a single breadth-first scan.
+    // Only the final selection at the stair inspects natural faces in detail.
+    static final class Lookouts<C> {
+        private record Candidate<C>(C cell,int score){}
+        private final ArrayList<Candidate<C>> candidates=new ArrayList<>(HINT_LIMIT);
+        void offer(C cell,int score){
+            if(score==Integer.MIN_VALUE)return;
+            int at=0;
+            while(at<candidates.size()&&candidates.get(at).score()>=score)at++;
+            if(at>=HINT_LIMIT)return;
+            if(candidates.size()==HINT_LIMIT)candidates.removeLast();
+            candidates.add(at,new Candidate<>(cell,score));
+        }
+        C choose(Predicate<C> hasSafeFace){
+            for(var candidate:candidates)if(hasSafeFace.test(candidate.cell()))return candidate.cell();
+            return candidates.isEmpty()?null:candidates.getFirst().cell();
+        }
     }
 
     static int scoutScore(int steps,int remaining,int distanceToHint,boolean lit,boolean natural){

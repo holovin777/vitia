@@ -56,6 +56,28 @@ class MineProspectingTest {
         assertEquals(Integer.MIN_VALUE,MineProspecting.scoutScore(160,0,1,true,true));
     }
 
+    @Test void loadedLookoutWithASafeFaceWinsOverAProtectedDeadEnd(){
+        var candidates=new MineProspecting.Lookouts<String>();
+        assertNull(candidates.choose(c->true));
+        candidates.offer("dark",Integer.MIN_VALUE);
+        candidates.offer("protected",110);
+        candidates.offer("natural",82);
+        candidates.offer("distant",55);
+        assertEquals("natural",candidates.choose("natural"::equals));
+        // Loss of the face does not disable a non-destructive resurvey.
+        assertEquals("protected",candidates.choose(c->false));
+    }
+
+    @Test void detailedLookoutChecksAreBoundedAndRetainTheHighestScores(){
+        var candidates=new MineProspecting.Lookouts<Integer>();
+        for(int i=1;i<=1536;i++)candidates.offer(i,i);
+        var checked=new ArrayList<Integer>();
+        assertEquals(1536,candidates.choose(c->{checked.add(c);return false;}).intValue());
+        assertEquals(MineProspecting.HINT_LIMIT,checked.size());
+        assertEquals(1536,checked.getFirst().intValue());
+        assertEquals(1537-MineProspecting.HINT_LIMIT,checked.getLast().intValue());
+    }
+
     @Test void wallWorkStopsBeforeTheOreAndNeverDigsTheFloorOrCeiling(){
         assertEquals(new MineProspecting.Lane(1,0,3),MineProspecting.vein(4,1,0,3));
         assertEquals(new MineProspecting.Lane(0,-1,2),MineProspecting.vein(0,0,-3,8));

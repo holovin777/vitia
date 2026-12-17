@@ -3098,8 +3098,8 @@ final class MineBrain {
                 if(present.contains(c))hints.add(c);
             }
         }
-        CaveCell lookout=null;
-        int lookoutScore=Integer.MIN_VALUE,checkedLanes=0;
+        var lookouts=new MineProspecting.Lookouts<CaveCell>();
+        int checkedLanes=0;
         boolean canProspect=prospectKit(bag)&&!accessRepairExpedition;
         CaveCell start=CaveCell.of(anchor);
         var parent=new java.util.HashMap<CaveCell,CaveCell>();
@@ -3121,7 +3121,7 @@ final class MineBrain {
                 for(CaveCell c:hints)distance=Math.min(distance,
                         Math.abs(cell.x()-c.x())+Math.abs(cell.y()-c.y())+Math.abs(cell.z()-c.z()));
                 int score=MineProspecting.scoutScore(n,DEEP_ROUTE_LIMIT-n,distance,true,!nearLandmark(here));
-                if(score>lookoutScore){lookout=cell;lookoutScore=score;}
+                lookouts.offer(cell,score);
             }
             if(!ores.isEmpty())for(int dx=-4;dx<=4;dx++){
                 var column=ores.get(cell.x()+dx);
@@ -3211,7 +3211,10 @@ final class MineBrain {
                 if(best==null||best.kind()!=SpatialKind.OUTPOST)nextCacheSearch=System.currentTimeMillis()+60000;
             }
         }
-        if(best==null&&lookout!=null)best=new SpatialGoal(SpatialKind.SCOUT,lookout,lookout);
+        if(best==null&&scout){
+            CaveCell lookout=lookouts.choose(c->preview||!canProspect||sampleEnd(c.at(world),depth.get(c),nav,bag)!=null);
+            if(lookout!=null)best=new SpatialGoal(SpatialKind.SCOUT,lookout,lookout);
+        }
         if(best==null)return null;
         List<CaveCell> route=new ArrayList<>();
         for(CaveCell q=best.stand();;q=parent.get(q)){route.add(q);if(q.equals(start))break;}
@@ -3272,7 +3275,7 @@ final class MineBrain {
                 return MineProspecting.Column.BLOCKED;
             for(int[] d:SIDES){
                 Block side=b.getRelative(d[0],0,d[1]);
-                if(!dry(side)||(!open(side)&&!naturalGalleryRock(side)&&!ore(side.getType())))
+                if(!dry(side)||side.getType()==Material.WALL_TORCH||(!open(side)&&!naturalGalleryRock(side)&&!ore(side.getType())))
                     return MineProspecting.Column.BLOCKED;
             }
             rock=true;
@@ -3291,8 +3294,8 @@ final class MineBrain {
 
     // One bounded sample per physical lookout. Do not start a shaft or cross
     // the floor of a previously explored passage to reach a hypothetical vein.
-    private boolean startSample(Location here,int index,WanderController nav,Backpack bag){
-        if(!prospectKit(bag)||index<=0||nearLandmark(here)||here.getBlock().getLightFromBlocks()<MIN_LIGHT)return false;
+    private CaveCell sampleEnd(Location here,int index,WanderController nav,Backpack bag){
+        if(!prospectKit(bag)||index<=0||nearLandmark(here)||here.getBlock().getLightFromBlocks()<MIN_LIGHT)return null;
         int longest=0;CaveCell end=null;
         for(int[] d:SIDES){
             int length=MineProspecting.sampleLength(DEEP_ROUTE_LIMIT-index,
@@ -3302,9 +3305,13 @@ final class MineBrain {
             if(!spatialReady(here.getWorld(),SpatialKind.SAMPLE,target))continue;
             longest=length;end=target;
         }
+        return end;
+    }
+    private boolean startSample(Location here,int index,WanderController nav,Backpack bag){
+        CaveCell end=sampleEnd(here,index,nav,bag);
         if(end==null){prospectState="lookout checked; no safe natural face";return false;}
         spatialGoal=new SpatialGoal(SpatialKind.SAMPLE,CaveCell.of(here),end);
-        samplePlans++;spatialPlans++;prospectState="sampling a natural face up to "+longest+" steps";
+        samplePlans++;spatialPlans++;prospectState="sampling a verified natural face";
         return true;
     }
 
