@@ -315,6 +315,8 @@ final class MineBrain {
     private boolean globallyKnown(Location q){return mineTravel.known(travelCell(q));}
     private int emptySurveyStreak, productiveGalleryStarts, productiveGalleryCuts;
     private long nextProductiveGallery;
+    private int galleryFollowups,galleryFollowupStarts;
+    private boolean productiveGalleryFollowup;
     private Portal productiveGalleryPortal;
     private List<CaveCell> productiveGalleryResume=List.of();
     private final VeinRoute.Rotation<Portal> galleryResumeRotation=new VeinRoute.Rotation<>();
@@ -404,6 +406,7 @@ final class MineBrain {
                 +" | Productive gallery starts/cuts: "+productiveGalleryStarts+"/"+productiveGalleryCuts+" | Empty survey streak: "+emptySurveyStreak+" | Productive gallery: "+productiveGalleryState
                 +" | Gallery faces checked/mapped/anchor rejected/unsafe: "+galleryFacesChecked+"/"+galleryFacesMapped+"/"+galleryFacesAnchorRejected+"/"+galleryFacesUnsafe
                 +" | Gallery continuation checks/starts: "+galleryResumeChecks+"/"+galleryResumeStarts
+                +" | Gallery follow-up credits/starts: "+galleryFollowups+"/"+galleryFollowupStarts
                 +" | Empty survey settlement breaks: "+surveyRest.breaks()+" | Settlement break ms: "+surveyRest.remaining(System.currentTimeMillis());
     }
     private int surveyStartOreCuts;
@@ -749,7 +752,7 @@ final class MineBrain {
         return tick(body,nav,bag,home,needs,island,woodwork);
     }
     private boolean galleryDue(){
-        return shaft!=null&&shaft.slope()==1&&frontier>=24&&SupplyPolicy.productiveGalleryDue(emptySurveyStreak,System.currentTimeMillis(),nextProductiveGallery);
+        return shaft!=null&&shaft.slope()==1&&frontier>=24&&SupplyPolicy.galleryWorkDue(emptySurveyStreak,galleryFollowups,System.currentTimeMillis(),nextProductiveGallery);
     }
     private static boolean naturalGalleryRock(Block b){
         return switch(b.getType()){case STONE,DEEPSLATE,TUFF,ANDESITE,DIORITE,GRANITE -> true;default -> false;};
@@ -805,6 +808,12 @@ final class MineBrain {
     }
     private Portal selectProductiveGallery(World w,WanderController nav,Backpack bag,long now){
         if(!galleryDue()||bag.foodReserve()<DEEP_FOOD||bag.count(Material.TORCH)<requiredTorches()||bag.usedSlots()>21||pickLife(bag)<DEEP_PICK_LIFE)return null;
+        // A recently productive route gets a bounded follow-up before
+        // returning to old, repeatedly rejected ore jobs.
+        if(galleryFollowups>0){
+            Portal continuation=selectGalleryContinuation(w,nav,bag,now);
+            if(continuation!=null)return continuation;
+        }
         // New enclosed rock faces only, on a verified stair. Never turn a mapped city passage into a tunnel.
         // In a mature shaft the deepest 37 steps can all touch mapped
         // caverns. Search the remaining verified stair as well, but never
@@ -818,8 +827,11 @@ final class MineBrain {
             if(freshGalleryFace(p,nav,bag)){productiveGalleryState="selected natural side face";return p;}
             galleryFacesUnsafe++;
         }
-        Portal continuation=selectGalleryContinuation(w,nav,bag,now);
-        if(continuation!=null)return continuation;
+        if(galleryFollowups==0){
+            Portal continuation=selectGalleryContinuation(w,nav,bag,now);
+            if(continuation!=null)return continuation;
+        }
+        galleryFollowups=0;
         nextProductiveGallery=now+120000;productiveGalleryState="no verified natural face or gallery continuation; preserve known routes";return null;
     }
     private int departureChecks,departureSkips,departureScouts;
@@ -829,7 +841,7 @@ final class MineBrain {
         // A remembered ore is not a productive job by itself. After three
         // empty shifts give a fresh verified rock face a turn before old ores.
         // The surface preview occurs before expeditionPacked is latched.
-        boolean readyForNew=SupplyPolicy.preferFreshGallery(emptySurveyStreak,packed(bag,needs),needs.health(),needs.food());
+        boolean readyForNew=SupplyPolicy.galleryWorkReady(emptySurveyStreak,galleryFollowups,packed(bag,needs),needs.health(),needs.food());
         if(readyForNew&&galleryDue()){
             productiveGalleryPortal=selectProductiveGallery(w,nav,bag,now);
             if(productiveGalleryPortal!=null)return productiveGalleryPortal;
@@ -2997,7 +3009,11 @@ final class MineBrain {
                 if(gain>0||mineTravel.novel()>surveyStartNovel||lit>surveyStartLights){
                     emptySurveyStreak=0;surveyRest.finished(true,false);
                 }
-                nextProductiveGallery=System.currentTimeMillis()+120000;
+                // Reward actual block work only, and never replenish the
+                // two follow-up credits during the follow-ups themselves.
+                galleryFollowups=SupplyPolicy.galleryFollowupCredits(galleryFollowups,productiveGalleryFollowup,gain>0);
+                productiveGalleryFollowup=false;
+                nextProductiveGallery=System.currentTimeMillis()+(galleryFollowups>0?0:120000);
             }
             completed=SupplyPolicy.surveyCompleted(completed||deepMode&&!deepUncertain&&(caveComplete||deepDone.contains(cavePortal)),deepMode&&(deepLimitSeen||surveyLimited.contains(cavePortal)),deepMode&&deepUncertain);
             if(deepMode){
@@ -3836,13 +3852,16 @@ final class MineBrain {
             boolean continuing=!resume.isEmpty();
             if(continuing?!galleryContinuation(portal,resume,w,nav,bag):!freshGalleryFace(portal,nav,bag)){
                 portalRetry.put(portal,System.currentTimeMillis()+120000);nextProductiveGallery=System.currentTimeMillis()+120000;
+                galleryFollowups=0;productiveGalleryFollowup=false;
                 productiveGalleryState="planned face changed; no excavation";return true;
             }
             cavePortal=portal;cavePath.clear();
             if(continuing){cavePath.addAll(resume);galleryResumeStarts++;}
             else cavePath.add(CaveCell.of(anchor));
             caveReturning=false;caveComplete=false;caveDig=true;caveProject=true;caveExtending=false;deepMode=false;
-            productiveGallery=true;projectStartLength=cavePath.size()-1;
+            productiveGallery=true;productiveGalleryFollowup=galleryFollowups>0;
+            if(productiveGalleryFollowup){galleryFollowups--;galleryFollowupStarts++;}
+            projectStartLength=cavePath.size()-1;
             projectLimit=SupplyPolicy.galleryExtensionLimit(projectStartLength,TUNNEL_RANGE,PROJECT_RANGE);productiveGalleryStarts++;
             nextProductiveGallery=System.currentTimeMillis()+120000;
             mineTravel.begin(travelCell(anchor),System.currentTimeMillis(),surveyWorkToken());

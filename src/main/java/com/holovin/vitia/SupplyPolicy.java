@@ -91,6 +91,15 @@ final class SupplyPolicy {
     static boolean preferFreshGallery(int emptyShifts,boolean packed,double health,double hunger){
         return emptyShifts>=3&&packed&&health>=18&&hunger>=16;
     }
+    static boolean galleryWorkDue(int empty,int followups,long now,long retryUntil){
+        return (empty>=3||followups>0)&&now>=retryUntil;
+    }
+    static boolean galleryWorkReady(int empty,int followups,boolean packed,double health,double hunger){
+        return (empty>=3||followups>0)&&packed&&health>=18&&hunger>=16;
+    }
+    static int galleryFollowupCredits(int remaining,boolean followup,boolean actualCuts){
+        return !actualCuts?0:followup?Math.clamp(remaining,0,2):2;
+    }
     // Deepest first, but include the whole verified stair above the shallow entrance.
     static int[] gallerySearchSteps(int frontier){
         return java.util.stream.IntStream.rangeClosed(12,frontier).map(i->frontier+12-i).toArray();
