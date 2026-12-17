@@ -1873,17 +1873,20 @@ final class WanderController {
     private final ArrayDeque<Cell> waterEscapeRoute=new ArrayDeque<>();
     private boolean wetStallMarked;
     String waterEscapeDescription(){return "Water watchdog stalls/steps/builds: "+waterStalls+"/"+waterEscapeSteps+"/"+waterEscapeBuilds
-            +" | Shore return watchdog: "+shoreReturnState+" | Shore loop breaks/plans/steps/builds/exits: "+shoreLoopBreaks+"/"+shoreReturnPlans+"/"+shoreReturnSteps+"/"+shoreReturnBuilds+"/"+shoreReturnExits;}
+            +" | Shore return watchdog: "+shoreReturnState+" | Shore loop breaks/plans/steps/builds/exits: "+shoreLoopBreaks+"/"+shoreReturnPlans+"/"+shoreReturnSteps+"/"+shoreReturnBuilds+"/"+shoreReturnExits+" | Surface shore loops: "+surfaceShoreLoops;}
     // Observe the whole return episode, including brief dry landings. The
     // ordinary water watchdog intentionally resets when the feet leave water.
-    private long shoreWatchSince,nextShoreReturnProbe;
+    private long shoreWatchSince,nextShoreReturnProbe,shoreLastWet;
+    private Cell shoreWatchOrigin;
+    private boolean shoreWatchingReturn;
+    private int surfaceShoreLoops;
     private double shoreWatchBest;
     private int shoreWatchExits,shoreLoopBreaks,shoreReturnPlans,shoreReturnSteps,shoreReturnBuilds,shoreReturnExits;
     private Cell shoreLoopOrigin;
     private String shoreReturnState="idle";
     private final ArrayDeque<Cell> shoreReturnRoute=new ArrayDeque<>();
     private final java.util.LinkedHashMap<Cell,Integer> shoreReturnVisits=new java.util.LinkedHashMap<>();
-    private void resetShoreReturn(){shoreWatchSince=0;shoreLoopOrigin=null;shoreReturnRoute.clear();shoreReturnVisits.clear();nextShoreReturnProbe=0;}
+    private void resetShoreReturn(){shoreWatchSince=0;shoreWatchOrigin=null;shoreLastWet=0;shoreLoopOrigin=null;shoreReturnRoute.clear();shoreReturnVisits.clear();nextShoreReturnProbe=0;}
     private int shoreSeparation(Cell a,Cell b){return Math.abs(a.x()-b.x())+Math.abs(a.z()-b.z());}
     private void rememberShoreReturn(Cell c){
         shoreReturnVisits.merge(c,1,(a,b)->Math.min(10,a+b));
@@ -1927,21 +1930,31 @@ final class WanderController {
     }
     private boolean recoverShoreReturn(Mannequin body,Backpack bag,LifePlanner planner){
         Location here=body.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
-        if(!rescueOwnsReturn(here,shelterSite)||mine!=null&&mine.inMine(shelterSite,here)){
+        if(shelterSite==null||!here.getWorld().equals(shelterSite.getWorld())||mine!=null&&mine.inMine(shelterSite,here)){
             resetShoreReturn();return false;
         }
+        boolean returning=rescueOwnsReturn(here,shelterSite);
+        boolean wet=swimming||canClimb(from.at(w))&&!canStand(from.at(w));
         long now=System.currentTimeMillis();double distance=homeMetric(from);int exits=shoreExits+climbExits;
-        if(shoreWatchSince==0||shoreLoopOrigin==null&&shoreWatchBest-distance>=8){
-            shoreWatchSince=now;shoreWatchBest=distance;shoreWatchExits=exits;
+        if(wet)shoreLastWet=now;
+        if(shoreLoopOrigin==null&&SupplyPolicy.shoreWatchExpired(wet,now-shoreLastWet)){
+            resetShoreReturn();return false;
+        }
+        if(shoreLoopOrigin==null&&(shoreWatchSince==0||shoreWatchOrigin==null||shoreWatchingReturn!=returning
+                ||(returning?shoreWatchBest-distance:shoreSeparation(from,shoreWatchOrigin))>=8)){
+            shoreWatchSince=now;shoreWatchBest=distance;shoreWatchExits=exits;shoreWatchOrigin=from;
+            shoreWatchingReturn=returning;
         }
         if(shoreLoopOrigin==null){
-            if(!SupplyPolicy.shoreReturnStalled(now-shoreWatchSince,exits-shoreWatchExits,shoreWatchBest-distance))return false;
-            shoreLoopOrigin=from;shoreLoopBreaks++;shoreReturnState="mixed shore loop detected";
+            double progress=returning?shoreWatchBest-distance:shoreSeparation(from,shoreWatchOrigin);
+            if(!SupplyPolicy.shoreReturnStalled(now-shoreWatchSince,exits-shoreWatchExits,progress))return false;
+            shoreLoopOrigin=from;shoreLoopBreaks++;if(!returning)surfaceShoreLoops++;
+            shoreReturnState=returning?"mixed shore return loop detected":"surface work shore loop detected";
             clearShoreConflicts();rememberShoreReturn(from);
         }
         if(shoreReturnRoute.isEmpty()&&canStand(here)&&shoreSeparation(from,shoreLoopOrigin)>=14){
             shoreReturnExits++;shoreReturnState="reached connected alternate land";resetShoreReturn();
-            homewardFailures=0;forestReturnFailures=0;return false;
+            if(returning){homewardFailures=0;forestReturnFailures=0;}return false;
         }
         if(moveCooldown>0)return true;
         if(!centered(here,from)){if(canTravel(from.at(w))&&center(body,from))return true;return false;}
@@ -1966,7 +1979,7 @@ final class WanderController {
         if(canSwim(here)&&mineBudgetAvailable()&&buildWaterEscape(body,bag,from)){
             countMineEdit();shoreReturnBuilds++;shoreReturnState="built grounded alternate shore step";return true;
         }
-        if(canStand(here)){
+        if(returning&&canStand(here)){
             homewardFailures=Math.max(homewardFailures,3);forestReturnFailures=Math.max(forestReturnFailures,3);
             if(returnRescue(body,bag,shelterSite,planner)){shoreReturnState="engineering dry escape passage";return true;}
         }
@@ -2526,12 +2539,15 @@ final class WanderController {
         if(!swimming)resetWaterWatch();
         // Mixed shore return owns escape before the nearest-shore routine can
         // choose the same tiny landing. Immediate threats still preempt dry work.
-        if(rescueOwnsReturn(current,shelterSite)&&clock-lastDangerAt>=40
-                &&(swimming||gripAtGrid||shoreLoopOrigin!=null)&&gear.creeperThreat(entity,false)==null&&gear.threat(entity,false)==null
+        // Surface work can oscillate between the same puddle and tiny
+        // landing even without a homeward commitment. Keep its watch across
+        // dry ticks; actual connected escape still preempts ordinary work.
+        if(shelterSite!=null&&clock-lastDangerAt>=40
+                &&(swimming||gripAtGrid||shoreLoopOrigin!=null||shoreWatchSince!=0)
+                &&gear.creeperThreat(entity,false)==null&&gear.threat(entity,false)==null
                 &&recoverShoreReturn(entity,backpack,planner)){
-            planner.observe(LifePlanner.Goal.REST,true,0);return;
+            planner.observe(rescueOwnsReturn(entity.getLocation(),shelterSite)?LifePlanner.Goal.REST:LifePlanner.Goal.EXPLORE,true,0);return;
         }
-        if(!rescueOwnsReturn(current,shelterSite))resetShoreReturn();
         if(swimming&&waterEmergency(entity,backpack)){planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;}
         if(wetBody&&(!canSwim(current)||!centered(current,Cell.of(current)))){
             cancelTrail();

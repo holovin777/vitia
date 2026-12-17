@@ -4321,10 +4321,19 @@ final class MineBrain {
         int limit=caveProject?projectLimit:caveExtending?EXTENDED_RANGE:caveDig?TUNNEL_RANGE:CAVE_RANGE;
         if(index>=limit){caveReturning=true;caveComplete=true;return true;}
         List<Location> choices=new ArrayList<>();
-        if(index==0||productiveGallery||caveDig&&!caveProject)choices.add(firstSide(cavePortal,w).add(portalDx(cavePortal)*index,0,portalDz(cavePortal)*index));
+        if(index==0||caveDig&&!caveProject)choices.add(firstSide(cavePortal,w).add(portalDx(cavePortal)*index,0,portalDz(cavePortal)*index));
+        else if(productiveGallery){
+            // Straight galleries can hit a protected cavern or unsafe face
+            // after just one column. Try forward, then either perpendicular
+            // natural face, never cut back into the existing exit.
+            CaveCell prev=cavePath.get(index-1);
+            for(int[] d:SupplyPolicy.galleryDirections(here.getBlockX()-prev.x(),here.getBlockZ()-prev.z()))
+                choices.add(here.clone().add(d[0],0,d[1]));
+        }
         else for(int[] d:SIDES)choices.add(here.clone().add(d[0],0,d[1]));
-        choices.removeIf(q->!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()));
-        choices.sort(java.util.Comparator.comparingInt((Location q)->q.getBlock().getLightFromBlocks()).reversed());
+        choices.removeIf(q->!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())
+                ||productiveGallery&&(globallyKnown(q)||protectRoute(q)));
+        if(!productiveGallery)choices.sort(java.util.Comparator.comparingInt((Location q)->q.getBlock().getLightFromBlocks()).reversed());
         boolean temporary=false;
         for(Location q:choices){
             if(cavePath.contains(CaveCell.of(q))||caveProtected(q)||!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;

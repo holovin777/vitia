@@ -247,6 +247,20 @@ class SupplyPolicyTest {
         assertEquals(2,SupplyPolicy.furnaceFuelUnits("STICK"));
         assertEquals(4,SupplyPolicy.furnaceFuelUnits("BAMBOO"));
     }
+    @Test void boundedGalleryCanTurnWithoutCuttingBackIntoItsExit(){
+        int[][] directions=SupplyPolicy.galleryDirections(1,0);
+        assertArrayEquals(new int[]{1,0},directions[0]);
+        assertArrayEquals(new int[]{0,1},directions[1]);
+        assertArrayEquals(new int[]{0,-1},directions[2]);
+        assertEquals(0,SupplyPolicy.galleryDirections(0,0).length);
+    }
+    @Test void shortDryLandingsDoNotResetTheSurfaceShoreWatch(){
+        assertFalse(SupplyPolicy.shoreWatchExpired(false,1000));
+        assertFalse(SupplyPolicy.shoreWatchExpired(false,29999));
+        assertFalse(SupplyPolicy.shoreWatchExpired(true,60000));
+        assertTrue(SupplyPolicy.shoreWatchExpired(false,30000));
+        assertTrue(SupplyPolicy.shoreReturnStalled(25000,12,2));
+    }
     @Test void shoreLoopDetectionRequiresRepeatedExitsAndNoProgress(){
         assertTrue(SupplyPolicy.shoreReturnStalled(20000,8,1));
         assertFalse(SupplyPolicy.shoreReturnStalled(19999,8,1));
