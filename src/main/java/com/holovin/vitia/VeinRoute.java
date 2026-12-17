@@ -70,6 +70,47 @@ final class VeinRoute {
         }
     }
 
+    // A small rolling cache is only a search hint, never permission to edit.
+    // LIMIT is not terrain and must not survive the current budget.
+    static final class Memo {
+        private final HashMap<Point,Tile> tiles=new HashMap<>();
+        private long until;
+        void renew(long now){
+            if(now>=until){tiles.clear();until=now+120_000L;}
+        }
+        Tile inspect(Point p,Budget budget,Function<Point,Tile> probe){
+            Tile old=tiles.get(p);
+            if(old!=null)return old;
+            Tile tile=budget.inspect(p,probe);
+            if(tile!=Tile.LIMIT&&tiles.size()<512)tiles.put(p,tile);
+            return tile;
+        }
+        void clear(){tiles.clear();until=0;}
+    }
+    static final class Rotation<K> {
+        private final java.util.LinkedHashMap<K,Long> visits=new java.util.LinkedHashMap<>();
+        private long sequence;
+        long rank(K key){return visits.getOrDefault(key,0L);}
+        void attempted(K key){
+            visits.remove(key);visits.put(key,++sequence);
+            if(visits.size()>4096)visits.pollFirstEntry();
+        }
+    }
+
+    // Even a cached successful route must pass fresh checks before selection.
+    static boolean recheck(List<Step> path,Function<Point,Tile> probe,Edge edge,Predicate<Point> visible){
+        if(path.isEmpty())return false;
+        Point from=new Point(0,0);
+        Tile previous=Tile.OPEN;
+        for(Step step:path){
+            Point to=new Point(from.x()+step.dx(),from.y()+step.dy(),from.z()+step.dz());
+            Tile next=probe.apply(to);
+            if(!step.accepts(next)||!edge.allows(from,to,previous,next))return false;
+            from=to;previous=next;
+        }
+        return previous==Tile.ROCK||visible.test(from);
+    }
+
     // Lower bound to a wall stand or a position above/below the ore. One
     // horizontal move can also gain or lose exactly one level.
     private static int standDistance(int x,int y,int z){
@@ -99,12 +140,17 @@ final class VeinRoute {
 
     static List<Step> find(int x,int y,int z,int remaining,Budget budget,Function<Point,Tile> probe,
                            Edge edge,Predicate<Point> visible){
+        return find(x,y,z,remaining,budget,probe,edge,visible,null);
+    }
+
+    static List<Step> find(int x,int y,int z,int remaining,Budget budget,Function<Point,Tile> probe,
+                           Edge edge,Predicate<Point> visible,Memo memo){
         if(!candidate(x,y,z,remaining)||budget.exhausted())return List.of();
         int limit=Math.min(remaining,MAX_STEPS);
         Point origin=new Point(0,0);
         var terrain=new HashMap<Point,Tile>();
         terrain.put(origin,Tile.OPEN);
-        Function<Point,Tile> tile=p->terrain.computeIfAbsent(p,q->budget.inspect(q,probe));
+        Function<Point,Tile> tile=p->terrain.computeIfAbsent(p,q->memo==null?budget.inspect(q,probe):memo.inspect(q,budget,probe));
 
         // Preserve the cheap straight excavation check for enclosed level rock.
         var direct=MineProspecting.vein(x,y,z,remaining);
@@ -132,7 +178,7 @@ final class VeinRoute {
         var shortest=new HashMap<State,Integer>();
         queue.add(new Node(origin,List.of(),0,0));
         int expanded=0;
-        while(!queue.isEmpty()&&expanded<MAX_PROBES){
+        while(!queue.isEmpty()&&expanded<(memo==null?MAX_PROBES:MAX_PROBES*4)){
             Node node=queue.remove();
             Point at=node.at();
             int depth=node.path().size();

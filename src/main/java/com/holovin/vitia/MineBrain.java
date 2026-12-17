@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -243,6 +244,12 @@ final class MineBrain {
     private CaveCell scoutOrigin;
     private int lookoutPlans,lookoutArrivals,samplePlans,sampleCuts,prospectSteps,veinPlans,veinCuts,veinHarvests;
     private int laneChecks,laneRejects,prospectAborts;
+    private record VeinKey(UUID world,Portal portal,CaveCell stand,CaveCell ore){}
+    private record VeinCandidate(VeinKey key,int score,long rank){}
+    private record VeinMemo(Set<CaveCell> exit,VeinRoute.Memo memo){}
+    private final VeinRoute.Rotation<VeinKey> veinRotation=new VeinRoute.Rotation<>();
+    private final java.util.LinkedHashMap<VeinKey,VeinMemo> veinMemory=new java.util.LinkedHashMap<>(16,.75f,true);
+    private int veinScheduled,veinMemoRechecks,veinMemoInvalidations;
     private int veinHeightPlans,veinAscents,veinDescents,veinBuildPlans,veinSupports,veinCrossings,veinBuildMisses;
     private int veinGapRejects,veinSightRejects,veinClearanceRejects;
     private int veinDanger,veinTool,veinUnsafe,veinNoRoute,veinBudgetStops,veinWalks,veinTurns;
@@ -3163,8 +3170,11 @@ final class MineBrain {
             }
         }
         var lookouts=new MineProspecting.Lookouts<CaveCell>();
-        int checkedLanes=0;
-        var veinBudget=new VeinRoute.Budget(MaterialEconomy.supportCount(bag),bridges.available(System.currentTimeMillis()));
+        // Collect candidates first. A failed early BFS cell must not starve
+        // all later stands and ore. Keep only the best bounded batch.
+        var veinOrder=java.util.Comparator.comparingLong(VeinCandidate::rank)
+                .thenComparing(java.util.Comparator.comparingInt(VeinCandidate::score).reversed());
+        var veinCandidates=new java.util.PriorityQueue<VeinCandidate>(veinOrder.reversed());
         boolean canProspect=prospectKit(bag)&&!accessRepairExpedition;
         CaveCell start=CaveCell.of(anchor);
         var parent=new java.util.HashMap<CaveCell,CaveCell>();
@@ -3203,13 +3213,13 @@ final class MineBrain {
                         bestScore=score;best=new SpatialGoal(SpatialKind.ORE,cell,oreCell);
                         continue;
                     }
-                    if(n==0||!canProspect||checkedLanes>=MineProspecting.MAX_LANE_CHECKS||veinBudget.exhausted()
-                            ||score-240<=bestScore||!VeinRoute.candidate(dx,dy,dz,DEEP_ROUTE_LIMIT-n)
+                    if(n==0||!canProspect||score-240<=bestScore||!VeinRoute.candidate(dx,dy,dz,DEEP_ROUTE_LIMIT-n)
                             ||!spatialReady(world,SpatialKind.VEIN,oreCell))continue;
-                    checkedLanes++;
-                    var path=veinApproach(portal,here,oreBlock,nav,bag,DEEP_ROUTE_LIMIT-n,veinBudget,parent,cell);
-                    if(!path.isEmpty()){
-                        bestScore=score-240;best=new SpatialGoal(SpatialKind.VEIN,cell,oreCell,path);
+                    var key=new VeinKey(world.getUID(),portal,cell,oreCell);
+                    var candidate=new VeinCandidate(key,score-240,veinRotation.rank(key));
+                    if(veinCandidates.size()<24)veinCandidates.add(candidate);
+                    else if(veinOrder.compare(candidate,veinCandidates.peek())<0){
+                        veinCandidates.remove();veinCandidates.add(candidate);
                     }
                 }
             }
@@ -3272,7 +3282,24 @@ final class MineBrain {
                 }
             }
         }
-        if(veinBudget.exhausted())veinBudgetStops++;
+        // Four independent slices per scan, each with a fresh 72-probe
+        // allowance. Remember prior reads for the same stand and exit.
+        var orderedVeins=new ArrayList<>(veinCandidates);
+        orderedVeins.sort(veinOrder);
+        int checkedLanes=0;
+        for(var candidate:orderedVeins){
+            if(candidate.score()<=bestScore)continue;
+            if(checkedLanes++>=4)break;
+            var key=candidate.key();
+            veinRotation.attempted(key);veinScheduled++;
+            var budget=new VeinRoute.Budget(MaterialEconomy.supportCount(bag),bridges.available(System.currentTimeMillis()));
+            var path=veinApproach(portal,key.stand().at(world),key.ore().at(world).getBlock(),nav,bag,
+                    DEEP_ROUTE_LIMIT-depth.get(key.stand()),budget,parent,key.stand());
+            if(budget.exhausted())veinBudgetStops++;
+            if(!path.isEmpty()){
+                bestScore=candidate.score();best=new SpatialGoal(SpatialKind.VEIN,key.stand(),key.ore(),path);
+            }
+        }
         // Rotate a bounded batch of reachable work stands, not the furniture itself.
         if(!cacheStands.isEmpty()&&(best==null||best.kind()!=SpatialKind.ORE&&best.kind()!=SpatialKind.VEIN&&!(adapt&&best.kind()==SpatialKind.FRONTIER))){
             var batch=UndergroundSurveyPolicy.cacheBatch(cacheStands,cacheOffset);
@@ -3431,8 +3458,16 @@ final class MineBrain {
             // be crossed on foot, but their floors and walls remain protected.
             var exit=new java.util.HashSet<CaveCell>();
             for(CaveCell c=start;exit.add(c);c=parent.get(c)){}
-            var path=VeinRoute.find(oreBlock.getX()-start.x(),oreBlock.getY()-start.y(),oreBlock.getZ()-start.z(),
-                    remaining,budget,offset->{
+            var key=new VeinKey(here.getWorld().getUID(),portal,start,CaveCell.of(oreBlock.getLocation()));
+            var remembered=veinMemory.get(key);
+            if(remembered==null||!remembered.exit().equals(exit)){
+                remembered=new VeinMemo(Set.copyOf(exit),new VeinRoute.Memo());
+                veinMemory.put(key,remembered);
+                if(veinMemory.size()>128)veinMemory.pollFirstEntry();
+            }
+            var memo=remembered.memo();
+            memo.renew(System.currentTimeMillis());
+            java.util.function.Function<VeinRoute.Point,VeinRoute.Tile> probe=offset->{
                         Location p=here.clone().add(offset.x(),offset.y(),offset.z());
                         CaveCell cell=CaveCell.of(p);
                         VeinRoute.Tile t;
@@ -3449,10 +3484,18 @@ final class MineBrain {
                         if(t!=VeinRoute.Tile.OPEN&&t!=VeinRoute.Tile.ROCK&&t!=VeinRoute.Tile.GAP)
                             veinBlocked.merge(t,1,Integer::sum);
                         return t;
-                    },(a,b,previous,next)->veinEdge(here.clone().add(a.x(),a.y(),a.z()),
-                            here.clone().add(b.x(),b.y(),b.z()),previous,next,nav,bag),
-                    p->oreStand(here.clone().add(p.x(),p.y(),p.z()),oreBlock,nav,bag));
-            if(!path.isEmpty())return path;
+                    };
+            VeinRoute.Edge edge=(a,b,previous,next)->veinEdge(here.clone().add(a.x(),a.y(),a.z()),
+                            here.clone().add(b.x(),b.y(),b.z()),previous,next,nav,bag);
+            java.util.function.Predicate<VeinRoute.Point> visible=p->oreStand(
+                    here.clone().add(p.x(),p.y(),p.z()),oreBlock,nav,bag);
+            var path=VeinRoute.find(oreBlock.getX()-start.x(),oreBlock.getY()-start.y(),oreBlock.getZ()-start.z(),
+                    remaining,budget,probe,edge,visible,memo);
+            if(!path.isEmpty()){
+                veinMemoRechecks++;
+                if(VeinRoute.recheck(path,probe,edge,visible))return path;
+                memo.clear();veinMemoInvalidations++;
+            }
             veinNoRoute++;
         }
         laneRejects++;return List.of();
@@ -5084,6 +5127,7 @@ final class MineBrain {
                 +" | Vein checks/rejected: "+laneChecks+"/"+laneRejects+" | Vein plans/access cuts/harvests: "+veinPlans+"/"+veinCuts+"/"+veinHarvests
                 +" | Vein rejects danger/tool/unsafe ore/no route: "+veinDanger+"/"+veinTool+"/"+veinUnsafe+"/"+veinNoRoute
                 +" | Vein blocked columns: "+veinBlocked+" | Vein probe budget hits: "+veinBudgetStops
+                +" | Vein scheduled/rechecks/invalidations: "+veinScheduled+"/"+veinMemoRechecks+"/"+veinMemoInvalidations
                 +" | Vein walking-only/turning plans: "+veinWalks+"/"+veinTurns
                 +" | Vein elevation plans/up/down: "+veinHeightPlans+"/"+veinAscents+"/"+veinDescents
                 +" | Vein bridge plans/placements/crossings/misses: "+veinBuildPlans+"/"+veinSupports+"/"+veinCrossings+"/"+veinBuildMisses

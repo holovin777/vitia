@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.173 — Fair ore searches with short-lived terrain memory
+
+- Rotate stand/ore candidates, considering four independent bounded search slices per portal scan instead of letting the first failed approach consume the entire scan.
+- Reuse terrain reads for the same stand, ore and verified exit for up to two minutes. Never cache a budget limit. Recheck every selected step and sight against current terrain; discard stale hints. Existing movement, material and exit restrictions remain.
+- Report scheduled searches, fresh route rechecks and invalidated hints.
+
 ## v1.2.172 — Reach ore across stairs and dry gaps
 
 - Search above and below each adjacent column for a reversible step to a confirmed ore. Check the actual height of the work stand and the headroom needed on the way back. Keep the five-step limit, the exit budget, level-only excavation and the shared limit of 72 terrain probes per portal.
