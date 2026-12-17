@@ -43,6 +43,11 @@ class OreSurveyTest {
         assertFalse(OreSurvey.REACH.contains(new OreSurvey.Offset(0,-3,0)));
     }
 
+    @Test void outOfReachTargetsCannotStarveTheWorkStandBatch(){
+        var targets=List.of(1,2,3,4,5,6,7,8,9);
+        assertEquals(List.of(9,8),OreSurvey.reachableBatch(targets,n->n>=7,java.util.Comparator.reverseOrder(),2));
+        assertEquals(List.of(),OreSurvey.reachableBatch(targets,n->false,java.util.Comparator.naturalOrder(),6));
+    }
     @Test void approachUsesVisitedJunctionAndKeepsReversibleExit(){
         var exit=new ArrayList<>(List.of("stairs","junction","wall"));
         var edges=Map.of("wall",List.of("junction"),"junction",List.of("wall","corner"),

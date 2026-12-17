@@ -500,7 +500,8 @@ final class MineBrain {
     }
     private int rememberedOreCount(){return rememberedOres.values().stream().mapToInt(java.util.Set::size).sum();}
     private int orePresent,oreUnloaded,oreStale,oreWorkPlans,oreDetours,oreStandChecks,oreSightMisses,oreUnsafe;
-    private long nextOreWalk;
+    private long nextOreWalk,nextLocalVeinProbe;
+    private int localVeinChecks,localVeinPlans;
     private CaveCell walkOre;
     private java.util.Set<CaveCell> activeOreCells(Portal portal){
         var cells=new java.util.LinkedHashSet<CaveCell>();
@@ -4221,7 +4222,7 @@ final class MineBrain {
     // Observe at a distance, but keep the existing three-block working reach.
     // The wider scan is throttled and records only ores hit by a real ray.
     private void surveyDistantOres(Mannequin body){
-        long now=System.currentTimeMillis();if(cavePortal==null||!deepMode||now<nextDistantOreScan)return;
+        long now=System.currentTimeMillis();if(cavePortal==null||(!deepMode&&!productiveGallery)||now<nextDistantOreScan)return;
         nextDistantOreScan=now+1000;
         Location here=body.getLocation(),eye=body.getEyeLocation();World w=body.getWorld();
         var known=rememberedOres.computeIfAbsent(cavePortal,p->new java.util.LinkedHashSet<>());
@@ -4263,10 +4264,12 @@ final class MineBrain {
             return neighbours;
         },cell->{
             Location stand=cell.at(w);
-            for(int i=0;i<Math.min(6,targets.size());i++){
-                Block b=targets.get(i);
-                if(OreSurvey.inRange(b.getX()-cell.x(),b.getY()-cell.y()+.5-1.62,b.getZ()-cell.z(),3)
-                        &&oreStand(stand,b,nav,bag))return CaveCell.of(b.getLocation());
+            // Rank/filter relative to this proposed stand, not only the
+            // original start. Out-of-reach ores must not use the six checks.
+            for(Block b:OreSurvey.reachableBatch(targets,
+                    b->OreSurvey.inRange(b.getX()-cell.x(),b.getY()-cell.y()+.5-1.62,b.getZ()-cell.z(),3),
+                    java.util.Comparator.comparingDouble(b->b.getLocation().distanceSquared(stand)-oreValue(b.getType())),6)){
+                if(oreStand(stand,b,nav,bag))return CaveCell.of(b.getLocation());
             }
             return null;
         });
@@ -4275,6 +4278,39 @@ final class MineBrain {
         for(CaveCell c:walk.steps())if(!UndergroundSurveyPolicy.extendExit(exit,c,DEEP_ROUTE_LIMIT+1))return false;
         localSurveyRoute.addAll(walk.steps());localSurveyTarget=walk.steps().getLast();walkOre=walk.ore();
         localSurveyPlans++;oreDetours++;localSurveyState="walking to verified ore stand";return true;
+    }
+    // The departure planner sees only the old mapped graph. When physically
+    // exploring a new branch, give its verified endpoint a bounded chance
+    // to reach confirmed ore before walking all the way back.
+    private boolean planLocalVein(Location here,WanderController nav,Backpack bag,int index){
+        long now=System.currentTimeMillis();
+        if(cavePortal==null||!deepMode||spatialGoal!=null||index<=0||index!=cavePath.size()-1
+                ||now<nextLocalVeinProbe||!prospectKit(bag)||accessRepairExpedition)return false;
+        nextLocalVeinProbe=now+5000;
+        World world=here.getWorld();CaveCell stand=CaveCell.of(here);int remaining=DEEP_ROUTE_LIMIT-index;
+        var candidates=new ArrayList<VeinKey>();
+        for(CaveCell oreCell:activeOreCells(cavePortal)){
+            if(!VeinRoute.candidate(oreCell.x()-stand.x(),oreCell.y()-stand.y(),oreCell.z()-stand.z(),remaining)
+                    ||!loaded(world,oreCell.x(),oreCell.y(),oreCell.z())||!spatialReady(world,SpatialKind.VEIN,oreCell)
+                    ||!spatialReady(world,SpatialKind.ORE,oreCell))continue;
+            Block target=oreCell.at(world).getBlock();
+            if(ore(target.getType())&&pick(bag,target.getType())!=null)
+                candidates.add(new VeinKey(world.getUID(),cavePortal,stand,oreCell));
+        }
+        candidates.sort(veinRotation.priority(key->oreValue(key.ore().at(world).getBlock().getType())));
+        if(candidates.isEmpty())return false;
+        var parent=new java.util.HashMap<CaveCell,CaveCell>();
+        for(int i=0;i<cavePath.size();i++)parent.put(cavePath.get(i),cavePath.get(Math.max(0,i-1)));
+        for(var key:candidates.stream().limit(2).toList()){
+            veinRotation.attempted(key);veinScheduled++;localVeinChecks++;
+            var budget=new VeinRoute.Budget(MaterialEconomy.supportCount(bag),bridges.available(now));
+            var path=veinApproach(cavePortal,here,key.ore().at(world).getBlock(),nav,bag,remaining,budget,parent,stand);
+            if(budget.exhausted())veinBudgetStops++;
+            if(path.isEmpty())continue;
+            beginPlan(world,new SurveyPlan(new SpatialGoal(SpatialKind.VEIN,stand,key.ore(),path),List.copyOf(cavePath)));
+            localVeinPlans++;prospectState="selected vein access from physically reached frontier";return true;
+        }
+        return false;
     }
     private Block caveOre(Mannequin body,WanderController nav,Backpack bag){
         surveyDistantOres(body);
@@ -4873,6 +4909,7 @@ final class MineBrain {
         // Before retracing the entire branch, connect to a nearby unknown
         // passage using a short verified route through the explored complex.
         if(index>0&&planLocalSurvey(here,nav)&&followLocalSurvey(body,nav,bag,here))return true;
+        if(planLocalVein(here,nav,bag,index))return true;
         // One inaccessible frontier must not cancel the whole shift.
         if(deferredHere){deepUncertain=true;deepObjective="frontier deferred; checking another branch";}
         if(index==0){
@@ -5158,6 +5195,7 @@ final class MineBrain {
                 +" | Vein blocked columns: "+veinBlocked+" | Vein probe budget hits: "+veinBudgetStops
                 +" | Vein scheduled/rechecks/invalidations: "+veinScheduled+"/"+veinMemoRechecks+"/"+veinMemoInvalidations
                 +" | Remembered ore portal selections: "+orePortalSelections
+                +" | Local vein checks/plans: "+localVeinChecks+"/"+localVeinPlans
                 +" | Vein walking-only/turning plans: "+veinWalks+"/"+veinTurns
                 +" | Vein elevation plans/up/down: "+veinHeightPlans+"/"+veinAscents+"/"+veinDescents
                 +" | Vein bridge plans/placements/crossings/misses: "+veinBuildPlans+"/"+veinSupports+"/"+veinCrossings+"/"+veinBuildMisses
