@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.182 — Explain failed ore routes and guide safe galleries
+
+- Keep a bounded private journal of 24 recent ore plans, with ore and stand coordinates, material, outcome, probe counts, and specific protection, terrain and edge blockers. Report distinct attempted targets, actual ore cuts by material and ore-guided gallery arrivals.
+- Existing horizontal gallery choices prefer approaching nearby remembered, still present, same-level ore. The same verified return, terrain, material, and structure checks apply; no new ore is revealed through walls.
+- Keep the ordinary gallery limit and fallback directions. Add regression tests for local ore ranking.
+
 ## v1.2.181 — Reload after productive mining
 
 - Return along the verified staircase when earned gallery follow-ups remain but the full expedition loadout is no longer ready. Preserve the credits for the next packed trip instead of falling back to empty ore surveys.

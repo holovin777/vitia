@@ -63,6 +63,7 @@ final class VeinRoute {
         private final int supports;
         Budget(int carried,boolean ready){supports=allowance(carried,ready);}
         boolean exhausted(){return left==0;}
+        int used(){return MAX_PROBES-left;}
         Tile inspect(Point p,Function<Point,Tile> probe){
             if(exhausted())return Tile.LIMIT;
             left--;
