@@ -52,6 +52,7 @@ final class SupplyPolicy {
     static boolean stopForestForWeather(boolean thunder) {return thunder;}
 
     // Repeated wet/grip exits without meaningful homeward progress are not success.
+    static boolean shoreWatchExpired(boolean wet,long dryMillis){return !wet&&dryMillis>=30000;}
     static boolean shoreReturnStalled(long elapsed,int exits,double progress){
         return elapsed>=20000&&exits>=8&&progress<8;
     }
@@ -93,6 +94,10 @@ final class SupplyPolicy {
     // Deepest first, but include the whole verified stair above the shallow entrance.
     static int[] gallerySearchSteps(int frontier){
         return java.util.stream.IntStream.rangeClosed(12,frontier).map(i->frontier+12-i).toArray();
+    }
+    static int[][] galleryDirections(int dx,int dz){
+        if(Math.abs(dx)+Math.abs(dz)!=1)return new int[0][];
+        return new int[][]{{dx,dz},{-dz,dx},{dz,-dx}};
     }
     static boolean retryTimberStand(boolean tried,double distanceSquared){
         return !tried&&distanceSquared>.12;

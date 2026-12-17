@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.177 — Break surface shore loops and continue bounded galleries around obstacles
+
+- Extend the mixed shore watchdog beyond long-distance homeward travel. Preserve its watch through short dry landings and prioritize a connected alternate dry route after repeated exits with no displacement.
+- Allow bounded productive galleries to try either perpendicular natural face if straight continuation is unsafe. Keep the existing length limit, no return-route excavation, and all structure, fluid and tool checks.
+- Keep threat and underground checks, reversible movement and existing material budgets. Only committed return journeys may invoke the return tunnel fallback. Report ordinary surface shore loops separately.
+
 ## v1.2.176 — Rotate remembered ore portals and reset empty shifts after productive work
 
 - Try previously unselected remembered ore portals ahead of repeat attempts, using ore count only as a tiebreaker. Do not remove any route safety check or existing cooldown.
