@@ -254,6 +254,23 @@ final class MineBrain {
     private int veinGapRejects,veinSightRejects,veinClearanceRejects;
     private int veinDanger,veinTool,veinUnsafe,veinNoRoute,veinBudgetStops,veinWalks,veinTurns;
     private final Map<VeinRoute.Tile,Integer> veinBlocked=new java.util.EnumMap<>(VeinRoute.Tile.class);
+    private final java.util.ArrayDeque<String> veinAttemptJournal=new java.util.ArrayDeque<>();
+    private final java.util.LinkedHashSet<CaveCell> veinAttemptTargets=new java.util.LinkedHashSet<>();
+    private final Map<String,Integer> veinRejectDetails=new java.util.TreeMap<>();
+    private final Map<Material,Integer> minedOreTypes=new java.util.EnumMap<>(Material.class);
+    private int galleryOreGuidedChoices;
+    private void noteVeinAttempt(Portal portal,Location stand,Block oreBlock,String outcome,int probes,Map<String,Integer> detail){
+        if(veinAttemptTargets.size()<4096)veinAttemptTargets.add(CaveCell.of(oreBlock.getLocation()));
+        if(veinAttemptJournal.size()>=24)veinAttemptJournal.removeFirst();
+        veinAttemptJournal.addLast("step="+portal.step()+" stand="+CaveCell.of(stand).encode()
+                +" ore="+oreBlock.getType()+"@"+CaveCell.of(oreBlock.getLocation()).encode()
+                +" outcome="+outcome+" probes="+probes+" blockers="+detail);
+        detail.forEach((key,count)->veinRejectDetails.merge(key,count,Integer::sum));
+    }
+    private static VeinRoute.Tile rejectVeinTile(VeinRoute.Tile tile,String detail,Map<String,Integer> trace){
+        if(trace!=null)trace.merge(detail,1,Integer::sum);
+        return tile;
+    }
     private String prospectState="no survey sample yet";
     private record SpatialGoal(SpatialKind kind,CaveCell stand,CaveCell target,List<VeinRoute.Step> approach){
         SpatialGoal(SpatialKind kind,CaveCell stand,CaveCell target){this(kind,stand,target,List.of());}
@@ -3470,40 +3487,46 @@ final class MineBrain {
     // Existing dry passages are for walking, even under a high ceiling. Only a
     // directed ore job may use them. A sample still requires enclosed rock.
     private VeinRoute.Tile prospectTile(Location p,WanderController nav,Backpack bag,boolean directed){
+        return prospectTile(p,nav,bag,directed,null);
+    }
+    private VeinRoute.Tile prospectTile(Location p,WanderController nav,Backpack bag,boolean directed,Map<String,Integer> trace){
         World w=p.getWorld();
         if(!loaded(w,p.getBlockX(),p.getBlockY(),p.getBlockZ())||!w.getWorldBorder().isInside(p))
-            return VeinRoute.Tile.UNLOADED;
+            return rejectVeinTile(VeinRoute.Tile.UNLOADED,"unloaded_or_border",trace);
         if(p.getBlockY()<Math.max(w.getMinHeight()+3,-54)||fatalNearby(p)||outpostDanger(p,1))
-            return VeinRoute.Tile.HAZARD;
-        if(cavePath.contains(CaveCell.of(p))||routeOf(shaft,p,frontier))return VeinRoute.Tile.PROTECTED;
+            return rejectVeinTile(VeinRoute.Tile.HAZARD,"depth_or_hazard",trace);
+        if(cavePath.contains(CaveCell.of(p))||routeOf(shaft,p,frontier))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"active_exit_or_shaft",trace);
         Block foot=p.getBlock(),head=foot.getRelative(0,1,0);
         Block floor=foot.getRelative(0,-1,0),roof=foot.getRelative(0,2,0);
         if(directed&&open(foot)&&open(head)){
-            if(!dry(roof)||roof.getType().hasGravity())return VeinRoute.Tile.ROOF;
+            if(!dry(roof)||roof.getType().hasGravity())return rejectVeinTile(VeinRoute.Tile.ROOF,"wet_or_falling_roof",trace);
             if(caveStand(p,nav))return VeinRoute.Tile.OPEN;
             // A gap is only a request to check a support from a particular direction.
             if(floor.getType().isAir()){
                 if(nearLandmark(p)||globallyKnown(floor.getLocation())||approachConstructionProtected(floor.getLocation())
-                        ||protectRoute(floor.getLocation())||caveProtected(floor.getLocation()))return VeinRoute.Tile.PROTECTED;
+                        ||protectRoute(floor.getLocation())||caveProtected(floor.getLocation()))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"protected_gap_support",trace);
                 return VeinRoute.Tile.GAP;
             }
-            return VeinRoute.Tile.FLOOR;
+            return rejectVeinTile(VeinRoute.Tile.FLOOR,"open_column_no_stand",trace);
         }
-        if(nearLandmark(p)||globallyKnown(p)||caveProtected(p)||protectRoute(p)||approachConstructionProtected(p)
-                ||structureAdjacent(floor)||structureAdjacent(roof))return VeinRoute.Tile.PROTECTED;
-        if(!solid(floor)||!dry(floor))return VeinRoute.Tile.FLOOR;
-        if(!solid(roof)||!dry(roof))return VeinRoute.Tile.ROOF;
+        if(nearLandmark(p))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"landmark_buffer",trace);
+        if(globallyKnown(p))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"known_travel_cell",trace);
+        if(caveProtected(p)||protectRoute(p)||approachConstructionProtected(p))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"mapped_route_or_support",trace);
+        if(structureAdjacent(floor)||structureAdjacent(roof))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"structure_neighbor",trace);
+        if(!solid(floor)||!dry(floor))return rejectVeinTile(VeinRoute.Tile.FLOOR,"solid_dry_floor_missing",trace);
+        if(!solid(roof)||!dry(roof))return rejectVeinTile(VeinRoute.Tile.ROOF,"solid_dry_roof_missing",trace);
         boolean rock=false;
         for(Block b:new Block[]{foot,head}){
-            if(!dry(b))return VeinRoute.Tile.HAZARD;
-            if(structureAdjacent(b)||approachConstructionProtected(b.getLocation()))return VeinRoute.Tile.PROTECTED;
+            if(!dry(b))return rejectVeinTile(VeinRoute.Tile.HAZARD,"wet_cut",trace);
+            if(structureAdjacent(b)||approachConstructionProtected(b.getLocation()))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"structure_or_protected_cut",trace);
             if(open(b))continue;
-            if(!naturalGalleryRock(b)||!accessCuttable(b,nav,bag)||!safeCut(b,nav,bag)
-                    ||globallyKnown(b.getLocation().add(0,1,0)))return VeinRoute.Tile.UNSAFE_CUT;
+            if(!naturalGalleryRock(b))return rejectVeinTile(VeinRoute.Tile.UNSAFE_CUT,"non_gallery_material",trace);
+            if(!accessCuttable(b,nav,bag)||!safeCut(b,nav,bag))return rejectVeinTile(VeinRoute.Tile.UNSAFE_CUT,"cut_safety_or_permission",trace);
+            if(globallyKnown(b.getLocation().add(0,1,0)))return rejectVeinTile(VeinRoute.Tile.UNSAFE_CUT,"known_cell_above_cut",trace);
             for(int[] d:SIDES){
                 Block side=b.getRelative(d[0],0,d[1]);
                 if(!dry(side)||side.getType()==Material.WALL_TORCH||(!open(side)&&!naturalGalleryRock(side)&&!ore(side.getType())))
-                    return VeinRoute.Tile.UNSAFE_CUT;
+                    return rejectVeinTile(VeinRoute.Tile.UNSAFE_CUT,"unsafe_side_neighbor",trace);
             }
             rock=true;
         }
@@ -3541,14 +3564,18 @@ final class MineBrain {
     private List<VeinRoute.Step> veinApproach(Portal portal,Location here,Block oreBlock,WanderController nav,Backpack bag,
                                              int remaining,VeinRoute.Budget budget,Map<CaveCell,CaveCell> parent,CaveCell start){
         laneChecks++;
-        if(fatalNearby(oreBlock.getLocation()))veinDanger++;
-        else if(pick(bag,oreBlock.getType())==null)veinTool++;
-        else if(!veinTarget(here,oreBlock,nav,bag))veinUnsafe++;
+        var detail=new java.util.TreeMap<String,Integer>();
+        String outcome;
+        int probes=0;
+        if(fatalNearby(oreBlock.getLocation())){veinDanger++;outcome="danger";}
+        else if(pick(bag,oreBlock.getType())==null){veinTool++;outcome="tool";}
+        else if(!veinTarget(here,oreBlock,nav,bag)){veinUnsafe++;outcome="ore_cut_unsafe";}
         else{
             // The committed exit must stay simple. Other known branches can
             // be crossed on foot, but their floors and walls remain protected.
             var exit=new java.util.HashSet<CaveCell>();
-            for(CaveCell c=start;exit.add(c);c=parent.get(c)){}
+            for(CaveCell c=start;c!=null&&exit.add(c);c=parent.get(c)){}
+            if(!parent.containsKey(start)){laneRejects++;noteVeinAttempt(portal,here,oreBlock,"missing_exit",0,detail);return List.of();}
             var key=new VeinKey(here.getWorld().getUID(),portal,start,CaveCell.of(oreBlock.getLocation()));
             var remembered=veinMemory.get(key);
             if(remembered==null||!remembered.exit().equals(exit)){
@@ -3562,33 +3589,43 @@ final class MineBrain {
                         Location p=here.clone().add(offset.x(),offset.y(),offset.z());
                         CaveCell cell=CaveCell.of(p);
                         VeinRoute.Tile t;
-                        if(exit.contains(cell))t=VeinRoute.Tile.PROTECTED;
+                        if(exit.contains(cell))t=rejectVeinTile(VeinRoute.Tile.PROTECTED,"committed_exit",detail);
                         else if(frontierDeferred(portal,cell)||!spatialReady(p.getWorld(),SpatialKind.FRONTIER,cell))
-                            t=VeinRoute.Tile.DEFERRED;
-                        else t=prospectTile(p,nav,bag,true);
+                            t=rejectVeinTile(VeinRoute.Tile.DEFERRED,"retry_cooldown",detail);
+                        else t=prospectTile(p,nav,bag,true,detail);
                         if(t==VeinRoute.Tile.GAP){
                             // Do not fill the feet, headroom or roof of the verified approach.
                             for(int dy=-3;dy<=0;dy++)if(exit.contains(new CaveCell(cell.x(),cell.y()+dy,cell.z()))){
-                                t=VeinRoute.Tile.PROTECTED;break;
+                                t=rejectVeinTile(VeinRoute.Tile.PROTECTED,"exit_headroom_support",detail);break;
                             }
                         }
                         if(t!=VeinRoute.Tile.OPEN&&t!=VeinRoute.Tile.ROCK&&t!=VeinRoute.Tile.GAP)
                             veinBlocked.merge(t,1,Integer::sum);
                         return t;
                     };
-            VeinRoute.Edge edge=(a,b,previous,next)->veinEdge(here.clone().add(a.x(),a.y(),a.z()),
-                            here.clone().add(b.x(),b.y(),b.z()),previous,next,nav,bag);
+            VeinRoute.Edge edge=(a,b,previous,next)->{
+                int gaps=veinGapRejects,sight=veinSightRejects,clearance=veinClearanceRejects;
+                boolean allowed=veinEdge(here.clone().add(a.x(),a.y(),a.z()),here.clone().add(b.x(),b.y(),b.z()),previous,next,nav,bag);
+                if(!allowed)detail.merge(veinGapRejects>gaps?"edge_support":veinSightRejects>sight?"edge_sight":
+                        veinClearanceRejects>clearance?"edge_headroom":"edge_movement_or_light",1,Integer::sum);
+                return allowed;
+            };
             java.util.function.Predicate<VeinRoute.Point> visible=p->oreStand(
                     here.clone().add(p.x(),p.y(),p.z()),oreBlock,nav,bag);
             var path=VeinRoute.find(oreBlock.getX()-start.x(),oreBlock.getY()-start.y(),oreBlock.getZ()-start.z(),
                     remaining,budget,probe,edge,visible,memo);
+            probes=budget.used();
+            outcome=budget.exhausted()?"probe_budget":"no_route";
             if(!path.isEmpty()){
                 veinMemoRechecks++;
-                if(VeinRoute.recheck(path,probe,edge,visible))return path;
-                memo.clear();veinMemoInvalidations++;
+                if(VeinRoute.recheck(path,probe,edge,visible)){
+                    noteVeinAttempt(portal,here,oreBlock,"planned_"+path.size(),probes,detail);return path;
+                }
+                memo.clear();veinMemoInvalidations++;outcome="live_recheck_failed";
             }
             veinNoRoute++;
         }
+        noteVeinAttempt(portal,here,oreBlock,outcome,probes,detail);
         laneRejects++;return List.of();
     }
 
@@ -4289,6 +4326,7 @@ final class MineBrain {
                 if(spatialGoal.kind()==SpatialKind.VEIN){veinHarvests++;prospectState="verified vein harvested";}
                 spatialGoal=null;spatialArrivals++;spatialOreCuts++;spatialState="remembered ore harvested";
             }
+            minedOreTypes.merge(type,1,Integer::sum);
             forgetOre(block);caveOreCuts++;wallOres++;if(deepMode)deepOreCuts++;
             if(relativeY<0)floorOreCuts++;else if(relativeY>=2)ceilingOreCuts++;
             if(type==Material.DIAMOND_ORE||type==Material.DEEPSLATE_DIAMOND_ORE)diamondOreCuts++;
@@ -4413,6 +4451,22 @@ final class MineBrain {
         rememberDepth(target.y());
         return true;
     }
+    private Map<Location,Integer> galleryOreDirections(Location here,List<Location> choices,Backpack bag){
+        Map<Location,Integer> result=new java.util.HashMap<>();
+        if(cavePortal==null||choices.isEmpty())return result;
+        World world=here.getWorld();
+        for(CaveCell cell:activeOreCells(cavePortal)){
+            int dx=cell.x()-here.getBlockX(),dy=cell.y()-here.getBlockY(),dz=cell.z()-here.getBlockZ();
+            if(Math.abs(dx)+Math.abs(dz)>8||dy<0||dy>1||!loaded(world,cell.x(),cell.y(),cell.z()))continue;
+            Block oreBlock=cell.at(world).getBlock();
+            if(!ore(oreBlock.getType())||pick(bag,oreBlock.getType())==null||fatalNearby(oreBlock.getLocation())||nearLandmark(oreBlock.getLocation()))continue;
+            for(Location q:choices){
+                int score=SupplyPolicy.galleryOreDirectionScore(dx,dy,dz,q.getBlockX()-here.getBlockX(),q.getBlockZ()-here.getBlockZ(),oreValue(oreBlock.getType()));
+                if(score>0)result.merge(q,score,Math::max);
+            }
+        }
+        return result;
+    }
     private boolean caveTick(Mannequin body,WanderController nav,Backpack bag,Location home){
         int index=branchIndex(body.getLocation());World w=body.getWorld();
         if(index<0)return false;
@@ -4447,7 +4501,9 @@ final class MineBrain {
         else for(int[] d:SIDES)choices.add(here.clone().add(d[0],0,d[1]));
         choices.removeIf(q->!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())
                 ||productiveGallery&&(globallyKnown(q)||protectRoute(q)));
-        if(!productiveGallery)choices.sort(java.util.Comparator.comparingInt((Location q)->q.getBlock().getLightFromBlocks()).reversed());
+        Map<Location,Integer> oreDirections=productiveGallery?galleryOreDirections(here,choices,bag):Map.of();
+        if(productiveGallery)choices.sort(java.util.Comparator.comparingInt((Location q)->oreDirections.getOrDefault(q,0)).reversed());
+        else choices.sort(java.util.Comparator.comparingInt((Location q)->q.getBlock().getLightFromBlocks()).reversed());
         boolean temporary=false;
         for(Location q:choices){
             if(cavePath.contains(CaveCell.of(q))||caveProtected(q)||!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ()))continue;
@@ -4464,6 +4520,7 @@ final class MineBrain {
                 if(nav.mineStep(body,q)){
                     if(!recordArrival(body,CaveCell.of(q)))return true;
                     caveSteps++;if(caveProject)projectNewCells++;
+                    if(oreDirections.getOrDefault(q,0)>0)galleryOreGuidedChoices++;
                     dirty=true;save();caveMessage(nav,"exploring illuminated horizontal passage");return true;
                 }
                 temporary=true;continue;
@@ -5271,6 +5328,9 @@ final class MineBrain {
                 +" | Vein checks/rejected: "+laneChecks+"/"+laneRejects+" | Vein plans/access cuts/harvests: "+veinPlans+"/"+veinCuts+"/"+veinHarvests
                 +" | Vein rejects danger/tool/unsafe ore/no route: "+veinDanger+"/"+veinTool+"/"+veinUnsafe+"/"+veinNoRoute
                 +" | Vein blocked columns: "+veinBlocked+" | Vein probe budget hits: "+veinBudgetStops
+                +" | Vein distinct attempted ores: "+veinAttemptTargets.size()+" | Vein reject details: "+veinRejectDetails
+                +" | Vein recent attempts: "+veinAttemptJournal+" | Gallery ore guided choices: "+galleryOreGuidedChoices
+                +" | Cave ore by material: "+minedOreTypes
                 +" | Vein scheduled/rechecks/invalidations: "+veinScheduled+"/"+veinMemoRechecks+"/"+veinMemoInvalidations
                 +" | Remembered ore portal selections: "+orePortalSelections
                 +" | Local vein checks/plans: "+localVeinChecks+"/"+localVeinPlans

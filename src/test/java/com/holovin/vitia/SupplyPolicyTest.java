@@ -387,4 +387,12 @@ class SupplyPolicyTest {
         assertTrue(SupplyPolicy.preferFreshGallery(3,true,18,16));
         assertTrue(SupplyPolicy.preferFreshGallery(8,true,20,18.1));
     }
+    @Test void galleryGuidanceOnlyFavorsNearbyOreOnTheSameLevel(){
+        assertTrue(SupplyPolicy.galleryOreDirectionScore(3,0,1,1,0,18)>0);
+        assertEquals(0,SupplyPolicy.galleryOreDirectionScore(3,0,1,-1,0,18));
+        assertEquals(0,SupplyPolicy.galleryOreDirectionScore(3,2,1,1,0,18));
+        assertEquals(0,SupplyPolicy.galleryOreDirectionScore(9,0,0,1,0,18));
+        assertEquals(0,SupplyPolicy.galleryOreDirectionScore(3,0,1,1,1,18));
+        assertTrue(SupplyPolicy.galleryOreDirectionScore(3,1,1,1,0,45)>SupplyPolicy.galleryOreDirectionScore(3,1,1,1,0,9));
+    }
 }

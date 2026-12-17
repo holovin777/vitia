@@ -109,6 +109,14 @@ final class SupplyPolicy {
     }
     static boolean galleryExtensionAllowed(int existing,int max){return existing>=1&&existing<max;}
     static int galleryExtensionLimit(int existing,int increment,int max){return Math.min(max,existing+increment);}
+    // A horizontal gallery cannot safely pursue an ore at another level.
+    // Rank only already observed, still present ore in a short local radius.
+    static int galleryOreDirectionScore(int dx,int dy,int dz,int stepX,int stepZ,int value){
+        int distance=Math.abs(dx)+Math.abs(dz);
+        if(dy<0||dy>1||distance<1||distance>8||Math.abs(stepX)+Math.abs(stepZ)!=1)return 0;
+        int next=Math.abs(dx-stepX)+Math.abs(dz-stepZ);
+        return next<distance?100-8*distance+Math.clamp(value,0,45):0;
+    }
     static int[][] galleryDirections(int dx,int dz){
         if(Math.abs(dx)+Math.abs(dz)!=1)return new int[0][];
         return new int[][]{{dx,dz},{-dz,dx},{dz,-dx}};
