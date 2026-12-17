@@ -108,4 +108,29 @@ class UndergroundSurveyPolicyTest {
         assertTrue(UndergroundSurveyPolicy.extendExit(path,2,3));
         assertEquals(List.of(1,2),path);
     }
+    @Test void successfulGalleryClearsEarlierEmptyTrips(){
+        var rest=new SurveyRest();
+        assertFalse(rest.finished(false,true));
+        assertFalse(rest.finished(false,true));
+        assertFalse(rest.finished(true,false));
+        assertFalse(rest.finished(false,true));
+        assertFalse(rest.finished(false,true));
+        assertTrue(rest.finished(false,true));
+        assertTrue(rest.cooling(1000));
+        rest.arrived(1000);
+        assertFalse(rest.cooling(1000+SurveyRest.REST_MS));
+    }
+    @Test void rememberedOrePortalRotationTriesSmallerUnvisitedPortals(){
+        var rotation=new VeinRoute.Rotation<String>();
+        var values=java.util.Map.of("large",20,"small",2,"medium",8);
+        var order=rotation.priority(values::get);
+        var portals=values.keySet();
+        assertEquals("large",portals.stream().min(order).orElseThrow());
+        rotation.attempted("large");
+        assertEquals("medium",portals.stream().min(order).orElseThrow());
+        rotation.attempted("medium");
+        assertEquals("small",portals.stream().min(order).orElseThrow());
+        rotation.attempted("small");
+        assertEquals("large",portals.stream().min(order).orElseThrow());
+    }
 }

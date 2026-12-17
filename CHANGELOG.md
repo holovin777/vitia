@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.176 — Rotate remembered ore portals and reset empty shifts after productive work
+
+- Try previously unselected remembered ore portals ahead of repeat attempts, using ore count only as a tiebreaker. Do not remove any route safety check or existing cooldown.
+- Reset the ordinary survey rest streak after a fresh gallery makes real excavation, new map or lighting progress. A productive gallery may no longer be followed by a premature break caused by older empty shifts.
+- Report remembered ore portal selections.
+
 ## v1.2.175 — Expand safe gallery search and stop repeating timber stands
 
 - Search the entire verified stair down to step 12 for a fresh natural gallery, preserving all mapped route and structure protections. Report candidate counts and rejection categories.
