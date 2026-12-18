@@ -6,7 +6,13 @@ final class SurveyRest {
     static final long REST_MS=300000;
     private int empty, breaks;
     private boolean pending;
-    private long until, nextScout;
+    private long until, nextScout, nextBlindLookout;
+
+    // Leave occasional room to discover changes, even during a long dry spell.
+    boolean allowBlindLookout(boolean adaptive,long now){
+        return !adaptive||now>=nextBlindLookout;
+    }
+    void lookoutArrived(long now){nextBlindLookout=now+SpatialTargets.RETRY_MS;}
 
     // Loaded lookouts and incomplete maps share a single scouting budget.
     // Previewing routes never consumes it. Ordinary work bypasses that timer.

@@ -59,7 +59,7 @@ final class MineProspecting {
     }
 
     // Keep the most promising lit stands during a single breadth-first scan.
-    // Only the final selection at the stair inspects natural faces in detail.
+    // After empty shifts the departure preview also checks for actual work.
     static final class Lookouts<C> {
         private record Candidate<C>(C cell,int score){}
         private final ArrayList<Candidate<C>> candidates=new ArrayList<>(HINT_LIMIT);
@@ -71,9 +71,10 @@ final class MineProspecting {
             if(candidates.size()==HINT_LIMIT)candidates.removeLast();
             candidates.add(at,new Candidate<>(cell,score));
         }
-        C choose(Predicate<C> hasSafeFace){
+        boolean isEmpty(){return candidates.isEmpty();}
+        C choose(Predicate<C> hasSafeFace,boolean allowFallback){
             for(var candidate:candidates)if(hasSafeFace.test(candidate.cell()))return candidate.cell();
-            return candidates.isEmpty()?null:candidates.getFirst().cell();
+            return !allowFallback||candidates.isEmpty()?null:candidates.getFirst().cell();
         }
     }
 
