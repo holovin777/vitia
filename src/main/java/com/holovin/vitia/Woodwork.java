@@ -77,7 +77,14 @@ final class Woodwork {
     private long supplyStandDeadline,nextSupplyAccess;
     private int supplyAccessAttempts,supplyStandPlans,supplyStandEdits,supplyVisibleCuts,supplyRejectedTrees;
     private String supplyBlocker="not evaluated";
-    boolean committedTimber(){return supplyTarget!=null&&!supplyLogs.isEmpty()&&System.currentTimeMillis()<supplyDeadline;}
+    private long nextGroundProbe;
+    private int groundChecks,groundPlans,groundCuts,retainedCuts;
+    private Pos groundTarget;
+    private String cleanupBlocker="not evaluated";
+    boolean committedTimber(){
+        return supplyTarget!=null&&System.currentTimeMillis()<supplyDeadline
+                &&(supplyLogs.containsKey(supplyTarget)||cleaning&&logs.containsKey(supplyTarget)&&supplyStand!=null);
+    }
     boolean supplyUnavailable(){return supplyUnavailable;}
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
     private void deferSupply(Pos p){if(supplyDeferred.size()>=384)supplyDeferred.remove(supplyDeferred.keySet().iterator().next());supplyDeferred.put(p,System.currentTimeMillis()+180000);}
@@ -214,6 +221,9 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Pillar stair recoveries: "+pillarReclaimed+" | Pillar access: "+reclaimBlocker+" | Project: "+(reclaimMaterial!=null?"pillar recovery":constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
+            +" | Stair cleanup blocker: "+cleanupBlocker
+            +" | Ground timber checks/plans/cuts: "+groundChecks+"/"+groundPlans+"/"+groundCuts
+            +" | Retained tree supply cuts: "+retainedCuts
             +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply area deferrals: "+supplyAreaDeferrals+" | Timber stand plans/edits/log cuts/rejected trees: "+supplyStandPlans+"/"+supplyStandEdits+"/"+supplyVisibleCuts+"/"+supplyRejectedTrees+" | Timber blocker: "+supplyBlocker+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Timber stand rejections: "+supplyStandRejections+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
             +" | Work: "+(working==null?"none":working.x+","+working.y+","+working.z)+" | Axe: "+(activeAxe==null?"hand":activeAxe)+(readable?"":" | Journal unavailable");}
     void interrupt(){working=null;progress=0;activeAxe=null;}
@@ -390,18 +400,21 @@ final class Woodwork {
     }
     private boolean dismantle(Mannequin body,WanderController nav,Backpack bag,Pos p){
         Material m=supports.get(p);
-        if(m==null)return false;
-        if(!p.loaded())return false;
+        if(m==null||!p.loaded()){cleanupBlocker="unloaded or unrecorded support";return false;}
         if(p.block().getType()!=m){supports.remove(p);dirty=true;save();return true;}
-        if(!near(p,body.getEyeLocation(),false)||occupied(body,p))return false;
+        if(!near(p,body.getEyeLocation(),false)){cleanupBlocker="support out of reach or sight";return false;}
+        if(occupied(body,p)){cleanupBlocker="support occupied";return false;}
         // Never remove a support beneath a later foreign structure.
         Pos above=p.add(0,1,0);
-        if(!above.loaded()||!above.block().getType().isAir())return false;
+        if(!above.loaded()){cleanupBlocker="unloaded space above support";return false;}
+        if(!above.block().getType().isAir()){cleanupBlocker="covered by "+above.block().getType();return false;}
         Material tool=MaterialEconomy.stone(m)?CraftingBrain.bestTool(bag,"PICKAXE"):
                 m.name().endsWith("_PLANKS")?CraftingBrain.bestTool(bag,"AXE"):CraftingBrain.bestTool(bag,"SHOVEL");
-        if(MaterialEconomy.stone(m)&&tool==null)return false;
+        if(MaterialEconomy.stone(m)&&tool==null){cleanupBlocker="need pickaxe";return false;}
         var drops=new ArrayList<>(tool==null?p.block().getDrops():p.block().getDrops(bag.tool(tool)));
-        if(drops.isEmpty()||!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops)))return false;
+        if(drops.isEmpty()){cleanupBlocker="no recoverable drops";return false;}
+        if(!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops))){cleanupBlocker="tool or backpack transaction failed";return false;}
+        cleanupBlocker="none";
         p.block().setType(Material.AIR,true);supports.remove(p);reclaimed++;dirty=true;save();
         body.swingMainHand();nav.penTerrainChanged();nextEdit=System.currentTimeMillis()+400;
         return act(body,nav,"recovering temporary tree stairs");
@@ -429,30 +442,49 @@ final class Woodwork {
     // If an explosion or terrain change cuts off the original staircase,
     // use a real reachable side position rather than abandoning its journal.
     private boolean recoverFromSide(Mannequin body,WanderController nav,Backpack bag,Pos p){
-        if(p==null||!p.loaded()||!supports.containsKey(p))return false;
+        if(p==null||!p.loaded()||!supports.containsKey(p)){cleanupBlocker="unloaded or unrecorded support";return false;}
         sideRecoveryAttempts++;
         if(dismantle(body,nav,bag,p))return true;
         Pos above=p.add(0,1,0);
-        if(!above.loaded()||!above.block().getType().isAir())return false;
+        if(!above.loaded()){cleanupBlocker="unloaded space above support";return false;}
+        boolean covered=!above.block().getType().isAir();
+        if(covered){
+            cleanupBlocker="covered by "+above.block().getType();
+            // The original staircase builder can clear natural foliage.
+            // Never remove a foreign block or a player-placed leaf to recover a step.
+            if(!leaves(above.block())||!editable(above,nav))return false;
+            if(clearLeaf(body,nav,bag,above))return true;
+        }else if(near(p,body.getEyeLocation(),false)&&!occupied(body,p))return false;
+        Pos target=covered?above:p;
         Location here=body.getLocation();
         List<Location> stands=new ArrayList<>();
-        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-2;dy<=1;dy++){
-            if(dx==0&&dz==0)continue;
-            Pos q=p.add(dx,dy,dz);
-            if(!q.loaded()||!nav.canStand(q.cell())||nav.targetDeferred(q.cell(),false)
-                    ||!near(p,q.cell().add(0,1.62,0),false))continue;
+        for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-4;dy<=1;dy++){
+            if(!TimberAccess.withinReach(dx,-dy,dz))continue;
+            Pos q=target.add(dx,dy,dz);
+            if(!q.loaded()||q.equals(Pos.of(here))||supports.containsKey(q.add(0,-1,0))
+                    ||!nav.canStand(q.cell())||nav.targetDeferred(q.cell(),false)
+                    ||!near(target,q.cell().add(0,1.62,0),false))continue;
             stands.add(q.cell());
         }
-        stands.removeIf(stand->nav.timberDistance(here,stand)==Integer.MAX_VALUE);
-        stands.sort(Comparator.comparingInt(stand->nav.timberDistance(here,stand)));
+        // Try the ordinary graph first. A side stand may be just outside its
+        // 18-block window, so allow at most two bounded, reversible detours.
+        stands.sort(Comparator.comparingInt((Location stand)->nav.timberDistance(here,stand))
+                .thenComparingDouble(here::distanceSquared));
+        int detours=0;
         for(Location stand:stands.stream().limit(4).toList()){
-            if(nav.approachProject(body,stand))return act(body,nav,"approaching temporary blocks from verified side");
+            boolean local=nav.timberDistance(here,stand)!=Integer.MAX_VALUE;
+            if(!local&&detours++>=2)break;
+            if(local?nav.approachProject(body,stand):nav.approachMineAccess(body,stand)){
+                cleanupBlocker="approaching verified side";
+                return act(body,nav,"approaching temporary blocks from verified side");
+            }
         }
+        cleanupBlocker=stands.isEmpty()?"no dry visible side stand":"side stands unreachable";
         return false;
     }
     private boolean cleanupBlocked(Mannequin body,WanderController nav){
         blockedStairRecoveries++;cleanupRetry=System.currentTimeMillis()+Math.min(900000L,120000L*(1L<<Math.min(3,blockedStairRecoveries-1)));
-        state="temporary stairs retained; need reachable position, tool or backpack space";
+        state="temporary stairs retained; "+cleanupBlocker;
         return leaveStair(body,nav);
     }
     private boolean finishStair(Mannequin body,WanderController nav,Backpack bag){
@@ -469,6 +501,7 @@ final class Woodwork {
         for(int i=1;i<=stair.rise;i++)if(supports.containsKey(stair.upper(i))||supports.containsKey(stair.lower(i)))last=i;
         if(last==0){
             stair=null;stairTarget=null;constructionMaterial=null;reclaimMaterial=null;cleaning=false;dirty=true;save();
+            cleanupBlocker="none";cleanupRetry=0;
             state=logs.isEmpty()?"tree work complete; stairs recovered":"continuing tree";return false;
         }
         int workAt=last-1;
@@ -561,6 +594,63 @@ final class Woodwork {
         if(supports.containsKey(up)&&nav.treeStep(body,stand.cell()))return act(body,nav,"climbing temporary stairs");
         defer(stairTarget);cleaning=true;dirty=true;save();return false;
     }
+    private void beginTimberTarget(Pos q,long now){
+        if(q.equals(supplyTarget)&&supplyDeadline!=0)return;
+        supplyTarget=q;supplyStand=null;groundTarget=null;supplyDeadline=now+90000;
+        supplyAccessAttempts=0;nextSupplyAccess=0;triedSupplyStands.clear();supplyStandPlans++;
+    }
+    private boolean harvestForSupply(Mannequin body,WanderController nav,Backpack bag,Pos q,boolean retained){
+        int before=harvested;
+        if(!cutLog(body,nav,bag,q,!retained))return false;
+        if(harvested>before){
+            if(q.equals(groundTarget))groundCuts++;
+            if(retained){supplyHarvested++;supplyVisibleCuts++;retainedCuts++;alternateLogs++;}
+            supplyBlocker="real log collected";supplyUnavailable=false;
+            supplyTarget=null;groundTarget=null;supplyStand=null;nextGroundProbe=0;
+        }
+        state=retained?"gathering reachable timber during stair cleanup":"independent timber work";
+        return true;
+    }
+    // Use one existing reversible graph, rather than doing a route search per
+    // log. No construction or transfer between persistent journals here.
+    private boolean groundTimber(Mannequin body,WanderController nav,Backpack bag,List<Pos> candidates,boolean retained,long now){
+        if(candidates.isEmpty())return false;
+        Location here=body.getLocation();
+        if(working!=null&&candidates.remove(working))candidates.addFirst(working);
+        for(Pos q:candidates)if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
+            beginTimberTarget(q,now);
+            if(harvestForSupply(body,nav,bag,q,retained))return true;
+            if(retry>0)return false;
+        }
+        if(supplyTarget!=null&&candidates.remove(supplyTarget)){
+            candidates.addFirst(supplyTarget);
+            if(now>=supplyDeadline){
+                deferSupply(supplyTarget);candidates.removeFirst();supplyTarget=null;groundTarget=null;supplyStand=null;interrupt();
+            }else if(supplyStand!=null){
+                if(now<supplyStandDeadline&&nav.canStand(supplyStand)&&here.distanceSquared(supplyStand)>.12
+                        &&nav.approachTimberStand(body,supplyStand))
+                    return act(body,nav,"walking to committed timber stand");
+                if(triedSupplyStands.add(Pos.of(supplyStand)))supplyStandRejections++;
+                supplyStand=null;groundTarget=null;nextGroundProbe=0;
+            }
+        }
+        if(candidates.isEmpty()||now<nextGroundProbe)return false;
+        nextGroundProbe=now+1000;groundChecks++;
+        var choice=TimberAccess.choose(candidates,nav.projectStands(here),
+                (q,s)->TimberAccess.withinReach(q.x-s.getBlockX(),q.y-s.getBlockY(),q.z-s.getBlockZ()),
+                (q,s)->SupplyPolicy.retryTimberStand(q.equals(supplyTarget)&&triedSupplyStands.contains(Pos.of(s)),here.distanceSquared(s))
+                        &&!ownsSupport(s.clone().subtract(0,1,0))&&!nav.targetDeferred(s,false)&&nav.canStand(s)
+                        &&editable(q,nav)&&!occupied(body,q)&&near(q,s.clone().add(0,1.62,0),false));
+        if(choice==null)return false;
+        beginTimberTarget(choice.log(),now);
+        if(!nav.approachTimberStand(body,choice.stand())){
+            if(triedSupplyStands.add(Pos.of(choice.stand())))supplyStandRejections++;
+            return false;
+        }
+        groundTarget=choice.log();supplyStand=choice.stand();groundPlans++;
+        supplyStandDeadline=Math.min(supplyDeadline,now+45000);
+        return act(body,nav,"walking to verified ground timber stand");
+    }
     // A blocked scaffold must not monopolize all timber work. Keep its
     // persistent journal and harvest only from verified dry positions.
     // Independent ground-accessible timber task. Never borrows or replaces the old scaffold.
@@ -575,6 +665,22 @@ final class Woodwork {
         }
         if(dirty)save();
         supplyDeferred.values().removeIf(t->t<=now);
+        // Scanning for a new tree deliberately excludes the original tree.
+        // Its own reachable logs can still supply the workshop during cleanup.
+        if(supplyLogs.isEmpty()&&recoveringStairs()&&constructionMaterial==null&&reclaimMaterial==null&&!onStair(here)
+                &&(committedTimber()||working!=null||now>=nextGroundProbe)){
+            List<Pos> retained=new ArrayList<>();
+            for(var entry:logs.entrySet()){
+                Pos q=entry.getKey();
+                if(!q.world.equals(here.getWorld().getUID())||q.center().distanceSquared(here)>144
+                        ||supplyDeferred.containsKey(q)||supplyAreaDeferred(q,now)||!editable(q,nav)
+                        ||q.block().getType()!=entry.getValue()||isDeferred(q.block()))continue;
+                retained.add(q);
+            }
+            retained.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())));
+            if(groundTimber(body,nav,bag,retained,true,now))return true;
+            if(supplyTarget!=null&&logs.containsKey(supplyTarget)){supplyTarget=null;groundTarget=null;supplyStand=null;}
+        }
         if(supplyLogs.isEmpty()){
             double moved=supplyScanOrigin==null||!here.getWorld().equals(supplyScanOrigin.getWorld())
                     ?Double.POSITIVE_INFINITY:here.distanceSquared(supplyScanOrigin);
@@ -608,29 +714,11 @@ final class Woodwork {
         for(Pos q:supplyLogs.keySet())if(q.loaded()&&q.world.equals(here.getWorld().getUID())&&!isDeferred(q.block())
                 &&supplyDeferred.getOrDefault(q,0L)<=now&&!supplyAreaDeferred(q,now)&&q.center().distanceSquared(here)<=24*24)candidates.add(q);
         candidates.sort(Comparator.comparingDouble(q->here.distanceSquared(q.center())+Math.max(0,q.y-here.getBlockY())*18));
-        // A physically reachable log wins over an inaccessible retained crown.
-        for(Pos q:candidates)if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
-            supplyTarget=q;
-            if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
-        }
-        if(supplyTarget!=null&&candidates.remove(supplyTarget))candidates.addFirst(supplyTarget);
-        for(Pos q:candidates.stream().limit(12).toList()){
+        if(groundTimber(body,nav,bag,candidates,false,now))return true;
+        // Only after checking the whole short list try a longer detour or an edit.
+        for(Pos q:candidates.stream().limit(TimberAccess.LOG_LIMIT).toList()){
             double d=here.distanceSquared(q.center());
-            if(!q.equals(supplyTarget)||supplyDeadline==0){supplyTarget=q;supplyStand=null;supplyDeadline=now+90000;supplyAccessAttempts=0;nextSupplyAccess=0;triedSupplyStands.clear();supplyStandPlans++;}
-            if(near(q,body.getEyeLocation(),false)&&!occupied(body,q)){
-                if(cutLog(body,nav,bag,q,true)){state="independent timber work";return true;}
-            }
-            if(now>=supplyDeadline){deferSupply(q);supplyTarget=null;supplyStand=null;interrupt();continue;}
-            if(supplyStand!=null){
-                if(now<supplyStandDeadline&&nav.canStand(supplyStand)
-                        &&here.distanceSquared(supplyStand)>.12&&nav.approachTimberStand(body,supplyStand)){
-                    state="walking to committed timber stand";nav.setWorkState(state);return true;
-                }
-                // The log was checked for an actual cut above. Reaching a
-                // stand without a cut, or failing its route, is not progress.
-                if(triedSupplyStands.add(Pos.of(supplyStand)))supplyStandRejections++;
-                supplyStand=null;
-            }
+            beginTimberTarget(q,now);
             for(Location stand:supplyStands(q,here,nav).stream()
                     .filter(s->SupplyPolicy.retryTimberStand(triedSupplyStands.contains(Pos.of(s)),here.distanceSquared(s)))
                     .limit(4).toList()){
