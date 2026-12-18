@@ -58,21 +58,21 @@ class MineProspectingTest {
 
     @Test void loadedLookoutWithASafeFaceWinsOverAProtectedDeadEnd(){
         var candidates=new MineProspecting.Lookouts<String>();
-        assertNull(candidates.choose(c->true));
+        assertNull(candidates.choose(c->true,true));
         candidates.offer("dark",Integer.MIN_VALUE);
         candidates.offer("protected",110);
         candidates.offer("natural",82);
         candidates.offer("distant",55);
-        assertEquals("natural",candidates.choose("natural"::equals));
+        assertEquals("natural",candidates.choose("natural"::equals,true));
         // Loss of the face does not disable a non-destructive resurvey.
-        assertEquals("protected",candidates.choose(c->false));
+        assertEquals("protected",candidates.choose(c->false,true));
     }
 
     @Test void detailedLookoutChecksAreBoundedAndRetainTheHighestScores(){
         var candidates=new MineProspecting.Lookouts<Integer>();
         for(int i=1;i<=1536;i++)candidates.offer(i,i);
         var checked=new ArrayList<Integer>();
-        assertEquals(1536,candidates.choose(c->{checked.add(c);return false;}).intValue());
+        assertEquals(1536,candidates.choose(c->{checked.add(c);return false;},true).intValue());
         assertEquals(MineProspecting.HINT_LIMIT,checked.size());
         assertEquals(1536,checked.getFirst().intValue());
         assertEquals(1537-MineProspecting.HINT_LIMIT,checked.getLast().intValue());
@@ -133,5 +133,35 @@ class MineProspectingTest {
         assertEquals(3,MineProspecting.sampleLength(160,i->ROCK));
         assertEquals(1,MineProspecting.sampleLength(1,i->ROCK));
         assertEquals(0,MineProspecting.sampleLength(0,i->fail("no exit space")));
+    }
+
+    @Test void strictLookoutsNeedARealFaceButOccasionalScoutingRemainsPossible(){
+        var rest=new SurveyRest();
+        var lookouts=new MineProspecting.Lookouts<String>();
+        assertTrue(lookouts.isEmpty());
+        lookouts.offer("blocked",100);
+        lookouts.offer("rock",90);
+        long now=1_000;
+        assertTrue(rest.allowBlindLookout(true,now));
+        rest.lookoutArrived(now);
+        assertTrue(rest.allowBlindLookout(false,now));
+        assertFalse(rest.allowBlindLookout(true,now+SurveyRest.REST_MS));
+        assertNull(lookouts.choose(c->false,rest.allowBlindLookout(true,now+1)));
+        assertEquals("rock",lookouts.choose("rock"::equals,false));
+        assertEquals("blocked",lookouts.choose(c->false,rest.allowBlindLookout(true,now+SpatialTargets.RETRY_MS)));
+    }
+
+    @Test void failedLookoutBatchLeavesRoomForADifferentStand(){
+        var failed=new SpatialTargets<Integer>();
+        for(int batch=0;batch<2;batch++){
+            var choices=new MineProspecting.Lookouts<Integer>();
+            for(int i=1;i<=9;i++)if(failed.ready(i,1000))choices.offer(i,100-i);
+            Integer result=choices.choose(i->{
+                if(i==9)return true;
+                failed.defer(i,1000);return false;
+            },false);
+            if(batch==0)assertNull(result);else assertEquals(9,result.intValue());
+        }
+        assertTrue(failed.ready(1,1000+SpatialTargets.RETRY_MS));
     }
 }

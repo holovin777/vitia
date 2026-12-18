@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.184 — Look for safe work before repeating an empty survey
+
+- Prefer intact gallery tips. If none are available, rotate through up to two earlier stands per candidate on the verified level, lit return path. Check the chosen natural face again at the stair, keep the 32-cell route and six-cell shift limits, and preserve the original mapped passage when a spur diverges.
+- After three empty shifts, preview loaded lookouts for a real sample site and rotate past failed stands. Retain the shared scouting timer, incomplete-map scouting and occasional inspection of changed terrain. Ordinary ore, open passage and safety decisions retain priority.
+- Report tip rejections, spur checks, starts and cuts, and lookout face checks, matches and deferred batches. Tests cover invalid edges, bounded rotation, route preservation and scout retries. Live behavior remains to be verified.
+
 ## v1.2.183 — Stop repeating failed ore approaches across entrances
 
 - Remember failed physical stand/ore pairs across all portals for 15 minutes. Six failed stands for one ore in ten minutes temporarily defer directed planning for that ore, allowing other candidates to compete.
