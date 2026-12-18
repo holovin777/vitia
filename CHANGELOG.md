@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.185 — Gather accessible timber while stair cleanup is pending
+
+- Before engineering an approach to a blocked log, check up to twelve recorded logs from the existing dry, reversible navigation graph in walking-cost order. Limit sight checks and recheck actual reach, permissions, occupancy, tool and inventory at harvest.
+- Allow a pending tree to supply reachable logs from the ground while retaining its staircase journal. Count supply gains only after a real cut. Keep cleanup and independent tree records separate.
+- Check alternate side positions for the recorded support, allowing bounded detours and visible natural foliage clearance. Preserve foreign cover and report the last cleanup blocker.
+- Report ground checks, plans and actual cuts plus supply cuts from the retained tree. Add selection, visibility, reach and budget tests. Verify the effect in a subsequent server report.
+
 ## v1.2.184 — Look for safe work before repeating an empty survey
 
 - Prefer intact gallery tips. If none are available, rotate through up to two earlier stands per candidate on the verified level, lit return path. Check the chosen natural face again at the stair, keep the 32-cell route and six-cell shift limits, and preserve the original mapped passage when a spur diverges.
