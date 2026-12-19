@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.186 — Release tree work when the last step is buried
+
+- Recheck the sole remaining temporary tree support and its cover in loaded terrain during cleanup and timber supply. Leave a matching block under grass in place and close the stair plan only after saving the journal. Keep the terrain, inventory, unfinished logs and harvest counters intact.
+- Keep reachable logs from the original tree eligible for verified ground supply after cleanup. Construction and pillar-recovery stairs retain their original rules.
+- Report `Buried supports retained` separately from reclaimed materials. Compare this session counter with temporary blocks, blocked recoveries, supply logs and empty forest returns after installation.
+
 ## v1.2.185 — Gather accessible timber while stair cleanup is pending
 
 - Before engineering an approach to a blocked log, check up to twelve recorded logs from the existing dry, reversible navigation graph in walking-cost order. Limit sight checks and recheck actual reach, permissions, occupancy, tool and inventory at harvest.
