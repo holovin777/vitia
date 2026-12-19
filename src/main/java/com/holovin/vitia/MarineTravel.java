@@ -30,7 +30,8 @@ final class MarineTravel {
     private PirateLedger.Permit raid;
     private PirateLedger.Cell raidAnchor;
     private PirateLedger.CampPlan campPlan;
-    private boolean campAttempted;
+    private boolean campAttempted,securedIsland,returnCacheAttempted,returnCacheActive;
+    private int lastSiteProbe=-1;
     private ShoreSurvey survey;
     private final java.util.LinkedHashMap<PirateLedger.Cell,Long> surveyedShores=new java.util.LinkedHashMap<>();
     private int inlandStops,inlandFailures,shoreBerries,shoreStructures,shorePlayers;
@@ -168,20 +169,30 @@ final class MarineTravel {
         long now=System.currentTimeMillis();
         Player guest=trip.player()==null?null:org.bukkit.Bukkit.getPlayer(trip.player());
         if(guest!=null&&!guest.getWorld().equals(body.getWorld()))guest=null;
-        if(urgent||needs.food()<12||needs.health()<12||now>deadline||trip.player()!=null&&(guest==null||!eligible(guest,gear))
-                ||raid!=null&&!pirates.permitted(raid,gear))returning=true;
+        boolean unsafe=urgent||needs.food()<12||needs.health()<12||now>deadline;
+        if(unsafe||trip.player()!=null&&(guest==null||!eligible(guest,gear))||raid!=null&&!pirates.permitted(raid,gear))returning=true;
         if(landed&&pirates!=null&&pirates.secrets.active()){
-            if(pirates.secrets.step(body,nav,bag,returning)){state="private inland work";return true;}
+            if(pirates.secrets.step(body,nav,bag,unsafe||returning&&!returnCacheActive)){state="private inland work";return true;}
+            if(returnCacheActive)returnCacheActive=false;
         }
         if(!landed&&returning){abort("departure deferred for safety");return false;}
         if(landed&&now>deadline+45000){abort("return launch timed out; ordinary shore recovery");return false;}
         if(landed&&!returning){
-            boolean scouting=raid==null&&trip.player()==null;
-            if(scouting&&survey==null)survey=new ShoreSurvey(trip.guest().land());
-            if(pirates!=null&&!campAttempted&&(!scouting||survey.stops()>0&&survey.campCenter(body)!=null)){
-                campAttempted=true;
-                if(pirates.secrets.start(body,nav,bag,trip.guest().land())){state="starting private inland site";return true;}
+            if(survey==null)survey=new ShoreSurvey(trip.guest().land());
+            // A real concealed chest and light are required before optional island jobs.
+            if(pirates!=null&&!securedIsland){
+                securedIsland=pirates.secrets.readyNear(trip.guest().land(),nav,false);
+                if(!securedIsland){
+                    int stage=survey.stops();
+                    if(stage!=lastSiteProbe){
+                        lastSiteProbe=stage;
+                        if(pirates.secrets.start(body,nav,bag,trip.guest().land())){state="first priority: concealed island cache";return true;}
+                    }
+                    if(survey.step(body,nav,bag,false)){state="surveying only for a concealed base site";return true;}
+                    pirates.secrets.deferRemote();returning=true;state="island cache unavailable; deferring optional work";
+                }
             }
+            if(!returning){
             if(raid!=null){
                 PirateLedger.Step step=pirates.raidStep(raid,body,nav,bag,gear);
                 if(step==PirateLedger.Step.WORKING){state="approaching enemy dwelling";return true;}
@@ -203,6 +214,11 @@ final class MarineTravel {
                 state="visiting nearby player along dry path";return true;
             }else{returning=true;state="guest route unavailable; returning";}
             }
+        }
+        }
+        if(landed&&returning&&!unsafe&&securedIsland&&!returnCacheAttempted&&pirates!=null){
+            returnCacheAttempted=true;
+            if(pirates.secrets.start(body,nav,bag,trip.guest().land())){returnCacheActive=true;state="caching island gains before departure";return true;}
         }
         Shore launch=landed?trip.guest():trip.home(),destination=landed?trip.home():trip.guest();
         if(body.getLocation().distanceSquared(launch.land())>.12){
@@ -302,7 +318,7 @@ final class MarineTravel {
             survey=null;
         }
         if(pirates!=null)pirates.secrets.clear();
-        trip=null;raid=null;raidAnchor=null;campPlan=null;campAttempted=false;returning=false;landed=false;}
+        trip=null;raid=null;raidAnchor=null;campPlan=null;campAttempted=false;securedIsland=false;returnCacheAttempted=false;returnCacheActive=false;lastSiteProbe=-1;returning=false;landed=false;}
     private void abort(String reason){aborts++;clear();state=reason;nextProbe=System.currentTimeMillis()+60000;}
 
     private static Location center(Location p){

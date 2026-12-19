@@ -1643,8 +1643,9 @@ final class WanderController {
     }
     void groundsEdited(Block block){stockGraphUntil=0;groundsEdits++;gardenEdited(block);penTerrainChanged();clearRoute();explorationRoute.clear();timberGraphUntil=0;timberPath.clear();}
     boolean entranceCapVisible(Location eye,Block block){return landscapeVisible(eye,block,block.getType().isAir());}
-    int storedSupply(Material m){return storage.stock(shelterSite,m);}
-    boolean fetchSupply(Mannequin body,Backpack bag,Material m,int target){return storage.takeSupply(body,this,bag,shelterSite,m,target);}
+    int visibleStoredSupply(Material m){return storage.stock(shelterSite,m);}
+    int storedSupply(Material m){return visibleStoredSupply(m)+(pirateLedger==null?0:pirateLedger.secrets.homeStock(m,shelterSite));}
+    boolean fetchSupply(Mannequin body,Backpack bag,Material m,int target){return storage.takeSupply(body,this,bag,shelterSite,m,target)||!marine.active()&&pirateLedger!=null&&pirateLedger.secrets.requestHomeSupply(body,this,bag,shelterSite,m,target);}
     int restoreStoredTool(Mannequin body,Backpack bag,Material desired,boolean indoorOnly){return storage.restoreTool(body,this,bag,shelterSite,desired,indoorOnly);}
     boolean smeltRecycled(Mannequin body,Backpack bag,Material raw,ItemStack fuel,Material output){return furnace.submitRecycled(body,this,bag,shelterSite,raw,fuel,output);}
     boolean fetchBoards(Mannequin body,Backpack bag,int target){return storage.takeBoards(body,this,bag,shelterSite,target);}
@@ -2707,6 +2708,11 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        if(!swimming&&!climbing&&pirateLedger!=null&&pirateLedger.secrets.homeActive()){
+            if(pirateLedger.secrets.step(entity,this,backpack,homeEmergency||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80)){
+                planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
+            }
+        }
         if(!underground&&!swimming&&!climbing&&marine.active()&&marine.continueOnLand(entity,this,backpack,needs,gear,homeEmergency||curfew||clock-lastDangerAt<80)){
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
@@ -2989,6 +2995,13 @@ final class WanderController {
                 dropFocus();cancelSurvey("essential settlement stock access");explorationRoute.clear();
                 decision="essential settlement stock access";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
             }
+        }
+        // Secure the main island and its valuables before optional development.
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground&&!marine.active()
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()&&pirateLedger!=null
+                &&pirateLedger.secrets.mainPriority(entity,this,backpack,shelter,crafting.enabled())){
+            dropFocus();cancelSurvey("main island hidden reserve");explorationRoute.clear();
+            decision="prioritizing concealed main island reserve";planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
         }
         // Finish a bounded carried-seed batch before competing optional goals
         // reverse the approach. Real hunger, emergency movement and mine exits already won above.
@@ -7473,6 +7486,22 @@ final class WanderController {
     // Visiting another island must never invoke terrain editing or wet fallback paths.
     void rememberCoastalPoint(Location location,boolean structure){if(resourceMemory!=null)resourceMemory.rememberCoast(location,structure);}
 
+    boolean dryVisitReachable(Location from,Location target){
+        if(from==null||target==null||!from.getWorld().equals(target.getWorld())||!canStand(from)||!canStand(target))return false;
+        World world=from.getWorld();Cell cursor=Cell.of(from),goal=Cell.of(target);
+        java.util.Set<Cell> seen=new java.util.HashSet<>();seen.add(cursor);
+        // The general planner can return a partial approach. Only accept an actual
+        // complete, reversible dry connection, including across bounded segments.
+        for(int segment=0;segment<3&&!cursor.equals(goal);segment++){
+            List<Cell> path=plan(world,cursor,target,false);
+            if(path.isEmpty())return false;
+            for(Cell next:path){
+                if(!canStand(next.at(world))||!legal(world,cursor,next)||!legal(world,next,cursor)||!seen.add(next))return false;
+                cursor=next;
+            }
+        }
+        return cursor.equals(goal);
+    }
     boolean visitWalk(Mannequin body,Location target){
         Location here=body.getLocation();
         if(!here.getWorld().equals(target.getWorld())||!canStand(target)||!canStand(here))return false;

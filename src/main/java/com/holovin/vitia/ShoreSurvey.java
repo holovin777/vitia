@@ -38,7 +38,7 @@ final class ShoreSurvey {
     boolean inland(){return farthest>=6;}
     Location campCenter(Mannequin body){return body.getLocation().distanceSquared(shore)>=36?body.getLocation():null;}
 
-    private void observe(Mannequin body,WanderController nav,Backpack bag){
+    private void observe(Mannequin body,WanderController nav,Backpack bag,boolean harvest){
         long now=System.currentTimeMillis();if(now<nextObservation)return;nextObservation=now+1000;
         Location here=body.getLocation();World world=here.getWorld();
         for(var player:world.getPlayers())if(!player.isDead()&&player.getLocation().distanceSquared(here)<=144&&body.hasLineOfSight(player)&&seenPlayers.add(player.getUniqueId()))players++;
@@ -55,7 +55,7 @@ final class ShoreSurvey {
         }
         // Harvest only ripe berries away from structures, without breaking the bush.
         // Leave planted crops, livestock, containers and ordinary buildings alone.
-        if(nearbyStructure)return;
+        if(nearbyStructure||!harvest)return;
         for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=1;dy++){
             Location p=here.clone().add(dx,dy,dz);
             if(!WarMemory.loaded(p))continue;
@@ -68,10 +68,11 @@ final class ShoreSurvey {
         }
     }
 
-    boolean step(Mannequin body,WanderController nav,Backpack bag){
+    boolean step(Mannequin body,WanderController nav,Backpack bag){return step(body,nav,bag,true);}
+    boolean step(Mannequin body,WanderController nav,Backpack bag,boolean harvest){
         Location here=body.getLocation();
         farthest=Math.max(farthest,shore.distance(here));
-        observe(body,nav,bag);
+        observe(body,nav,bag,harvest);
         if(!continueSurvey(stops,failed))return false;
         if(target!=null){
             if(here.distanceSquared(target)<=.12){
