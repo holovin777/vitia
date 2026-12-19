@@ -2709,9 +2709,15 @@ final class WanderController {
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(!swimming&&!climbing&&pirateLedger!=null&&pirateLedger.secrets.homeActive()){
-            if(pirateLedger.secrets.step(entity,this,backpack,homeEmergency||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80)){
+            if(pirateLedger.secrets.step(entity,this,backpack,(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80)){
                 planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
             }
+        }
+        if((island==null||!island.complete())&&!curfew&&current.getWorld().getTime()<10000&&!underground&&!swimming&&!climbing
+                &&pirateLedger!=null&&!marine.active()&&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=14
+                &&pirateLedger.secrets.starterPriority(entity,this,backpack,shelterSite==null?home:shelterSite,crafting,woodwork,cooking)){
+            dropFocus();cancelSurvey("starter concealed reserve");explorationRoute.clear();
+            decision="starter cache before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
         if(!underground&&!swimming&&!climbing&&marine.active()&&marine.continueOnLand(entity,this,backpack,needs,gear,homeEmergency||curfew||clock-lastDangerAt<80)){
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
@@ -3002,6 +3008,12 @@ final class WanderController {
                 &&pirateLedger.secrets.mainPriority(entity,this,backpack,shelter,crafting.enabled())){
             dropFocus();cancelSurvey("main island hidden reserve");explorationRoute.clear();
             decision="prioritizing concealed main island reserve";planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground&&!marine.active()
+                &&clock-lastDangerAt>=80&&pirateLedger!=null&&mine!=null&&estate!=null&&current.distanceSquared(shelter)<=24*24
+                &&!storage.movingStock()&&pirateLedger.railway.tick(entity,this,backpack,mine.entrance(shelter),estate.storageSlots(shelter),crafting.enabled())){
+            dropFocus();cancelSurvey("public railway project");explorationRoute.clear();
+            decision="public mine and warehouse railway";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
         // Finish a bounded carried-seed batch before competing optional goals
         // reverse the approach. Real hunger, emergency movement and mine exits already won above.
@@ -7486,6 +7498,12 @@ final class WanderController {
     // Visiting another island must never invoke terrain editing or wet fallback paths.
     void rememberCoastalPoint(Location location,boolean structure){if(resourceMemory!=null)resourceMemory.rememberCoast(location,structure);}
 
+    boolean publicRailCell(Location p){
+        if(!canStand(p)||protectedGround(p)||farmArea(p,shelterSite)||estateReserved(p)
+                ||pirateLedger!=null&&pirateLedger.secrets.railExcluded(p))return false;
+        Material m=p.getBlock().getType();
+        return m.isAir()||m==Material.RAIL;
+    }
     boolean dryVisitReachable(Location from,Location target){
         if(from==null||target==null||!from.getWorld().equals(target.getWorld())||!canStand(from)||!canStand(target))return false;
         World world=from.getWorld();Cell cursor=Cell.of(from),goal=Cell.of(target);
