@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.194 — Concealed underground island caches
+
+- Replace new exposed coastal camp construction with private, progressively excavated hillside sites. Verify loaded natural floor, walls and two roof layers; use real tool wear and drops. Restore the original two entrance materials after leaving when the necessary blocks remain available. Defer work near players; do not claim perfect invisibility or generate terrain.
+- Prepare actual chest and bed supplies before sailing when available. Install a real chest, bed and torch inside the room as resources allow; remember incomplete sites for subsequent visits. Deposit only eligible surplus acquired since arrival while retaining departure equipment and reserves; privately persist observed chest inventory and recover cached berries in a food shortage.
+- Reuse remembered nearby sites and allow verified furnished sites to serve as exterior respawn anchors rather than trapping the bot behind a closed entrance. Existing legacy camps remain supported. No location or inventory detail is published through the secret-base report, only aggregate counters; ordinary position history and administrator access can still reveal locations. No overnight commitment or guaranteed base on flat/unloaded terrain.
+- Add geometry and resource policy tests. Actual excavation, camouflage and chest persistence require live verification.
+
 ## v1.2.193 — Inland coastal reconnaissance
 
 - Explore multiple reachable dry inland waypoints after landing rather than immediately counting the landing as a completed exploration. Retain the verified launch and return early for threats, hunger or curfew. Alternate recently surveyed landings and record actual arrivals, failed routes and greatest inland distance.
