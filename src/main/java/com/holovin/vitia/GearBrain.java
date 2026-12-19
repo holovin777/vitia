@@ -123,7 +123,7 @@ final class GearBrain {
     }
     boolean engageEnemy(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean pursuit){
         long now=System.currentTimeMillis();Location here=body.getLocation();
-        if(enemies.isEmpty()||needs.health()<10||needs.food()<7||sword(bag)==null||!nav.canStand(here)){
+        if(enemies.isEmpty()||!body.getWorld().getPVP()||!DefensePolicy.canEngage(enemyTarget!=null,pursuit,needs.health(),needs.food())||sword(bag)==null||!nav.canStand(here)){
             if(enemyTarget!=null)deferEnemy(15000);return false;
         }
         if(enemyTarget!=null&&(enemyOrigin==null||!here.getWorld().equals(enemyOrigin.getWorld())
@@ -173,9 +173,9 @@ final class GearBrain {
         }else enemyNoDamage=0;
         return true;
     }
-    private int shieldBlocks;
+    private int shieldBlocks,reactiveShieldBlocks;
     int shieldBlocks(){return shieldBlocks;}
-    // Mannequin defense approximation: frontal ordinary hostile hits only,
+    // Mannequin defense approximation: frontal hits or a recent confirmed attacker,
     // actual carried shield durability, bounded cooldown, no PvP changes.
     boolean guardHit(Mannequin body,Backpack bag,LivingEntity attacker){
         if(!bag.has(Material.SHIELD)||!valid(body,attacker))return false;
@@ -184,8 +184,16 @@ final class GearBrain {
         long now=System.currentTimeMillis();if(now<shieldReadyAt||body.getLocation().distanceSquared(attacker.getLocation())>9||!body.hasLineOfSight(attacker))return false;
         var direction=body.getLocation().getDirection();direction.setY(0);
         var incoming=attacker.getLocation().toVector().subtract(body.getLocation().toVector());incoming.setY(0);
-        if(direction.lengthSquared()<.001||incoming.lengthSquared()<.001||direction.normalize().dot(incoming.normalize())<.4)return false;
+        if(direction.lengthSquared()<.001||incoming.lengthSquared()<.001)return false;
+        double facing=direction.normalize().dot(incoming.normalize());
+        boolean confirmed=attacker.equals(recentAttacker(body));
+        if(!DefensePolicy.canGuard(facing,confirmed))return false;
         if(!bag.useTool(Material.SHIELD,null))return false;
+        if(facing<.4){
+            Location look=body.getLocation().setDirection(attacker.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector()));
+            body.setRotation(look.getYaw(),look.getPitch());
+            reactiveShieldBlocks++;
+        }
         shieldReadyAt=now+750;shieldBlocks++;return true;
     }
     private String mineCombatDecision="not evaluated";
@@ -202,7 +210,7 @@ final class GearBrain {
 
     String describe(){return "Gear: "+state+" | Cobwebs harvested: "+websCollected+" | Loose bamboo/sticks picked up: "+looseWoodCollected+" | Bamboo sticks crafted: "+bambooSticks+" | Loose string: "+looseStringCollected;}
     String defenseDescription(){return "Defense: "+defenseState+" | Attack attempts: "+attackAttempts+
-            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType+" | Mine engagements: "+mineEngagements+" | Mine combat approaches: "+mineCombatApproaches+" | Shield blocks: "+shieldBlocks+" | Mine combat decision: "+mineCombatDecision+" | "+enemyDescription();}
+            " | Received hits: "+hitsReceived+" | Counterattacks: "+counterattacks+" | Player counters: "+playerCounters+" | Mob target assignments: "+mobTargets+" | Combat strikes: "+combatStrikes+" | Hostile kills: "+mobKills+" | Loot items: "+mobLootItems+" | Loot left on ground: "+mobLootLeft+" | Pursuit steps: "+combatPursuits+" | Combat aborts: "+combatAborts+" | Kills by type: "+killsByType+" | Mine engagements: "+mineEngagements+" | Mine combat approaches: "+mineCombatApproaches+" | Shield blocks: "+shieldBlocks+" | Reactive shield blocks: "+reactiveShieldBlocks+" | Mine combat decision: "+mineCombatDecision+" | "+enemyDescription();}
     void recordAttempt(Player player){
         attackAttempts++;attemptedPlayer=player;attemptUntil=System.currentTimeMillis()+4_000L;
         defenseState="player attack attempt";
@@ -298,7 +306,7 @@ final class GearBrain {
     }
     void endCombat(){clearCombat();}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){clearEnemyCombat();enemyDeferred=null;enemyRetryAt=0;nextEnemyScan=0;playerAttemptTimes.clear();shieldReadyAt=0;shieldBlocks=0;interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){clearEnemyCombat();enemyDeferred=null;enemyRetryAt=0;nextEnemyScan=0;playerAttemptTimes.clear();shieldReadyAt=0;shieldBlocks=0;reactiveShieldBlocks=0;interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())

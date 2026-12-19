@@ -1,0 +1,38 @@
+package com.holovin.vitia;
+
+import org.bukkit.Material;
+import org.bukkit.inventory.EquipmentSlot;
+import org.junit.jupiter.api.Test;
+import java.util.Set;
+import static org.junit.jupiter.api.Assertions.*;
+
+class DefensePolicyTest {
+    @Test void confirmedAttackerCanBeBlockedFromTheSideButNotAnUnknownSurprise(){
+        assertFalse(DefensePolicy.canGuard(-1,false));
+        assertFalse(DefensePolicy.canGuard(0,false));
+        assertTrue(DefensePolicy.canGuard(.4,false));
+        assertTrue(DefensePolicy.canGuard(-1,true));
+        assertFalse(DefensePolicy.canGuard(Double.NaN,true));
+        assertEquals(.25,DefensePolicy.SHIELD_DAMAGE_FACTOR);
+    }
+    @Test void armorUsesRealBestOwnedItemPerSlot(){
+        var owned=Set.of(Material.DIAMOND_HELMET,Material.IRON_HELMET,Material.CHAINMAIL_CHESTPLATE,Material.LEATHER_BOOTS);
+        assertEquals(Material.DIAMOND_HELMET,DefensePolicy.bestArmor(EquipmentSlot.HEAD,owned::contains));
+        assertEquals(Material.CHAINMAIL_CHESTPLATE,DefensePolicy.bestArmor(EquipmentSlot.CHEST,owned::contains));
+        assertEquals(Material.LEATHER_BOOTS,DefensePolicy.bestArmor(EquipmentSlot.FEET,owned::contains));
+        assertNull(DefensePolicy.bestArmor(EquipmentSlot.LEGS,owned::contains));
+        assertNull(DefensePolicy.bestArmor(EquipmentSlot.HAND,owned::contains));
+        assertTrue(DefensePolicy.isArmor(EquipmentSlot.HEAD,Material.DIAMOND_HELMET));
+        assertFalse(DefensePolicy.isArmor(EquipmentSlot.CHEST,Material.DIAMOND_HELMET));
+        assertTrue(DefensePolicy.hasIronOrBetter(Material.IRON_HELMET,owned::contains));
+        assertFalse(DefensePolicy.hasIronOrBetter(Material.IRON_CHESTPLATE,owned::contains));
+    }
+    @Test void startsHealthyAndRetreatsAfterDamage(){
+        assertTrue(DefensePolicy.canEngage(false,true,14,10));
+        assertFalse(DefensePolicy.canEngage(false,true,13,10));
+        assertTrue(DefensePolicy.canEngage(false,false,12,8));
+        assertTrue(DefensePolicy.canEngage(true,true,10,7));
+        assertFalse(DefensePolicy.canEngage(true,true,9.9,20));
+        assertFalse(DefensePolicy.canEngage(true,false,20,6.9));
+    }
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.187 — React to confirmed attacks and equip better protection
+
+- Use a real shield to block frontal hits and turn toward the most recent confirmed attacker on a subsequent hit. Retain the sight, distance, durability and cooldown checks. A successful block leaves 25% of the original damage before normal modifiers.
+- Equip the best owned conventional armor in each slot, account for wear on equipped pieces, and avoid crafting iron armor when diamond or netherite armor is carried.
+- Start remembered-player pursuit only while sufficiently healthy and fed, prevent pursuit out of a secure shelter, and obey disabled PvP. Report reactive shield blocks separately. Check live combat and survival after installing the release.
+
 ## v1.2.186 — Release tree work when the last step is buried
 
 - Recheck the sole remaining temporary tree support and its cover in loaded terrain during cleanup and timber supply. Leave a matching block under grass in place and close the stair plan only after saving the journal. Keep the terrain, inventory, unfinished logs and harvest counters intact.
