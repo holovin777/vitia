@@ -7471,6 +7471,8 @@ final class WanderController {
     }
 
     // Visiting another island must never invoke terrain editing or wet fallback paths.
+    void rememberCoastalPoint(Location location,boolean structure){if(resourceMemory!=null)resourceMemory.rememberCoast(location,structure);}
+
     boolean visitWalk(Mannequin body,Location target){
         Location here=body.getLocation();
         if(!here.getWorld().equals(target.getWorld())||!canStand(target)||!canStand(here))return false;
