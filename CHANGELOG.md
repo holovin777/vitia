@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.189 — Hide overhead name tags for everyone
+
+- Hide overhead name tags for all connected players, including players with separate scoreboards. Preserve existing team membership and other team options; use individual temporary teams only for players without a team. Reconcile joins and scoreboard changes and restore modified options on clean shutdown.
+- Remove Vitia's custom overhead name and description. Chat messages, player list names, combat and gameplay permissions are unchanged by this feature.
+- Add name-tag policy diagnostics and regression tests. Verify Java and Geyser/Bedrock rendering on the live server after installation; independent client mods may still display labels.
+
 ## v1.2.188 — Survive repeated attacks after respawn
 
 - Equip actual owned gear immediately when a body is restored. Following a player-caused death, if that player remains within six blocks of the arrival point, choose a verified loaded dry spawn cell within eight horizontal blocks or wait for a safe opening. Preserve the original arrival point and avoid creating terrain.
