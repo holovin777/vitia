@@ -44,6 +44,7 @@ final class GearBrain {
         return false;
     }
     boolean remembersEnemy(Player player){return enemies.containsKey(player.getUniqueId());}
+    boolean raidEnemy(UUID player){Enemy enemy=enemies.get(player);return enemy!=null&&PirateLedger.raidEligible(enemy.incidents(),enemy.truceUntil(),System.currentTimeMillis());}
     boolean rodReady(Backpack bag){return !bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)>=2&&bag.count(Material.STICK)>=3;}
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;

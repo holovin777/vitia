@@ -61,7 +61,7 @@ final class LifeStore {
             if (site != null && !home.world().equals(site.world()))
                 throw new IOException("Invalid island site");
             boolean respawning = yaml.getBoolean("respawning",false);
-            return new State(home, respawning ? home : last, food, health, yaml.getBoolean("paused"), island, site, respawning);
+            return new State(home, last, food, health, yaml.getBoolean("paused"), island, site, respawning);
         } catch (Exception ex) {
             readable = false;
             logger.severe("Cannot load Vitia life state; file preserved: " + ex);

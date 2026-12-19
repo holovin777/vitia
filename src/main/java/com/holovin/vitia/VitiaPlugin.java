@@ -99,6 +99,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                                 &&DefensePolicy.isArmor(slot,vitia.getEquipment().getItem(slot).getType())).count()).append('\n');
         out.append("Name tags: hidden | Scoreboards managed: ").append(nameTags.boardCount()).append('\n');
         if(wander!=null)out.append(wander.marineDescription(backpack)).append('\n');
+        if(pirates!=null)out.append(pirates.describe()).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
@@ -150,6 +151,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private SurvivalNeeds needs;
     private Backpack backpack;
     private LifeStore lifeStore;
+    private PirateLedger pirates;
     private LifeStore.State savedLife;
     private IslandBuilder island;
     private final ForagingBrain foraging = new ForagingBrain();
@@ -214,6 +216,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
         woodwork = new Woodwork(getDataFolder().toPath().resolve("woodwork.yml"),getLogger());
         lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
+        pirates = new PirateLedger(getDataFolder().toPath().resolve("pirates.yml"), getLogger());
         savedLife = lifeStore.load();
         terrain = new TerrainMemory(getDataFolder().toPath().resolve("terrain.yml"), getLogger());
         engineering = new EngineeringBrain(getDataFolder().toPath().resolve("engineering.yml"),getLogger());
@@ -419,7 +422,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void beginRespawn() {
         if (vitia == null || savedLife == null) return;
         // Only a confirmed dead body reaches this method; admin removal is not death.
-        LifeStore.State next = new LifeStore.State(savedLife.home(),savedLife.home(),
+        LifeStore.State next = new LifeStore.State(savedLife.home(),LifeStore.Point.of(vitia.getLocation()),
                 20.0,20.0,false,true,savedLife.site(),true);
         boolean saved = lifeStore.save(next);
         if(terrain!=null)terrain.death(vitia.getLocation(),lastDamage);
@@ -463,6 +466,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         boolean rebirth=savedLife.respawning();
         Location target = rebirth ? home : last;
         WanderController controller = new WanderController(home);
+        boolean outpost=false;
+        if(rebirth&&pirates!=null){
+            Location camp=pirates.respawn(last,home,controller);
+            if(camp!=null){target=camp;outpost=true;}
+        }
+        if(outpost&&(!keepChunk(target)||!controller.canStand(target))){target=home;outpost=false;}
         if (target == null || !controller.contains(target) || !keepChunk(target)
                 || !(rebirth?controller.canStand(target):controller.canTravel(target))) {
             if (rebirth) {
@@ -479,18 +488,24 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         boolean detour=false;
         if(rebirth){
-            Location safe=saferRespawn(home,controller);
+            Location spawnAnchor=target;
+            Location safe=saferRespawn(spawnAnchor,controller);
+            if(outpost&&(safe==null||!keepChunk(safe))){
+                outpost=false;spawnAnchor=home;
+                safe=keepChunk(home)&&controller.canStand(home)?saferRespawn(home,controller):null;
+            }
             if(safe==null||!keepChunk(safe)){
                 respawnDecision="waiting for safe ground away from attacker";
                 respawnWaits++;releaseChunk();respawnWait=100;return;
             }
-            detour=!safe.equals(home);target=safe;
+            detour=!safe.equals(spawnAnchor);target=safe;
         }
         try {
             spawnBody(home, target, savedLife.food(), savedLife.health(), savedLife.paused());
             if(rebirth){
                 if(detour)respawnDetours++;
-                respawnDecision=detour?"respawned on safe nearby ground":"respawned at arrival";
+                if(outpost&&pirates!=null)pirates.respawned();
+                respawnDecision=outpost?"respawned at expedition camp":detour?"respawned on safe nearby ground":"respawned at arrival";
                 if(respawnAttacker!=null)gear.recoverAfterPlayerDeath();
                 respawnAttacker=null;
                 saveLife();
@@ -525,6 +540,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachPen(pen);
         wander.attachEstate(estate);
         wander.attachHerd(herd);
+        wander.attachPirates(pirates);
         lastDamage="unknown";lastAttackerType="unknown";lastPlayerDamager=null;
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
@@ -585,6 +601,23 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
+        if(action.equals("raidstatus")){
+            sender.sendMessage(pirates.describe());return true;
+        }
+        if(action.equals("raidclear")){
+            sender.sendMessage(pirates.clearPermits()?"All raid permits revoked.":"Raid permit file not writable.");return true;
+        }
+        if(action.equals("raidpermit")){
+            if(args.length!=3)return false;
+            Player player=getServer().getPlayerExact(args[1]);
+            if(player==null){sender.sendMessage("Player must be online and looking at the exact approved block.");return true;}
+            PirateLedger.Mode mode;
+            try{mode=PirateLedger.Mode.valueOf(args[2].toUpperCase(Locale.ROOT));}catch(IllegalArgumentException ex){return false;}
+            Block block=player.getTargetBlockExact(5);
+            if(block==null){sender.sendMessage("No target block in reach.");return true;}
+            boolean ok=pirates.permit(player.getUniqueId(),block,mode);
+            sender.sendMessage(ok?"Single-use raid permit saved. Two confirmed hostile incidents and a verified camp are still required.":"Raid permit not saved: target not allowed, already registered, or storage unavailable.");return true;
+        }
         if(action.equals("enemies")||action.equals("enemy")||action.equals("forgive")){
             if(!sender.hasPermission("vitia.manage"))return true;
             if(action.equals("enemies")){sender.sendMessage(gear.enemyDescription());return true;}
