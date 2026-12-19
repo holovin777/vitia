@@ -27,6 +27,14 @@ class DefensePolicyTest {
         assertTrue(DefensePolicy.hasIronOrBetter(Material.IRON_HELMET,owned::contains));
         assertFalse(DefensePolicy.hasIronOrBetter(Material.IRON_CHESTPLATE,owned::contains));
     }
+    @Test void respawnSkipsCloseAndUnsafeCellsWithoutForcingAnUnsafeFallback(){
+        var cells=java.util.List.of(4,16,36,49,64);
+        assertTrue(DefensePolicy.spawnThreat(35.9));
+        assertFalse(DefensePolicy.spawnThreat(36));
+        assertEquals(49,DefensePolicy.chooseSaferSpawn(cells,Integer::doubleValue,n->n>=49));
+        assertNull(DefensePolicy.chooseSaferSpawn(cells,Integer::doubleValue,n->n<36));
+        assertNull(DefensePolicy.chooseSaferSpawn(java.util.List.<Integer>of(),Integer::doubleValue,n->true));
+    }
     @Test void startsHealthyAndRetreatsAfterDamage(){
         assertTrue(DefensePolicy.canEngage(false,true,14,10));
         assertFalse(DefensePolicy.canEngage(false,true,13,10));

@@ -49,6 +49,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private final HerdBrain herd=new HerdBrain();
     private String lastDeath="none this session", lastDamage="unknown", lastAttackerType="unknown", deathAttackerType="unknown";
     private int sessionDeaths;
+    private UUID lastPlayerDamager,respawnAttacker;
+    private int playerDeaths,guardedHitsSession,reactiveGuardsSession,respawnDetours,respawnWaits,playerDamageHits;
+    private double playerDamageTaken,guardDamageReduced;
+    private String respawnDecision="none";
     private final java.util.ArrayDeque<String> reportHistory=new java.util.ArrayDeque<>();
     private boolean reportWriting;
     private void sampleReport(){
@@ -85,6 +89,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
+        out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
+                playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));
+        if(isActive())out.append("Combat rules: PvP enabled: ").append(vitia.getWorld().getPVP())
+                .append(" | Armor pieces equipped: ").append(java.util.Arrays.stream(ARMOR_SLOTS)
+                        .filter(slot->vitia.getEquipment()!=null&&vitia.getEquipment().getItem(slot)!=null
+                                &&DefensePolicy.isArmor(slot,vitia.getEquipment().getItem(slot).getType())).count()).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
@@ -253,7 +263,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 boolean fed=needs.food()<=6&&feedSurvival();
                 needs.tick(wander.consumeTravelEffort(),working);
                 if(!fed&&needs.shouldEat())feedSurvival();
-                if (needs.health() < vitia.getHealth() && needs.food()<=0)lastDamage="STARVATION";
+                if (needs.health() < vitia.getHealth() && needs.food()<=0){lastDamage="STARVATION";lastPlayerDamager=null;}
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
                 gear.inviteHostileTargets(vitia);
@@ -392,14 +402,30 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         boolean saved = lifeStore.save(next);
         if(terrain!=null)terrain.death(vitia.getLocation(),lastDamage);
         if(mine!=null)mine.recordDeath(vitia.getLocation(),lastDamage,lastAttackerType,gear.defenseDescription());
+        respawnAttacker=lastPlayerDamager;
+        if(respawnAttacker!=null)playerDeaths++;
         removeVitia();
         savedLife=next;
+        respawnDecision="waiting after death";
         respawnDirty=!saved;
         respawnWait=100;
         sessionDeaths++;
         lastDeath=lastDamage;deathAttackerType=lastAttackerType;
-        getLogger().info("Vitia died ("+lastDeath+"); respawn scheduled at the original arrival point.");
+        getLogger().info("Vitia died ("+lastDeath+"); safe respawn scheduled near the original arrival point.");
         terrain.save();
+    }
+
+    private Location saferRespawn(Location home,WanderController controller){
+        Player attacker=respawnAttacker==null?null:getServer().getPlayer(respawnAttacker);
+        if(attacker==null||attacker.isDead()||!canGive(attacker)||!attacker.getWorld().equals(home.getWorld())
+                ||!DefensePolicy.spawnThreat(home.distanceSquared(attacker.getLocation())))return home;
+        Location hostile=attacker.getLocation();
+        // Search only loaded, already existing dry cells around the original
+        // arrival. Never change the arrival point, generate terrain or move a living body.
+        return DefensePolicy.saferSpawn(home,hostile,q->controller.contains(q)&&controller.canStand(q)
+                &&q.getWorld().isChunkLoaded(q.getBlockX()>>4,q.getBlockZ()>>4)
+                &&q.getWorld().getNearbyEntities(q,.8,1.3,.8).stream()
+                    .noneMatch(e->e instanceof org.bukkit.entity.LivingEntity living&&living.isValid()&&!living.isDead()));
     }
 
     private void restoreLife() {
@@ -429,9 +455,24 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 return;
             }
         }
+        boolean detour=false;
+        if(rebirth){
+            Location safe=saferRespawn(home,controller);
+            if(safe==null||!keepChunk(safe)){
+                respawnDecision="waiting for safe ground away from attacker";
+                respawnWaits++;releaseChunk();respawnWait=100;return;
+            }
+            detour=!safe.equals(home);target=safe;
+        }
         try {
             spawnBody(home, target, savedLife.food(), savedLife.health(), savedLife.paused());
-            if(rebirth)saveLife();
+            if(rebirth){
+                if(detour)respawnDetours++;
+                respawnDecision=detour?"respawned on safe nearby ground":"respawned at arrival";
+                if(respawnAttacker!=null)gear.recoverAfterPlayerDeath();
+                respawnAttacker=null;
+                saveLife();
+            }
             getLogger().info((rebirth?"Vitia respawned at ":"Vitia restored at ") + target.getBlockX() + ", "
                     + target.getBlockY() + ", " + target.getBlockZ());
         } catch (RuntimeException ex) {
@@ -462,11 +503,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachPen(pen);
         wander.attachEstate(estate);
         wander.attachHerd(herd);
-        lastDamage="unknown";lastAttackerType="unknown";
+        lastDamage="unknown";lastAttackerType="unknown";lastPlayerDamager=null;
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
         needs = new SurvivalNeeds(food, health);
         perception = Perception.scan(vitia);
+        syncEquipment();equipmentRevision=backpack.revision();equipmentClock=0;
     }
 
     private void chooseHome(Player player) {
@@ -905,19 +947,29 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     public void onVitiaGuard(org.bukkit.event.entity.EntityDamageByEntityEvent event){
         if(!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
         if(event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK)return;
-        if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker&&gear.guardHit(vitia,backpack,attacker)){
-            event.setDamage(event.getDamage()*DefensePolicy.SHIELD_DAMAGE_FACTOR);
+        if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker){
+            int reactiveBefore=gear.reactiveShieldBlocks();
+            double before=event.getFinalDamage();
+            if(gear.guardHit(vitia,backpack,attacker)){
+                event.setDamage(event.getDamage()*DefensePolicy.SHIELD_DAMAGE_FACTOR);
+                guardedHitsSession++;
+                reactiveGuardsSession+=gear.reactiveShieldBlocks()-reactiveBefore;
+                guardDamageReduced+=Math.max(0,before-event.getFinalDamage());
+            }
         }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onVitiaDamage(EntityDamageEvent event){
         if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
-        lastDamage=event.getCause().name();lastAttackerType="none";
+        lastDamage=event.getCause().name();lastAttackerType="none";lastPlayerDamager=null;
         // The backpack is authoritative. Approximate wear: one point per positive combat hit.
         if(!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit))return;
         Entity damager=hit.getDamager();
         if(damager instanceof org.bukkit.entity.Projectile projectile && projectile.getShooter() instanceof Entity shooter)damager=shooter;
         lastAttackerType=damager.getType().name();
+        if(damager instanceof Player player){
+            lastPlayerDamager=player.getUniqueId();playerDamageHits++;playerDamageTaken+=event.getFinalDamage();
+        }
         if(damager instanceof org.bukkit.entity.LivingEntity attacker && !attacker.getUniqueId().equals(vitia.getUniqueId()))gear.recordAttack(attacker);
         var equipment=vitia.getEquipment();
         if(equipment!=null)for(EquipmentSlot slot:ARMOR_SLOTS){

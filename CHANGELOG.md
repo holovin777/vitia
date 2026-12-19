@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.188 — Survive repeated attacks after respawn
+
+- Equip actual owned gear immediately when a body is restored. Following a player-caused death, if that player remains within six blocks of the arrival point, choose a verified loaded dry spawn cell within eight horizontal blocks or wait for a safe opening. Preserve the original arrival point and avoid creating terrain.
+- For twenty seconds after a player-caused death, allow close defense but do not initiate a pursuit. No temporary invulnerability, free gear or PvP changes.
+- Add combat totals across all lives in the current plugin session, including damage from players, player-caused deaths, successful shield reductions, reactive blocks and respawn delays or detours. Include equipped armor count and world PvP status. Compare these with the next report.
+
 ## v1.2.187 — React to confirmed attacks and equip better protection
 
 - Use a real shield to block frontal hits and turn toward the most recent confirmed attacker on a subsequent hit. Retain the sight, distance, durability and cooldown checks. A successful block leaves 25% of the original damage before normal modifiers.
