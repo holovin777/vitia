@@ -26,7 +26,7 @@ import java.util.logging.Logger;
 
 /** Durable remote camps and single-use, console-approved game raid targets. */
 final class PirateLedger {
-    enum Mode { LOOT, BREACH }
+    enum Mode { LOOT, BREACH, BED }
     enum Step { WORKING, COMPLETE, UNAVAILABLE }
     record Cell(UUID world,int x,int y,int z) {
         static Cell of(Location p){return new Cell(p.getWorld().getUID(),p.getBlockX(),p.getBlockY(),p.getBlockZ());}
@@ -42,6 +42,8 @@ final class PirateLedger {
     record Camp(Cell spawn,Cell foot,Cell head,Material bed,BlockFace direction) {}
     record Permit(UUID enemy,Cell target,Material expected,Mode mode) {}
     record CampPlan(Location spawn,Location foot,Location head,Location column,Material bed,Material roof,BlockFace direction) {}
+    private WarMemory war;
+    void attachWar(WarMemory memory){war=memory;}
     private final Path file;
     private final Logger logger;
     private final List<Camp> camps=new ArrayList<>();
@@ -87,7 +89,10 @@ final class PirateLedger {
     static boolean raidEligible(int incidents,long truceUntil,long now){return incidents>=2&&truceUntil<=now;}
     static boolean allowed(Mode mode,Material material){
         if(mode==Mode.LOOT)return material==Material.CHEST;
-        return material.name().endsWith("_PLANKS")||material==Material.COBBLESTONE||material==Material.STONE
+        if(mode==Mode.BED)return material.name().endsWith("_BED");
+        return IslandBuilder.shellMaterial(material)||material.name().endsWith("_LOG")||material.name().endsWith("_WOOD")
+                ||material.name().endsWith("_DOOR")||material==Material.GLASS||material==Material.GLASS_PANE
+                ||material.name().endsWith("_STAINED_GLASS")||material.name().endsWith("_STAINED_GLASS_PANE")
                 ||material==Material.DIRT||material==Material.GRASS_BLOCK;
     }
     static boolean campGeometry(Camp c){
@@ -104,7 +109,7 @@ final class PirateLedger {
                 &&d.getType()==org.bukkit.block.data.type.Chest.Type.SINGLE&&b.getState() instanceof Chest;
     }
     boolean permit(UUID enemy,Block b,Mode mode){
-        if(!readable||!allowed(mode,b.getType())||mode==Mode.LOOT&&!singleChest(b)||permits.size()>=MAX_PERMITS)return false;
+        if(!readable||mode==Mode.BED||!allowed(mode,b.getType())||mode==Mode.LOOT&&!singleChest(b)||permits.size()>=MAX_PERMITS)return false;
         Permit p=new Permit(enemy,Cell.of(b.getLocation()),b.getType(),mode);
         if(permits.stream().anyMatch(old->old.target().equals(p.target())))return false;
         permits.add(p);if(!save()){permits.remove(p);return false;}return true;
@@ -114,14 +119,19 @@ final class PirateLedger {
     }
     Permit target(Location here,GearBrain gear){
         if(!readable)return null;
+        Permit observed=war==null?null:war.target(here,gear,8,56,null,null);
+        if(observed!=null)return observed;
         return permits.stream().filter(p->gear.raidEnemy(p.enemy()))
                 .filter(p->{Location q=p.target().at(here.getWorld());return loaded(q)&&q.distanceSquared(here)>=64&&q.distanceSquared(here)<=56*56
                         &&q.getBlock().getType()==p.expected()&&(p.mode()!=Mode.LOOT||singleChest(q.getBlock()));})
                 .min(Comparator.comparingDouble(p->p.target().at(here.getWorld()).distanceSquared(here))).orElse(null);
     }
     boolean permitted(Permit p,GearBrain gear){
-        return readable&&p!=null&&permits.contains(p)&&gear.raidEnemy(p.enemy());
+        return readable&&p!=null&&gear.raidEnemy(p.enemy())&&(permits.contains(p)||war!=null&&war.approved(p,gear));
     }
+    PirateLedger.Cell automaticAnchor(Permit p){return war==null||p==null?null:war.anchor(p);}
+    Permit nextAutomatic(Permit p,PirateLedger.Cell anchor,Location here,GearBrain gear){return war==null||p==null||anchor==null?null:war.target(here,gear,0,20,p.enemy(),anchor);}
+    void deferAutomatic(Permit p){if(war!=null)war.defer(p);}
     String describe(){
         return "Pirate: "+state+" | Registered camps: "+camps.size()+" | Camps built: "+campsBuilt+" | Outpost respawns: "+outpostRespawns
                 +" | Approved raid targets: "+permits.size()+" | Raids completed: "+raidsCompleted+" | Raid items taken: "+itemsTaken+" | Raid blocks broken: "+blocksBroken;
@@ -227,7 +237,7 @@ final class PirateLedger {
                 .min(Comparator.comparingDouble(p->p.distanceSquared(death))).orElse(null);
     }
     void respawned(){outpostRespawns++;state="respawned at verified expedition bed";}
-    private static boolean visible(Mannequin body,Location target){
+    static boolean visible(Mannequin body,Location target){
         Location eye=body.getEyeLocation(),center=target.clone().add(0,.5,0);
         Vector delta=center.toVector().subtract(eye.toVector());double d=delta.length();
         if(d<.01||d>3.0)return false;
@@ -236,8 +246,10 @@ final class PirateLedger {
     }
     Step raidStep(Permit permit,Mannequin body,WanderController nav,Backpack bag,GearBrain gear){
         if(!permitted(permit,gear))return Step.UNAVAILABLE;
+        boolean automatic=war!=null&&war.approved(permit,gear);
+        boolean remaining=false;
         Location target=permit.target().at(body.getWorld());
-        if(!loaded(target)||target.getBlock().getType()!=permit.expected()||permit.mode()==Mode.LOOT&&!singleChest(target.getBlock()))return Step.UNAVAILABLE;
+        if(!loaded(target)||target.getBlock().getType()!=permit.expected()||permit.mode()==Mode.LOOT&&!automatic&&!singleChest(target.getBlock()))return Step.UNAVAILABLE;
         if(!visible(body,target)){
             Location here=body.getLocation();List<Location> candidates=new ArrayList<>();
             for(BlockFace dir:DIRECTIONS)for(int radius=1;radius<=2;radius++)for(int dy=-1;dy<=1;dy++){
@@ -250,29 +262,40 @@ final class PirateLedger {
         }
         Block block=target.getBlock();
         if(permit.mode()==Mode.LOOT){
-            if(!(block.getState() instanceof Chest chest)||!singleChest(block))return Step.UNAVAILABLE;
+            if(!(block.getState() instanceof Chest chest)||!automatic&&!singleChest(block))return Step.UNAVAILABLE;
             var inv=chest.getBlockInventory();
             boolean taken=false;
             for(int i=0;i<inv.getSize();i++){
                 ItemStack old=inv.getItem(i);
-                if(old==null||old.getType().isAir()||old.hasItemMeta()||old.getType().name().endsWith("SHULKER_BOX")||old.getType().name().endsWith("BUNDLE"))continue;
-                ItemStack part=old.clone();part.setAmount(Math.min(8,old.getAmount()));
+                if(old==null||old.getType().isAir()||!automatic&&(old.hasItemMeta()||old.getType().name().endsWith("SHULKER_BOX")||old.getType().name().endsWith("BUNDLE")))continue;
+                ItemStack part=old.clone();part.setAmount(automatic?old.getAmount():Math.min(8,old.getAmount()));
                 if(!bag.add(part))continue;
                 int left=old.getAmount()-part.getAmount();
                 if(left==0)inv.setItem(i,null);else{ItemStack remaining=old.clone();remaining.setAmount(left);inv.setItem(i,remaining);}
                 itemsTaken+=part.getAmount();taken=true;break;
             }
             if(!taken)return Step.UNAVAILABLE;
+            remaining=java.util.Arrays.stream(inv.getStorageContents()).anyMatch(item->item!=null&&!item.getType().isAir());
+        }else if(permit.mode()==Mode.BED){
+            if(!automatic||!WarMemory.removeBed(block,bag))return Step.UNAVAILABLE;
+            blocksBroken++;
         }else{
             // The console grants one precise block, not a region or arbitrary adjacent blocks.
-            String tool=permit.expected().name().endsWith("_PLANKS")?"AXE":permit.expected()==Material.DIRT||permit.expected()==Material.GRASS_BLOCK?"SHOVEL":"PICKAXE";
+            String name=permit.expected().name();String tool=name.endsWith("_PLANKS")||name.endsWith("_LOG")||name.endsWith("_WOOD")||name.endsWith("_DOOR")&&permit.expected()!=Material.IRON_DOOR?"AXE":permit.expected()==Material.DIRT||permit.expected()==Material.GRASS_BLOCK?"SHOVEL":"PICKAXE";
             Material type=CraftingBrain.bestTool(bag,tool);ItemStack held=type==null?null:bag.tool(type);
             if(held==null||!allowed(permit.mode(),block.getType()))return Step.UNAVAILABLE;
             if(body.getWorld().getNearbyEntities(target.clone().add(0,1,0),.7,1.2,.7).stream().anyMatch(e->e instanceof LivingEntity))return Step.UNAVAILABLE;
-            if(!bag.useToolAll(type,new ArrayList<>(block.getDrops(held,body))))return Step.UNAVAILABLE;
-            block.setType(Material.AIR,true);blocksBroken++;
+            Block doorOther=null;
+            if(block.getBlockData() instanceof org.bukkit.block.data.type.Door door){
+                doorOther=block.getRelative(0,door.getHalf()==org.bukkit.block.data.Bisected.Half.BOTTOM?1:-1,0);
+                if(doorOther.getType()!=block.getType()||!(doorOther.getBlockData() instanceof org.bukkit.block.data.type.Door opposite)||opposite.getHalf()==door.getHalf()
+                        ||body.getWorld().getNearbyEntities(doorOther.getLocation().add(.5,.8,.5),.7,1,.7).stream().anyMatch(e->e instanceof LivingEntity))return Step.UNAVAILABLE;
+            }
+            Block dropSource=doorOther!=null&&((org.bukkit.block.data.type.Door)block.getBlockData()).getHalf()==org.bukkit.block.data.Bisected.Half.TOP?doorOther:block;
+            if(!bag.useToolAll(type,new ArrayList<>(dropSource.getDrops(held,body))))return Step.UNAVAILABLE;
+            if(doorOther!=null){doorOther.setType(Material.AIR,false);block.setType(Material.AIR,false);}else block.setType(Material.AIR,true);blocksBroken++;
         }
-        permits.remove(permit);if(!save())readable=false;
-        raidsCompleted++;state="approved raid action completed";body.swingMainHand();return Step.COMPLETE;
+        if(automatic)war.completed(permit,remaining);else{permits.remove(permit);if(!save())readable=false;}
+        raidsCompleted++;state=automatic?"autonomous enemy action completed":"approved raid action completed";body.swingMainHand();return Step.COMPLETE;
     }
 }

@@ -28,6 +28,7 @@ final class MarineTravel {
     private Trip trip;
     private PirateLedger pirates;
     private PirateLedger.Permit raid;
+    private PirateLedger.Cell raidAnchor;
     private PirateLedger.CampPlan campPlan;
     private boolean campAttempted;
     void attachPirates(PirateLedger ledger){pirates=ledger;}
@@ -116,10 +117,7 @@ final class MarineTravel {
             List<Shore> ends=shores(target,nav,10);
             for(Shore a:starts)for(Shore b:ends){
                 if(!safeSpan(a.water().distance(b.water()))||!line(a.water(),b.water()))continue;
-                if(!pirates.hasCampNear(b.land(),nav)&&!pirates.campKit(bag)){
-                    state="raid postponed: expedition bed and roof required";continue;
-                }
-                raid=candidate;trip=new Trip(a,b,target,null);returning=false;landed=false;
+                raid=candidate;raidAnchor=pirates.automaticAnchor(candidate);trip=new Trip(a,b,target,null);returning=false;landed=false;
                 deadline=System.currentTimeMillis()+60000;state="preparing approved pirate expedition";return true;
             }
         }
@@ -180,12 +178,14 @@ final class MarineTravel {
                 }
             }
             if(raid!=null){
-                if(!pirates.hasCampNear(trip.guest().land(),nav)){returning=true;state="raid cancelled: no verified remote camp";}
-                else{
-                    PirateLedger.Step step=pirates.raidStep(raid,body,nav,bag,gear);
-                    if(step==PirateLedger.Step.WORKING){state="approaching approved pirate target";return true;}
-                    returning=true;state=step==PirateLedger.Step.COMPLETE?"raid completed; returning to ship":"raid unavailable; returning";
+                PirateLedger.Step step=pirates.raidStep(raid,body,nav,bag,gear);
+                if(step==PirateLedger.Step.WORKING){state="approaching enemy dwelling";return true;}
+                if(raidAnchor!=null){
+                    if(step==PirateLedger.Step.UNAVAILABLE)pirates.deferAutomatic(raid);
+                    PirateLedger.Permit next=pirates.nextAutomatic(raid,raidAnchor,body.getLocation(),gear);
+                    if(next!=null){raid=next;if(step==PirateLedger.Step.COMPLETE)deadline=now+75000;state="continuing autonomous enemy raid";return true;}
                 }
+                returning=true;state=step==PirateLedger.Step.COMPLETE?"raid completed; returning to ship":"raid unavailable; returning";
             }else{
             Location goal=trip.meeting();
             if(trip.player()==null){explorations++;returning=true;state="explored opposite shore; returning";}
@@ -286,7 +286,7 @@ final class MarineTravel {
         }
         boat=null;boatItem=null;clear();
     }
-    private void clear(){trip=null;raid=null;campPlan=null;campAttempted=false;returning=false;landed=false;}
+    private void clear(){trip=null;raid=null;raidAnchor=null;campPlan=null;campAttempted=false;returning=false;landed=false;}
     private void abort(String reason){aborts++;clear();state=reason;nextProbe=System.currentTimeMillis()+60000;}
 
     private static Location center(Location p){

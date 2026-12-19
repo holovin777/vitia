@@ -43,6 +43,13 @@ final class IslandBuilder {
     private record Room(java.util.Set<RoomCell> cells,Location door){}
     private Room room;
     private boolean adaptedRoom;
+    private boolean defensiveMode;
+    private long nextFortify;
+    private int fortifiedBlocks;
+    private boolean fortifyNeedsStone;
+    boolean fortifyNeedsStone(){return defensiveMode&&fortifyNeedsStone;}
+    void defensiveMode(boolean active){defensiveMode=active;}
+    String fortificationDescription(){return "Defensive construction: "+(defensiveMode?"active":"standby")+" | Reinforced shell blocks: "+fortifiedBlocks;}
     private static final int[][] ROOM_SIDES={{1,0},{-1,0},{0,1},{0,-1}};
     private static boolean roomSolid(Block b){
         return b.getType().isOccluding()&&!b.getType().hasGravity()&&!b.isLiquid()&&b.getType()!=Material.MAGMA_BLOCK
@@ -64,6 +71,7 @@ final class IslandBuilder {
                 ||b.getType()==Material.SOUL_TORCH||b.getType()==Material.SOUL_WALL_TORCH;
     }
     private static boolean roomFurniture(Block b){
+        if(b.getType().name().endsWith("_BED"))return true;
         return switch(b.getType()){
             case CRAFTING_TABLE,CHEST,TRAPPED_CHEST,BARREL,FURNACE,BLAST_FURNACE,SMOKER->true;
             default->false;
@@ -397,7 +405,7 @@ final class IslandBuilder {
     // Keep the doorway (0,-1), central work/rest cell (0,0) and rear
     // walkway (0,1) clear at body height. A torch is passable.
     private static boolean furnishing(int a,int b,int h,Material m){
-        return h==0 && ((a==0&&b==1&&m==Material.TORCH)
+        return h==0 && ((m.name().endsWith("_BED")&&!(a==0&&b==0)&&a>=0&&a<=1&&b>=0&&b<=1)|| (a==0&&b==1&&m==Material.TORCH)
                 || (a==1&&b==0&&m==Material.CRAFTING_TABLE)
                 || (a==1&&b==1&&m==Material.CHEST));
     }
@@ -458,6 +466,28 @@ final class IslandBuilder {
         if(room!=null)return room.cells.contains(new RoomCell(p.getBlockX(),p.getBlockZ()));
         int a=p.getBlockX()-site.getBlockX(),b=p.getBlockZ()-site.getBlockZ();
         return a>=0&&a<=1&&(b>=0&&b<=1||annexBlocks==ANNEX_TOTAL&&b>=2&&b<=4);
+    }
+    boolean defensiveTerritory(Location p){
+        if(site==null||!site.getWorld().equals(p.getWorld())||p.getBlockY()<site.getBlockY()-1||p.getBlockY()>site.getBlockY()+5)return false;
+        int a=p.getBlockX()-site.getBlockX(),b=p.getBlockZ()-site.getBlockZ();
+        Location base=p.clone();base.setY(site.getBlockY());
+        return inside(base)||a>=-1&&a<=2&&b>=-1&&b<=(annexBlocks==ANNEX_TOTAL?5:2);
+    }
+    boolean safeBedPair(Location a,Location b){
+        if(room==null||!inside(a)||!inside(b)||!a.getBlock().getType().isAir()||!b.getBlock().getType().isAir())return false;
+        RoomCell start=new RoomCell(site.getBlockX(),site.getBlockZ()),first=new RoomCell(a.getBlockX(),a.getBlockZ()),second=new RoomCell(b.getBlockX(),b.getBlockZ());
+        if(start.equals(first)||start.equals(second))return false;
+        World w=site.getWorld();int y=site.getBlockY();
+        java.util.Set<RoomCell> reached=new java.util.HashSet<>();java.util.ArrayDeque<RoomCell> queue=new java.util.ArrayDeque<>();reached.add(start);queue.add(start);
+        while(!queue.isEmpty()){
+            RoomCell c=queue.removeFirst();
+            if(Math.abs(c.x-room.door.getBlockX())+Math.abs(c.z-room.door.getBlockZ())==1)return true;
+            for(int[] d:ROOM_SIDES){RoomCell q=new RoomCell(c.x+d[0],c.z+d[1]);
+                if(q.equals(first)||q.equals(second)||!room.cells.contains(q)||!roomAir(w.getBlockAt(q.x,y,q.z))||!roomAir(w.getBlockAt(q.x,y+1,q.z)))continue;
+                if(reached.add(q))queue.add(q);
+            }
+        }
+        return false;
     }
     boolean secureShelter(){
         room=inspectRoom();
@@ -1128,6 +1158,35 @@ final class IslandBuilder {
         }
         upperState="upper floor built with exterior access";return false;
     }
+    boolean fortifyShelter(Mannequin body,WanderController nav,Backpack bag,boolean fetch){
+        if(!defensiveMode||site==null||!site.getWorld().equals(body.getWorld())||!secureShelter())return false;
+        long now=System.currentTimeMillis();if(now<nextFortify)return false;nextFortify=now+1000;
+        Material replacement=null;
+        for(Material m:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE,Material.STONE_BRICKS,Material.STONE})if(bag.count(m)>0){replacement=m;break;}
+        var reachable=nav.gardenReachable(body.getLocation());World w=site.getWorld();int y=site.getBlockY();
+        Block target=null;Location work=null;double best=Double.POSITIVE_INFINITY;
+        for(RoomCell cell:room.cells)for(int[] d:ROOM_SIDES){
+            int x=cell.x+d[0],z=cell.z+d[1];if(room.cells.contains(new RoomCell(x,z))||!w.isChunkLoaded(x>>4,z>>4)||x==room.door.getBlockX()&&z==room.door.getBlockZ())continue;
+            for(int h=0;h<=1;h++){
+                Block block=w.getBlockAt(x,y+h,z);Material old=block.getType();
+                if(!plank(old)&&!windowGlass(old)&&old!=Material.DIRT&&old!=Material.GRASS_BLOCK&&old!=Material.COARSE_DIRT)continue;
+                for(Location stand:reachable){double score=body.getLocation().distanceSquared(stand);
+                    if(score>=best||!nav.repairStandSafe(stand,block)||!annexVisible(stand.clone().add(0,1.62,0),block,true))continue;
+                    best=score;target=block;work=stand;
+                }
+            }
+        }
+        fortifyNeedsStone=target!=null&&replacement==null;
+        if(target==null)return false;
+        if(replacement==null){if(fetch)for(Material m:new Material[]{Material.COBBLED_DEEPSLATE,Material.COBBLESTONE,Material.STONE_BRICKS,Material.STONE})if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,4)){nextFortify=now+100;return true;}return false;}
+        if(body.getLocation().distanceSquared(work)>.12){if(nav.approachSupply(body,work)){nextFortify=now+100;nav.setWorkState("walking to reinforce shelter");return true;}return false;}
+        if(!annexVisible(body.getEyeLocation(),target,true))return false;
+        BoundingBox box=new BoundingBox(target.getX(),target.getY(),target.getZ(),target.getX()+1,target.getY()+1,target.getZ()+1);
+        if(body.getBoundingBox().overlaps(box)||w.getNearbyEntities(box).stream().anyMatch(e->e instanceof org.bukkit.entity.LivingEntity))return false;
+        Material old=target.getType();String family=plank(old)?"AXE":windowGlass(old)?"PICKAXE":"SHOVEL";
+        Material tool=CraftingBrain.bestTool(bag,family);if(tool==null||!bag.useToolAll(tool,new ArrayList<>(target.getDrops(bag.tool(tool))),replacement))return false;
+        target.setType(replacement,false);nav.groundsEdited(target);body.swingMainHand();fortifiedBlocks++;nav.setWorkState("reinforced shelter with "+replacement.name());return true;
+    }
     boolean improveShelter(Mannequin body,WanderController nav,Backpack bag){
         if(site==null||!complete||!site.getWorld().equals(body.getWorld())||!secureShelter())return false;
         long now=System.currentTimeMillis();if(now<nextShelterImprovement)return false;
@@ -1147,7 +1206,7 @@ final class IslandBuilder {
                 if(b.getX()==room.door.getBlockX()&&b.getZ()==room.door.getBlockZ())continue;
                 Material old=b.getType(),mat=null;
                 if((old==Material.DIRT||old==Material.GRASS_BLOCK||old==Material.COARSE_DIRT)&&plank!=null)mat=plank;
-                else if(dy==1&&actualWindows.size()<2&&plank(old)&&bag.count(Material.GLASS)>0)mat=Material.GLASS;
+                else if(!defensiveMode&&dy==1&&actualWindows.size()<2&&plank(old)&&bag.count(Material.GLASS)>0)mat=Material.GLASS;
                 if(mat==null||!b.getRelative(0,1,0).getType().isOccluding())continue;
                 for(Location stand:reachable){
                     double score=body.getLocation().distanceSquared(stand);
@@ -1157,6 +1216,7 @@ final class IslandBuilder {
             }
         }
         if(target==null){
+            if(defensiveMode)return false;
             if(actualWindows.size()<2&&bag.count(Material.GLASS)==0&&nav.furnacePending())return nav.collectFurnace(body,bag);
             if(actualWindows.size()<2&&bag.count(Material.GLASS)==0&&bag.count(Material.SAND)>0&&plank!=null&&nav.installedFurnace())return nav.smelt(body,bag,Material.SAND,plank,Material.GLASS);
             return false;
@@ -1185,7 +1245,7 @@ final class IslandBuilder {
         return complete && site!=null && upgradeRetry==0 &&
                 (!lit && (bag.count(Material.TORCH)>0 || bag.count(Material.COAL)>0 || bag.count(Material.CHARCOAL)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))
                 || !door || floors<4 || !workbench || !chest
-                || (windows<2 && (bag.count(Material.GLASS)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))));
+                || (!defensiveMode&&windows<2 && (bag.count(Material.GLASS)>0 || (bag.has(Material.FURNACE)||FurnaceStation.installed(site)))));
     }
 
     boolean renovate(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork) {
@@ -1273,7 +1333,7 @@ final class IslandBuilder {
                 }
             }
         }
-        if(windows<2 && bag.count(Material.GLASS)>0){
+        if(!defensiveMode&&windows<2 && bag.count(Material.GLASS)>0){
             for(int a:new int[]{-1,2}){
                 Block wall=w.getBlockAt(x+a,y+1,z+(a==-1?0:1));
                 if(!plank(wall.getType()))continue;

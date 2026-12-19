@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.192 — Autonomous hostility and home fortification
+
+- Record confirmed enemy beds observed during placement or actual bed use and bounded enclosed-room geometry around them. Persist identified hostile beds, supported wall/door blocks and ordinary chests. Player block edits invalidate affected claims; Vitia's own shelter is excluded from offensive targets. Repeated confirmed hostility and no active truce are required, not manual target permissions.
+- Continue local or coastal hostile actions against remembered targets as supplies and safety permit, including whole real chest stacks, paired beds and doors, tool-backed structural dismantling, and sequential targets from the same remembered dwelling. Existing manual permits remain optional. Outposts are useful but no longer mandatory for an autonomous raid.
+- Observe beds placed inside Vitia's home, reclaim a hostile bed as one item after checking both halves and occupancy, and reinstall an owned bed only when there is a verified free pair of cells that preserves the doorway and work cell.
+- Persist repeated home attack events and activate defensive mode from existing repeated-hostility memory on upgrade, journal deliberate hostile shell damage for repair, and reinforce existing verified shelter walls and windows with actual carried or stored stone/deepslate using tool wear. Request normal stone gathering when safe. Do not replace managed door geometry or add windows during defensive mode.
+- Add war memory and fortification report counters and focused regression tests. Actual travel, house attribution, bed placement, raid and defensive construction require live verification. Bounded scans and existing survival/world rules remain; no unrestricted world-wide destruction.
+
 ## v1.2.191 — Expedition camps and approved pirate raids
 
 - Build a small covered outpost with one real bed and five carried planks (a supported roof) on safe natural ground during a coastal expedition. Persist up to eight verified bed locations independently of the original settlement. A death near an intact, loaded remote camp can respawn beside its bed, with the original spawn preserved as fallback. No new terrain generation or free materials.
