@@ -2597,7 +2597,7 @@ final class WanderController {
         // A remembered enemy can be attacked on sight, not only after a new hit.
         // Creepers, falling/water and committed underground survival exits win priority.
         if(creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
-                &&gear.engageEnemy(entity,this,backpack,needs,!underground)){
+                &&gear.engageEnemy(entity,this,backpack,needs,!underground&&!sheltered)){
             lastDangerAt=clock;dropFocus();cancelSurvey("remembered enemy encounter");cancelTrail();cancelTerrainLink();
             explorationRoute.clear();homeward.clear();
             if(!underground)interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);

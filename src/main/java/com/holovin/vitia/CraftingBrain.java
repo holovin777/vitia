@@ -99,7 +99,7 @@ final class CraftingBrain {
         // when a durable pick and sword are already owned.
         if(level(bestTool(bag,"PICKAXE"))<3||level(bestTool(bag,"SWORD"))<3)return false;
         for(int i=0;i<ARMOR.length;i++){
-            if(bag.has(ARMOR[i])||iron<ARMOR_COST[i])continue;
+            if(DefensePolicy.hasIronOrBetter(ARMOR[i],bag::has)||iron<ARMOR_COST[i])continue;
             if(bag.count(Material.IRON_INGOT)<ARMOR_COST[i])return !indoorOnly&&nav.fetchSupply(body,bag,Material.IRON_INGOT,ARMOR_COST[i]);
             int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
             if(make(nav,bag,Map.of(Material.IRON_INGOT,ARMOR_COST[i]),ARMOR[i],1)){armorMade++;progressState="crafted protective armor";body.swingMainHand();return true;}
@@ -129,7 +129,7 @@ final class CraftingBrain {
         if(output==null&&sword<3&&iron>=2){output=Material.IRON_SWORD;input=Material.IRON_INGOT;cost=2;sticks=1;}
         if(output==null&&pick>=3&&sword>=3){
             for(int i=0;i<ARMOR.length;i++){
-                if(bag.has(ARMOR[i])||iron<ARMOR_COST[i]+3)continue;
+                if(DefensePolicy.hasIronOrBetter(ARMOR[i],bag::has)||iron<ARMOR_COST[i]+3)continue;
                 output=ARMOR[i];input=Material.IRON_INGOT;cost=ARMOR_COST[i];break;
             }
         }

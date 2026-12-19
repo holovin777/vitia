@@ -849,7 +849,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    private static final Material[] IRON_ARMOR={Material.IRON_HELMET,Material.IRON_CHESTPLATE,Material.IRON_LEGGINGS,Material.IRON_BOOTS};
     private static final EquipmentSlot[] ARMOR_SLOTS={EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET};
 
     private void syncEquipment(){
@@ -885,10 +884,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         ItemStack shield=backpack.tool(Material.SHIELD);
         ItemStack offhand=shield==null?new ItemStack(Material.AIR):shield;
         if(!offhand.equals(eq.getItemInOffHand()))eq.setItemInOffHand(offhand);
-        for(int j=0;j<IRON_ARMOR.length;j++){
-            ItemStack item=backpack.tool(IRON_ARMOR[j]);
+        for(EquipmentSlot slot:ARMOR_SLOTS){
+            Material type=DefensePolicy.bestArmor(slot,backpack::has);
+            ItemStack item=type==null?null:backpack.tool(type);
             ItemStack armor=item==null?new ItemStack(Material.AIR):item;
-            if(!armor.equals(eq.getItem(ARMOR_SLOTS[j])))eq.setItem(ARMOR_SLOTS[j],armor);
+            if(!armor.equals(eq.getItem(slot)))eq.setItem(slot,armor);
         }
     }
 
@@ -906,7 +906,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
         if(event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK)return;
         if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker&&gear.guardHit(vitia,backpack,attacker)){
-            event.setDamage(event.getDamage()*.35);
+            event.setDamage(event.getDamage()*DefensePolicy.SHIELD_DAMAGE_FACTOR);
         }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
@@ -919,7 +919,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(damager instanceof org.bukkit.entity.Projectile projectile && projectile.getShooter() instanceof Entity shooter)damager=shooter;
         lastAttackerType=damager.getType().name();
         if(damager instanceof org.bukkit.entity.LivingEntity attacker && !attacker.getUniqueId().equals(vitia.getUniqueId()))gear.recordAttack(attacker);
-        for(Material m:IRON_ARMOR)if(backpack.has(m))backpack.useTool(m,null);
+        var equipment=vitia.getEquipment();
+        if(equipment!=null)for(EquipmentSlot slot:ARMOR_SLOTS){
+            ItemStack equipped=equipment.getItem(slot);
+            if(equipped==null)continue;
+            Material worn=equipped.getType();
+            if(DefensePolicy.isArmor(slot,worn)&&backpack.has(worn))backpack.useTool(worn,null);
+        }
     }
 
     private boolean canGive(Player player) {
