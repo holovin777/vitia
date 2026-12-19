@@ -43,6 +43,7 @@ final class PirateLedger {
     record Permit(UUID enemy,Cell target,Material expected,Mode mode) {}
     record CampPlan(Location spawn,Location foot,Location head,Location column,Material bed,Material roof,BlockFace direction) {}
     private WarMemory war;
+    final SecretBases secrets;
     void attachWar(WarMemory memory){war=memory;}
     private final Path file;
     private final Logger logger;
@@ -54,7 +55,7 @@ final class PirateLedger {
     private static final BlockFace[] DIRECTIONS={BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST};
     private static final int MAX_CAMPS=8,MAX_PERMITS=8;
 
-    PirateLedger(Path file,Logger logger){this.file=file;this.logger=logger;load();}
+    PirateLedger(Path file,Logger logger){this.file=file;this.logger=logger;secrets=new SecretBases(file.resolveSibling("secret-bases.yml"),logger);load();}
     private void load(){
         if(!Files.exists(file))return;
         try{
@@ -134,7 +135,7 @@ final class PirateLedger {
     void deferAutomatic(Permit p){if(war!=null)war.defer(p);}
     String describe(){
         return "Pirate: "+state+" | Registered camps: "+camps.size()+" | Camps built: "+campsBuilt+" | Outpost respawns: "+outpostRespawns
-                +" | Approved raid targets: "+permits.size()+" | Raids completed: "+raidsCompleted+" | Raid items taken: "+itemsTaken+" | Raid blocks broken: "+blocksBroken;
+                +" | Approved raid targets: "+permits.size()+" | Raids completed: "+raidsCompleted+" | Raid items taken: "+itemsTaken+" | Raid blocks broken: "+blocksBroken+"\n"+secrets.describe();
     }
     static Material bedItem(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values()){
@@ -232,6 +233,7 @@ final class PirateLedger {
     }
     Location respawn(Location death,Location home,WanderController nav){
         if(death==null||!death.getWorld().equals(home.getWorld())||death.distanceSquared(home)<16*16)return null;
+        Location secret=secrets.respawn(death,home,nav);if(secret!=null)return secret;
         return camps.stream().filter(c->valid(c,death.getWorld(),nav)).map(c->c.spawn().at(death.getWorld()))
                 .filter(p->p.distanceSquared(death)<=32*32&&p.distanceSquared(home)>=12*12)
                 .min(Comparator.comparingDouble(p->p.distanceSquared(death))).orElse(null);

@@ -113,8 +113,8 @@ final class MarineTravel {
         nextProbe=System.currentTimeMillis()+15000;
         Location here=body.getLocation();
         PirateLedger.Permit candidate=pirates==null?null:pirates.target(here,gear);
-        if(pirates!=null&&!pirates.campKit(bag)&&pirates.prepareCampKit(body,nav,bag,craft)){
-            nextProbe=0;state="preparing pirate camp kit";return true;
+        if(pirates!=null&&!pirates.secrets.kit(bag)&&(pirates.secrets.prepare(body,nav,bag,craft)||PirateLedger.bedItem(bag)==null&&pirates.prepareCampKit(body,nav,bag,craft))){
+            nextProbe=0;state="preparing private base kit";return true;
         }
         List<Shore> starts=shores(here,nav,7);
         if(starts.isEmpty()){state="no verified nearby launch shore";return false;}
@@ -170,23 +170,17 @@ final class MarineTravel {
         if(guest!=null&&!guest.getWorld().equals(body.getWorld()))guest=null;
         if(urgent||needs.food()<12||needs.health()<12||now>deadline||trip.player()!=null&&(guest==null||!eligible(guest,gear))
                 ||raid!=null&&!pirates.permitted(raid,gear))returning=true;
+        if(landed&&pirates!=null&&pirates.secrets.active()){
+            if(pirates.secrets.step(body,nav,bag,returning)){state="private inland work";return true;}
+        }
         if(!landed&&returning){abort("departure deferred for safety");return false;}
         if(landed&&now>deadline+45000){abort("return launch timed out; ordinary shore recovery");return false;}
         if(landed&&!returning){
             boolean scouting=raid==null&&trip.player()==null;
             if(scouting&&survey==null)survey=new ShoreSurvey(trip.guest().land());
             if(pirates!=null&&!campAttempted&&(!scouting||survey.stops()>0&&survey.campCenter(body)!=null)){
-                if(pirates.hasCampNear(trip.guest().land(),nav))campAttempted=true;
-                else{
-                    if(campPlan==null)campPlan=pirates.planCamp(body,nav,bag,scouting?survey.campCenter(body):trip.guest().land(),raid==null?null:trip.meeting());
-                    if(campPlan!=null){
-                        if(body.getLocation().distanceSquared(campPlan.spawn())>.12&&nav.visitWalk(body,campPlan.spawn())){
-                            state="walking to hidden outpost site";return true;
-                        }
-                        if(pirates.buildCamp(campPlan,nav,body,bag)){campAttempted=true;state="built remote camp; preparing visit";return true;}
-                    }
-                    campAttempted=true;
-                }
+                campAttempted=true;
+                if(pirates.secrets.start(body,nav,bag,trip.guest().land())){state="starting private inland site";return true;}
             }
             if(raid!=null){
                 PirateLedger.Step step=pirates.raidStep(raid,body,nav,bag,gear);
@@ -269,7 +263,7 @@ final class MarineTravel {
             }
             landings++;
             if(landed||returning){returns++;clear();state="returned to home island";nextProbe=now+120000;}
-            else{landed=true;deadline=now+(raid!=null?75000:trip.player()==null?150000:45000);state="landed on neighbor island";}
+            else{landed=true;if(pirates!=null)pirates.secrets.landed(bag);deadline=now+(raid!=null?100000:trip.player()==null?190000:90000);state="landed on neighbor island";}
             return;
         }
         if(d+.45<bestDistance){bestDistance=d;lastProgress=now;}
@@ -307,6 +301,7 @@ final class MarineTravel {
             if(survey.stops()>0){explorations++;if(trip!=null){surveyedShores.put(PirateLedger.Cell.of(trip.guest().land()),System.currentTimeMillis()+300000);while(surveyedShores.size()>32)surveyedShores.remove(surveyedShores.keySet().iterator().next());}}
             survey=null;
         }
+        if(pirates!=null)pirates.secrets.clear();
         trip=null;raid=null;raidAnchor=null;campPlan=null;campAttempted=false;returning=false;landed=false;}
     private void abort(String reason){aborts++;clear();state=reason;nextProbe=System.currentTimeMillis()+60000;}
 
