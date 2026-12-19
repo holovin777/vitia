@@ -271,7 +271,7 @@ final class PirateLedger {
                 ItemStack part=old.clone();part.setAmount(automatic?old.getAmount():Math.min(8,old.getAmount()));
                 if(!bag.add(part))continue;
                 int left=old.getAmount()-part.getAmount();
-                if(left==0)inv.setItem(i,null);else{ItemStack remaining=old.clone();remaining.setAmount(left);inv.setItem(i,remaining);}
+                if(left==0)inv.setItem(i,null);else{ItemStack remainder=old.clone();remainder.setAmount(left);inv.setItem(i,remainder);}
                 itemsTaken+=part.getAmount();taken=true;break;
             }
             if(!taken)return Step.UNAVAILABLE;
