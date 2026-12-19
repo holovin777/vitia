@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.195 — Secret reserve first, including the home island
+
+- Schedule main-island cache work ahead of optional settlement activities, with a wider bounded inland site search. Persist which secret sites belong to the main island independently of remote sites. Match sites by a verified dry route, not distance across water alone.
+- Gate optional coastal jobs (including visits, raids and harvesting) on a verified concealed chest and light. Before that, scout only for a suitable base location; defer optional work and return rather than abandoning safety or exposing supplies. Revisit the cache before returning when time, food and danger allow.
+- Move plain valuables from carried equipment and registered visible settlement chests to the main hidden chest using real storage transfers; keep a working iron reserve, preserve equipment and merge matching cache stacks. Count remembered main-cache stock toward supply planning and retrieve requested resources through a real visit, with a temporary hold against immediate redeposit.
+- Report main-site visits, deferrals and island priority deferrals in aggregate. Food, threats, safe exits, terrain and private-area checks still win; flat terrain or unavailable materials can delay the project. Real construction and transfers need live verification.
+
 ## v1.2.194 — Concealed underground island caches
 
 - Replace new exposed coastal camp construction with private, progressively excavated hillside sites. Verify loaded natural floor, walls and two roof layers; use real tool wear and drops. Restore the original two entrance materials after leaving when the necessary blocks remain available. Defer work near players; do not claim perfect invisibility or generate terrain.

@@ -43,7 +43,13 @@ final class SecretBases {
     private final Map<PirateLedger.Cell,Map<String,Integer>> stock=new LinkedHashMap<>();
     private boolean readable=true;
     private Base active;
-    private boolean exiting,approached;
+    private boolean exiting,approached,homeWork;
+    private long nextHomeProbe;
+    private Material requestedMaterial;
+    private int requestedTarget;
+    private final Map<Material,Long> withdrawalHold=new java.util.EnumMap<>(Material.class);
+    private final java.util.Set<PirateLedger.Cell> homeSites=new java.util.HashSet<>();
+    private int homeVisits,homePriorityDeferrals,remotePriorityDeferrals;
     private int edits,visits,seals,deposits,withdrawals,privacyWaits,finished;
     private String state="awaiting a private natural hillside";
     private Map<Material,Integer> arrival=Map.of();
@@ -59,6 +65,13 @@ final class SecretBases {
         String n=m.name();return m==Material.COBBLESTONE||m==Material.COBBLED_DEEPSLATE||m==Material.DIRT||m==Material.COARSE_DIRT||m==Material.ANDESITE||m==Material.DIORITE||m==Material.GRANITE||m==Material.TUFF
                 ||n.endsWith("_LOG")||n.endsWith("_ORE")||n.startsWith("RAW_")||m==Material.DIAMOND||m==Material.EMERALD||m==Material.SWEET_BERRIES;
     }
+    static int secureReserve(Material m){return m==Material.IRON_INGOT?8:0;}
+    static boolean valuable(Material m){return switch(m){
+        case DIAMOND, EMERALD, GOLD_INGOT, GOLD_BLOCK, DIAMOND_BLOCK, EMERALD_BLOCK, NETHERITE_INGOT, NETHERITE_SCRAP, NETHERITE_BLOCK, ANCIENT_DEBRIS, RAW_GOLD, RAW_GOLD_BLOCK, LAPIS_LAZULI, LAPIS_BLOCK, IRON_INGOT, IRON_BLOCK -> true;
+        default -> false;
+    };}
+    static boolean shouldSecure(Material m,int count){return valuable(m)&&count>secureReserve(m);}
+    private static final Material[] VALUABLES=java.util.Arrays.stream(Material.values()).filter(SecretBases::valuable).toArray(Material[]::new);
     private void load(){
         if(!Files.exists(file))return;
         try{
@@ -72,6 +85,7 @@ final class SecretBases {
                 for(String pair:y.getStringList("stock."+bases.size())){String[] kv=pair.split(":");if(kv.length==2){Material mat=Material.valueOf(kv[0]);int n=Integer.parseInt(kv[1]);if(n>0&&n<=1728)items.put(mat.name(),n);}}
                 stock.put(b.entry(),items);
             }
+            for(String raw:y.getStringList("home-sites")){PirateLedger.Cell cell=PirateLedger.Cell.decode(raw);if(bases.stream().anyMatch(b->b.entry().equals(cell)))homeSites.add(cell);}
         }catch(Exception ex){bases.clear();stock.clear();readable=false;log.warning("Private base ledger could not be loaded; preserved.");}
     }
     private boolean save(){
@@ -80,6 +94,7 @@ final class SecretBases {
         try{
             Files.createDirectories(file.getParent());tmp=Files.createTempFile(file.getParent(),"secret-bases-",".tmp");
             YamlConfiguration y=new YamlConfiguration();
+            y.set("home-sites",homeSites.stream().map(PirateLedger.Cell::encode).toList());
             y.set("bases",bases.stream().map(b->b.entry().encode()+";"+b.dx()+";"+b.dz()+";"+b.lower().name()+";"+b.upper().name()).toList());
             for(int i=0;i<bases.size();i++)y.set("stock."+(i+1),stock.getOrDefault(bases.get(i).entry(),Map.of()).entrySet().stream().map(e->e.getKey()+":"+e.getValue()).toList());
             Files.writeString(tmp,y.saveToString());Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);return true;
@@ -89,9 +104,11 @@ final class SecretBases {
     String describe(){
         int remembered=stock.values().stream().flatMap(m->m.values().stream()).mapToInt(Integer::intValue).sum();
         return "Secret bases: "+state+" | Registered secret sites: "+bases.size()+" | Furnished base visits: "+finished+" | Private base visits: "+visits
-                +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits;
+                +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals;
     }
     boolean active(){return active!=null;}
+    boolean homeActive(){return active!=null&&homeWork;}
+    void deferRemote(){remotePriorityDeferrals++;}
     void landed(Backpack bag){arrival=counts(bag);}
     private static Map<Material,Integer> counts(Backpack bag){
         Map<Material,Integer> m=new java.util.EnumMap<>(Material.class);
@@ -140,33 +157,89 @@ final class SecretBases {
         for(Location p:b.floor(w))if(!solid(p)||!solid(p.clone().add(0,1,0)))return false;
         return true;
     }
-    private Base choose(Mannequin body,WanderController nav,Location shore){
+    private Base choose(Mannequin body,WanderController nav,Location shore,boolean home){
         World w=body.getWorld();Location here=body.getLocation();
         for(Base b:bases){
             Location p=b.entry().at(w);
-            if(loaded(p)&&p.distanceSquared(shore)<=28*28&&shell(b,w)&&nav.canStand(p))return b;
+            if(loaded(p)&&p.distanceSquared(shore)<=28*28&&shell(b,w)&&nav.canStand(p)&&homeSites.contains(b.entry())==home&&nav.dryVisitReachable(shore,p))return b;
         }
         if(bases.size()>=MAX_BASES)return null;
-        for(int radius:new int[]{0,2,4,6})for(int[] offset:DIR)for(int dy:new int[]{0,1,-1}){
-            Location p=new Location(w,here.getBlockX()+.5+radius*offset[0],here.getBlockY()+dy,here.getBlockZ()+.5+radius*offset[1]);
-            if(!loaded(p)||!nav.canStand(p)||p.distanceSquared(shore)<16||p.distanceSquared(shore)>24*24||!privateArea(p))continue;
+        Location origin=home?shore:here;
+        int[][] offsets={{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,2},{2,-2},{-2,-2},{1,2},{-1,2},{1,-2},{-1,-2},{2,1},{-2,1},{2,-1},{-2,-1}};
+        for(int radius:home?new int[]{8,12,16,20}:new int[]{0,2,4,6})for(int[] offset:offsets)for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4}){
+            Location p=new Location(w,origin.getBlockX()+.5+radius*offset[0]/2,origin.getBlockY()+dy,origin.getBlockZ()+.5+radius*offset[1]/2);
+            if(!loaded(p)||!nav.canStand(p)||p.distanceSquared(shore)<(home?64:16)||p.distanceSquared(shore)>24*24||!privateArea(p))continue;
             for(int[] d:DIR){
                 Location lo=p.clone().add(d[0],0,d[1]),hi=lo.clone().add(0,1,0);
                 if(!loaded(lo)||!loaded(hi)||!camouflage(lo.getBlock().getType())||!camouflage(hi.getBlock().getType()))continue;
                 Base b=new Base(PirateLedger.Cell.of(p),d[0],d[1],lo.getBlock().getType(),hi.getBlock().getType());
-                if(!fresh(b,w))continue;
-                bases.add(b);if(!save()){bases.remove(b);return null;}return b;
+                if(!fresh(b,w)||!nav.dryVisitReachable(shore,p)||!nav.dryVisitReachable(here,p))continue;
+                bases.add(b);if(home)homeSites.add(b.entry());if(!save()){bases.remove(b);homeSites.remove(b.entry());return null;}return b;
             }
         }
         return null;
     }
-    boolean start(Mannequin body,WanderController nav,Backpack bag,Location shore){
+    private boolean start(Mannequin body,WanderController nav,Backpack bag,Location shore,boolean home){
         if(active!=null)return true;
         if(!readable||!privateArea(body.getLocation())){privacyWaits++;state="deferring while players are nearby";return false;}
         if(CraftingBrain.bestTool(bag,"PICKAXE")==null||CraftingBrain.bestTool(bag,"SHOVEL")==null){state="private excavation awaits tools";return false;}
-        Base b=choose(body,nav,shore);
+        Base b=choose(body,nav,shore,home);
         if(b==null){state="no verified concealed hillside";return false;}
-        active=b;approached=false;exiting=false;visits++;return true;
+        active=b;homeWork=home;approached=false;exiting=false;visits++;if(home)homeVisits++;return true;
+    }
+    boolean start(Mannequin body,WanderController nav,Backpack bag,Location shore){return start(body,nav,bag,shore,false);}
+    private static boolean secured(Base b,World w){
+        Location lo=b.at(w,1,0,0),hi=b.at(w,1,0,1),torch=b.at(w,5,1,0);
+        return loaded(lo)&&loaded(hi)&&lo.getBlock().getType()==b.lower()&&hi.getBlock().getType()==b.upper()
+                &&shell(b,w)&&chestAt(b.at(w,4,1,0))&&loaded(torch)&&torch.getBlock().getType()==Material.TORCH;
+    }
+    boolean readyNear(Location shore,WanderController nav,boolean home){
+        if(shore==null)return false;
+        World w=shore.getWorld();
+        for(Base b:bases){
+            Location p=b.entry().at(w);
+            if(homeSites.contains(b.entry())==home&&loaded(p)&&p.distanceSquared(shore)<=28*28&&secured(b,w)&&nav.dryVisitReachable(shore,p))return true;
+        }
+        return false;
+    }
+    int homeStock(Material m,Location home){
+        if(home==null||!readable)return 0;
+        return bases.stream().filter(b->homeSites.contains(b.entry())&&b.entry().at(home.getWorld())!=null&&b.entry().at(home.getWorld()).distanceSquared(home)<=28*28)
+                .mapToInt(b->stock.getOrDefault(b.entry(),Map.of()).getOrDefault(m.name(),0)).sum();
+    }
+    boolean requestHomeSupply(Mannequin body,WanderController nav,Backpack bag,Location home,Material m,int target){
+        if(active!=null||home==null||target<=bag.count(m)||homeStock(m,home)<=0||body.getLocation().distanceSquared(home)>24*24||body.getWorld().getTime()>=10500)return false;
+        if(!start(body,nav,bag,home,true))return false;
+        requestedMaterial=m;requestedTarget=target;return true;
+    }
+    private boolean heldForUse(Material m){return withdrawalHold.getOrDefault(m,0L)>System.currentTimeMillis();}
+    boolean mainPriority(Mannequin body,WanderController nav,Backpack bag,Location home,boolean craft){
+        if(active!=null)return false;
+        long now=System.currentTimeMillis();if(now<nextHomeProbe)return false;
+        if(!privateArea(body.getLocation())){nextHomeProbe=now+30000;homePriorityDeferrals++;return false;}
+        boolean ready=readyNear(home,nav,true);
+        if(!ready&&prepare(body,nav,bag,craft)){nextHomeProbe=now+500;return true;}
+        if(!ready&&bag.count(Material.TORCH)==0&&nav.storedSupply(Material.TORCH)>0&&nav.fetchSupply(body,bag,Material.TORCH,4)){nextHomeProbe=now+500;return true;}
+        if(!ready&&bag.count(Material.CHEST)==0&&bases.stream().noneMatch(b->homeSites.contains(b.entry())&&b.entry().at(home.getWorld())!=null&&b.entry().at(home.getWorld()).distanceSquared(home)<=28*28)){nextHomeProbe=now+30000;homePriorityDeferrals++;state="main cache awaits real chest";return false;}
+        // Withdraw plain valuables from registered settlement storage using its real access and transfer code.
+        if(ready&&java.util.Arrays.stream(VALUABLES).noneMatch(m->!heldForUse(m)&&shouldSecure(m,bag.count(m)))){
+            for(Material m:VALUABLES){
+                if(heldForUse(m))continue;
+                int stock=nav.visibleStoredSupply(m),retain=m==Material.IRON_INGOT?16:0;
+                if(stock<=retain)continue;
+                int target=bag.count(m)+Math.min(16,stock-retain);
+                if(nav.fetchSupply(body,bag,m,target)){nextHomeProbe=now+500;return true;}
+            }
+        }
+        boolean needsVisit=!ready||java.util.Arrays.stream(VALUABLES).anyMatch(m->!heldForUse(m)&&shouldSecure(m,bag.count(m)));
+        if(!needsVisit){
+            boolean bedMissing=bases.stream().filter(b->homeSites.contains(b.entry())&&b.entry().at(home.getWorld())!=null&&b.entry().at(home.getWorld()).distanceSquared(home)<=28*28).anyMatch(b->!bedAt(b,home.getWorld()));
+            needsVisit=bedMissing&&PirateLedger.bedItem(bag)!=null;
+        }
+        if(!needsVisit){nextHomeProbe=now+30000;return false;}
+        landed(bag);
+        if(start(body,nav,bag,home,true)){nextHomeProbe=now+15000;return true;}
+        nextHomeProbe=now+45000;homePriorityDeferrals++;return false;
     }
     private boolean dig(Mannequin body,Backpack bag,Location p){
         Block block=p.getBlock();Material m=block.getType();
@@ -212,14 +285,30 @@ final class SecretBases {
         Location p=active.at(body.getWorld(),4,1,0);
         if(!chestAt(p))return false;
         Chest chest=(Chest)p.getBlock().getState();var inv=chest.getBlockInventory();snapshot(active,chest);
+        if(requestedMaterial!=null){
+            for(int j=0;j<inv.getSize();j++){
+                ItemStack old=inv.getItem(j);if(old==null||old.hasItemMeta()||old.getType()!=requestedMaterial)continue;
+                int n=Math.min(old.getAmount(),requestedTarget-bag.count(requestedMaterial));if(n<=0)break;
+                ItemStack taken=old.clone();taken.setAmount(n);if(!bag.add(taken))break;
+                if(n==old.getAmount())inv.setItem(j,null);else{ItemStack remaining=old.clone();remaining.setAmount(old.getAmount()-n);inv.setItem(j,remaining);}
+                withdrawals+=n;withdrawalHold.put(requestedMaterial,System.currentTimeMillis()+180000);snapshot(active,chest);return true;
+            }
+            requestedMaterial=null;exiting=true;return true;
+        }
         // Keep all departure equipment and reserves; transfer only surplus acquired since landing.
         for(ItemStack i:bag.snapshot()){
-            Material m=i.getType();if(i.hasItemMeta()||!depositable(m))continue;
-            int n=Math.min(i.getAmount(),bag.count(m)-Math.max(arrival.getOrDefault(m,0),camouflage(m)?4:0));
+            Material m=i.getType();if(i.hasItemMeta()||!depositable(m)&&!valuable(m))continue;
+            if(homeWork&&(!valuable(m)||heldForUse(m)))continue;
+            int keep=valuable(m)?secureReserve(m):Math.max(arrival.getOrDefault(m,0),camouflage(m)?4:0);
+            int n=Math.min(i.getAmount(),bag.count(m)-keep);
             if(n<=0)continue;
-            int slot=inv.firstEmpty();if(slot<0)break;
+            int slot=-1;
+            for(int j=0;j<inv.getSize();j++){ItemStack old=inv.getItem(j);if(old!=null&&old.isSimilar(i)&&old.getAmount()<old.getMaxStackSize()){slot=j;n=Math.min(n,old.getMaxStackSize()-old.getAmount());break;}}
+            if(slot<0)slot=inv.firstEmpty();
+            if(slot<0)continue;
             ItemStack paid=bag.takeExact(i,n);if(paid==null)continue;
-            inv.setItem(slot,paid);deposits+=paid.getAmount();snapshot(active,chest);return true;
+            ItemStack old=inv.getItem(slot);if(old!=null&&!old.getType().isAir()){paid.setAmount(paid.getAmount()+old.getAmount());}
+            inv.setItem(slot,paid);deposits+=n;snapshot(active,chest);return true;
         }
         if(bag.foodReserve()<20){
             for(int slot=0;slot<inv.getSize();slot++){
@@ -286,7 +375,7 @@ final class SecretBases {
         if(bedAt(active,w)&&chestAt(active.at(w,4,1,0)))finished++;
         exiting=true;return true;
     }
-    void clear(){active=null;approached=false;exiting=false;}
+    void clear(){active=null;approached=false;exiting=false;homeWork=false;requestedMaterial=null;requestedTarget=0;}
     Location respawn(Location death,Location home,WanderController nav){
         if(death==null||!death.getWorld().equals(home.getWorld())||death.distanceSquared(home)<256)return null;
         World w=death.getWorld();
