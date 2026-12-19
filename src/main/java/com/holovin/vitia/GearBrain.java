@@ -123,6 +123,7 @@ final class GearBrain {
     }
     boolean engageEnemy(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs,boolean pursuit){
         long now=System.currentTimeMillis();Location here=body.getLocation();
+        pursuit=pursuit&&now>=respawnRecoveryUntil;
         if(enemies.isEmpty()||!body.getWorld().getPVP()||!DefensePolicy.canEngage(enemyTarget!=null,pursuit,needs.health(),needs.food())||sword(bag)==null||!nav.canStand(here)){
             if(enemyTarget!=null)deferEnemy(15000);return false;
         }
@@ -173,7 +174,10 @@ final class GearBrain {
         }else enemyNoDamage=0;
         return true;
     }
+    private long respawnRecoveryUntil;
+    void recoverAfterPlayerDeath(){respawnRecoveryUntil=System.currentTimeMillis()+20000;}
     private int shieldBlocks,reactiveShieldBlocks;
+    int reactiveShieldBlocks(){return reactiveShieldBlocks;}
     int shieldBlocks(){return shieldBlocks;}
     // Mannequin defense approximation: frontal hits or a recent confirmed attacker,
     // actual carried shield durability, bounded cooldown, no PvP changes.
@@ -306,7 +310,7 @@ final class GearBrain {
     }
     void endCombat(){clearCombat();}
     void interrupt(){target=null;attacking=null;timeout=0;webTarget=null;webStand=null;webWork=0;}
-    void reset(){clearEnemyCombat();enemyDeferred=null;enemyRetryAt=0;nextEnemyScan=0;playerAttemptTimes.clear();shieldReadyAt=0;shieldBlocks=0;reactiveShieldBlocks=0;interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
+    void reset(){clearEnemyCombat();enemyDeferred=null;enemyRetryAt=0;nextEnemyScan=0;respawnRecoveryUntil=0;playerAttemptTimes.clear();shieldReadyAt=0;shieldBlocks=0;reactiveShieldBlocks=0;interrupt();clearCombat();deferredCombat=null;combatDeferredUntil=0;combatStrikes=0;mobKills=0;mobLootItems=0;mobLootLeft=0;combatPursuits=0;combatAborts=0;mineEngagements=0;mineCombatApproaches=0;mineCombatDecision="not evaluated";killsByType.clear();failedSpider=null;failedSpiderUntil=0;webProbe=0;websCollected=0;looseWoodCollected=0;bambooSticks=0;retry=0;hitDelay=0;nextDefenseTick=0;state="idle";lastAttacker=null;nearbyThreat=null;attackerUntil=0;threatScanAt=0;hitsReceived=0;counterattacks=0;mobTargets=0;attackAttempts=0;playerHits=0;playerCounters=0;attemptedPlayer=null;confirmedPlayer=null;attemptUntil=0;lastPlayerHit=0;playerRetaliated=false;defenseState="no attack recorded";}
 
     boolean hasBed(Backpack bag){
         for(org.bukkit.DyeColor color:org.bukkit.DyeColor.values())

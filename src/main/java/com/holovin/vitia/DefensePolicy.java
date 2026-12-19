@@ -39,6 +39,20 @@ final class DefensePolicy {
         return owns.test(iron)||owns.test(Material.valueOf("DIAMOND_"+part))
                 ||owns.test(Material.valueOf("NETHERITE_"+part));
     }
+    static boolean spawnThreat(double distanceSquared){return distanceSquared<36;}
+    static <T> T chooseSaferSpawn(List<T> candidates,java.util.function.ToDoubleFunction<T> distance,Predicate<T> safe){
+        for(T candidate:candidates)if(!spawnThreat(distance.applyAsDouble(candidate))&&safe.test(candidate))return candidate;
+        return null;
+    }
+    static org.bukkit.Location saferSpawn(org.bukkit.Location home,org.bukkit.Location hostile,Predicate<org.bukkit.Location> safe){
+        var candidates=new java.util.ArrayList<org.bukkit.Location>();
+        for(int r:new int[]{2,4,6,8})for(int dy:new int[]{0,1,-1})for(int[] dir:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{-1,-1},{1,-1},{-1,1}}){
+            int x=home.getBlockX()+dir[0]*r,z=home.getBlockZ()+dir[1]*r;
+            if((x-home.getBlockX())*(x-home.getBlockX())+(z-home.getBlockZ())*(z-home.getBlockZ())>64)continue;
+            candidates.add(new org.bukkit.Location(home.getWorld(),x+.5,home.getBlockY()+dy,z+.5,home.getYaw(),0));
+        }
+        return chooseSaferSpawn(candidates,q->q.distanceSquared(hostile),safe);
+    }
     // A surprise attack from behind is not an automatic block.
     // Once an actual hit is recorded, react to that same nearby attacker.
     static boolean canGuard(double facing,boolean confirmed){
