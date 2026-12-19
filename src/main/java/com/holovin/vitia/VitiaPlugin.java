@@ -100,6 +100,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         out.append("Name tags: hidden | Scoreboards managed: ").append(nameTags.boardCount()).append('\n');
         if(wander!=null)out.append(wander.marineDescription(backpack)).append('\n');
         if(pirates!=null)out.append(pirates.describe()).append('\n');
+        if(war!=null)out.append(war.describe()).append('\n');
+        if(island!=null)out.append(island.fortificationDescription()).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
@@ -152,6 +154,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Backpack backpack;
     private LifeStore lifeStore;
     private PirateLedger pirates;
+    private WarMemory war;
     private LifeStore.State savedLife;
     private IslandBuilder island;
     private final ForagingBrain foraging = new ForagingBrain();
@@ -217,6 +220,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         woodwork = new Woodwork(getDataFolder().toPath().resolve("woodwork.yml"),getLogger());
         lifeStore = new LifeStore(getDataFolder().toPath().resolve("life.yml"), getLogger());
         pirates = new PirateLedger(getDataFolder().toPath().resolve("pirates.yml"), getLogger());
+        war = new WarMemory(getDataFolder().toPath().resolve("war-memory.yml"),getLogger());
+        pirates.attachWar(war);
+        if(gear.repeatedEnemyHistory())war.requestFortification();
         savedLife = lifeStore.load();
         terrain = new TerrainMemory(getDataFolder().toPath().resolve("terrain.yml"), getLogger());
         engineering = new EngineeringBrain(getDataFolder().toPath().resolve("engineering.yml"),getLogger());
@@ -289,7 +295,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             else if (savedLife != null) restoreLife();
             terrain.save();engineering.save();
             memory.save();
-            planner.save();repair.save();mine.save();sampleReport();
+            planner.save();repair.save();mine.save();if(war!=null)war.flush();sampleReport();
         }, 600L, 600L);
         getLogger().info("Vitia "+getDescription().getVersion());
     }
@@ -323,6 +329,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if(war!=null)war.flush();
         nameTags.close();
         gear.saveEnemies();
         if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) beginRespawn();
@@ -541,6 +548,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander.attachEstate(estate);
         wander.attachHerd(herd);
         wander.attachPirates(pirates);
+        wander.attachWar(war);
         lastDamage="unknown";lastAttackerType="unknown";lastPlayerDamager=null;
         wander.setPaused(paused);
         island = new IslandBuilder(savedLife.site() == null ? null : savedLife.site().resolve(getServer()));
@@ -602,10 +610,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
         if(action.equals("raidstatus")){
-            sender.sendMessage(pirates.describe());return true;
+            sender.sendMessage(pirates.describe());if(war!=null)sender.sendMessage(war.describe());return true;
         }
         if(action.equals("raidclear")){
-            sender.sendMessage(pirates.clearPermits()?"All raid permits revoked.":"Raid permit file not writable.");return true;
+            sender.sendMessage(pirates.clearPermits()?"All manual raid permits revoked. Forgive an enemy to stop autonomous actions against that player.":"Raid permit file not writable.");return true;
         }
         if(action.equals("raidpermit")){
             if(args.length!=3)return false;
@@ -616,7 +624,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             Block block=player.getTargetBlockExact(5);
             if(block==null){sender.sendMessage("No target block in reach.");return true;}
             boolean ok=pirates.permit(player.getUniqueId(),block,mode);
-            sender.sendMessage(ok?"Single-use raid permit saved. Two confirmed hostile incidents and a verified camp are still required.":"Raid permit not saved: target not allowed, already registered, or storage unavailable.");return true;
+            sender.sendMessage(ok?"Manual raid target saved. Observed confirmed enemy dwellings also allow autonomous raids.":"Raid permit not saved: target not allowed, already registered, or storage unavailable.");return true;
         }
         if(action.equals("enemies")||action.equals("enemy")||action.equals("forgive")){
             if(!sender.hasPermission("vitia.manage"))return true;
@@ -910,12 +918,27 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     public void onLogBreak(BlockBreakEvent event) {
         woodwork.forget(event.getBlock());
         repair.forget(event.getBlock());
+        if(war!=null)war.changed(event.getBlock());
+        if(war!=null&&island!=null&&island.defensiveTerritory(event.getBlock().getLocation())&&gear.remembersEnemy(event.getPlayer())){
+            war.attack();repair.capture(java.util.List.of(event.getBlock()),island.site());island.damageDetected();
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onLogPlace(BlockPlaceEvent event) {
         woodwork.forget(event.getBlockPlaced());
         repair.forget(event.getBlockPlaced());
+        if(war!=null){war.changed(event.getBlockPlaced());observeEnemyBed(event.getPlayer(),event.getBlockPlaced());}
+    }
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onEnemyBed(org.bukkit.event.player.PlayerBedEnterEvent event){
+        if(event.getBedEnterResult()==org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult.OK)observeEnemyBed(event.getPlayer(),event.getBed());
+    }
+    private void observeEnemyBed(Player player,Block block){
+        if(war==null||!canGive(player)||!(block.getBlockData() instanceof org.bukkit.block.data.type.Bed))return;
+        boolean intrusion=island!=null&&island.defensiveTerritory(block.getLocation());
+        if(intrusion||near(player,16)&&vitia.hasLineOfSight(player))war.observeBed(player.getUniqueId(),block,intrusion,gear.raidEnemy(player.getUniqueId()));
     }
 
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
@@ -1026,6 +1049,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             lastPlayerDamager=player.getUniqueId();playerDamageHits++;playerDamageTaken+=event.getFinalDamage();
         }
         if(damager instanceof org.bukkit.entity.LivingEntity attacker && !attacker.getUniqueId().equals(vitia.getUniqueId()))gear.recordAttack(attacker);
+        if(damager instanceof Player&&war!=null&&island!=null&&island.site()!=null&&vitia.getWorld().equals(island.site().getWorld())
+                &&vitia.getLocation().distanceSquared(island.site())<=16*16)war.attack();
         var equipment=vitia.getEquipment();
         if(equipment!=null)for(EquipmentSlot slot:ARMOR_SLOTS){
             ItemStack equipped=equipment.getItem(slot);

@@ -2460,7 +2460,10 @@ final class WanderController {
     private record Node(Cell cell, Node parent, int cost, double estimate) {}
 
     private final MarineTravel marine = new MarineTravel();
-    void attachPirates(PirateLedger pirates){marine.attachPirates(pirates);}
+    private PirateLedger pirateLedger;
+    private WarMemory war;
+    void attachPirates(PirateLedger pirates){pirateLedger=pirates;marine.attachPirates(pirates);}
+    void attachWar(WarMemory memory){war=memory;}
     private final ArrayDeque<Cell> marineWalkRoute=new ArrayDeque<>();
     private Cell marineWalkTarget;
     String marineDescription(Backpack bag){return marine.describe(bag);}
@@ -2502,7 +2505,7 @@ final class WanderController {
         resourceMemory=memory;activeRenewal=renewal;
         shelterSite=island==null?null:island.site();workshopIsland=island;
         if(shelterSite!=null)farming.observe(shelterSite);
-        if(island!=null)island.refresh();
+        if(island!=null){if(war!=null)war.attachHome(island);island.defensiveMode(war!=null&&war.fortifiedMode());island.refresh();}
         homeDoor=island==null?null:island.doorway();
         if(!surfaceReturnRestored&&shelterSite!=null){
             surfaceReturnRestored=true;
@@ -2706,6 +2709,13 @@ final class WanderController {
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(!underground&&!swimming&&!climbing&&marine.active()&&marine.continueOnLand(entity,this,backpack,needs,gear,homeEmergency||curfew||clock-lastDangerAt<80)){
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+        }
+        if(!underground&&!swimming&&!climbing&&war!=null&&island!=null&&needs.health()>=8&&needs.food()>4&&war.defendHome(entity,this,backpack,gear,island)){
+            planner.observe(LifePlanner.Goal.REPAIR,true,0);return;
+        }
+        if(!homeEmergency&&!underground&&!swimming&&!climbing&&island!=null&&shelterSite!=null&&current.distanceSquared(shelterSite)<=16*16
+                &&needs.health()>=10&&needs.food()>6&&clock-lastDangerAt>=40&&island.fortifyShelter(entity,this,backpack,needs.food()>=10)){
+            planner.observe(LifePlanner.Goal.REPAIR,true,0);return;
         }
         if(!homeEmergency&&!curfew&&clock-lastDangerAt>=80&&yieldToGuest(entity,island)){
             planner.observe(LifePlanner.Goal.REST,true,0);return;
@@ -3015,6 +3025,15 @@ final class WanderController {
                 dropFocus();cancelSurvey("renewable fishing supply");explorationRoute.clear();
                 survivalPolicy="preparing fishing supplies";planner.observe(LifePlanner.Goal.SUPPLY,true,backpack.revision()-before);return;
             }
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&island.fortifyNeedsStone()
+                &&cooking.gatherWorkshopStone(entity,this,backpack)){
+            planner.observe(LifePlanner.Goal.SUPPLY,true,0);return;
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
+                &&clock-lastDangerAt>=80&&war!=null&&pirateLedger!=null&&war.localRaid(entity,this,backpack,gear,pirateLedger,shelter)){
+            planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
                 &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()
