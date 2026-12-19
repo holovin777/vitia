@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.196 — Starter cache and first public railway project
+
+- Give the initial spawn a concealed-cache preparation turn before optional house construction, using real tools, portable workbench, mixed planks, logs and torch ingredients. Hunger, danger, sunset and unavailable terrain still take precedence. Existing settlement caches use the carried real workbench to avoid repeatedly failing an approach with sufficient planks; keep the material preparation commitment active.
+- Plan a short straight level railway between an observed public mine approach and registered storage, only on existing dry safe ground free of protected plots and hidden sites. Persist the plan; craft 16 actual rails from six surplus iron ingots and one stick, place one at a time, and verify actual blocks. No free carts, excavation, bridges, powered rail or cart operation yet. Unsuitable terrain and material shortages defer the project.
+- Add aggregate rail counters and a private-work indicator for the website's public-map privacy guard. Add focused railway-geometry tests; actual cache progress and railway work require live verification.
+
 ## v1.2.195 — Secret reserve first, including the home island
 
 - Schedule main-island cache work ahead of optional settlement activities, with a wider bounded inland site search. Persist which secret sites belong to the main island independently of remote sites. Match sites by a verified dry route, not distance across water alone.

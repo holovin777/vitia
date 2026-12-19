@@ -103,7 +103,7 @@ final class SecretBases {
     }
     String describe(){
         int remembered=stock.values().stream().flatMap(m->m.values().stream()).mapToInt(Integer::intValue).sum();
-        return "Secret bases: "+state+" | Registered secret sites: "+bases.size()+" | Furnished base visits: "+finished+" | Private base visits: "+visits
+        return "Secret bases: "+state+" | Private work active: "+active()+" | Registered secret sites: "+bases.size()+" | Furnished base visits: "+finished+" | Private base visits: "+visits
                 +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals;
     }
     boolean active(){return active!=null;}
@@ -116,18 +116,54 @@ final class SecretBases {
         return m;
     }
     boolean kit(Backpack bag){return bag.count(Material.CHEST)>0&&bag.count(Material.TORCH)>0&&PirateLedger.bedItem(bag)!=null;}
-    boolean prepare(Mannequin body,WanderController nav,Backpack bag,boolean craft){
-        if(!readable||!craft)return false;
-        if(bag.count(Material.CHEST)==0){
-            if(nav.storedSupply(Material.CHEST)>0&&nav.fetchSupply(body,bag,Material.CHEST,1))return true;
-            for(Material p:Material.values())if(p.name().endsWith("_PLANKS")){
-                if(bag.count(p)>=8){
-                    int access=nav.workshopAccess(body,bag);
-                    if(access!=2)return access==1;
-                    if(bag.craft(Map.of(p,8),new ItemStack(Material.CHEST)))return true;
-                }else if(bag.count(p)+nav.storedSupply(p)>=8&&nav.fetchSupply(body,bag,p,8))return true;
-            }
+    static Map<Material,Integer> chestRecipe(Backpack bag){
+        Map<Material,Integer> recipe=new java.util.EnumMap<>(Material.class);int left=8;
+        for(Material p:Material.values())if(p.name().endsWith("_PLANKS")){
+            int n=Math.min(left,bag.count(p));if(n>0){recipe.put(p,n);left-=n;}if(left==0)return recipe;
         }
+        return Map.of();
+    }
+    boolean prepare(Mannequin body,WanderController nav,Backpack bag,boolean craft){
+        if(!readable||!craft||bag.count(Material.CHEST)>0)return false;
+        if(nav.visibleStoredSupply(Material.CHEST)>0&&nav.fetchSupply(body,bag,Material.CHEST,1))return true;
+        Map<Material,Integer> recipe=chestRecipe(bag);
+        if(!recipe.isEmpty()){
+            // A carried real workbench gives the expedition kit the same portable
+            // crafting opportunity used by the initial settlement bootstrap.
+            if(!bag.has(Material.CRAFTING_TABLE)){
+                int access=nav.workshopAccess(body,bag);
+                if(access!=2)return access==1;
+                if(!nav.installedWorkbench()&&!bag.has(Material.CRAFTING_TABLE))return CraftingBrain.prepareTable(bag);
+            }
+            if(bag.craft(recipe,new ItemStack(Material.CHEST))){state="crafted real private cache chest";body.swingMainHand();return true;}
+            return false;
+        }
+        for(Material log:Material.values())if(log.name().endsWith("_LOG")&&bag.count(log)>0){
+            Material planks=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
+            if(planks!=null&&bag.craft(Map.of(log,1),new ItemStack(planks,4)))return true;
+        }
+        for(Material p:Material.values())if(p.name().endsWith("_PLANKS")&&nav.visibleStoredSupply(p)>0&&nav.fetchSupply(body,bag,p,bag.count(p)+Math.min(8,nav.visibleStoredSupply(p))))return true;
+        return false;
+    }
+    boolean starterPriority(Mannequin body,WanderController nav,Backpack bag,Location spawn,CraftingBrain craft,Woodwork woodwork,CookingBrain cooking){
+        if(active!=null||spawn==null||!craft.enabled()||body.getLocation().distanceSquared(spawn)>24*24)return false;
+        if(readyNear(spawn,nav,true))return false;
+        if(!privateArea(body.getLocation()))return false;
+        if(CraftingBrain.bestTool(bag,"PICKAXE")==null||CraftingBrain.bestTool(bag,"SHOVEL")==null){
+            state="starter cache: acquiring tools";return craft.tick(body,nav,bag,woodwork,cooking);
+        }
+        if(bag.count(Material.CHEST)==0){
+            if(prepare(body,nav,bag,true))return true;
+            if(woodwork.tick(body,nav,bag)){state="starter cache: collecting chest timber";return true;}
+        }
+        if(bag.count(Material.TORCH)==0&&bag.count(Material.STICK)>0){
+            Material fuel=bag.count(Material.COAL)>0?Material.COAL:bag.count(Material.CHARCOAL)>0?Material.CHARCOAL:null;
+            if(fuel!=null&&bag.craft(Map.of(fuel,1,Material.STICK,1),new ItemStack(Material.TORCH,4)))return true;
+        }
+        return mainPriority(body,nav,bag,spawn,true);
+    }
+    boolean railExcluded(Location p){
+        for(Base base:bases){Location entry=base.entry().at(p.getWorld());if(entry!=null&&entry.distanceSquared(p)<12*12)return true;}
         return false;
     }
     private static boolean loaded(Location p){return WarMemory.loaded(p);}
@@ -218,7 +254,7 @@ final class SecretBases {
         long now=System.currentTimeMillis();if(now<nextHomeProbe)return false;
         if(!privateArea(body.getLocation())){nextHomeProbe=now+30000;homePriorityDeferrals++;return false;}
         boolean ready=readyNear(home,nav,true);
-        if(!ready&&prepare(body,nav,bag,craft)){nextHomeProbe=now+500;return true;}
+        if(!ready&&prepare(body,nav,bag,craft)){nextHomeProbe=0;return true;}
         if(!ready&&bag.count(Material.TORCH)==0&&nav.storedSupply(Material.TORCH)>0&&nav.fetchSupply(body,bag,Material.TORCH,4)){nextHomeProbe=now+500;return true;}
         if(!ready&&bag.count(Material.CHEST)==0&&bases.stream().noneMatch(b->homeSites.contains(b.entry())&&b.entry().at(home.getWorld())!=null&&b.entry().at(home.getWorld()).distanceSquared(home)<=28*28)){nextHomeProbe=now+30000;homePriorityDeferrals++;state="main cache awaits real chest";return false;}
         // Withdraw plain valuables from registered settlement storage using its real access and transfer code.
