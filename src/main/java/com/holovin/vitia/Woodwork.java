@@ -83,7 +83,11 @@ final class Woodwork {
     private String cleanupBlocker="not evaluated";
     boolean committedTimber(){
         return supplyTarget!=null&&System.currentTimeMillis()<supplyDeadline
-                &&(supplyLogs.containsKey(supplyTarget)||cleaning&&logs.containsKey(supplyTarget)&&supplyStand!=null);
+                &&(supplyLogs.containsKey(supplyTarget)||canSupplyRetainedTree()&&logs.containsKey(supplyTarget)&&supplyStand!=null);
+    }
+    private boolean canSupplyRetainedTree(){
+        return !logs.isEmpty()&&constructionMaterial==null&&reclaimMaterial==null
+                &&(stair==null&&supports.isEmpty()||recoveringStairs());
     }
     boolean supplyUnavailable(){return supplyUnavailable;}
     private final Map<Pos,Long> supplyDeferred=new LinkedHashMap<>();
@@ -126,7 +130,7 @@ final class Woodwork {
     private int constructionPlaced;
     private int progress,harvested,trees,placed,reclaimed,retry;
     private long nextEdit,cleanupRetry;
-    private int sideRecoveryAttempts,blockedStairRecoveries,alternateLogs;
+    private int sideRecoveryAttempts,blockedStairRecoveries,alternateLogs,buriedSupports;
     private long nextAlternateTree;
     int projectProgress(){return harvested+trees+placed+reclaimed;}
     String projectPhase(){return state;}
@@ -221,7 +225,7 @@ final class Woodwork {
             " | Scaffold placements: "+constructionPlaced+" | Pillar stair recoveries: "+pillarReclaimed+" | Pillar access: "+reclaimBlocker+" | Project: "+(reclaimMaterial!=null?"pillar recovery":constructionMaterial==null?"tree/cleanup":constructionMaterial.name())+" | Stair base: "+(stair==null?"none":stair.base.x+","+stair.base.y+","+stair.base.z)
             +" | Stair target: "+(stairTarget==null?"none":stairTarget.x+","+stairTarget.y+","+stairTarget.z)
             +" | Side recovery attempts: "+sideRecoveryAttempts+" | Blocked recoveries: "+blockedStairRecoveries
-            +" | Stair cleanup blocker: "+cleanupBlocker
+            +" | Buried supports retained: "+buriedSupports+" | Stair cleanup blocker: "+cleanupBlocker
             +" | Ground timber checks/plans/cuts: "+groundChecks+"/"+groundPlans+"/"+groundCuts
             +" | Retained tree supply cuts: "+retainedCuts
             +" | Supply projects: "+supplyProjects+" | Supply logs pending: "+supplyLogs.size()+" | Supply logs harvested: "+supplyHarvested+" | Supply area deferrals: "+supplyAreaDeferrals+" | Timber stand plans/edits/log cuts/rejected trees: "+supplyStandPlans+"/"+supplyStandEdits+"/"+supplyVisibleCuts+"/"+supplyRejectedTrees+" | Timber blocker: "+supplyBlocker+" | Supply stand: "+(supplyStand==null?"none":supplyStand.getBlockX()+","+supplyStand.getBlockY()+","+supplyStand.getBlockZ())+" | Timber stand rejections: "+supplyStandRejections+" | Alternate logs harvested: "+alternateLogs+" | Cleanup retry ms: "+Math.max(0,cleanupRetry-System.currentTimeMillis())
@@ -487,6 +491,38 @@ final class Woodwork {
         state="temporary stairs retained; "+cleanupBlocker;
         return leaveStair(body,nav);
     }
+    // A final step buried under grass has become part of the ground. Hand it
+    // over in place, without digging, creating drops or counting a recovery.
+    private boolean settleBuriedStep(Mannequin body){
+        if(!recoveringStairs()||supports.size()!=1||constructionMaterial!=null||reclaimMaterial!=null
+                ||System.currentTimeMillis()<cleanupRetry||!stair.base.world.equals(body.getWorld().getUID()))return false;
+        Pos p=supports.keySet().iterator().next(),above=p.add(0,1,0);
+        if(!p.loaded()||!above.loaded()||onStair(body.getLocation()))return false;
+        return settleTreeJournal(p.block().getType(),above.block().getType());
+    }
+
+    // Only the last support of a verified tree plan can be relinquished.
+    // The regular and supply tree journals must both survive the transition.
+    boolean settleTreeJournal(Material observed,Material cover){
+        if(!recoveringStairs()||constructionMaterial!=null||reclaimMaterial!=null
+                ||supports.size()!=1||cover!=Material.GRASS_BLOCK)return false;
+        Pos p=supports.keySet().iterator().next();
+        if(observed==null||supports.get(p)!=observed)return false;
+        Stair plan=stair;
+        Pos target=stairTarget;
+        supports.remove(p);stair=null;stairTarget=null;cleaning=false;dirty=true;
+        if(!save()){
+            supports.put(p,observed);stair=plan;stairTarget=target;cleaning=true;
+            cleanupBlocker="could not save buried support handoff";
+            cleanupRetry=System.currentTimeMillis()+120000;
+            return false;
+        }
+        buriedSupports++;cleanupBlocker="none";cleanupRetry=0;retry=0;
+        reclaimBlocker="no active staircase";
+        state="left final buried support in place";
+        return true;
+    }
+
     private boolean finishStair(Mannequin body,WanderController nav,Backpack bag){
         if(stair==null)return false;
         if(!stair.base.world.equals(body.getWorld().getUID()))return false;
@@ -608,7 +644,7 @@ final class Woodwork {
             supplyBlocker="real log collected";supplyUnavailable=false;
             supplyTarget=null;groundTarget=null;supplyStand=null;nextGroundProbe=0;
         }
-        state=retained?"gathering reachable timber during stair cleanup":"independent timber work";
+        state=retained?"gathering reachable timber from retained tree":"independent timber work";
         return true;
     }
     // Use one existing reversible graph, rather than doing a route search per
@@ -665,9 +701,10 @@ final class Woodwork {
         }
         if(dirty)save();
         supplyDeferred.values().removeIf(t->t<=now);
+        settleBuriedStep(body);
         // Scanning for a new tree deliberately excludes the original tree.
-        // Its own reachable logs can still supply the workshop during cleanup.
-        if(supplyLogs.isEmpty()&&recoveringStairs()&&constructionMaterial==null&&reclaimMaterial==null&&!onStair(here)
+        // Its reachable logs can still supply the workshop after cleanup.
+        if(supplyLogs.isEmpty()&&canSupplyRetainedTree()&&!onStair(here)
                 &&(committedTimber()||working!=null||now>=nextGroundProbe)){
             List<Pos> retained=new ArrayList<>();
             for(var entry:logs.entrySet()){
@@ -817,6 +854,8 @@ final class Woodwork {
                 if(cleaning&&IslandBuilder.plankCount(bag)<16)return supplyTimber(body,nav,bag);
                 return false;
             }
+            if(settleBuriedStep(body))return act(body,nav,state);
+            if(System.currentTimeMillis()<cleanupRetry)return false;
             // Prefer useful nearby logs even when the old scaffold cooldown expires.
             if(cleaning&&constructionMaterial==null&&reclaimMaterial==null&&!onStair(body.getLocation())&&alternateTimber(body,nav,bag))return true;
             boolean ok=cleaning?finishStair(body,nav,bag):buildStair(body,nav,bag);
