@@ -7488,9 +7488,19 @@ final class WanderController {
 
     boolean dryVisitReachable(Location from,Location target){
         if(from==null||target==null||!from.getWorld().equals(target.getWorld())||!canStand(from)||!canStand(target))return false;
-        if(Cell.of(from).equals(Cell.of(target)))return true;
-        List<Cell> path=plan(from.getWorld(),Cell.of(from),target,false);
-        return !path.isEmpty()&&path.stream().allMatch(c->canStand(c.at(from.getWorld())));
+        World world=from.getWorld();Cell cursor=Cell.of(from),goal=Cell.of(target);
+        java.util.Set<Cell> seen=new java.util.HashSet<>();seen.add(cursor);
+        // The general planner can return a partial approach. Only accept an actual
+        // complete, reversible dry connection, including across bounded segments.
+        for(int segment=0;segment<3&&!cursor.equals(goal);segment++){
+            List<Cell> path=plan(world,cursor,target,false);
+            if(path.isEmpty())return false;
+            for(Cell next:path){
+                if(!canStand(next.at(world))||!legal(world,cursor,next)||!legal(world,next,cursor)||!seen.add(next))return false;
+                cursor=next;
+            }
+        }
+        return cursor.equals(goal);
     }
     boolean visitWalk(Mannequin body,Location target){
         Location here=body.getLocation();
