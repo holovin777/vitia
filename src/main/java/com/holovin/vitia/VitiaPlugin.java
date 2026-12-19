@@ -18,6 +18,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
@@ -35,6 +36,7 @@ import java.util.UUID;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Mannequin vitia;
+    private final NameTagVisibility nameTags = new NameTagVisibility();
     private WanderController wander;
     private Perception perception;
     private WorldMemory memory;
@@ -95,6 +97,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 .append(" | Armor pieces equipped: ").append(java.util.Arrays.stream(ARMOR_SLOTS)
                         .filter(slot->vitia.getEquipment()!=null&&vitia.getEquipment().getItem(slot)!=null
                                 &&DefensePolicy.isArmor(slot,vitia.getEquipment().getItem(slot).getType())).count()).append('\n');
+        out.append("Name tags: hidden | Scoreboards managed: ").append(nameTags.boardCount()).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
@@ -220,6 +223,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         getServer().getPluginManager().registerEvents(this, this);
+        refreshNameTags();
+        getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) {
                 beginRespawn();
@@ -298,8 +303,23 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         return false;
     }
 
+    private void refreshNameTags() {
+        var scoreboards = getServer().getScoreboardManager();
+        if (scoreboards != null) nameTags.refresh(scoreboards.getMainScoreboard(), getServer().getOnlinePlayers());
+        if (isActive() && (vitia.customName() != null || vitia.isCustomNameVisible())) {
+            vitia.customName(null);
+            vitia.setCustomNameVisible(false);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onNameTagJoin(PlayerJoinEvent event) {
+        refreshNameTags();
+    }
+
     @Override
     public void onDisable() {
+        nameTags.close();
         gear.saveEnemies();
         if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) beginRespawn();
         else if (isActive()) saveLife();
@@ -484,8 +504,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     private void spawnBody(Location home, Location target, double food, double health, boolean paused) {
         vitia = target.getWorld().spawn(target, Mannequin.class, entity -> {
-            entity.customName(Component.text("Vitia"));
-            entity.setCustomNameVisible(true);
+            entity.customName(null);
+            entity.setCustomNameVisible(false);
             entity.setDescription(null);
             entity.setImmovable(false);
             entity.setGravity(!new WanderController(home).suspended(target));

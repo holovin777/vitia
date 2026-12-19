@@ -65,6 +65,10 @@ Back up the server and plugin data, stop the server, replace the previous Vitia 
 - Sneak-right-click to gift a held stack, or sneak-drop a nearby gift.
 - Right-click Vitia with food to feed him, or without food to receive a greeting.
 
+## Player name tags
+
+Vitia hides overhead names for all connected players and its own mannequin. The plugin preserves existing scoreboard team membership and other team options, using individual temporary teams for unteamed players. Chat and tab-list names are not changed. Java and Bedrock visibility should be verified after installation.
+
 ## Project status and limitations
 
 Vitia is experimental. Navigation and work are bounded by loaded terrain, resources, accessible positions and safety rules. Not every world supports all construction or mining tasks. The agent can still fail, idle or need intervention; it is not a real connected player. World edits and inventory persistence are not a single crash-atomic transaction.
