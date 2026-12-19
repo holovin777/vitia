@@ -43,6 +43,7 @@ final class GearBrain {
         if(best!=null&&nav.approach(body,best)){nextStringScan=now+500;state="walking to loose string";nav.setWorkState(state);return true;}
         return false;
     }
+    boolean remembersEnemy(Player player){return enemies.containsKey(player.getUniqueId());}
     boolean rodReady(Backpack bag){return !bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)>=2&&bag.count(Material.STICK)>=3;}
     private int retry,hitDelay,timeout;
     private long nextDefenseTick;
@@ -340,7 +341,12 @@ final class GearBrain {
     }
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Woodwork woodwork,boolean settled,SurvivalNeeds needs){
-        if(rodReady(bag))return craft(body,nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
+        if(!bag.has(Material.FISHING_ROD)){
+            if(nav.storedSupply(Material.FISHING_ROD)>0&&nav.fetchSupply(body,bag,Material.FISHING_ROD,1))return true;
+            if(rodReady(bag))return craft(body,nav,bag,Map.of(Material.STICK,3,Material.STRING,2),Material.FISHING_ROD,1);
+            if(bag.count(Material.STRING)<2&&nav.storedSupply(Material.STRING)>0&&nav.fetchSupply(body,bag,Material.STRING,2))return true;
+            if(bag.count(Material.STICK)<3&&nav.storedSupply(Material.STICK)>0&&nav.fetchSupply(body,bag,Material.STICK,3))return true;
+        }
         if(!bag.has(Material.FISHING_ROD)&&bag.count(Material.STRING)<2&&seekString(body,nav,bag))return true;
         if(retry>0){retry--;return false;}
         if(!bag.has(Material.FISHING_ROD)&&bag.count(Material.STICK)<3&&bag.count(Material.BAMBOO)<6&&needs.food()>6){

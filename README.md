@@ -65,6 +65,10 @@ Back up the server and plugin data, stop the server, replace the previous Vitia 
 - Sneak-right-click to gift a held stack, or sneak-drop a nearby gift.
 - Right-click Vitia with food to feed him, or without food to receive a greeting.
 
+## Coastal visits
+
+Vitia can prepare an ordinary boat using five matching planks, then attempt a reversible coastal visit to a nearby non-hostile online player when healthy, fed and stocked. Without an available player crossing, it can attempt a short out-and-back exploration of an observed opposite shore. The first implementation requires a loaded straight water corridor of up to 48 blocks and safe dry shores. It does not open or modify other players' houses or access their chests. A visit can be interrupted by hunger, danger, sunset or obstacles. Live boat physics and actual arrivals still require verification. Fishing uses an owned rod and simulated shore catches, with real rod durability; an ordinary boat can also be recovered from owned storage.
+
 ## Player name tags
 
 Vitia hides overhead names for all connected players and its own mannequin. The plugin preserves existing scoreboard team membership and other team options, using individual temporary teams for unteamed players. Chat and tab-list names are not changed. Java and Bedrock visibility should be verified after installation.

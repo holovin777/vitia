@@ -427,7 +427,7 @@ final class StorageBrain {
         toolCleanupDeadline=0;nextToolCleanup=now+15000;economyState="surplus awaiting safe access or fuel input";return false;
     }
     String economyDescription(){return " | Economy: "+economyState+" | Tools recovered: "+toolsRecovered+" | Surplus tools discarded: "+toolsDiscarded+" | Wooden tools submitted as fuel: "+woodFuelSubmitted;}
-    private boolean reservedSupply(Material m){return projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
+    private boolean reservedSupply(Material m){return m==Material.FISHING_ROD||MarineTravel.isBoat(m)||projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
     int stock(Location home,Material m){
         if(home==null)return 0;
         int n=0;for(Location p:ownedSlots(home)){Chest c=chestAt(p);if(owned(c))n+=amount(c.getBlockInventory(),m);}

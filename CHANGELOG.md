@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.190 — Coastal travel and fishing supplies
+
+- Prioritize a ready fishing rod recipe and retrieve actual plain rod, string and stick supplies from owned storage before searching for new materials. Keep rods and ordinary boats reserved from optional inventory unloading.
+- Craft a standard boat from five matching wooden planks at the existing workshop, using carried wood and owned storage. Plan a bounded, reversible crossing between loaded, clear surface-water cells and verified dry shores near a non-hostile online player. When no friendly-player crossing is feasible, attempt a bounded out-and-back exploration of a verified opposite shore. Require adequate health, nutrition, food reserve and daylight; turn back when unsafe.
+- Use an actual boat entity and passenger, steer with velocity, recheck the route, and recover the boat only after safe disembarkation with inventory capacity. Leave a lost or occupied boat in the world rather than refunding it. Use non-editing dry navigation for the visit and return.
+- Report boats crafted, departures, landings, visits, returns, aborts, recovered boats and fishing equipment. Initial route planning is limited to straight water corridors up to 48 blocks; no house discovery when players are offline, no terrain edits for a visit, and live boat physics on Paper/Geyser remain to be verified.
+
 ## v1.2.189 — Hide overhead name tags for everyone
 
 - Hide overhead name tags for all connected players, including players with separate scoreboards. Preserve existing team membership and other team options; use individual temporary teams only for players without a team. Reconcile joins and scoreboard changes and restore modified options on clean shutdown.
