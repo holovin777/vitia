@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.193 — Inland coastal reconnaissance
+
+- Explore multiple reachable dry inland waypoints after landing rather than immediately counting the landing as a completed exploration. Retain the verified launch and return early for threats, hunger or curfew. Alternate recently surveyed landings and record actual arrivals, failed routes and greatest inland distance.
+- Store coastal locations and visible structure hints in existing world memory without attributing unverified buildings to enemies. Existing resource perception continues recording food, wood and animals during visits. Harvest reachable ripe berry bushes away from nearby structures using actual drops and preserving the plant.
+- Prepare a bed and roof kit before general voyages when available; attempt existing persistent camp construction at an inland site after progress. No overnight commitment to exposed camps; return at dusk unless independently safe. Add detailed report counters and focused bounded-survey tests. Live travel and camp construction still need verification.
+
 ## v1.2.192 — Autonomous hostility and home fortification
 
 - Record confirmed enemy beds observed during placement or actual bed use and bounded enclosed-room geometry around them. Persist identified hostile beds, supported wall/door blocks and ordinary chests. Player block edits invalidate affected claims; Vitia's own shelter is excluded from offensive targets. Repeated confirmed hostility and no active truce are required, not manual target permissions.

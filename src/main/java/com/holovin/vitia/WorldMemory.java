@@ -27,7 +27,7 @@ import java.util.logging.Logger;
 final class WorldMemory {
     private static final int CAPACITY=256, WATER_LIMIT=32;
     private static final long DAY=86_400_000L;
-    enum Kind { WOOD,WATER,FOOD,ANIMAL,DANGER,HOME }
+    enum Kind { WOOD,WATER,FOOD,ANIMAL,DANGER,HOME,COAST,STRUCTURE }
     private record Key(Kind kind, UUID world,int x,int y,int z) {}
     private record Seen(Key key,int sx,int sy,int sz,long time) {
         Location stand(World w){return new Location(w,sx+.5,sy,sz+.5);}
@@ -52,7 +52,7 @@ final class WorldMemory {
             case DANGER -> 180_000L;
             case ANIMAL -> 600_000L;
             case WOOD,FOOD -> 7*DAY;
-            case WATER -> 30*DAY;
+            case WATER,COAST,STRUCTURE -> 30*DAY;
             case HOME -> Long.MAX_VALUE;
         };
     }
@@ -161,6 +161,8 @@ final class WorldMemory {
         }
         dirty=true;
     }
+
+    void rememberCoast(Location p,boolean structure){remember(structure?Kind.STRUCTURE:Kind.COAST,p,p);}
 
     void observe(Mannequin body,Perception perception,Location home){
         Location here=body.getLocation();World w=here.getWorld();
