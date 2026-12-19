@@ -67,7 +67,7 @@ Back up the server and plugin data, stop the server, replace the previous Vitia 
 
 ## Expedition camps and approved pirate raids
 
-On coastal trips, Vitia can build a small covered bed outpost from one actual bed and two planks on safe natural ground. The camp ledger is persistent and preserves the main home. On death far from home, a valid loaded nearby camp can be used as a respawn anchor. A destroyed bed cannot be used.
+On coastal trips, Vitia can build a small covered bed outpost from one actual bed and five planks for a supported roof on safe natural ground. The camp ledger is persistent and preserves the main home. On death far from home, a valid loaded nearby camp can be used as a respawn anchor. A destroyed bed cannot be used.
 
 Raid actions require two confirmed hostile incidents, a verified remote outpost, sufficient supplies and one exact single-use approval from the server console. With the target player looking at the chosen block, run `vitia raidpermit <player> loot` for one ordinary single chest (up to eight plain items), or `vitia raidpermit <player> breach` for one simple wooden plank, stone or dirt block. Use `vitia raidstatus` to see totals and `vitia raidclear` to revoke all unused permits. This does not grant blanket access to houses or other containers. No production coordinates or player identifiers are included in these new report fields. Gameplay verification is pending.
 

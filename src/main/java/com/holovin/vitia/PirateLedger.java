@@ -41,7 +41,7 @@ final class PirateLedger {
     }
     record Camp(Cell spawn,Cell foot,Cell head,Material bed,BlockFace direction) {}
     record Permit(UUID enemy,Cell target,Material expected,Mode mode) {}
-    record CampPlan(Location spawn,Location foot,Location head,Material bed,Material roof,BlockFace direction) {}
+    record CampPlan(Location spawn,Location foot,Location head,Location column,Material bed,Material roof,BlockFace direction) {}
     private final Path file;
     private final Logger logger;
     private final List<Camp> camps=new ArrayList<>();
@@ -133,7 +133,7 @@ final class PirateLedger {
         return null;
     }
     static Material roofItem(Backpack bag){
-        for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>=2)return m;
+        for(Material m:Material.values())if(m.name().endsWith("_PLANKS")&&bag.count(m)>=5)return m;
         return null;
     }
     boolean campKit(Backpack bag){return bedItem(bag)!=null&&roofItem(bag)!=null;}
@@ -151,8 +151,8 @@ final class PirateLedger {
                 }
             }
         }
-        if(roofItem(bag)==null)for(Material p:Material.values())if(p.name().endsWith("_PLANKS")&&bag.count(p)+nav.storedSupply(p)>=2){
-            if(nav.fetchSupply(body,bag,p,2))return true;
+        if(roofItem(bag)==null)for(Material p:Material.values())if(p.name().endsWith("_PLANKS")&&bag.count(p)+nav.storedSupply(p)>=5){
+            if(nav.fetchSupply(body,bag,p,5))return true;
         }
         return false;
     }
@@ -170,22 +170,26 @@ final class PirateLedger {
             if(raidTarget!=null&&spawn.distanceSquared(raidTarget)<64)continue;
             for(BlockFace d:DIRECTIONS){
                 Location foot=spawn.clone().add(d.getModX(),0,d.getModZ()),head=foot.clone().add(d.getModX(),0,d.getModZ());
-                CampPlan p=new CampPlan(spawn,foot,head,bed,roof,d);
-                if(!canBuild(p,nav,body,false))continue;
-                // Prefer camps sheltered by nearby natural blocks rather than exposed shore.
-                double n=body.getLocation().distanceSquared(spawn);
                 for(BlockFace side:DIRECTIONS){
-                    Location q=head.clone().add(side.getModX(),0,side.getModZ());
-                    if(loaded(q)&&q.getBlock().getType().isOccluding())n-=2;
+                    if(side==d||side==d.getOppositeFace())continue;
+                    Location column=foot.clone().add(side.getModX(),0,side.getModZ());
+                    CampPlan p=new CampPlan(spawn,foot,head,column,bed,roof,d);
+                    if(!canBuild(p,nav,body,false))continue;
+                    // Prefer camps sheltered by nearby natural blocks rather than exposed shore.
+                    double n=body.getLocation().distanceSquared(spawn);
+                    for(BlockFace cover:DIRECTIONS){
+                        Location q=head.clone().add(cover.getModX(),0,cover.getModZ());
+                        if(loaded(q)&&q.getBlock().getType().isOccluding())n-=2;
+                    }
+                    if(n<score){score=n;best=p;}
                 }
-                if(n<score){score=n;best=p;}
             }
         }
         return best;
     }
     private boolean canBuild(CampPlan p,WanderController nav,Mannequin body,boolean occupants){
         if(!nav.canStand(p.spawn())||!naturalFloor(p.spawn()))return false;
-        for(Location q:List.of(p.foot(),p.head())){
+        for(Location q:List.of(p.foot(),p.head(),p.column())){
             if(!loaded(q)||!nav.canStand(q)||!naturalFloor(q)||!q.getBlock().getType().isAir()
                     ||!q.clone().add(0,1,0).getBlock().getType().isAir()||!q.clone().add(0,2,0).getBlock().getType().isAir())return false;
             if(occupants&&q.getWorld().getNearbyEntities(q.clone().add(0,.5,0),.7,1.2,.7).stream().anyMatch(e->e instanceof LivingEntity&&e!=body))return false;
@@ -194,11 +198,12 @@ final class PirateLedger {
     }
     boolean buildCamp(CampPlan p,WanderController nav,Mannequin body,Backpack bag){
         if(!readable||camps.size()>=MAX_CAMPS||!canBuild(p,nav,body,true)||body.getLocation().distanceSquared(p.spawn())>.12)return false;
-        if(!bag.consumeMaterials(Map.of(p.bed(),1,p.roof(),2)))return false;
+        if(!bag.consumeMaterials(Map.of(p.bed(),1,p.roof(),5)))return false;
         Bed foot=(Bed)p.bed().createBlockData(),head=(Bed)p.bed().createBlockData();
         foot.setFacing(p.direction());foot.setPart(Bed.Part.FOOT);
         head.setFacing(p.direction());head.setPart(Bed.Part.HEAD);
         p.foot().getBlock().setBlockData(foot,false);p.head().getBlock().setBlockData(head,false);
+        for(int y=0;y<=2;y++)p.column().clone().add(0,y,0).getBlock().setType(p.roof(),false);
         p.foot().clone().add(0,2,0).getBlock().setType(p.roof(),false);
         p.head().clone().add(0,2,0).getBlock().setType(p.roof(),false);
         Camp c=new Camp(Cell.of(p.spawn()),Cell.of(p.foot()),Cell.of(p.head()),p.bed(),p.direction());
