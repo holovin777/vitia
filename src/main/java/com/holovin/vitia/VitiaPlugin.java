@@ -98,6 +98,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                         .filter(slot->vitia.getEquipment()!=null&&vitia.getEquipment().getItem(slot)!=null
                                 &&DefensePolicy.isArmor(slot,vitia.getEquipment().getItem(slot).getType())).count()).append('\n');
         out.append("Name tags: hidden | Scoreboards managed: ").append(nameTags.boardCount()).append('\n');
+        if(wander!=null)out.append(wander.marineDescription(backpack)).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
         out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
@@ -339,6 +340,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
 
     private void removeVitia() {
+        if(wander!=null&&vitia!=null)wander.stopMarine(vitia);
         if (vitia != null && vitia.isValid()) vitia.remove();
         releaseChunk();
         vitia = null;

@@ -2459,6 +2459,12 @@ final class WanderController {
 
     private record Node(Cell cell, Node parent, int cost, double estimate) {}
 
+    private final MarineTravel marine = new MarineTravel();
+    private final ArrayDeque<Cell> marineWalkRoute=new ArrayDeque<>();
+    private Cell marineWalkTarget;
+    String marineDescription(Backpack bag){return marine.describe(bag);}
+    void stopMarine(Mannequin body){marine.stop(body);}
+
     WanderController(Location home) {
         this.home = home.clone();
     }
@@ -2476,6 +2482,12 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
+        if(marine.atSea()){
+            clock++;
+            marine.sail(entity,this,backpack,needs,gear,paused);
+            planner.observe(LifePlanner.Goal.EXPLORE,true,0);
+            return;
+        }
         boolean physicsWaiting=checkPhysics(entity);
         if(paused||motion!=null)return;
         // Landing recovery must run even when the ordinary physics gate
@@ -2621,6 +2633,7 @@ final class WanderController {
         }
         if(!underground&&mine!=null)mine.checkMineSafety(entity,this,backpack,shelterSite,null);
         if (threat != null && contains(threat)) {
+            marine.requestReturn();
             lastDangerAt=clock;
             // Do not run out of a closed shelter just because a non-creeper
             // attacker is visible outside. An attacker inside still needs defense.
@@ -2690,6 +2703,9 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        if(!underground&&!swimming&&!climbing&&marine.active()&&marine.continueOnLand(entity,this,backpack,needs,gear,homeEmergency||curfew||clock-lastDangerAt<80)){
+            planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
+        }
         if(!homeEmergency&&!curfew&&clock-lastDangerAt>=80&&yieldToGuest(entity,island)){
             planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
@@ -2990,7 +3006,7 @@ final class WanderController {
             dropFocus();cancelSurvey("returning to known food");explorationRoute.clear();
             if(followHomeward(entity)){survivalPolicy="return to known food";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
         }
-        if(foodShort&&daylight&&needs.food()>10&&needs.health()>=14&&!backpack.has(Material.FISHING_ROD)
+        if((foodShort||gear.rodReady(backpack))&&daylight&&needs.food()>10&&needs.health()>=14&&!backpack.has(Material.FISHING_ROD)
                 &&clock>=nextRodProbe&&(!farming.hasRipe()||gear.rodReady(backpack))){
             nextRodProbe=clock+20;rodProbes++;
             long before=backpack.revision();
@@ -2998,6 +3014,12 @@ final class WanderController {
                 dropFocus();cancelSurvey("renewable fishing supply");explorationRoute.clear();
                 survivalPolicy="preparing fishing supplies";planner.observe(LifePlanner.Goal.SUPPLY,true,backpack.revision()-before);return;
             }
+        }
+        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
+                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()
+                &&marine.prepareOrDepart(entity,this,backpack,needs,gear,crafting.enabled())){
+            dropFocus();cancelSurvey("coastal expedition");explorationRoute.clear();
+            decision="coastal expedition preparation or departure";planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
         // Finish the physical approach even if its final edits already made
         // the route look connected to the planner. Survival still wins.
@@ -7428,6 +7450,26 @@ final class WanderController {
                 && location.getBlockY() < location.getWorld().getMaxHeight();
     }
 
+    // Visiting another island must never invoke terrain editing or wet fallback paths.
+    boolean visitWalk(Mannequin body,Location target){
+        Location here=body.getLocation();
+        if(!here.getWorld().equals(target.getWorld())||!canStand(target)||!canStand(here))return false;
+        if(moveCooldown>0||motion!=null)return true;
+        Cell from=Cell.of(here);
+        if(!centered(here,from))return center(body,from);
+        if(from.equals(Cell.of(target)))return false;
+        Cell key=Cell.of(target);
+        if(!key.equals(marineWalkTarget)||marineWalkRoute.isEmpty()||!legal(here.getWorld(),from,marineWalkRoute.peekFirst())){
+            marineWalkRoute.clear();marineWalkTarget=key;
+            List<Cell> path=plan(here.getWorld(),from,target,false);
+            if(path.isEmpty()||path.stream().anyMatch(c->!canStand(c.at(here.getWorld()))))return false;
+            marineWalkRoute.addAll(path);
+        }
+        Cell next=marineWalkRoute.removeFirst();
+        if(!canStand(next.at(here.getWorld()))||!move(body,from,next,"walking on a coastal visit")){marineWalkRoute.clear();return false;}
+        return true;
+    }
+
     boolean approach(Mannequin entity, Location target) { return approach(entity, target, false); }
     boolean approachWood(Mannequin entity, Location target) { return approach(entity, target, true); }
 
@@ -7709,6 +7751,7 @@ final class WanderController {
     // Only the animation advances each server tick. The AI stays on the
     // integer navigation grid and cannot start another step mid-animation.
     void advanceMotion(Mannequin body){
+        if(marine.atSea())return;
         if(checkPhysics(body))return;
         Motion m=motion;if(m==null)return;
         double previous=(double)m.elapsed()/m.ticks(),fraction=(double)(m.elapsed()+1)/m.ticks();
