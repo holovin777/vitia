@@ -65,6 +65,12 @@ Back up the server and plugin data, stop the server, replace the previous Vitia 
 - Sneak-right-click to gift a held stack, or sneak-drop a nearby gift.
 - Right-click Vitia with food to feed him, or without food to receive a greeting.
 
+## Expedition camps and approved pirate raids
+
+On coastal trips, Vitia can build a small covered bed outpost from one actual bed and five planks for a supported roof on safe natural ground. The camp ledger is persistent and preserves the main home. On death far from home, a valid loaded nearby camp can be used as a respawn anchor. A destroyed bed cannot be used.
+
+Raid actions require two confirmed hostile incidents, a verified remote outpost, sufficient supplies and one exact single-use approval from the server console. With the target player looking at the chosen block, run `vitia raidpermit <player> loot` for one ordinary single chest (up to eight plain items), or `vitia raidpermit <player> breach` for one simple wooden plank, stone or dirt block. Use `vitia raidstatus` to see totals and `vitia raidclear` to revoke all unused permits. This does not grant blanket access to houses or other containers. No production coordinates or player identifiers are included in these new report fields. Gameplay verification is pending.
+
 ## Coastal visits
 
 Vitia can prepare an ordinary boat using five matching planks, then attempt a reversible coastal visit to a nearby non-hostile online player when healthy, fed and stocked. Without an available player crossing, it can attempt a short out-and-back exploration of an observed opposite shore. The first implementation requires a loaded straight water corridor of up to 48 blocks and safe dry shores. It does not open or modify other players' houses or access their chests. A visit can be interrupted by hunger, danger, sunset or obstacles. Live boat physics and actual arrivals still require verification. Fishing uses an owned rod and simulated shore catches, with real rod durability; an ordinary boat can also be recovered from owned storage.

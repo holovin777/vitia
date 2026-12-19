@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.191 — Expedition camps and approved pirate raids
+
+- Build a small covered outpost with one real bed and five carried planks (a supported roof) on safe natural ground during a coastal expedition. Persist up to eight verified bed locations independently of the original settlement. A death near an intact, loaded remote camp can respawn beside its bed, with the original spawn preserved as fallback. No new terrain generation or free materials.
+- Introduce console-only single-use raid permits for one exact ordinary single chest or one approved simple block. A target must belong to a remembered enemy with at least two incidents and no active truce, and a coastal raid must have a verified outpost and adequate survival stock. Loot transfers at most eight ordinary items from the approved chest; a breach wears the actual tool and collects real drops from the approved block. Never raid arbitrary chests, complex blocks or unapproved houses.
+- Add pirate ledger diagnostics and persisted permit revocation. Existing marine distance and daylight guards remain. Camp construction, boat physics and actual raids require live verification; no sleeping animation, full fortified base, offline house discovery or unrestricted destruction in this release.
+
 ## v1.2.190 — Coastal travel and fishing supplies
 
 - Prioritize a ready fishing rod recipe and retrieve actual plain rod, string and stick supplies from owned storage before searching for new materials. Keep rods and ordinary boats reserved from optional inventory unloading.

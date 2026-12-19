@@ -2460,6 +2460,7 @@ final class WanderController {
     private record Node(Cell cell, Node parent, int cost, double estimate) {}
 
     private final MarineTravel marine = new MarineTravel();
+    void attachPirates(PirateLedger pirates){marine.attachPirates(pirates);}
     private final ArrayDeque<Cell> marineWalkRoute=new ArrayDeque<>();
     private Cell marineWalkTarget;
     String marineDescription(Backpack bag){return marine.describe(bag);}
