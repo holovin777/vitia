@@ -11,6 +11,15 @@ class ExpeditionTest {
         assertTrue(SupplyPolicy.passageCost(31, 0, 160, true) < near);
     }
 
+    @Test void domainTravelWeightsRankOnlyEligiblePassagesAndKeepOreAhead() {
+        assertTrue(SupplyPolicy.passageCost(10, 10, 30, true, 3, 3)
+                < SupplyPolicy.passageCost(10, 10, 1, false, 1, 1));
+        assertTrue(SupplyPolicy.passageCost(10, 10, 10, false, 1, 3)
+                < SupplyPolicy.passageCost(15, 10, 1, false, 1, 3));
+        assertTrue(SupplyPolicy.passageCost(10, 10, 10, false, 3, 1)
+                > SupplyPolicy.passageCost(15, 10, 1, false, 3, 1));
+    }
+
     @Test void branchCreditExcludesEarlierGainsAndIncidentalOre() {
         var run = new SupplyRun();
         run.start();

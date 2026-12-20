@@ -34,6 +34,30 @@ class DeliveryTest(unittest.TestCase):
             subprocess.run(command, check=True)
             self.assertEqual("1.0.0\n", (target / "request.txt").read_text())
 
+    def test_release_selection_respects_installed_core(self):
+        import json
+        text = SCRIPT.read_text()
+        start = text.index("import json,re,sys")
+        end = text.index("\nPY\n", start)
+        selector = text[start:end]
+        releases = [
+            {"tag_name": "brain-v" + version, "assets": [
+                {"name": "vitia-brain-" + version + ".jar"},
+                {"name": "vitia-brain-" + version + ".jar.sha256"},
+            ]} for version in ("1.0.0", "1.1.0", "1.2.2", "1.3.0")
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "releases.json"
+            path.write_text(json.dumps(releases))
+            def choose(core, delivered="0.0.0"):
+                return subprocess.check_output(
+                    ["python3", "-c", selector, str(path), delivered, core], text=True
+                ).strip()
+            self.assertEqual("1.0.0", choose("1.2.198"))
+            self.assertEqual("1.2.2", choose("1.2.206"))
+            self.assertEqual("", choose("1.2.206", "1.2.2"))
+            self.assertEqual("1.3.0", choose("1.2.207", "1.2.2"))
+
     def test_symlink_parent_is_rejected(self):
         text = SCRIPT.read_text()
         start = text.index("runuser -u \"$user\" -- bash -c ")

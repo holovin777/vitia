@@ -65,7 +65,7 @@ class BrainHostTest {
 
     @Test void failedUpdatesDoNotReplaceActivePolicy() throws Exception {
         module("1.0.0", 1, "return Map.of(\"ESTATE\", 3.0);");
-        module("2.0.0", 4, "return Map.of();");
+        module("2.0.0", 5, "return Map.of();");
         module("3.0.0", 1, "return Map.of(\"FOOD\", 8.0);");
         module("4.0.0", 1, "return Map.of(\"MINE\", Double.NaN);");
         module("5.0.0", 1, "throw new IllegalStateException();");
@@ -200,5 +200,77 @@ class BrainHostTest {
         assertTrue(host.beginRollback());
         host.stageRollback(); host.commitPending();
         assertEquals(30, host.decisions().value(BrainDecisions.Parameter.COAST_RESERVE));
+    }
+
+    @Test void apiFourCommitsAllDomainsTogetherAndPreservesExperience() throws Exception {
+        module("1.2.2", 3, "return Map.of();");
+        module("1.3.0", 4, "return Map.of(\"MINE\", 4.0);", """
+            public com.holovin.vitia.api.BrainWorkPlan workPlan(com.holovin.vitia.api.BrainSituation s) {
+                return new com.holovin.vitia.api.BrainWorkPlan(s.night()?48:24,10000,45000,
+                    18,300,60000,2,3,8,80,2);
+            }
+            """);
+        module("1.3.1", 4, "return Map.of();", """
+            public com.holovin.vitia.api.BrainWorkPlan workPlan(com.holovin.vitia.api.BrainSituation s) {
+                return new com.holovin.vitia.api.BrainWorkPlan(s.night()?49:24,10000,45000,
+                    18,300,60000,2,3,8,80,2);
+            }
+            """);
+        BrainHost host = new BrainHost(temp);
+        var planner = new LifePlanner(temp.resolve("experience.yml"), java.util.logging.Logger.getAnonymousLogger());
+        planner.attachBrain(host);
+        planner.observe(LifePlanner.Goal.MINE,true,3);
+        planner.save();
+        byte[] saved = Files.readAllBytes(temp.resolve("experience.yml"));
+        String experience = planner.describe();
+        assertTrue(host.begin("1.2.2")); host.stage("1.2.2"); host.commitPending();
+        assertEquals(com.holovin.vitia.api.BrainWorkPlan.DEFAULT, planner.workPolicy());
+        assertTrue(host.begin("1.3.0")); host.stage("1.3.0");
+        assertEquals(com.holovin.vitia.api.BrainWorkPlan.DEFAULT, planner.workPolicy());
+        assertTrue(host.commitPending().contains("active"));
+        assertEquals(24,planner.workPolicy().refugeScanBatch());
+        assertEquals(18,planner.workPolicy().mineEntranceScanBatch());
+        assertEquals(8,planner.workPolicy().explorationVisitWeight());
+        assertEquals(74,host.adjust("MINE",70));
+        planner.updateSituation(com.holovin.vitia.api.BrainSituation.from(20,18,70,0,14000,10,10));
+        assertEquals(48,planner.workPolicy().refugeScanBatch());
+        assertTrue(host.begin("1.3.1")); host.stage("1.3.1");
+        assertTrue(host.commitPending().contains("rejected"));
+        assertEquals(48,planner.workPolicy().refugeScanBatch());
+        assertTrue(host.beginRollback()); host.stageRollback(); host.commitPending();
+        assertEquals(com.holovin.vitia.api.BrainWorkPlan.DEFAULT,planner.workPolicy());
+        assertEquals(LifePlanner.Goal.MINE,planner.active());
+        assertEquals(experience,planner.describe());
+        assertArrayEquals(saved,Files.readAllBytes(temp.resolve("experience.yml")));
+    }
+
+    @Test void restoresValidPreviousWhenSelectedJarIsMissing() throws Exception {
+        module("1.0.0",1,"return Map.of(\"MINE\",2.0);");
+        module("1.0.1",1,"return Map.of(\"MINE\",4.0);");
+        BrainHost host=new BrainHost(temp);
+        assertTrue(host.begin("1.0.0"));host.stage("1.0.0");host.commitPending();
+        assertTrue(host.begin("1.0.1"));host.stage("1.0.1");host.commitPending();
+        host.close();
+        Files.delete(temp.resolve("vitia-brain-1.0.1.jar"));
+        BrainHost restored=new BrainHost(temp);
+        restored.poll();
+        assertTrue(restored.commitPending().contains("recovered"));
+        assertEquals(72,restored.adjust("MINE",70));
+        assertTrue(restored.describe().contains("Brain recoveries: 1"));
+        assertEquals("1.0.0\nbuiltin\n",Files.readString(temp.resolve("selection.txt")));
+        assertTrue(restored.beginRollback());restored.stageRollback();restored.commitPending();
+        assertEquals(70,restored.adjust("MINE",70));
+    }
+
+    @Test void validActiveSurvivesMissingRollbackJar() throws Exception {
+        module("1.0.0",1,"return Map.of(\"MINE\",2.0);");
+        module("1.0.1",1,"return Map.of(\"MINE\",4.0);");
+        Files.writeString(temp.resolve("selection.txt"),"1.0.1\n1.0.0\n");
+        Files.delete(temp.resolve("vitia-brain-1.0.0.jar"));
+        BrainHost restored=new BrainHost(temp);
+        restored.poll(); assertTrue(restored.commitPending().contains("recovered"));
+        assertEquals(74,restored.adjust("MINE",70));
+        assertTrue(restored.beginRollback());restored.stageRollback();restored.commitPending();
+        assertEquals(70,restored.adjust("MINE",70));
     }
 }

@@ -18,7 +18,8 @@ jars=("$work/plugins"/vitia*.jar)
 [[ ${#jars[@]} == 1 && -f "${jars[0]}" && ! -L "${jars[0]}" ]] || exit 1
 core=${jars[0]##*/}
 [[ "$core" =~ ^[Vv]itia-([0-9]+\.[0-9]+\.[0-9]+)\.jar$ ]] || exit 1
-python3 - "${BASH_REMATCH[1]}" <<'PY' || exit 0
+core_version=${BASH_REMATCH[1]}
+python3 - "$core_version" <<'PY' || exit 0
 import sys
 sys.exit(tuple(map(int,sys.argv[1].split('.'))) < (1,2,198))
 PY
@@ -29,7 +30,7 @@ curl -fsSL --connect-timeout 10 --max-time 40 --max-filesize 10485760 --retry 2 
   'https://api.github.com/repos/holovin777/vitia/releases?per_page=50' -o "$tmp/releases.json"
 previous=0.0.0
 if [[ -f "$state/delivered" ]]; then read -r previous < "$state/delivered"; fi
-version=$(python3 - "$tmp/releases.json" "$previous" <<'PY'
+version=$(python3 - "$tmp/releases.json" "$previous" "$core_version" <<'PY'
 import json,re,sys
 def key(v): return tuple(map(int,v.split('.')))
 candidates=[]
@@ -37,6 +38,10 @@ for r in json.load(open(sys.argv[1])):
     m=re.fullmatch(r'brain-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})',r.get('tag_name',''))
     if not m or r.get('draft') or r.get('prerelease'): continue
     v=m[1]
+    core=key(sys.argv[3])
+    # Brain version families are independent, but each API has a minimum core.
+    minimum = (1,2,207) if key(v) >= (1,3,0) else (1,2,200) if key(v) >= (1,2,0) else (1,2,199) if key(v) >= (1,1,0) else (1,2,198)
+    if core < minimum: continue
     expected={f'vitia-brain-{v}.jar',f'vitia-brain-{v}.jar.sha256'}
     if expected.issubset({a['name'] for a in r.get('assets',[])}) and key(v)>key(sys.argv[2]):
         candidates.append(v)

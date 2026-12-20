@@ -8,7 +8,12 @@ final class SupplyPolicy {
     // A verified, previously seen resource outweighs distance. Unknown
     // passages compete on travel cost rather than their maximum length.
     static int passageCost(int stair, int current, int length, boolean requestedOre) {
-        return Math.abs(stair - current) + length - (requestedOre ? 10000 : 0);
+        return passageCost(stair,current,length,requestedOre,1,1);
+    }
+
+    static int passageCost(int stair, int current, int length, boolean requestedOre, int lengthWeight, int travelWeight) {
+        // Keep verified requested ore ahead of unknown passages; policy only ranks travel.
+        return Math.min(9999, Math.abs(stair-current)*travelWeight + length*lengthWeight) - (requestedOre ? 10000 : 0);
     }
 
     // Keep at least a deep-trip ration plus four loaves in the settlement.

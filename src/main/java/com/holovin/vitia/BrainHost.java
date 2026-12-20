@@ -3,6 +3,7 @@ package com.holovin.vitia;
 import com.holovin.vitia.api.BrainPolicy;
 import com.holovin.vitia.api.BrainSituation;
 import com.holovin.vitia.api.BrainPlan;
+import com.holovin.vitia.api.BrainWorkPlan;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -19,19 +20,21 @@ final class BrainHost {
     private static final Set<String> OPTIONAL = Set.of("MINE", "LANDSCAPE", "ESTATE", "EXPAND", "PEN", "HERD");
     private static final Set<String> CONTEXTUAL = Set.of("MINE", "LANDSCAPE", "ESTATE", "EXPAND", "PEN", "HERD",
             "WOOD", "RENEW", "STORAGE", "WORKSHOP", "BUILD", "FARM");
-    private record Strategy(Map<String, Double> offsets, BrainDecisions decisions) {}
+    private record Strategy(Map<String, Double> offsets, BrainDecisions decisions, BrainWorkPlan work) {}
     private record Policy(String version, int apiVersion, Strategy fallback, Map<BrainSituation, Strategy> situations) {
         Strategy select(BrainSituation situation) { return situations.getOrDefault(situation, fallback); }
     }
-    private record Result(Policy policy, Policy previous, String error) {}
-    private static final Policy BUILTIN = new Policy("builtin", BrainPolicy.API_VERSION, new Strategy(Map.of(), BrainDecisions.DEFAULT), Map.of());
+    private record Result(Policy policy, Policy previous, String error, boolean recovered) {
+        Result(Policy policy, Policy previous, String error) { this(policy, previous, error, false); }
+    }
+    private static final Policy BUILTIN = new Policy("builtin", BrainPolicy.API_VERSION, new Strategy(Map.of(), BrainDecisions.DEFAULT, BrainWorkPlan.DEFAULT), Map.of());
     private final Path directory;
     private Policy active = BUILTIN, previous;
     private BrainSituation situation = BrainSituation.DEFAULT;
     private Strategy selected = BUILTIN.fallback;
     private Result pending;
     private boolean loading, closed, restoreNeeded = true;
-    private long swaps, rejected;
+    private long swaps, rejected, recoveries;
     BrainHost(Path directory) { this.directory = directory; }
 
     static boolean validVersion(String version) {
@@ -107,6 +110,11 @@ final class BrainHost {
         return version.equals("builtin") ? BUILTIN : load(version);
     }
 
+    private Policy recoverPolicy(String version) {
+        try { return namedPolicy(version); }
+        catch (Exception | LinkageError | AssertionError ex) { return null; }
+    }
+
     /** Restore once at startup, then consume local atomic delivery requests. */
     void poll() {
         boolean restore;
@@ -122,9 +130,18 @@ final class BrainHost {
                 if (Files.exists(selection, LinkOption.NOFOLLOW_LINKS)) {
                     String[] versions = readSmall(selection).strip().split("\\R", -1);
                     if (versions.length != 2) throw new IllegalArgumentException("Invalid selection");
-                    Policy next = namedPolicy(versions[0]);
-                    Policy before = versions[1].equals("none") ? null : namedPolicy(versions[1]);
-                    finish(new Result(next, before, null));
+                    Policy next = recoverPolicy(versions[0]);
+                    Policy before = versions[1].equals("none") ? null : recoverPolicy(versions[1]);
+                    boolean recovered = next == null || before == null && !versions[1].equals("none");
+                    if (next == null) {
+                        next = before == null ? BUILTIN : before;
+                        before = next == BUILTIN ? null : BUILTIN;
+                        persist(next, before);
+                    } else if (before == null && !versions[1].equals("none")) {
+                        before = next == BUILTIN ? null : BUILTIN;
+                        persist(next, before);
+                    }
+                    finish(new Result(next, before, null, recovered));
                     return;
                 }
             }
@@ -164,7 +181,7 @@ final class BrainHost {
             if (api < 3) {
                 BrainDecisions decisions = api == 1 ? BrainDecisions.DEFAULT
                         : new BrainDecisions(policy.operationalParameters(), policy.projectOrder());
-                return new Policy(version, api, new Strategy(validateOffsets(policy.goalOffsets(), OPTIONAL), decisions), Map.of());
+                return new Policy(version, api, new Strategy(validateOffsets(policy.goalOffsets(), OPTIONAL), decisions, BrainWorkPlan.DEFAULT), Map.of());
             }
             // Compile every possible situation before accepting any part of the module.
             // There are no provider callbacks, references or class loaders in the live plan.
@@ -173,7 +190,8 @@ final class BrainHost {
                 BrainPlan plan = policy.plan(context);
                 if (plan == null) throw new IllegalArgumentException("Missing situational plan");
                 situations.put(context, new Strategy(validateOffsets(plan.goalOffsets(), CONTEXTUAL),
-                        new BrainDecisions(plan.operationalParameters(), plan.projectOrder())));
+                        new BrainDecisions(plan.operationalParameters(), plan.projectOrder()),
+                        api >= 4 ? BrainWork.validate(policy.workPlan(context)) : BrainWorkPlan.DEFAULT));
             }
             return new Policy(version, api, situations.get(BrainSituation.DEFAULT), Map.copyOf(situations));
         }
@@ -206,7 +224,8 @@ final class BrainHost {
         active = result.policy;
         selected = active.select(situation);
         swaps++;
-        return "Brain module active: " + active.version;
+        if(result.recovered) recoveries++;
+        return "Brain module active: " + active.version + (result.recovered ? " (recovered durable selection)" : "");
     }
 
     double adjust(String goal, double score) {
@@ -220,13 +239,14 @@ final class BrainHost {
     }
 
     BrainDecisions decisions() { return selected.decisions; }
+    BrainWorkPlan work() { return selected.work; }
 
     synchronized String describe() {
         return "Brain module: " + active.version + " | Brain API: " + BrainPolicy.API_VERSION
                 + " | Brain module API: " + active.apiVersion
                 + " | Brain previous: " + (previous == null ? "none" : previous.version)
-                + " | Brain loading: " + loading + " | Brain swaps: " + swaps + " | Brain rejected: " + rejected + " | Brain situations: " + active.situations.size()
-                + "\nBrain situation: " + situation + "\n" + selected.decisions.describe();
+                + " | Brain loading: " + loading + " | Brain swaps: " + swaps + " | Brain rejected: " + rejected + " | Brain recoveries: " + recoveries + " | Brain situations: " + active.situations.size()
+                + "\nBrain situation: " + situation + "\n" + selected.decisions.describe() + "\n" + BrainWork.describe(selected.work);
     }
 
     synchronized void close() {
