@@ -1,5 +1,10 @@
 # Changelog
 
+### Brain 1.3.1 — Daylight logistics recovery (core 1.2.207 unchanged)
+
+- In a healthy, well-fed daytime context, keep the minimum permitted deep-mine preparation reserve instead of demanding extra food when timber, light or inventory space is the blocker. Schedule eligible refuge/cache probes at the original core cadence and prioritize mine access and garden before optional construction in pressured completion rotations. Prefer storage over optional building and surplus harvest; once the pack has room, favor new eligible ground during a timber shortage and check the existing lit mine supply opportunity more frequently. Existing urgent food, night refuge behavior, mandatory work, movement safety, real materials and actual inventory gates are unchanged.
+- Based on a report with a used starter refuge, a nearly full backpack and no completed timber harvest; not proof that the module can create a suitable cache site or recover missing timber. All API 4 strategy contexts remain bounded. Brain-only release; no server restart. Live outcomes remain to be verified.
+
 ## v1.2.207 — Brain API 4 domain strategy and report privacy
 
 - Compile bounded refuge/cache, mine entrance and supply passage, and exploration policy alongside existing behavior decisions. Preserve all working controllers, memory formats, routes, inventories and commitments; keep emergency and world mechanics core-owned. API 1–3 modules retain their original domain defaults. Recover a valid previous selection or built-in strategy when a persisted module is missing, and report recoveries. Remove explicit secret-entry coordinates from reports, withhold maps and movement samples near known private sites, and generate a separate allowlisted aggregate report.

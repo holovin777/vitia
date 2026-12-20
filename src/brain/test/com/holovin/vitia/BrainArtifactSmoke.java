@@ -39,7 +39,13 @@ public final class BrainArtifactSmoke {
             host.select(BrainSituation.from(20,18,60,25,1000,4,0));
             check(host.decisions().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS)==30,"blocked work window");
             check(host.adjust("STORAGE",80)==88,"inventory pressure preference");
-            check(host.work().refugeScanBatch()==24 && host.work().mineEntranceScanBatch()==18,"bounded optional probes");
+            check(host.work().refugeScanBatch()==48 && host.work().mineEntranceScanBatch()==18,"healthy refuge priority, bounded mine probe");
+            check(host.work().cacheFailureRetryMillis()==45000,"healthy concealed reserve probe cadence");
+            check(host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)==55,"do not stockpile food when pack or materials block mine");
+            check(host.adjust("BUILD",80)==72 && host.adjust("FARM",80)==76,"defer optional construction and harvest");
+            check(host.adjust("BUILD",145)==145 && host.adjust("FARM",145)==145,"mandatory building and food unchanged");
+            check(host.decisions().projectAfter(-1,0)==2,"mine access before optional completion shifts");
+            check(host.work().frontierRetryTicks()==80,"avoid more exploration with a full bag");
             check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==80,"paced blocked warehouse probes");
             check(host.decisions().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS)==60,"short blocked shift");
             check(host.decisions().value(BrainDecisions.Parameter.LOCAL_RETRY_MILLIS)==4000,"paced local fallback");
@@ -50,6 +56,18 @@ public final class BrainArtifactSmoke {
             check(host.adjust("WORKSHOP",80)==88,"prepare light even with inventory pressure");
             host.select(BrainSituation.from(20,18,65,25,1000,32,8));
             check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==40,"warehouse priority when materials available");
+            host.select(BrainSituation.from(20,18,65,16,1000,32,0));
+            check(host.work().explorationVisitWeight()==10 && host.work().explorationDirectionBias()==0,
+                    "timber search prefers unvisited eligible ground");
+            check(host.work().frontierRetryTicks()==40,"prepared timber survey cadence");
+            check(host.decisions().value(BrainDecisions.Parameter.MINE_SUPPLY_RETRY_TICKS)==10,"eligible lit supply checks");
+            host.select(BrainSituation.from(20,18,60,25,15681,32,0));
+            check(host.work().refugeScanBatch()==48 && host.work().refugeRetryMillis()==10000,"night refuge unchanged");
+            check(host.work().cacheFailureRetryMillis()==90000 && host.work().frontierRetryTicks()==80,"night optional probes paced");
+            host.select(BrainSituation.from(12,10,20,25,1000,4,0));
+            check(host.work().refugeScanBatch()==24 && host.work().cacheFailureRetryMillis()==90000,"weak body retains conservative policy");
+            check(host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)==60,"weak body reserve unchanged");
+            check(host.adjust("FOOD",180)==180,"survival priority unchanged");
             check(host.beginRollback(),"rollback available");
             host.stageRollback();
             check(host.commitPending().contains("active"),"rollback activated");
