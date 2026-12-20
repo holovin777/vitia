@@ -37,12 +37,15 @@ final class SupplyPolicy {
     }
 
     // Lower ranks leave first. A farm reserve may live in storage during a trip.
+    // Keep a physical floor and headroom; actual bedrock, fluids and route checks still apply.
+    static int mineFloor(int worldMinHeight){return worldMinHeight+2;}
     static int expeditionStowRank(String item,int used,int free,int amount,int room,boolean reserved){
         if(reserved||used<=27-free||amount<=0||room<amount)return Integer.MAX_VALUE;
         return switch(item){
             case "BONE_MEAL" -> 0;
             case "WHEAT_SEEDS","BEETROOT_SEEDS","PUMPKIN_SEEDS","MELON_SEEDS" -> 1;
             case "DIRT" -> 2;
+            case "RAIL","POWERED_RAIL","DETECTOR_RAIL","ACTIVATOR_RAIL","ENDER_PEARL","OAK_SAPLING","SPRUCE_SAPLING","BIRCH_SAPLING","JUNGLE_SAPLING","ACACIA_SAPLING","DARK_OAK_SAPLING","CHERRY_SAPLING","PALE_OAK_SAPLING" -> 4;
             default -> item.endsWith("_HOE")?3:Integer.MAX_VALUE;
         };
     }

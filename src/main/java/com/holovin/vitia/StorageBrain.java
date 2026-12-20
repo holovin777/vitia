@@ -787,7 +787,7 @@ final class StorageBrain {
             }
             // Do not unload reserved food, pickaxes, torches, support stone or fuel.
             // Store only surplus non-loadout materials, retaining planting stock.
-            for(Material m:new Material[]{Material.WHEAT_SEEDS,Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
+            for(Material m:new Material[]{Material.WHEAT_SEEDS,Material.TUFF,Material.SAND,Material.SANDSTONE,Material.DIORITE,Material.ANDESITE,Material.GRANITE,Material.RAW_COPPER,Material.RAW_GOLD,Material.REDSTONE,Material.LAPIS_LAZULI,Material.DIAMOND,Material.EMERALD}){
                 if(reservedSupply(m)||m==Material.WHEAT_SEEDS&&System.currentTimeMillis()<compostReserveUntil)continue;
                 int keep=m==Material.WHEAT_SEEDS?24:m==Material.SAND?8:0;
                 int n=Math.min(bag.count(m)-keep,room(inv,m));
