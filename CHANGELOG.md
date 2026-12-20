@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.205 — Starter survival refuge before cache equipment
+
+- Prioritize a small persistent underground standing refuge before optional home work and before remote cache equipment, even with no tools or carried supplies. Survey bounded nearby dry geometry, dig real soft blocks by hand, allow slow no-drop hand excavation of rock, and stabilize a sandy roof using recovered or crafted real material. Keep the existing protected-cell, loaded terrain and reversible stair checks. Restore entrance cover from actual recovered materials when leaving; at night permit holding a verified blocked doorway from inside and reopening it at dawn or urgent need. Separate shelter from furnished storage readiness, retain old site records and add aggregate refuge diagnostics. This is experimental; actual safe stair movement, concealment, night sheltering and live-world success are not yet verified. Brain API and module unchanged.
+
 ## v1.2.204 — Request concealed entrance soil
 
 - After a previous main-island cache survey, request the missing real dirt for the flat staircase from registered owned storage before optional development. Stop at three carried blocks; retain the existing safe-access, inventory, privacy, daylight and tool checks. Failed or unavailable stock requests yield to the normal bounded survey. No change to excavation or concealment geometry, the private ledger or brain API 3/module 1.2.2. Live confirmation of the withdrawal, viable site and entrance restoration remains pending.

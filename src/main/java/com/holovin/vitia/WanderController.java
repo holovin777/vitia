@@ -2527,7 +2527,8 @@ final class WanderController {
         if(recoverPillar(entity,backpack,planner))return;
         if(physicsWaiting)return;
         if(recoverGroundEdge(entity))return;
-        if(escapeBurial(entity,backpack,planner))return;
+        if(pirateLedger!=null&&pirateLedger.secrets.refugeOwns(current,this))clearBurial();
+        else if(escapeBurial(entity,backpack,planner))return;
         long dayTime=current.getWorld().getTime();
         long timeNow=System.currentTimeMillis();
         if(!current.getWorld().getUID().equals(observedDayWorld)||dayTime!=observedDayTime){
@@ -2618,6 +2619,12 @@ final class WanderController {
         // Nutrition and durability may commit an exit even when a cave
         // route or watchdog would otherwise return before survival checks.
         if(underground)mine.mustExit(shelterSite,current,backpack,needs);
+        // A verified, closed one-cell refuge is a legitimate place to wait;
+        // do not send its occupant out to fight a creature beyond the plug.
+        if(pirateLedger!=null&&pirateLedger.secrets.refugeSheltered(current)&&!swimming&&!climbing&&moveCooldown==0
+                &&pirateLedger.secrets.step(entity,this,backpack,needs.food()<6||needs.health()<8)){
+            planner.observe(LifePlanner.Goal.REST,true,0);return;
+        }
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
         // A remembered enemy can be attacked on sight, not only after a new hit.
@@ -2720,9 +2727,20 @@ final class WanderController {
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
         if(!swimming&&!climbing&&pirateLedger!=null&&pirateLedger.secrets.homeActive()){
-            if(pirateLedger.secrets.step(entity,this,backpack,(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80)){
+            boolean urgent=pirateLedger.secrets.refugeActive()?needs.food()<6||needs.health()<8||clock-lastDangerAt<40
+                    :(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80;
+            if(pirateLedger.secrets.step(entity,this,backpack,urgent)){
                 planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
             }
+        }
+        // Shelter is a survival need, not a fully equipped cache or optional
+        // construction project. Empty inventory and dusk are not prerequisites.
+        if(!underground&&!swimming&&!climbing&&pirateLedger!=null&&!marine.active()
+                &&clock-lastDangerAt>=40&&needs.food()>=6&&needs.health()>=8
+                &&current.distanceSquared(shelterSite==null?home:shelterSite)<=24*24
+                &&pirateLedger.secrets.refugePriority(entity,this,backpack,shelterSite==null?home:shelterSite,true)){
+            dropFocus();cancelSurvey("starter survival refuge");explorationRoute.clear();
+            decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
         if((island==null||!island.complete())&&!curfew&&current.getWorld().getTime()<10000&&!underground&&!swimming&&!climbing
                 &&pirateLedger!=null&&!marine.active()&&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=14

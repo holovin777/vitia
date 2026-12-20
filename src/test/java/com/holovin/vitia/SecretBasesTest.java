@@ -3,6 +3,28 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void starterRefugeUsesNearbyTerrainAndRealHandMining(){
+        var offsets=SecretBases.refugeSearchOffsets();
+        assertEquals(new SecretBases.SearchOffset(-2,-2),offsets.getFirst());
+        assertEquals(offsets.size(),new java.util.HashSet<>(offsets).size());
+        assertTrue(offsets.contains(new SecretBases.SearchOffset(24,0)));
+        assertTrue(SecretBases.refugeSoft(Material.SAND));
+        assertTrue(SecretBases.refugeSoft(Material.GRASS_BLOCK));
+        assertFalse(SecretBases.refugeSoft(Material.STONE));
+        assertTrue(SecretBases.refugeMaterial(Material.SANDSTONE));
+        assertFalse(SecretBases.refugeMaterial(Material.CHEST));
+        assertFalse(SecretBases.refugeRoof(Material.SAND));
+        assertTrue(SecretBases.refugeRoof(Material.SANDSTONE));
+        assertTrue(SecretBases.refugeHandMillis(Material.STONE)>SecretBases.refugeHandMillis(Material.DIRT));
+        assertTrue(SecretBases.refugePlug(Material.DIRT));
+        assertFalse(SecretBases.refugePlug(Material.CHEST));
+    }
+    @Test void starterRefugeNightIncludesDuskAndReleasesAtDawn(){
+        assertFalse(SecretBases.refugeNight(11499));
+        assertTrue(SecretBases.refugeNight(11500));
+        assertTrue(SecretBases.refugeNight(22999));
+        assertFalse(SecretBases.refugeNight(23000));
+    }
     @Test void flatEntranceRequestsOnlyMissingSoilBeforeCacheIsReady(){
         assertTrue(SecretBases.flatSoilNeeded(false,2,31));
         assertTrue(SecretBases.flatSoilNeeded(false,0,1));
