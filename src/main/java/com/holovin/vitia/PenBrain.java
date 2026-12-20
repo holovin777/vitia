@@ -38,7 +38,8 @@ final class PenBrain {
     private long retryAt,nextPlacement;
     private String state="waiting for settlement";
     private int placed, cuts, fills, borrowed, pastureSoil;
-    int projectProgress(){return placed+cuts+fills+pastureSoil+penAccessBlocks+siteChanges;}
+    // A replacement plan is not a completed terrain or construction edit.
+    int projectProgress(){return placed+cuts+fills+pastureSoil+penAccessBlocks;}
     String projectPhase(){return state;}
     private long nextPenSupply;
     private int terrainFailures,penAccessBlocks,siteChanges;
