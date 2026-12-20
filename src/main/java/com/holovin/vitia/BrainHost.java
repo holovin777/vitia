@@ -6,6 +6,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -15,12 +16,12 @@ final class BrainHost {
     private static final String PROVIDER = "com.holovin.vitia.brain.BrainModule";
     private static final Set<String> OPTIONAL = Set.of("MINE", "LANDSCAPE", "ESTATE", "EXPAND", "PEN", "HERD");
     private record Policy(String version, Map<String, Double> offsets) {}
-    private record Result(Policy policy, String error) {}
+    private record Result(Policy policy, Policy previous, String error) {}
     private static final Policy BUILTIN = new Policy("builtin", Map.of());
     private final Path directory;
     private Policy active = BUILTIN, previous;
     private Result pending;
-    private boolean loading, closed;
+    private boolean loading, closed, restoreNeeded = true;
     private long swaps, rejected;
     BrainHost(Path directory) { this.directory = directory; }
 
@@ -31,20 +32,113 @@ final class BrainHost {
     synchronized boolean begin(String version) {
         if (closed || loading || !validVersion(version) || active.version.equals(version)) return false;
         loading = true;
+        restoreNeeded = false;
         return true;
     }
 
-    // Only the asynchronous staging task calls this. No Bukkit API is accessed.
+    // All disk access and provider execution are performed on worker threads.
     void stage(String version) {
-        Result result;
         try {
-            result = new Result(load(version), null);
+            finish(prepare(version));
         } catch (Exception | LinkageError | AssertionError ex) {
-            result = new Result(null, ex.getClass().getSimpleName());
+            fail(ex);
         }
+    }
+
+    private Result prepare(String version) throws Exception {
+        Policy next = load(version);
+        Policy before;
+        synchronized (this) { before = active; }
+        persist(next, before);
+        return new Result(next, before, null);
+    }
+
+    synchronized boolean beginRollback() {
+        if (closed || loading || previous == null) return false;
+        loading = true;
+        return true;
+    }
+
+    void stageRollback() {
+        try {
+            Policy next, before;
+            synchronized (this) { next = previous; before = active; }
+            if (next == null) throw new IllegalStateException("No previous policy");
+            persist(next, before);
+            finish(new Result(next, before, null));
+        } catch (Exception ex) { fail(ex); }
+    }
+
+    private synchronized void finish(Result result) {
+        if (!closed && loading) pending = result;
+    }
+
+    private void fail(Throwable ex) {
+        finish(new Result(null, null, ex.getClass().getSimpleName()));
+    }
+
+    private void persist(Policy next, Policy before) throws Exception {
+        Files.createDirectories(directory);
+        Path temporary = Files.createTempFile(directory, ".selection-", ".tmp");
+        try {
+            Files.writeString(temporary, next.version + "\n" + (before == null ? "none" : before.version) + "\n");
+            // Install a complete selection, never an in-place partial write.
+            Files.move(temporary, directory.resolve("selection.txt"), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temporary); }
+    }
+
+    private static String readSmall(Path path) throws Exception {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > 256)
+            throw new IllegalArgumentException("Invalid control file");
+        return Files.readString(path);
+    }
+
+    private Policy namedPolicy(String version) throws Exception {
+        return version.equals("builtin") ? BUILTIN : load(version);
+    }
+
+    /** Restore once at startup, then consume local atomic delivery requests. */
+    void poll() {
+        boolean restore;
         synchronized (this) {
-            if (!closed && loading) pending = result;
+            if (closed || loading) return;
+            loading = true;
+            restore = restoreNeeded;
+            restoreNeeded = false;
         }
+        try {
+            if (restore) {
+                Path selection = directory.resolve("selection.txt");
+                if (Files.exists(selection, LinkOption.NOFOLLOW_LINKS)) {
+                    String[] versions = readSmall(selection).strip().split("\\R", -1);
+                    if (versions.length != 2) throw new IllegalArgumentException("Invalid selection");
+                    Policy next = namedPolicy(versions[0]);
+                    Policy before = versions[1].equals("none") ? null : namedPolicy(versions[1]);
+                    finish(new Result(next, before, null));
+                    return;
+                }
+            }
+            Path request = directory.resolve("request.txt");
+            Path claimed = directory.resolve(".request-processing.txt");
+            if (!Files.exists(claimed, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Files.exists(request, LinkOption.NOFOLLOW_LINKS)) { idle(); return; }
+                Files.move(request, claimed, StandardCopyOption.ATOMIC_MOVE);
+            }
+            Result result;
+            try {
+                String version = readSmall(claimed).strip();
+                boolean alreadyActive;
+                synchronized (this) { alreadyActive = active.version.equals(version); }
+                result = alreadyActive ? null : prepare(version);
+            } finally { Files.deleteIfExists(claimed); }
+            if (result == null) idle();
+            else finish(result);
+        } catch (Exception | LinkageError | AssertionError ex) { fail(ex); }
+    }
+
+    private synchronized void idle() {
+        if (!closed) loading = false;
     }
 
     private Policy load(String version) throws Exception {
@@ -81,19 +175,10 @@ final class BrainHost {
             rejected++;
             return "Brain module rejected (" + result.error + "); active policy unchanged.";
         }
-        previous = active;
+        previous = result.previous;
         active = result.policy;
         swaps++;
         return "Brain module active: " + active.version;
-    }
-
-    synchronized boolean rollback() {
-        if (closed || loading || previous == null) return false;
-        Policy old = active;
-        active = previous;
-        previous = old;
-        swaps++;
-        return true;
     }
 
     double adjust(String goal, double score) {

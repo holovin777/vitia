@@ -108,4 +108,22 @@ Install the 1.2.197 or later core normally once. CI includes a separate `vitia-b
 3. From the server console or RCON, run `vitia brain apply VERSION`. Check `vitia brain status` and the server log for the result.
 4. Use `vitia brain rollback` to restore the previous policy without disconnecting players.
 
-The API loads a trusted Java provider once on a worker thread and copies validated numeric offsets into the core. No provider object or class loader is retained in the tick loop. Invalid files or incompatible APIs leave the active policy unchanged. Selection and rollback history are session-local; a normal server restart returns to the built-in policy. This initial boundary supports optional goal preferences, not replacement of combat, mining mechanics, memory schemas or other core code. The existing production core release workflow remains separate.
+The API loads a trusted Java provider once on a worker thread and copies validated numeric offsets into the core. No provider object or class loader is retained in the tick loop. Invalid files or incompatible APIs leave the active policy unchanged. From core 1.2.198, the active and previous policies persist in an atomic selection file. The core restores them asynchronously after restart; invalid or missing modules leave the built-in policy available. This initial boundary supports optional goal preferences, not replacement of combat, mining mechanics, memory schemas or other core code. The existing production core release workflow remains separate.
+
+
+### Independent brain delivery (core 1.2.198+)
+
+The brain version is now independent of the core version and is stored in `src/brain/version.txt` (initially 1.0.0). Build and verify with the normal workflow. To publish only a brain, the owner dispatches Verify Vitia on main with **publish_brain** checked, **brain_version** matching that file, and **publish_production** unchecked. This publishes a non-latest `brain-vVERSION` release; it cannot trigger the existing latest-production-core installer.
+
+For automatic delivery, once the new core is installed, review and copy the following three files from a verified main checkout onto the server. As the server owner:
+
+```bash
+sudo install -m 0755 scripts/deploy-brain.sh /usr/local/sbin/vitia-brain-deploy
+sudo install -m 0644 scripts/vitia-brain-deploy.service /etc/systemd/system/
+sudo install -m 0644 scripts/vitia-brain-deploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now vitia-brain-deploy.timer
+sudo systemctl start vitia-brain-deploy.service
+```
+
+The service checks the newest approved brain among the 50 most recent releases, verifies its checksum and archive identity, and atomically delivers a versioned JAR and local request file. It never stops or reloads Minecraft. The core checks local requests every five seconds and records the active and previous selection after validation. The installer records delivery, not activation; inspect `vitia brain status`, the report, and `journalctl -u vitia-brain-deploy.service` separately. Rollback persists and is not automatically undone by the same delivered version. A failed activation can be retried manually with `vitia brain apply VERSION`; keep both selected JARs present and never overwrite a published version. Stop future delivery with `sudo systemctl disable --now vitia-brain-deploy.timer`. Core updates still require the normal approved release process.
