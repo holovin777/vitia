@@ -1657,7 +1657,8 @@ final class WanderController {
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
     private long optionalGroundWindow,optionalGroundStarted,nextCompletionProbe;
-    private int optionalGroundBaseline,groundBudgetSkips,completionChoice,completionActions,completionDeferrals;
+    private int optionalGroundBaseline,groundBudgetSkips,completionActions,completionDeferrals;
+    private int lastCompletionProject=-1;
     private static final int COMPLETION_JOBS=6;
     private final long[] completionRetry=new long[COMPLETION_JOBS];
     private final long[] completionDeadline=new long[COMPLETION_JOBS];
@@ -1680,7 +1681,7 @@ final class WanderController {
     }
     private void deferProject(int job,long now,String reason,long delay){
         completionRetry[job]=now+delay;completionDeadline[job]=0;completionFailures[job]=0;
-        completionBlockers[job]=reason;completionChoice=(job+1)%COMPLETION_JOBS;
+        completionBlockers[job]=reason;lastCompletionProject=job;
         if(committedProject==job){committedProject=-1;projectRotations++;}
     }
     private void deferStalledProject(int job,long now,String reason){
@@ -1722,7 +1723,7 @@ final class WanderController {
         // An unsuccessful probe yields to survival/other work without
         // resetting the deadline or selecting another construction target.
         for(int i=0;i<COMPLETION_JOBS;i++){
-            int job=committedProject>=0?committedProject:(completionChoice+i)%COMPLETION_JOBS;
+            int job=committedProject>=0?committedProject:planner.operational().projectAfter(lastCompletionProject,i);
             if(now<completionRetry[job]){if(committedProject>=0)return false;continue;}
             if(job==1&&island.upperFinished()||job==3&&pen!=null&&pen.completedCenter(site)!=null||job==4&&!woodwork.recoveringStairs()){
                 deferProject(job,now,"stage complete or not needed",120000);return false;
@@ -2614,7 +2615,8 @@ final class WanderController {
         // A remembered enemy can be attacked on sight, not only after a new hit.
         // Creepers, falling/water and committed underground survival exits win priority.
         if(creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
-                &&gear.engageEnemy(entity,this,backpack,needs,!underground&&!sheltered)){
+                &&gear.engageEnemy(entity,this,backpack,needs,!underground&&!sheltered
+                        &&planner.operational().allowPursuit(needs.health(),needs.food()))){
             lastDangerAt=clock;dropFocus();cancelSurvey("remembered enemy encounter");cancelTrail();cancelTerrainLink();
             explorationRoute.clear();homeward.clear();
             if(!underground)interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -2655,7 +2657,8 @@ final class WanderController {
             crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();
             // Underground tactics already declined this encounter or committed to an exit.
             // Keep close self-defense below, without restarting an ordinary pursuit.
-            if(!underground&&creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!sheltered&&!swimming&&!climbing)){
+            if(!underground&&creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!sheltered&&!swimming&&!climbing
+                    &&planner.operational().allowPursuit(needs.health(),needs.food()))){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 decision="engaging hostile mob";planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;
@@ -3011,7 +3014,8 @@ final class WanderController {
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground&&!marine.active()
                 &&clock-lastDangerAt>=80&&pirateLedger!=null&&mine!=null&&estate!=null&&current.distanceSquared(shelter)<=24*24
-                &&!storage.movingStock()&&pirateLedger.railway.tick(entity,this,backpack,mine.entrance(shelter),estate.storageSlots(shelter),crafting.enabled())){
+                &&!storage.movingStock()&&carried>=planner.operational().value(BrainDecisions.Parameter.RAIL_RESERVE)
+                &&pirateLedger.railway.tick(entity,this,backpack,mine.entrance(shelter),estate.storageSlots(shelter),crafting.enabled())){
             dropFocus();cancelSurvey("public railway project");explorationRoute.clear();
             decision="public mine and warehouse railway";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
@@ -3062,6 +3066,7 @@ final class WanderController {
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
                 &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()
+                &&carried>=planner.operational().value(BrainDecisions.Parameter.COAST_RESERVE)
                 &&marine.prepareOrDepart(entity,this,backpack,needs,gear,crafting.enabled())){
             dropFocus();cancelSurvey("coastal expedition");explorationRoute.clear();
             decision="coastal expedition preparation or departure";planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
@@ -3190,7 +3195,7 @@ final class WanderController {
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
                 &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply
                 &&!woodwork.committedTimber()){
-            nextPriorityMineSupply=clock+10;
+            nextPriorityMineSupply=clock+planner.operational().value(BrainDecisions.Parameter.MINE_SUPPLY_RETRY_TICKS);
             if(mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
                 dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
                 decision="using existing lit shaft for resources";planner.observe(LifePlanner.Goal.MINE,true,0);return;
@@ -3244,7 +3249,7 @@ final class WanderController {
         }
         // A ready expedition takes precedence over optional household shifts.
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=55&&needs.food()>=16&&needs.health()>=16
+                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=planner.operational().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)&&needs.food()>=16&&needs.health()>=16
                 &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
             long before=backpack.revision();
             if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)

@@ -15,9 +15,9 @@ import java.util.Set;
 final class BrainHost {
     private static final String PROVIDER = "com.holovin.vitia.brain.BrainModule";
     private static final Set<String> OPTIONAL = Set.of("MINE", "LANDSCAPE", "ESTATE", "EXPAND", "PEN", "HERD");
-    private record Policy(String version, Map<String, Double> offsets) {}
+    private record Policy(String version, int apiVersion, Map<String, Double> offsets, BrainDecisions decisions) {}
     private record Result(Policy policy, Policy previous, String error) {}
-    private static final Policy BUILTIN = new Policy("builtin", Map.of());
+    private static final Policy BUILTIN = new Policy("builtin", BrainPolicy.API_VERSION, Map.of(), BrainDecisions.DEFAULT);
     private final Path directory;
     private Policy active = BUILTIN, previous;
     private Result pending;
@@ -150,7 +150,8 @@ final class BrainHost {
             Class<?> type = Class.forName(PROVIDER, false, loader);
             if (type.getClassLoader() != loader) throw new IllegalArgumentException("Provider not in module");
             BrainPolicy policy = type.asSubclass(BrainPolicy.class).getConstructor().newInstance();
-            if (policy.apiVersion() != BrainPolicy.API_VERSION) throw new IllegalArgumentException("Incompatible API");
+            int api = policy.apiVersion();
+            if (api != 1 && api != BrainPolicy.API_VERSION) throw new IllegalArgumentException("Incompatible API");
             Map<String, Double> offsets = policy.goalOffsets();
             if (offsets == null || offsets.size() > OPTIONAL.size()) throw new IllegalArgumentException("Invalid offsets");
             Map<String, Double> copy = new HashMap<>();
@@ -161,7 +162,9 @@ final class BrainHost {
                     throw new IllegalArgumentException("Invalid goal offset");
                 copy.put(goal, offset);
             }
-            return new Policy(version, Map.copyOf(copy));
+            BrainDecisions decisions = api == 1 ? BrainDecisions.DEFAULT
+                    : new BrainDecisions(policy.operationalParameters(), policy.projectOrder());
+            return new Policy(version, api, Map.copyOf(copy), decisions);
         }
     }
 
@@ -187,10 +190,13 @@ final class BrainHost {
         return Math.max(0, Math.min(99, score + active.offsets.get(goal)));
     }
 
+    BrainDecisions decisions() { return active.decisions; }
+
     synchronized String describe() {
         return "Brain module: " + active.version + " | Brain API: " + BrainPolicy.API_VERSION
+                + " | Brain module API: " + active.apiVersion
                 + " | Brain previous: " + (previous == null ? "none" : previous.version)
-                + " | Brain loading: " + loading + " | Brain swaps: " + swaps + " | Brain rejected: " + rejected;
+                + " | Brain loading: " + loading + " | Brain swaps: " + swaps + " | Brain rejected: " + rejected + "\n" + active.decisions.describe();
     }
 
     synchronized void close() {

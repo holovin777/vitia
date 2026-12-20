@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.199 — Brain API 2 operational decisions
+
+- Extend the independently hot-swappable policy to optional settlement project rotation, reserve requirements for coastal departures, public railway work and priority deep-mine preparation, lit-shaft probe cadence, and surface pursuit readiness. The core retains existing emergency, direct defense, equipment, PvP, route, material, cache, work commitment and cooldown checks.
+- Validate bounded immutable policy data off-thread. API 1 modules and their persisted selections remain compatible with core defaults. In-flight project commitments survive a policy swap; a new rotation uses the selected module after the previous project. Reject malformed or unsafe parameters atomically.
+- Independent brain 1.1.0 favors mine access, renewable food and pens, with more expedition reserves and cautious surface pursuit. Install core 1.2.199 before publishing this API 2 module. No need to reinstall the delivery timer. Actual behavior remains to be verified on a live server.
+
 ### Brain delivery installer fix (core version unchanged)
 
 - Correct the initial brain directory check so the service account can create a previously absent `brains` directory. Add useful error messages and a regression test covering first delivery, pending requests, repeat delivery and parent symlink rejection. No core or brain release is required; reinstall the updated delivery helper.

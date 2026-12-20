@@ -14,6 +14,10 @@ class BrainHostTest {
     @TempDir Path temp;
 
     private void module(String version, int api, String expression) throws Exception {
+        module(version, api, expression, "");
+    }
+
+    private void module(String version, int api, String expression, String extra) throws Exception {
         Path directory = Files.createTempDirectory(temp, "compiler");
         Path source = directory.resolve("BrainModule.java");
         Files.writeString(source, """
@@ -23,8 +27,9 @@ class BrainHostTest {
             public final class BrainModule implements BrainPolicy {
                 public int apiVersion() { return %d; }
                 public Map<String, Double> goalOffsets() { %s }
+                %s
             }
-            """.formatted(api, expression));
+            """.formatted(api, expression, extra));
         String cp = Path.of(BrainPolicy.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "-classpath", cp, "-d", directory.toString(), source.toString()));
@@ -60,7 +65,7 @@ class BrainHostTest {
 
     @Test void failedUpdatesDoNotReplaceActivePolicy() throws Exception {
         module("1.0.0", 1, "return Map.of(\"ESTATE\", 3.0);");
-        module("2.0.0", 2, "return Map.of();");
+        module("2.0.0", 3, "return Map.of();");
         module("3.0.0", 1, "return Map.of(\"FOOD\", 8.0);");
         module("4.0.0", 1, "return Map.of(\"MINE\", Double.NaN);");
         module("5.0.0", 1, "throw new IllegalStateException();");
@@ -119,5 +124,45 @@ class BrainHostTest {
         again.poll();
         assertTrue(again.commitPending().contains("rejected"));
         assertEquals(72, again.adjust("MINE", 70));
+    }
+    @Test void upgradesOperationalDecisionsAndRollsBackToApiOne() throws Exception {
+        module("1.0.0", 1, "return Map.of(\"MINE\", 2.0);");
+        module("1.1.0", 2, "return Map.of();", """
+            public Map<String,Integer> operationalParameters() {
+                return Map.of("COAST_RESERVE", 45, "DEEP_MINE_RESERVE", 60, "PURSUIT_HEALTH", 16);
+            }
+            public java.util.List<String> projectOrder() {
+                return java.util.List.of("MINE_ACCESS","GARDEN","PEN","UPPER_FLOOR","TREE_CLEANUP","HOMESTEAD");
+            }
+            """);
+        module("1.2.0", 2, "return Map.of();", """
+            public Map<String,Integer> operationalParameters() {return Map.of("DEEP_MINE_RESERVE", 1);}
+            """);
+        BrainHost host = new BrainHost(temp);
+        assertTrue(host.begin("1.0.0"));
+        host.stage("1.0.0"); host.commitPending();
+        assertEquals(55, host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE));
+        assertEquals(0, host.decisions().projectAfter(-1, 0));
+        assertTrue(host.begin("1.1.0"));
+        host.stage("1.1.0");
+        assertEquals(0, host.decisions().projectAfter(-1, 0));
+        assertTrue(host.commitPending().contains("active"));
+        assertEquals(2, host.decisions().projectAfter(-1, 0));
+        assertEquals(0, host.decisions().projectAfter(2, 0));
+        assertEquals(60, host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE));
+        assertFalse(host.decisions().allowPursuit(15, 20));
+        assertTrue(host.decisions().allowPursuit(16, 20));
+        assertTrue(host.begin("1.2.0"));
+        host.stage("1.2.0");
+        assertTrue(host.commitPending().contains("rejected"));
+        assertEquals(60, host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE));
+        host.close();
+        BrainHost restored = new BrainHost(temp);
+        restored.poll(); restored.commitPending();
+        assertEquals(60, restored.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE));
+        assertTrue(restored.beginRollback());
+        restored.stageRollback(); restored.commitPending();
+        assertEquals(55, restored.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE));
+        assertTrue(restored.describe().contains("Brain module API: 1"));
     }
 }
