@@ -1,5 +1,10 @@
 # Changelog
 
+### Brain 1.2.1 — Productive work and prepared expeditions (core 1.2.200 unchanged)
+
+- Independently published API 3 strategy: avoid inflating deep-mine food requirements when lights or bag space are the actual blockers. Favor prepared mining, storage under inventory pressure, and quicker equipment/renewal probes. Shorten no-progress project windows when supplies are limited, retaining core cooldowns and committed work checks. Do not treat tree-cleanup as general timber procurement.
+- CI now loads the exact packaged brain JAR through the production loader and checks all 432 contexts, selected preferences, core priority preservation and rollback before publication. No core version change or restart required. Based on observed older-core logistics and stalled projects; actual API 3 behavior still requires live comparison.
+
 ## v1.2.200 — Contextual brain strategy API 3
 
 - Compile independently supplied Java strategy code for all 432 finite contexts (health, hunger, nutrition reserve, inventory pressure, night, torch and timber readiness) on the staging worker. Validate every plan before swapping; the tick loop only selects immutable core data, without provider callbacks. API 1 and 2 selections remain compatible, including rollback.
