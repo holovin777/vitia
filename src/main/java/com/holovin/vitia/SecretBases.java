@@ -239,7 +239,9 @@ final class SecretBases {
     }
     private static boolean loaded(Location p){return WarMemory.loaded(p);}
     private static boolean privateArea(Location p){
-        return p.getWorld().getPlayers().stream().noneMatch(player->!player.isDead()&&player.getLocation().distanceSquared(p)<24*24);
+        // No owner, operator, spectator or distance exception: a player in
+        // this world may follow or observe the approach to a private site.
+        return p.getWorld().getPlayers().isEmpty();
     }
     private static boolean solid(Location p){return loaded(p)&&natural(p.getBlock().getType());}
     static boolean shellMaterial(Material m){return natural(m)||m==Material.GRASS_BLOCK;}
@@ -299,7 +301,7 @@ final class SecretBases {
         for(Base b:bases){
             if(b.refuge())continue;
             Location p=b.entry().at(w);
-            if(loaded(p)&&p.distanceSquared(shore)<=28*28&&shell(b,w)&&nav.canStand(p)&&homeSites.contains(b.entry())==home&&nav.dryVisitReachable(shore,p))return b;
+            if(loaded(p)&&privateArea(p)&&p.distanceSquared(shore)<=28*28&&shell(b,w)&&nav.canStand(p)&&homeSites.contains(b.entry())==home&&nav.dryVisitReachable(shore,p))return b;
         }
         if(bases.size()>=MAX_BASES)return null;
         Location origin=home?shore:here;
@@ -487,7 +489,8 @@ final class SecretBases {
         return p.distanceSquared(active.at(w,1,0,0))<.3;
     }
     boolean refugePriority(Mannequin body,WanderController nav,Backpack bag,Location anchor,boolean home){
-        if(active!=null||anchor==null||!readable||!body.getWorld().equals(anchor.getWorld())||!privateArea(body.getLocation()))return false;
+        if(active!=null||anchor==null||!readable||!body.getWorld().equals(anchor.getWorld()))return false;
+        if(!privateArea(body.getLocation())){privacyWaits++;state="refuge visit deferred while players are in world";return false;}
         World w=body.getWorld();Location here=body.getLocation();
         boolean night=refugeNight(w.getTime());
         long now=System.currentTimeMillis();
@@ -607,12 +610,22 @@ final class SecretBases {
         if(!bag.add(recovered))roof.getWorld().dropItemNaturally(roof,recovered);
         state="stabilized starter refuge roof with real material";return true;
     }
+    static boolean holdSealedRefuge(boolean night,boolean observed,boolean urgent,boolean sealed){
+        return sealed&&!urgent&&(night||observed);
+    }
     private boolean refugeStep(Mannequin body,WanderController nav,Backpack bag,boolean urgent){
         Base b=active;World w=body.getWorld();Location entry=b.entry().at(w),room=b.at(w,1,0,0);
         if(!loaded(entry)||!refugeShell(b,w)){clear();return false;}
         boolean night=refugeNight(w.getTime()),inside=body.getLocation().distanceSquared(room)<=.12;
-        if(!inside&&(!privateArea(entry)||!privateArea(body.getLocation())))urgent=true;
+        boolean observed=!privateArea(entry);
+        if(!inside&&observed)urgent=true;
         if(inside){
+            if(holdSealedRefuge(night,observed,urgent,refugeClosed(b,w))&&noOccupant(room,body)){
+                if(night&&!refugeHolding)refugeNights++;
+                refugeHolding=true;
+                state=observed?"remaining sealed until players leave world":"sheltering inside sealed starter refuge";
+                return true;
+            }
             if(night&&!urgent&&noOccupant(room,body)){
                 if(refugeClosed(b,w)){
                     if(!refugeHolding)refugeNights++;
@@ -847,7 +860,7 @@ final class SecretBases {
         if(death==null||!death.getWorld().equals(home.getWorld())||death.distanceSquared(home)<256)return null;
         World w=death.getWorld();
         return bases.stream().filter(b->!b.refuge()&&b.entry().at(w)!=null&&bedAt(b,w)&&chestAt(b.at(w,4,1,0))&&shell(b,w))
-                .map(b->b.entry().at(w)).filter(p->loaded(p)&&nav.canStand(p)&&p.distanceSquared(death)<=32*32&&p.distanceSquared(home)>=12*12)
+                .map(b->b.entry().at(w)).filter(p->loaded(p)&&privateArea(p)&&nav.canStand(p)&&p.distanceSquared(death)<=32*32&&p.distanceSquared(home)>=12*12)
                 .min(java.util.Comparator.comparingDouble(p->p.distanceSquared(death))).orElse(null);
     }
 }
