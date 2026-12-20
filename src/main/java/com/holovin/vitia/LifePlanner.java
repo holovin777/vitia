@@ -30,6 +30,7 @@ final class LifePlanner {
     private BrainHost brain;
     void attachBrain(BrainHost brain){this.brain=brain;}
     void updateSituation(com.holovin.vitia.api.BrainSituation situation){if(brain!=null)brain.select(situation);}
+    com.holovin.vitia.api.BrainWorkPlan workPolicy(){return brain==null?com.holovin.vitia.api.BrainWorkPlan.DEFAULT:brain.work();}
     BrainDecisions operational(){return brain==null?BrainDecisions.DEFAULT:brain.decisions();}
     private int restRetry;
     private String phase="day";

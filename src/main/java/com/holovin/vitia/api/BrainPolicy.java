@@ -9,7 +9,7 @@ import java.util.Map;
  * Do not use Bukkit, start threads, retain plugin references or perform world edits.
  */
 public interface BrainPolicy {
-    int API_VERSION = 3;
+    int API_VERSION = 4;
     int apiVersion();
     Map<String, Double> goalOffsets();
 
@@ -18,6 +18,12 @@ public interface BrainPolicy {
 
     /** API 2: complete permutation of optional settlement project identifiers, or empty for defaults. */
     default List<String> projectOrder() { return List.of(); }
+    /**
+     * API 4: optional domain strategy, compiled for every situation off-thread.
+     * Older modules use the original core defaults; world actions remain core-owned.
+     */
+    default BrainWorkPlan workPlan(BrainSituation situation) { return BrainWorkPlan.DEFAULT; }
+
     /** API 3: pure decision code compiled into a finite strategy table off-thread.
      * Implementations must be deterministic and side-effect free.
      */

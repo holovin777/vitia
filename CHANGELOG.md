@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.207 — Brain API 4 domain strategy and report privacy
+
+- Compile bounded refuge/cache, mine entrance and supply passage, and exploration policy alongside existing behavior decisions. Preserve all working controllers, memory formats, routes, inventories and commitments; keep emergency and world mechanics core-owned. API 1–3 modules retain their original domain defaults. Recover a valid previous selection or built-in strategy when a persisted module is missing, and report recoveries. Remove explicit secret-entry coordinates from reports, withhold maps and movement samples near known private sites, and generate a separate allowlisted aggregate report.
+- Brain 1.3.0 uses these hooks to pace optional surveys under resource pressure and prefer verified productive travel while preserving the original night refuge work. Core 1.2.207 requires one approved installation before this brain is published. No production deployment is part of this change; live-world verification remains pending.
+
 ## v1.2.205 — Starter survival refuge before cache equipment
 
 - Prioritize a small persistent underground standing refuge before optional home work and before remote cache equipment, even with no tools or carried supplies. Survey bounded nearby dry geometry, dig real soft blocks by hand, allow slow no-drop hand excavation of rock, and stabilize a sandy roof using recovered or crafted real material. Keep the existing protected-cell, loaded terrain and reversible stair checks. Restore entrance cover from actual recovered materials when leaving; at night permit holding a verified blocked doorway from inside and reopening it at dawn or urgent need. Separate shelter from furnished storage readiness, retain old site records and add aggregate refuge diagnostics. This is experimental; actual safe stair movement, concealment, night sheltering and live-world success are not yet verified. Brain API and module unchanged.

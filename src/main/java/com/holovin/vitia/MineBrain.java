@@ -1803,7 +1803,8 @@ final class MineBrain {
             }
             if(!found&&barrenSupplyUntil.getOrDefault(p,0L)>now
                     &&(barrenSupplyMask.getOrDefault(p,0)&supplyDemandMask)==supplyDemandMask)continue;
-            int candidate=SupplyPolicy.passageCost(p.step(),current,path.size(),found);
+            int candidate=SupplyPolicy.passageCost(p.step(),current,path.size(),found,
+                    nav.workPolicy().minePassageLengthWeight(),nav.workPolicy().minePassageTravelWeight());
             if(candidate>=cost)continue;
             Location a=path.getFirst().at(w),b=path.get(1).at(w);
             if(caveStand(b,nav)&&nav.mineEdge(a,b)){best=p;cost=candidate;}
@@ -2292,7 +2293,7 @@ final class MineBrain {
         if(searchHome==null||!searchHome.equals(home)){searchHome=home.clone();siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;}
         // Bounded slices of 36 surface columns; no giant synchronous scan.
         int width=37,total=width*width;
-        for(int j=0;j<36&&siteCursor<total;j++,siteCursor++){
+        for(int j=0;j<nav.workPolicy().mineEntranceScanBatch()&&siteCursor<total;j++,siteCursor++){
             int dx=siteCursor/width-18,dz=siteCursor%width-18;
             if(Math.max(Math.abs(dx),Math.abs(dz))<10)continue;
             int x=home.getBlockX()+dx,z=home.getBlockZ()+dz;
@@ -2311,9 +2312,9 @@ final class MineBrain {
                 }
             }
         }
-        if(siteCursor<total){state="surveying staircase entrances "+siteCursor+"/"+total;nextRetry=System.currentTimeMillis()+150;return false;}
+        if(siteCursor<total){state="surveying staircase entrances "+siteCursor+"/"+total;nextRetry=System.currentTimeMillis()+nav.workPolicy().mineEntranceScanRetryMillis();return false;}
         Shaft s=bestSite;siteCursor=0;bestSite=null;bestScore=Double.POSITIVE_INFINITY;
-        if(s==null||nav.timberDistance(body.getLocation(),s.cell(w,0))==Integer.MAX_VALUE){state="no suitable reachable staircase entrance";nextRetry=System.currentTimeMillis()+30000;return false;}
+        if(s==null||nav.timberDistance(body.getLocation(),s.cell(w,0))==Integer.MAX_VALUE){state="no suitable reachable staircase entrance";nextRetry=System.currentTimeMillis()+nav.workPolicy().mineEntranceFailureRetryMillis();return false;}
         shaft=s;dirty=true;returning=false;replaceAfterExit=false;tripCuts=0;frontier=0;maxVerifiedFrontier=0;faceFailures=0;nextSurvey=0;nextLightCheck=0;save();return true;
     }
     private boolean fail(String reason){interrupt();entryCommitUntil=0;lastBlocker=reason;state=reason;nextRetry=System.currentTimeMillis()+3000;return false;}

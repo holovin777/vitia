@@ -3,6 +3,7 @@ package com.holovin.vitia.brain;
 import com.holovin.vitia.api.BrainPolicy;
 import com.holovin.vitia.api.BrainPlan;
 import com.holovin.vitia.api.BrainSituation;
+import com.holovin.vitia.api.BrainWorkPlan;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,17 @@ public final class BrainModule implements BrainPolicy {
     @Override public Map<String, Double> goalOffsets() {
         return Map.of("MINE", 4.0, "ESTATE", 3.0, "PEN", 2.0);
     }
+    @Override public BrainWorkPlan workPlan(BrainSituation s) {
+        boolean prepared = s.health()==HIGH && s.hunger()==HIGH && s.reserve()==HIGH
+                && !s.inventoryPressure() && !s.lowLight();
+        // Keep night refuge probes at the core cadence. Yield optional surveys
+        // earlier when supplies or health are poor. No emergency gates change.
+        return new BrainWorkPlan(s.night() || prepared ? 48 : 24, s.night() ? 10000 : 15000,
+                prepared ? 45000 : 90000, prepared ? 36 : 18, prepared ? 150 : 300,
+                prepared ? 30000 : 60000, prepared ? 1 : 2, 2,
+                8, prepared ? 40 : 80, 1);
+    }
+
     @Override public BrainPlan plan(BrainSituation s) {
         boolean ready = s.health()==HIGH && s.hunger()==HIGH && s.reserve()==HIGH && !s.night();
         boolean shortSupplies = s.lowLight() || s.lowTimber();

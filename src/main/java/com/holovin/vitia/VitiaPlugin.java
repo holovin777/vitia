@@ -60,13 +60,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void sampleReport(){
         if(!isActive()||wander==null||needs==null)return;
         Location p=vitia.getLocation();
+        if(pirates!=null&&pirates.secrets.reportLocationPrivate(p)){
+            // Old samples may include the approach to a newly registered refuge.
+            reportHistory.clear();return;
+        }
         String line=java.time.Instant.now()+" pos="+p.getBlockX()+","+p.getBlockY()+","+p.getBlockZ()
                 +" goal="+planner.active()+" | "+wander.state()+" | "+needs.describe()+" | "+repair.describe();
         if(reportHistory.size()>=20)reportHistory.removeFirst();
         reportHistory.addLast(line);
     }
     private void appendReportMap(StringBuilder out,Location home,String label){
-        if(home==null)return;
+        if(home==null||pirates!=null&&pirates.secrets.reportLocationPrivate(home))return;
         World w=home.getWorld();int x=home.getBlockX(),y=home.getBlockY(),z=home.getBlockZ();
         out.append('\n').append(label).append(" MAP: material at x,y,z (loaded cells only)\n");
         for(int dy=-3;dy<=3;dy++){
@@ -139,16 +143,21 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             String result;
             try{
                 java.nio.file.Files.createDirectories(destination.getParent());
-                java.nio.file.Path temp=java.nio.file.Files.createTempFile(destination.getParent(),"report-",".tmp");
-                try{
-                    java.nio.file.Files.writeString(temp,snapshot);
-                    java.nio.file.Files.move(temp,destination,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }finally{java.nio.file.Files.deleteIfExists(temp);}
-                result="Report saved: "+destination;
-            }catch(java.io.IOException ex){result="Cannot write report: "+ex.getMessage();}
+                writeReport(destination,snapshot);
+                writeReport(destination.resolveSibling("public-report.txt"),PublicReport.fromPrivate(snapshot));
+                result="Report saved: "+destination+" (public aggregate: public-report.txt)";
+            }catch(java.io.IOException | RuntimeException ex){result="Cannot write report: "+ex.getClass().getSimpleName();}
             String message=result;
             getServer().getScheduler().runTask(this,()->{reportWriting=false;sender.sendMessage(message);});
         });
+    }
+    private static void writeReport(java.nio.file.Path destination,String snapshot) throws java.io.IOException {
+        java.nio.file.Path temp=java.nio.file.Files.createTempFile(destination.getParent(),"report-",".tmp");
+        try{
+            java.nio.file.Files.writeString(temp,snapshot);
+            java.nio.file.Files.move(temp,destination,java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }finally{java.nio.file.Files.deleteIfExists(temp);}
     }
     private LifePlanner planner;
     private BrainHost brain;

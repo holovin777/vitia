@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version 1.2.205 — Starter survival refuge.** Prioritize a small covered standing room with hand-dug access before optional construction or cache equipment. Use recovered real materials to secure the doorway at night and restore surface cover when leaving. Live-world verification is pending.
+**Current experimental version 1.2.207 — Brain API 4 domain strategy.** Independently tune bounded refuge, mine and exploration decisions while retaining core-owned state and safety checks. First API 4 core installation requires an approved restart; later compatible brain-only releases do not. Live-world verification is pending.
 
 ## Features
 
@@ -99,7 +99,7 @@ MIT licensed.
 Vitia can plan a short straight flat route between a known mine approach and registered public storage, craft and lay real rails from surplus iron, and preserve the route across restart. It excludes hidden sites and protected plots. Cart operation, powered tracks, bridges and inter-island railways remain future work.
 
 
-## Hot-swappable brain policy (APIs 1–3)
+## Hot-swappable brain policy (APIs 1–4)
 
 Install the 1.2.197 or later core normally once. CI includes a separate `vitia-brain-VERSION.jar` and SHA-256 checksum in its verified Actions artifact. Only install modules built from trusted source: Java modules execute with the server process's privileges during staging; the API is not a security sandbox.
 
@@ -133,3 +133,7 @@ The service checks the newest approved brain among the 50 most recent releases, 
 A trusted provider implements `BrainPolicy.plan(BrainSituation)` and returns a `BrainPlan` of optional goal offsets, validated operational thresholds and a complete project rotation. The core enumerates 432 bounded contexts off-thread (health, hunger, carried reserve, inventory pressure, night, low torches and low timber). A single invalid result rejects the entire candidate. Provider code and loaders are discarded before activation; live ticks only select the matching immutable snapshot. The current context and active strategy appear in the report. API 1 and 2 modules remain supported. Core 1.2.200 must be installed before publishing brain 1.2.0. World mechanics, memory, emergency actions, material checks and server permissions remain in the core. Future module-only strategy code may change independently within this API.
 
 Brain-only strategy releases change `src/brain/version.txt`, not the Maven or plugin version. CI stages the built JAR through the production loader and verifies all 432 contexts and rollback before publishing. Core 1.2.200 is required for API 3 brain versions 1.2.x.
+
+### API 4 domain strategy (core 1.2.207+)
+
+See [Brain API 4](docs/BRAIN.md) for the typed domain plan, safety bounds, state ownership, rollback recovery and report privacy. Brain 1.3.0 requires core 1.2.207 or newer. Do not publish it to an older running core.

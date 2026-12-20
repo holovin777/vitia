@@ -92,6 +92,7 @@ final class SecretBases {
     private Base active;
     private boolean exiting,approached,homeWork,stairsReady;
     private long refugeRetry,handCutAt;
+    private boolean lastRefugeNight;
     private final Map<PirateLedger.Cell,Long> refugeDeferred=new LinkedHashMap<>();
     private int refugeSearchCursor,refugeProbes,refugeCuts,refugeNights,refugeCovers;
     private Location handCutTarget;
@@ -163,14 +164,17 @@ final class SecretBases {
                 +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals
                 +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections
                 +" | Flat site probes: "+flatProbes+" | Flat site candidates: "+flatGeometryCandidates+" | Flat site route rejections: "+flatRouteRejections+" | Flat stair cuts: "+flatStairCuts+" | Flat entrances restored: "+flatSeals
-                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding
-                +" | Registered refuge entries: "
-                +bases.stream()
-                    .filter(Base::refuge)
-                    .map(b -> b.entry().encode())
-                    .toList()
-                +" | Active private entry: "
-                +(active == null ? "none" : active.entry().encode());
+                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding;
+    }
+    boolean reportLocationPrivate(Location location){
+        if(!readable||active!=null)return true;
+        if(location==null)return false;
+        for(Base base:bases){
+            Location entry=base.entry().at(location.getWorld());
+            if(entry!=null&&Math.abs(entry.getBlockX()-location.getBlockX())<=16
+                    &&Math.abs(entry.getBlockZ()-location.getBlockZ())<=16)return true;
+        }
+        return false;
     }
     boolean active(){return active!=null;}
     boolean homeActive(){return active!=null&&homeWork;}
@@ -413,7 +417,7 @@ final class SecretBases {
         }
         landed(bag);
         if(start(body,nav,bag,home,true)){nextHomeProbe=now+15000;return true;}
-        nextHomeProbe=now+45000;homePriorityDeferrals++;return false;
+        nextHomeProbe=now+nav.workPolicy().cacheFailureRetryMillis();homePriorityDeferrals++;return false;
     }
 
     // A small survival shelter is deliberately independent of the cache kit.
@@ -487,6 +491,8 @@ final class SecretBases {
         World w=body.getWorld();Location here=body.getLocation();
         boolean night=refugeNight(w.getTime());
         long now=System.currentTimeMillis();
+        if(night&&!lastRefugeNight)refugeRetry=0;
+        lastRefugeNight=night;
         if(now<refugeRetry)return false;
         // Existing completed refuges need no daytime visit; after dusk they
         // take precedence over construction, storage and distant travel.
@@ -505,10 +511,11 @@ final class SecretBases {
             return false;
         }
         if(bases.size()>=MAX_BASES)return false;
-        refugeRetry=now+10000;
+        refugeRetry=now+(night?10000:nav.workPolicy().refugeRetryMillis());
         // Nearby dry terrain first, with a rotating bounded wider survey.
         List<SearchOffset> offsets=REFUGE_SEARCH;
-        for(int j=0;j<Math.min(48,offsets.size());j++){
+        int batch=Math.min(night?48:nav.workPolicy().refugeScanBatch(),offsets.size());
+        for(int j=0;j<batch;j++){
             SearchOffset o=offsets.get((refugeSearchCursor+j)%offsets.size());
             for(int dy:new int[]{0,1,-1,2,-2}){
                 Location p=new Location(w,anchor.getBlockX()+.5+o.x(),anchor.getBlockY()+dy,anchor.getBlockZ()+.5+o.z());
@@ -525,7 +532,7 @@ final class SecretBases {
                 }
             }
         }
-        refugeSearchCursor=(refugeSearchCursor+48)%offsets.size();
+        refugeSearchCursor=(refugeSearchCursor+batch)%offsets.size();
         state="no dry covered starter refuge site in current survey";return false;
     }
     private boolean refugeDig(Mannequin body,WanderController nav,Backpack bag,Location p){

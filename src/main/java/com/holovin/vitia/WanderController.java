@@ -2491,11 +2491,15 @@ final class WanderController {
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();resetShoreReturn();
     }
 
+    private com.holovin.vitia.api.BrainWorkPlan workPolicy = com.holovin.vitia.api.BrainWorkPlan.DEFAULT;
+    com.holovin.vitia.api.BrainWorkPlan workPolicy(){return workPolicy;}
+
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
         planner.updateSituation(com.holovin.vitia.api.BrainSituation.from(needs.health(),needs.food(),
                 backpack.foodReserve(),backpack.usedSlots(),entity.getWorld().getTime(),
                 backpack.count(Material.TORCH),timberCount(backpack)));
+        workPolicy=planner.workPolicy();
         if(marine.atSea()){
             clock++;
             marine.sail(entity,this,backpack,needs,gear,paused);
@@ -3882,14 +3886,14 @@ final class WanderController {
         for(int d=0;d<4;d++)for(int dy:HEIGHTS){
             Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
             if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld()))||!progressEdge(current.getWorld(),from,to))continue;
-            double score=visitWeight(to,current.getWorld())*5.0+(d==direction?0:1.0)+ThreadLocalRandom.current().nextDouble();
+            double score=visitWeight(to,current.getWorld())*(double)workPolicy.explorationVisitWeight()+(d==direction?0:workPolicy.explorationDirectionBias())+ThreadLocalRandom.current().nextDouble();
             if(score<bestScore){bestScore=score;best=to;bestDir=d;}
             break;
         }
         // Prefer discovering local land to another sea crossing. Clear terrain
         // only if all ordinary exits are exhausted or repeatedly visited.
         if((best==null||!unexplored(best,current.getWorld()))&&terrain!=null&&clock>=nextFrontier){
-            nextFrontier=clock+40;
+            nextFrontier=clock+workPolicy.frontierRetryTicks();
             explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::canStand).stream().map(Cell::of).toList());
             if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
                 explorationRoute.removeFirst();return;

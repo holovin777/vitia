@@ -18,6 +18,7 @@ public final class BrainArtifactSmoke {
             host.stage(version);
             check(host.commitPending().contains("active"),"activate packaged module");
             check(host.describe().contains("Brain situations: 432"),"all contexts compiled");
+            check(host.describe().contains("Brain module API: 4"),"API 4 module");
             var all = BrainSituation.all();
             for(var context : all) {
                 host.select(context);
@@ -28,13 +29,17 @@ public final class BrainArtifactSmoke {
                 check(host.adjust("FOOD",180)==180,"emergency goal unchanged");
                 check(host.adjust("MINE",120)==120,"high priority goal unchanged");
                 check(policy.value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)>=55,"core reserve floor");
+                check(BrainWork.validate(host.work()) == host.work(),"valid domain plan");
             }
             host.select(BrainSituation.DEFAULT);
             check(host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)==55,"prepared miner reserve");
             check(host.adjust("MINE",80)==88,"prepared miner preference");
+            check(host.work().mineEntranceScanBatch()==36,"prepared survey budget");
+            check(host.work().explorationVisitWeight()==8,"navigation preference");
             host.select(BrainSituation.from(20,18,60,25,1000,4,0));
             check(host.decisions().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS)==30,"blocked work window");
             check(host.adjust("STORAGE",80)==88,"inventory pressure preference");
+            check(host.work().refugeScanBatch()==24 && host.work().mineEntranceScanBatch()==18,"bounded optional probes");
             check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==80,"paced blocked warehouse probes");
             check(host.decisions().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS)==60,"short blocked shift");
             check(host.decisions().value(BrainDecisions.Parameter.LOCAL_RETRY_MILLIS)==4000,"paced local fallback");
@@ -49,6 +54,7 @@ public final class BrainArtifactSmoke {
             host.stageRollback();
             check(host.commitPending().contains("active"),"rollback activated");
             check(host.describe().contains("Brain module: builtin"),"built-in restored");
+            check(host.work().equals(com.holovin.vitia.api.BrainWorkPlan.DEFAULT),"domain rollback");
             host.close();
             System.out.println("Packaged brain "+version+": 432 contexts, preferences and rollback verified");
         } finally {
