@@ -3,6 +3,30 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void homeSearchEventuallyCoversEveryHorizontalOffsetWithoutRepeatingWithinABatch(){
+        var offsets=SecretBases.homeSearchOffsets();
+        assertEquals(offsets.size(),new java.util.HashSet<>(offsets).size());
+        int expected=0;
+        for(int x=-24;x<=24;x++)for(int z=-24;z<=24;z++){
+            int d2=x*x+z*z;
+            if(d2>=64&&d2<=576){expected++;assertTrue(offsets.contains(new SecretBases.SearchOffset(x,z)));}
+        }
+        assertEquals(expected,offsets.size());
+        var visited=new java.util.HashSet<SecretBases.SearchOffset>();
+        int cursor=0;
+        for(int i=0;i<(offsets.size()+SecretBases.HOME_SEARCH_BATCH-1)/SecretBases.HOME_SEARCH_BATCH;i++){
+            for(int j=0;j<SecretBases.HOME_SEARCH_BATCH;j++)visited.add(offsets.get((cursor+j)%offsets.size()));
+            cursor=SecretBases.nextHomeSearchCursor(cursor,offsets.size());
+        }
+        assertEquals(expected,visited.size());
+    }
+    @Test void grassIsNaturalCoverButNotARecoverableEntranceBlock(){
+        assertTrue(SecretBases.shellMaterial(Material.GRASS_BLOCK));
+        assertFalse(SecretBases.camouflage(Material.GRASS_BLOCK));
+        assertFalse(SecretBases.natural(Material.GRASS_BLOCK));
+        assertFalse(SecretBases.shellMaterial(Material.SAND));
+        assertFalse(SecretBases.shellMaterial(Material.CHEST));
+    }
     @Test void onlyCardinalTunnelDirections(){assertTrue(SecretBases.direction(1,0));assertTrue(SecretBases.direction(0,-1));assertFalse(SecretBases.direction(1,1));assertFalse(SecretBases.direction(0,0));}
     @Test void camouflageRequiresRecoverableNaturalBlocks(){assertTrue(SecretBases.camouflage(Material.DIRT));assertTrue(SecretBases.camouflage(Material.ANDESITE));assertFalse(SecretBases.camouflage(Material.STONE));assertFalse(SecretBases.camouflage(Material.OAK_PLANKS));assertFalse(SecretBases.camouflage(Material.SAND));assertFalse(SecretBases.natural(Material.CHEST));}
     @Test void suppliesNotAccidentallyCached(){assertTrue(SecretBases.depositable(Material.DIAMOND));assertTrue(SecretBases.depositable(Material.COBBLESTONE));assertFalse(SecretBases.depositable(Material.OAK_BOAT));assertFalse(SecretBases.depositable(Material.IRON_PICKAXE));assertFalse(SecretBases.depositable(Material.TORCH));assertFalse(SecretBases.depositable(Material.BREAD));}

@@ -26,6 +26,26 @@ import java.util.logging.Logger;
 final class SecretBases {
     private static final int[][] DIR={{1,0},{-1,0},{0,1},{0,-1}};
     private static final int MAX_BASES=64;
+    static final int HOME_SEARCH_BATCH=64;
+    record SearchOffset(int x,int z) {}
+    private static final int[][] SEARCH_DIRECTIONS={{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,2},{2,-2},{-2,-2},{1,2},{-1,2},{1,-2},{-1,-2},{2,1},{-2,1},{2,-1},{-2,-1}};
+    private static final List<SearchOffset> HOME_SEARCH=homeSearchOffsets();
+    static List<SearchOffset> homeSearchOffsets(){
+        var offsets=new java.util.LinkedHashSet<SearchOffset>();
+        // Keep the existing wide coarse survey first, then fill every hole in it.
+        for(int radius:new int[]{8,12,16,20})for(int[] d:SEARCH_DIRECTIONS){
+            int x=radius*d[0]/2,z=radius*d[1]/2,d2=x*x+z*z;
+            if(d2>=64&&d2<=576)offsets.add(new SearchOffset(x,z));
+        }
+        for(int radius=0;radius<=24;radius++)for(int x=-radius;x<=radius;x++)for(int z=-radius;z<=radius;z++){
+            int d2=x*x+z*z;
+            if(Math.max(Math.abs(x),Math.abs(z))==radius&&d2>=64&&d2<=576)offsets.add(new SearchOffset(x,z));
+        }
+        return List.copyOf(offsets);
+    }
+    static int nextHomeSearchCursor(int cursor,int size){
+        return Math.floorMod(cursor+Math.min(HOME_SEARCH_BATCH,size),size);
+    }
     record Base(PirateLedger.Cell entry,int dx,int dz,Material lower,Material upper) {
         Location at(World w,int along,int side,int up){
             Location p=entry.at(w);return p==null?null:p.add(dx*along-dz*side,up,dz*along+dx*side);
@@ -45,6 +65,9 @@ final class SecretBases {
     private Base active;
     private boolean exiting,approached,homeWork;
     private long nextHomeProbe;
+    private PirateLedger.Cell homeSearchAnchor;
+    private int homeSearchCursor;
+    private long homePositionsChecked,homeStandCandidates,homeShellCandidates,homeRouteRejections;
     private Material requestedMaterial;
     private int requestedTarget;
     private final Map<Material,Long> withdrawalHold=new java.util.EnumMap<>(Material.class);
@@ -104,7 +127,8 @@ final class SecretBases {
     String describe(){
         int remembered=stock.values().stream().flatMap(m->m.values().stream()).mapToInt(Integer::intValue).sum();
         return "Secret bases: "+state+" | Private work active: "+active()+" | Registered secret sites: "+bases.size()+" | Furnished base visits: "+finished+" | Private base visits: "+visits
-                +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals;
+                +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals
+                +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections;
     }
     boolean active(){return active!=null;}
     boolean homeActive(){return active!=null&&homeWork;}
@@ -171,6 +195,8 @@ final class SecretBases {
         return p.getWorld().getPlayers().stream().noneMatch(player->!player.isDead()&&player.getLocation().distanceSquared(p)<24*24);
     }
     private static boolean solid(Location p){return loaded(p)&&natural(p.getBlock().getType());}
+    static boolean shellMaterial(Material m){return natural(m)||m==Material.GRASS_BLOCK;}
+    private static boolean shellSolid(Location p){return loaded(p)&&shellMaterial(p.getBlock().getType());}
     private static boolean noOccupant(Location p,Mannequin body){
         return p.getWorld().getNearbyEntities(p.clone().add(0,.5,0),.7,1.3,.7).stream().noneMatch(e->e instanceof LivingEntity&&e!=body);
     }
@@ -179,11 +205,11 @@ final class SecretBases {
     static boolean shell(Base b,World w){
         for(int x=1;x<=5;x++)for(int side=-1;side<=1;side++){
             if(!inRoom(x,side))continue;
-            if(!solid(b.at(w,x,side,-1))||!solid(b.at(w,x,side,2))||!solid(b.at(w,x,side,3)))return false;
+            if(!shellSolid(b.at(w,x,side,-1))||!shellSolid(b.at(w,x,side,2))||!shellSolid(b.at(w,x,side,3)))return false;
             for(int[] d:DIR){
                 int nx=x+d[0],ns=side+d[1];
                 if(inRoom(nx,ns)||nx==0&&ns==0)continue;
-                if(!solid(b.at(w,nx,ns,0))||!solid(b.at(w,nx,ns,1)))return false;
+                if(!shellSolid(b.at(w,nx,ns,0))||!shellSolid(b.at(w,nx,ns,1)))return false;
             }
         }
         return true;
@@ -201,15 +227,29 @@ final class SecretBases {
         }
         if(bases.size()>=MAX_BASES)return null;
         Location origin=home?shore:here;
-        int[][] offsets={{2,0},{-2,0},{0,2},{0,-2},{2,2},{-2,2},{2,-2},{-2,-2},{1,2},{-1,2},{1,-2},{-1,-2},{2,1},{-2,1},{2,-1},{-2,-1}};
-        for(int radius:home?new int[]{8,12,16,20}:new int[]{0,2,4,6})for(int[] offset:offsets)for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4}){
-            Location p=new Location(w,origin.getBlockX()+.5+radius*offset[0]/2,origin.getBlockY()+dy,origin.getBlockZ()+.5+radius*offset[1]/2);
+        List<SearchOffset> offsets=new ArrayList<>();
+        if(home){
+            PirateLedger.Cell anchor=PirateLedger.Cell.of(shore);
+            if(!anchor.equals(homeSearchAnchor)){homeSearchAnchor=anchor;homeSearchCursor=0;}
+            for(int i=0;i<Math.min(HOME_SEARCH_BATCH,HOME_SEARCH.size());i++)
+                offsets.add(HOME_SEARCH.get((homeSearchCursor+i)%HOME_SEARCH.size()));
+            homeSearchCursor=nextHomeSearchCursor(homeSearchCursor,HOME_SEARCH.size());
+        }else{
+            for(int radius:new int[]{0,2,4,6})for(int[] d:SEARCH_DIRECTIONS)
+                offsets.add(new SearchOffset(radius*d[0]/2,radius*d[1]/2));
+        }
+        for(SearchOffset offset:offsets)for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4}){
+            Location p=new Location(w,origin.getBlockX()+.5+offset.x(),origin.getBlockY()+dy,origin.getBlockZ()+.5+offset.z());
+            if(home)homePositionsChecked++;
             if(!loaded(p)||!nav.canStand(p)||p.distanceSquared(shore)<(home?64:16)||p.distanceSquared(shore)>24*24||!privateArea(p))continue;
+            if(home)homeStandCandidates++;
             for(int[] d:DIR){
                 Location lo=p.clone().add(d[0],0,d[1]),hi=lo.clone().add(0,1,0);
                 if(!loaded(lo)||!loaded(hi)||!camouflage(lo.getBlock().getType())||!camouflage(hi.getBlock().getType()))continue;
                 Base b=new Base(PirateLedger.Cell.of(p),d[0],d[1],lo.getBlock().getType(),hi.getBlock().getType());
-                if(!fresh(b,w)||!nav.dryVisitReachable(shore,p)||!nav.dryVisitReachable(here,p))continue;
+                if(!fresh(b,w))continue;
+                if(home)homeShellCandidates++;
+                if(!nav.dryVisitReachable(shore,p)||!nav.dryVisitReachable(here,p)){if(home)homeRouteRejections++;continue;}
                 bases.add(b);if(home)homeSites.add(b.entry());if(!save()){bases.remove(b);homeSites.remove(b.entry());return null;}return b;
             }
         }
