@@ -19,6 +19,13 @@ final class SecretBasesTest {
         assertTrue(SecretBases.refugePlug(Material.DIRT));
         assertFalse(SecretBases.refugePlug(Material.CHEST));
     }
+    @Test void sealedRefugeWaitsForPrivacyButNeverOverridesEmergencyExit(){
+        assertTrue(SecretBases.holdSealedRefuge(false,true,false,true));
+        assertTrue(SecretBases.holdSealedRefuge(true,false,false,true));
+        assertFalse(SecretBases.holdSealedRefuge(false,false,false,true));
+        assertFalse(SecretBases.holdSealedRefuge(true,true,true,true));
+        assertFalse(SecretBases.holdSealedRefuge(false,true,false,false));
+    }
     @Test void starterRefugeNightIncludesDuskAndReleasesAtDawn(){
         assertFalse(SecretBases.refugeNight(11499));
         assertTrue(SecretBases.refugeNight(11500));
