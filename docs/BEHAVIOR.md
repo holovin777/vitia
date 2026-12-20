@@ -25,6 +25,10 @@ These are goals, not claims that all behavior is implemented or verified.
 
 Check `Registered secret sites`, `Main island sites`, `Main island refuge sites`, `Main island cache sites`, `Refuge reuses`, `Refuge reuse deferrals`, `Refuge restart recoveries`, `Refuge replacements` and `Cache reuse deferrals` over the same session. A blocked or unloaded site is not evidence that a replacement is needed. A completed starter refuge and a furnished reserve serve different purposes; existing ledgers and stock remain intact. A verified reversible dry route excludes an unnecessary boat crossing, but a failed bounded search cannot prove that two shores are different islands. Check actual shelter entry and exit, restored cover, and absence of new sites during temporary access failures. No coordinates belong in the public report.
 
+## Refuge cache expansion (1.2.210)
+
+Inspect `Registered refuge expansions`, `Refuge expansion plans`, `Refuge expansion probes`, `Refuge expansion deferrals`, `Refuge expansion cuts`, `Refuge expansion furniture`, `Refuge expansion secured visits`, `Registered secret sites` and actual stock transfers. A registered plan is not a finished cache. The existing vestibule and three-step exit remain open until the normal holding or covering logic; compact geometry may be unavailable in shallow, sandy, flooded, protected or unloaded terrain. Expansion is optional and tool-backed, with no free furniture. The backup refuge remains registered. Compare actual cut and furniture counters, safe exits and unchanged site count after deployment. Back up world and private ledger together; older Core releases cannot operate the new expanded geometry safely.
+
 ## Current review priorities (1.2.132)
 
 - Confirm the exact main mine entrance hands off a stale cave exit to homeward navigation; verify arrival, actual meals, return retries, and absence of repeated starvation. Confirm durable cave memory and productive mining remain intact.

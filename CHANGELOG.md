@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.210 — Compact cache expansion of an existing starter refuge
+
+- Before surveying another cache, verify a compact seven-cell chamber branching straight, left or right from a completed registered refuge. Retain its exact entry, three stairs, vestibule and existing stock index. Verify loaded stable roof, floor, wall shell, protected edits and reversible dry approaches; excavate one real block at a time with an appropriate tool and inventory capacity. A temporarily blocked or unsuitable existing refuge defers the cache rather than proliferating sites. Keep the backup refuge and committed expansion geometry.
+- Persist an additive private expansion marker before any new cuts. Reuse real chest, bed, torch and inventory transfers, seek an available real bed or matching stored wool/planks when feasible, and verify restored surface cover before counting a secured visit. Retain night holding and urgent exits; stop optional excavation when players are in the world. Recover occupants of the registered enlargement on restart. Report scalar expansion measurements only. Brain API 4/module 1.3.2 unchanged. Experimental: no guarantees that a loaded island can support any of the three compact layouts. Back up the world and ledger together before installing; an older Core does not understand the expanded chamber even though legacy entries are retained.
+
 ## v1.2.209 — Reuse registered secret sites and recover occupied refuges
 
 - Prefer completed registered refuges and try other remembered eligible sites before excavation. Cooldowns, unreachable paths and unloaded site geometry defer new construction; allow a replacement starter refuge at night only after all matching registered shells are loaded and fail inspection. Retain the old private records and remembered stock. Reuse an existing furnished-cache project rather than starting another while its access is temporarily blocked.
