@@ -25,7 +25,8 @@ final class PublicRailway {
     private final List<PirateLedger.Cell> route=new ArrayList<>();
     private boolean readable=true;
     private long nextProbe;
-    private int surveys,plans,placed,verified,deferrals;
+    private List<PirateLedger.Cell> retired=List.of();
+    private int surveys,plans,placed,verified,deferrals,invalidChecks,replans;
     private String state="awaiting a public mine and warehouse corridor";
     PublicRailway(Path file,Logger logger){
         this.file=file;this.logger=logger;
@@ -51,7 +52,7 @@ final class PublicRailway {
         }catch(Exception e){logger.warning("Public railway plan could not be saved");return false;}
         finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(Exception ignored){}}
     }
-    String describe(){return "Railway: "+state+" | Rail surveys: "+surveys+" | Rail plans: "+plans+" | Rail blocks placed: "+placed+" | Verified rail blocks: "+verified+" | Planned rail blocks: "+route.size()+" | Rail deferrals: "+deferrals;}
+    String describe(){return "Railway: "+state+" | Rail surveys: "+surveys+" | Rail plans: "+plans+" | Rail blocks placed: "+placed+" | Verified rail blocks: "+verified+" | Planned rail blocks: "+route.size()+" | Rail deferrals: "+deferrals+" | Rail replans: "+replans;}
     private boolean plan(Mannequin body,WanderController nav,Location mine,List<Location> stores){
         if(mine==null||stores.isEmpty())return false;
         surveys++;World w=body.getWorld();if(!w.equals(mine.getWorld()))return false;
@@ -72,6 +73,7 @@ final class PublicRailway {
                         if(!nav.publicRailCell(next))break;
                         cells.add(PirateLedger.Cell.of(next));
                         if(cells.size()>=MIN_LENGTH&&next.distanceSquared(chest)<=36&&nav.dryVisitReachable(body.getLocation(),first)){
+                            if(cells.equals(retired))continue;
                             route.addAll(cells);if(!save()){route.clear();return false;}plans++;return true;
                         }
                     }
@@ -87,10 +89,24 @@ final class PublicRailway {
         }
         World w=body.getWorld();verified=0;Location missing=null;
         for(var cell:route){
-            Location p=cell.at(w);if(p==null||!nav.publicRailCell(p)){nextProbe=now+90000;deferrals++;state="public corridor changed or protected";return false;}
+            Location p=cell.at(w);
+            if(p==null||!w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)){
+                nextProbe=now+90000;state="waiting for loaded railway corridor";return false;
+            }
+            if(!nav.publicRailCell(p)){
+                nextProbe=now+90000;deferrals++;state="public corridor changed or protected";
+                if(++invalidChecks>=3){
+                    // Retire only the plan, never remove physical rails or alter protected terrain.
+                    var previous=List.copyOf(route);route.clear();
+                    if(save()){retired=previous;replans++;invalidChecks=0;verified=0;state="retired obsolete corridor; seeking alternative";}
+                    else route.addAll(previous);
+                }
+                return false;
+            }
             if(p.getBlock().getType()==Material.RAIL){verified++;continue;}
             if(missing==null)missing=p;
         }
+        invalidChecks=0;
         if(missing==null){nextProbe=now+120000;state="verified track complete; cart operation not yet implemented";return false;}
         if(bag.count(Material.RAIL)==0){
             if(!craft){nextProbe=now+60000;return false;}
