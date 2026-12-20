@@ -3,6 +3,60 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void compactExpansionRetainsEntryStairsAndFitsThreeCardinalDirections(){
+        var world=java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
+        var entry=new PirateLedger.Cell(world,10,64,20);
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            var original=new SecretBases.Base(entry,d[0],d[1],Material.DIRT,Material.DIRT,true,true);
+            assertFalse(original.cacheSite());
+            for(var turn:java.util.List.of(SecretBases.Expansion.STRAIGHT,SecretBases.Expansion.LEFT,SecretBases.Expansion.RIGHT)){
+                var upgraded=original.expand(turn);
+                assertEquals(entry,upgraded.entry());assertEquals(3,upgraded.steps());assertTrue(upgraded.refuge());assertTrue(upgraded.cacheSite());
+                assertEquals(new PirateLedger.Cell(world,entry.x()+4*d[0],entry.y()-3,entry.z()+4*d[1]),upgraded.expansionCell(0,0,0));
+                assertTrue(SecretBases.direction(upgraded.cacheDx(),upgraded.cacheDz()));
+                var cells=new java.util.HashSet<PirateLedger.Cell>();
+                for(var slot:SecretBases.CACHE_ROOM){
+                    var cell=upgraded.expansionCell(slot.along(),slot.side(),0);
+                    assertTrue(cells.add(cell));
+                    assertTrue(SecretBases.occupiedRefugeCell(upgraded,cell));
+                    for(int step=0;step<=3;step++)
+                        assertNotEquals(new PirateLedger.Cell(world,entry.x()+step*d[0],entry.y()-step,entry.z()+step*d[1]),cell);
+                    // The turns must preserve the original third stair's side walls.
+                    for(int side:new int[]{-1,1})
+                        assertNotEquals(new PirateLedger.Cell(world,entry.x()+3*d[0]-side*d[1],entry.y()-3,entry.z()+3*d[1]+side*d[0]),cell);
+                }
+                assertEquals(7,cells.size());
+                var foot=upgraded.expansionCell(3,0,0);var head=upgraded.expansionCell(4,0,0);
+                assertEquals(upgraded.cacheDx(),head.x()-foot.x());assertEquals(upgraded.cacheDz(),head.z()-foot.z());
+                assertFalse(SecretBases.occupiedRefugeCell(upgraded,new PirateLedger.Cell(world,head.x(),head.y()+1,head.z())));
+                assertFalse(SecretBases.occupiedRefugeCell(upgraded,entry));
+            }
+        }
+    }
+    @Test void expansionMarkerRoundTripsWithoutChangingLegacyRecordsOrStock(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var path=temp.resolve("secret-bases.yml");
+        String a="00000000-0000-0000-0000-000000000001,987654,64,-987654",b="00000000-0000-0000-0000-000000000001,987684,64,-987654";
+        java.nio.file.Files.writeString(path,"bases:\n- '"+a+";1;0;DIRT;DIRT;refuge'\n- '"+b+";0;1;DIRT;DIRT;refuge'\nhome-sites:\n- '"+a+"'\n- '"+b+"'\nrefuge-expansions:\n- '"+a+";LEFT'\nstock:\n  '1':\n  - DIAMOND:5\n");
+        var loaded=new SecretBases(path,java.util.logging.Logger.getAnonymousLogger());
+        var report=loaded.describe();
+        assertTrue(report.contains("Registered secret sites: 2"));assertTrue(report.contains("Main island refuge sites: 2"));
+        assertTrue(report.contains("Main island cache sites: 1"));assertTrue(report.contains("Registered refuge expansions: 1"));
+        assertTrue(report.contains("Remembered cached items: 5"));assertFalse(report.contains("987654"));
+        var save=SecretBases.class.getDeclaredMethod("save");save.setAccessible(true);assertEquals(true,save.invoke(loaded));
+        var yaml=org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(path.toFile());
+        assertEquals(java.util.List.of(a+";1;0;DIRT;DIRT;refuge",b+";0;1;DIRT;DIRT;refuge"),yaml.getStringList("bases"));
+        assertEquals(java.util.List.of(a+";LEFT"),yaml.getStringList("refuge-expansions"));
+        assertEquals(java.util.List.of("DIAMOND:5"),yaml.getStringList("stock.1"));
+        assertTrue(new SecretBases(path,java.util.logging.Logger.getAnonymousLogger()).describe().contains("Registered refuge expansions: 1"));
+    }
+    @Test void invalidExpansionMarkerFailsClosedWithoutOverwritingLedger(@org.junit.jupiter.api.io.TempDir java.nio.file.Path temp) throws Exception {
+        var path=temp.resolve("secret-bases.yml");
+        String original="refuge-expansions:\n- '00000000-0000-0000-0000-000000000001,1,64,1;RIGHT'\n";
+        java.nio.file.Files.writeString(path,original);
+        var loaded=new SecretBases(path,java.util.logging.Logger.getAnonymousLogger());
+        assertTrue(loaded.reportLocationPrivate(null));
+        assertEquals(original,java.nio.file.Files.readString(path));
+    }
     @Test void temporarilyUnavailableRegisteredSitesNeverAuthorizeDuplicateExcavation(){
         var waiting=SecretBases.ReuseStatus.WAIT;
         var damaged=SecretBases.ReuseStatus.DAMAGED;
