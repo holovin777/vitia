@@ -35,7 +35,16 @@ public final class BrainArtifactSmoke {
             host.select(BrainSituation.from(20,18,60,25,1000,4,0));
             check(host.decisions().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS)==30,"blocked work window");
             check(host.adjust("STORAGE",80)==88,"inventory pressure preference");
-            check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==40,"warehouse priority");
+            check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==80,"paced blocked warehouse probes");
+            check(host.decisions().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS)==60,"short blocked shift");
+            check(host.decisions().value(BrainDecisions.Parameter.LOCAL_RETRY_MILLIS)==4000,"paced local fallback");
+            check(host.adjust("ESTATE",80)==76,"defer optional expansion under material pressure");
+            check(host.adjust("MINE",80)==72,"defer optional mining while packing is blocked");
+            check(host.adjust("LANDSCAPE",80)==86,"prefer eligible local soil work");
+            check(host.adjust("WOOD",80)==88,"keep timber preference");
+            check(host.adjust("WORKSHOP",80)==88,"prepare light even with inventory pressure");
+            host.select(BrainSituation.from(20,18,65,25,1000,32,8));
+            check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==40,"warehouse priority when materials available");
             check(host.beginRollback(),"rollback available");
             host.stageRollback();
             check(host.commitPending().contains("active"),"rollback activated");

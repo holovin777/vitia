@@ -1,5 +1,9 @@
 # Changelog
 
+### Brain 1.2.2 — Logistics before optional expansion (core 1.2.203 unchanged)
+
+- In combined inventory and resource pressure, favor storage, timber, renewable resources and eligible local soil work; defer optional mining, estate expansion and pens. Pace failed optional work and warehouse probes while preserving the original warehouse priority when supplies are available. Keep urgent core priorities and safe departure floors unchanged. API 3 has no dedicated dirt and cache-readiness context: it cannot directly request soil for the hidden stair or change its geometry. Independently hot-swappable module; no Minecraft restart. Live results require a subsequent report.
+
 ## v1.2.203 — Concealed stairs for flat-island caches
 
 - Try a bounded natural-soil staircase survey after an unsuccessful hillside scan. Verify four descending steps, intact natural side walls and room cover, protected edits, real tools and a reversible dry entrance. Excavate one block at a time; restore the three surface caps with real dirt only after exiting. Grass may regrow on restored dirt; temporary openings are visible and emergency/blocked exits may leave an opening. Extend the private ledger with an optional stairs marker while reading the old hillside records. Add aggregate flat-search, route, excavation and restoration diagnostics. This is an experimental geometry with live Paper movement and cover restoration still to verify; no guarantee on shallow, protected or flooded terrain. Brain module and API unchanged.
