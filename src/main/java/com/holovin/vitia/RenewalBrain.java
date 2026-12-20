@@ -22,14 +22,16 @@ final class RenewalBrain {
     private Material expected,planting;
     private int cooldown,work,deferTicks,treesPlanted,orchardPlots,orchardSoilPrepared;
     private boolean soilPrep;
+    private long nextSaplingSurvey;
+    private int saplingSurveys,saplingLeavesCut;
     private long nextOrchardScan;
     private String orchardState="awaiting survey";
     private String state="idle";
 
-    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted+" | Orchard occupied plots: "+orchardPlots+" | Orchard soil prepared: "+orchardSoilPrepared+" | Orchard: "+orchardState;}
+    String describe(){return "Renewal: "+state+" | Trees planted: "+treesPlanted+" | Orchard occupied plots: "+orchardPlots+" | Orchard soil prepared: "+orchardSoilPrepared+" | Orchard: "+orchardState+" | Sapling surveys/leaves cut: "+saplingSurveys+"/"+saplingLeavesCut;}
     void interrupt(){work=0;}
     void reset(){target=null;stand=null;deferred=null;expected=null;planting=null;
-        cooldown=0;work=0;deferTicks=0;treesPlanted=0;soilPrep=false;orchardSoilPrepared=0;state="idle";}
+        cooldown=0;work=0;deferTicks=0;treesPlanted=0;soilPrep=false;orchardSoilPrepared=0;nextSaplingSurvey=0;saplingSurveys=0;saplingLeavesCut=0;state="idle";}
 
     boolean tick(Mannequin body,WanderController nav,Backpack bag,Location home,boolean foodOnly){
         if(foodOnly&&target!=null&&(soilPrep||planting!=null||(expected!=Material.SHORT_GRASS&&expected!=Material.FERN))){target=null;stand=null;planting=null;soilPrep=false;work=0;}
@@ -76,9 +78,11 @@ final class RenewalBrain {
             if(!bag.consumePlain(planting,1)){abandon();return false;}
             block.setType(planting,false);nav.groundsEdited(block);treesPlanted++;state="planted "+planting.name();
         }else{
+            if(usefulLeaves(expected)&&(!nav.orchardEditAllowed(target,home)||!(block.getBlockData() instanceof org.bukkit.block.data.type.Leaves leaves)||leaves.isPersistent())){abandon();return false;}
             var drops=new ArrayList<>(block.getDrops());
             if(!drops.isEmpty()&&!bag.addAll(drops)){abandon();return false;}
             block.setType(Material.AIR,true);
+            if(usefulLeaves(expected))saplingLeavesCut++;
             state=drops.isEmpty()?"searched vegetation; no drops":"collected vegetation drops";
         }
         nav.setWorkState(state);target=null;stand=null;planting=null;soilPrep=false;work=0;cooldown=20;nextOrchardScan=0;return true;
@@ -130,8 +134,33 @@ final class RenewalBrain {
                 // Planting is confined to the stable orchard grid above.
             }
         }
+        if(target==null&&!foodOnly&&needSaplings&&bag.usedSlots()<=23&&System.currentTimeMillis()>=nextSaplingSurvey){
+            nextSaplingSurvey=System.currentTimeMillis()+10000;saplingSurveys++;
+            chooseReachableLeaves(here,home,nav);
+        }
         if(target==null)state="waiting for vegetation or planting space";
         return target!=null;
+    }
+
+    // Search reachable stands rather than repeatedly inspecting only the current position.
+    private void chooseReachableLeaves(Location here,Location home,WanderController nav){
+        int checked=0;double best=Double.POSITIVE_INFINITY;
+        java.util.Set<Location> seen=new java.util.HashSet<>();
+        for(Location walking:nav.gardenReachable(here)){
+            if(++checked>320)break;
+            if(walking.distanceSquared(home)>32*32)continue;
+            for(int[] d:SIDES)for(int h=0;h<=3;h++){
+                Location p=walking.clone().add(d[0],h,d[1]).getBlock().getLocation();
+                World w=p.getWorld();
+                if(p.getBlockY()<w.getMinHeight()||p.getBlockY()>=w.getMaxHeight()
+                        ||!w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||!seen.add(p)||p.equals(deferred))continue;
+                Block b=p.getBlock();
+                if(!usefulLeaves(b.getType())||!(b.getBlockData() instanceof org.bukkit.block.data.type.Leaves leaves)
+                        ||leaves.isPersistent()||!nav.orchardEditAllowed(p,home))continue;
+                best=consider(p,b.getType(),null,here,nav,best);
+            }
+        }
+        if(target!=null)orchardState="recovering saplings from reachable natural leaves";
     }
 
     private boolean chooseFlexiblePlot(Location here,Location home,WanderController nav,Backpack bag,Material seedling){
