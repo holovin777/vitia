@@ -23,6 +23,8 @@ import java.util.UUID;
 final class MarineTravel {
     private static final String[] WOOD={"OAK","SPRUCE","BIRCH","JUNGLE","ACACIA","DARK_OAK","MANGROVE","CHERRY","PALE_OAK"};
     private static final int[][] DIR={{1,0},{-1,0},{0,1},{0,-1}};
+    private static final int[][] SURVEY_DIR={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
+    private static final int LAUNCH_RADIUS=12, SHORE_LIMIT=6;
     private record Shore(Location land,Location water){}
     private record Trip(Shore home,Shore guest,Location meeting,UUID player){}
     private Trip trip;
@@ -38,7 +40,7 @@ final class MarineTravel {
     private static final int DRY_CHECK_BUDGET=4;
     private record ShorePair(PirateLedger.Cell start,PirateLedger.Cell end){}
     private final java.util.LinkedHashMap<ShorePair,Long> dryConnections=new java.util.LinkedHashMap<>();
-    private int dryChecks,dryCrossingDeferrals;
+    private int dryChecks,dryCrossingDeferrals,coastalSurveys,launchOptions;
     private boolean allowsCrossing(Location from,Location to,WanderController nav){
         ShorePair pair=new ShorePair(PirateLedger.Cell.of(from),PirateLedger.Cell.of(to));
         if(dryConnections.containsKey(pair)||dryChecks>=DRY_CHECK_BUDGET)return false;
@@ -83,6 +85,7 @@ final class MarineTravel {
                 +" | Social visits: "+visits+" | Opposite shore explorations: "+explorations+" | Sail returns: "+returns+" | Sail aborts: "+aborts
                 +" | Remembered sea routes: "+(pirates==null?0:pirates.seaRoutes().size())+" | Dry-connected crossing deferrals: "+dryCrossingDeferrals+" | Boats recovered: "+boatsRecovered+" | Boat carried: "+(carriedBoat(bag)!=null)
                 +" | Fishing rod carried: "+bag.has(Material.FISHING_ROD)
+                +" | Coastal surveys: "+coastalSurveys+" | Launch shore options: "+launchOptions
                 +" | Inland stops: "+(inlandStops+(survey==null?0:survey.stops()))+" | Inland route failures: "+(inlandFailures+(survey==null?0:survey.failed()))
                 +" | Inland farthest: "+Math.round(Math.max(farthestInland,survey==null?0:survey.farthest()))+" | Shore berries: "+(shoreBerries+(survey==null?0:survey.berries()))
                 +" | Shore structure hints: "+(shoreStructures+(survey==null?0:survey.structures()))+" | Shore players seen: "+(shorePlayers+(survey==null?0:survey.players()));
@@ -133,8 +136,10 @@ final class MarineTravel {
         }
         dryChecks=0;
         dryConnections.values().removeIf(until->until<=System.currentTimeMillis());
-        List<Shore> starts=shores(here,nav,7);
-        if(starts.isEmpty()){state="no verified nearby launch shore";return false;}
+        coastalSurveys++;
+        List<Shore> starts=reachableShores(here,nav);
+        launchOptions=starts.size();
+        if(starts.isEmpty()){state="no reachable nearby launch shore";return false;}
         // A confirmed enemy and one exact console permit are both required.
         if(candidate!=null){
             Location target=candidate.target().at(world);
@@ -166,15 +171,18 @@ final class MarineTravel {
         if(pirates!=null)for(var remembered:pirates.seaRoutes()){
             Location hl=remembered.homeLand().at(world),hw=remembered.homeWater().at(world);
             Location gl=remembered.guestLand().at(world),gw=remembered.guestWater().at(world);
-            if(hl==null||hw==null||gl==null||gw==null||hl.distanceSquared(here)>49
+            if(hl==null||hw==null||gl==null||gw==null||hl.distanceSquared(here)>LAUNCH_RADIUS*LAUNCH_RADIUS
                     ||surveyedShores.keySet().stream().anyMatch(c->c.at(world)!=null&&c.at(world).distanceSquared(gl)<64))continue;
             if(!nav.canStand(hl)||!nav.canStand(gl)||!clearAccess(hw,hl)||!clearAccess(gw,gl)
                     ||!line(hw,gw)||!nav.dryVisitReachable(here,hl)||!allowsCrossing(hl,gl,nav))continue;
             trip=new Trip(new Shore(hl,hw),new Shore(gl,gw),gl,null);returning=false;landed=false;
             deadline=System.currentTimeMillis()+60000;state="revisiting verified island connection";return true;
         }
-        for(Shore a:starts)for(int[] direction:DIR){
-            for(int distance=8;distance<=48;distance++){
+        for(Shore a:starts)for(int[] direction:SURVEY_DIR){
+            // Measure actual span, not diagonal grid steps. The final corridor
+            // and both shore transitions still require their existing checks.
+            double stride=Math.hypot(direction[0],direction[1]);
+            for(int distance=(int)Math.ceil(8/stride);distance*stride<=48;distance++){
                 Location target=a.water().clone().add(distance*direction[0],0,distance*direction[1]);
                 if(!world.isChunkLoaded(target.getBlockX()>>4,target.getBlockZ()>>4))break;
                 if(waterClear(target))continue;
@@ -356,6 +364,44 @@ final class MarineTravel {
     private static Location center(Location p){
         return new Location(p.getWorld(),p.getBlockX()+.5,p.getBlockY(),p.getBlockZ()+.5);
     }
+    private static List<Shore> reachableShores(Location origin,WanderController nav){
+        List<Shore> out=new ArrayList<>();
+        // One bounded reversible dry survey, rather than a path search per beach.
+        for(Location land:nav.gardenReachable(origin)){
+            if(land.distanceSquared(origin)>LAUNCH_RADIUS*LAUNCH_RADIUS
+                    ||land.getBlockY()<origin.getBlockY()-3||land.getBlockY()>origin.getBlockY()+2)continue;
+            collectShore(out,land);
+        }
+        return selectShores(out,origin);
+    }
+    private static void collectShore(List<Shore> out,Location land){
+        for(int[] dir:DIR)for(int drop=0;drop<=1;drop++){
+            Location water=land.clone().add(2*dir[0],-drop,2*dir[1]);
+            if(waterClear(water)&&clearAccess(water,land))out.add(new Shore(land,water));
+        }
+    }
+    /** Keep the nearest option in each direction before filling spare slots. */
+    static <T> List<T> balancedShores(List<T> ordered,java.util.function.ToIntFunction<T> direction,int limit){
+        if(limit<=0)return List.of();
+        List<T> selected=new ArrayList<>(),rest=new ArrayList<>();
+        java.util.Set<Integer> seen=new java.util.HashSet<>();
+        for(T option:ordered){
+            if(seen.add(direction.applyAsInt(option))){selected.add(option);if(selected.size()==limit)return selected;}
+            else rest.add(option);
+        }
+        for(T option:rest){if(selected.size()==limit)break;selected.add(option);}
+        return selected;
+    }
+    private static List<Shore> selectShores(List<Shore> out,Location origin){
+        out.sort(Comparator.comparingDouble((Shore s)->s.land().distanceSquared(origin))
+                .thenComparingInt(s->s.land().getBlockX()).thenComparingInt(s->s.land().getBlockY())
+                .thenComparingInt(s->s.land().getBlockZ()).thenComparingInt(s->s.water().getBlockX())
+                .thenComparingInt(s->s.water().getBlockY()).thenComparingInt(s->s.water().getBlockZ()));
+        java.util.Set<Location> waterCells=new java.util.HashSet<>();
+        List<Shore> distinct=out.stream().filter(s->waterCells.add(s.water())).toList();
+        return balancedShores(distinct,s->{int dx=s.water().getBlockX()-s.land().getBlockX();
+            return dx>0?0:dx<0?1:s.water().getBlockZ()>s.land().getBlockZ()?2:3;},SHORE_LIMIT);
+    }
     private static List<Shore> shores(Location origin,WanderController nav,int radius){
         List<Shore> out=new ArrayList<>();
         World w=origin.getWorld();
@@ -367,13 +413,10 @@ final class MarineTravel {
             for(int y=y0-3;y<=y0+2;y++){
                 Location land=new Location(w,x+.5,y,z+.5);
                 if(!nav.canStand(land))continue;
-                for(int[] dir:DIR)for(int drop=0;drop<=1;drop++){
-                    Location water=new Location(w,x+.5+2*dir[0],y-drop,z+.5+2*dir[1]);
-                    if(waterClear(water)&&clearAccess(water,land))out.add(new Shore(land,water));
-                }
+                collectShore(out,land);
             }
         }
-        return out.stream().sorted(Comparator.comparingDouble(s->s.land().distanceSquared(origin))).limit(6).toList();
+        return selectShores(out,origin);
     }
     private static boolean clearAccess(Location water,Location land){
         Location start=water.clone().add(0,1.05,0),end=land.clone().add(0,1.05,0);

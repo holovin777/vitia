@@ -23,6 +23,19 @@ final class MarineTravelTest {
         assertFalse(MarineTravel.ready(20,20,60,9500,false));
         assertFalse(MarineTravel.ready(20,20,60,1000,true));
     }
+    @Test void shoreSelectionDoesNotLetOneOrientationHideAlternatives(){
+        record Option(String name,int direction){}
+        var east=new Option("nearest east",0);
+        var east2=new Option("second east",0);
+        var east3=new Option("third east",0);
+        var west=new Option("west",1);
+        var north=new Option("north",2);
+        var list=java.util.List.of(east,east2,east3,west,north);
+        assertEquals(java.util.List.of(east,west,north,east2),MarineTravel.balancedShores(list,Option::direction,4));
+        assertEquals(java.util.List.of(east,west),MarineTravel.balancedShores(list,Option::direction,2));
+        assertTrue(MarineTravel.balancedShores(list,Option::direction,0).isEmpty());
+        assertTrue(MarineTravel.balancedShores(java.util.List.<Option>of(),Option::direction,6).isEmpty());
+    }
     @Test void rejectsPuddlesAndLongUnverifiedCrossings(){
         assertFalse(MarineTravel.safeSpan(5.99));
         assertTrue(MarineTravel.safeSpan(6));

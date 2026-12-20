@@ -70,7 +70,9 @@ jobs:
           echo "value=$version" >> "$GITHUB_OUTPUT"
           echo "brain=$brain" >> "$GITHUB_OUTPUT"
       - name: Build and verify
-        run: mvn -B -ntp clean verify
+        run: bash scripts/verify-maven.sh
+      - name: Test Maven retry classification
+        run: bash scripts/tests/test-verify-maven.sh
       - name: Check deployment script syntax
         run: bash -n scripts/deploy-production.sh && bash -n scripts/deploy-brain.sh
       - name: Test first brain delivery

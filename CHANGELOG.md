@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.218 — Reachable, direction-diverse coastal exploration
+
+- Survey already reachable dry stands within 12 blocks of Vitia (one bounded reversible navigation survey); keep at most six distinct launch-water options, with different directions preferred. Inspect diagonal as well as cardinal opposite shores while retaining the existing 6–48 block verified water corridor, daylight, health, food, return checks and secret-cache requirement. Report coastal survey count and latest launch options as scalar diagnostics. Brain API 4/module 1.3.2 and all persisted state remain unchanged. No guarantee that the bounded survey finds a suitable coast or that a crossing leads to a separate island.
+- CI retries only dependency-resolution failures that explicitly report HTTP 429; other verification failures fail immediately.
+
+## v1.2.217 — Recover obsolete railway alignments
+
+- Retire a repeatedly invalid loaded railway plan without removing placed rails, preserve the previous plan on failed ledger save, and report replans. Live report confirms retirement; actual rail placement remains unverified.
+
+## v1.2.216 — Reachable foliage and coastal memory
+
+- Search reachable natural nonpersistent foliage for saplings and remember successful secure island return crossings for later revalidation. No forced tree growth or automatic island construction.
+
 ## v1.2.215 — Bounded productive settlement work rotation
 
 - Keep a handled local or standby job selected while it approaches a work stand or performs multi-tick work. Rotate after an actual inventory revision or a controller edit/harvest counter increases, or yield when the controller cannot act. Bound movement-only commitments with the current Brain project-stall interval; defer an expired job for 60 seconds so other work remains eligible. Use a fixed start for each completion-project scan, even when skipping a complete or unnecessary stage changes the stored cursor. Do not count replacing a pen plan as an edit.
