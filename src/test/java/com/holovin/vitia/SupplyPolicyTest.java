@@ -339,8 +339,11 @@ class SupplyPolicyTest {
         assertEquals(1000L,SupplyPolicy.resourceRetry(true,6));
         assertTrue(SupplyPolicy.orchardFallback(11,2,2));
         assertFalse(SupplyPolicy.orchardFallback(5,0,0));
-        assertFalse(SupplyPolicy.orchardFallback(25,0,0));
-        assertFalse(SupplyPolicy.orchardFallback(10,0,4));
+        assertTrue(SupplyPolicy.orchardFallback(25,0,0));
+        assertTrue(SupplyPolicy.orchardFallback(32,0,5));
+        assertFalse(SupplyPolicy.orchardFallback(33,0,0));
+        assertTrue(SupplyPolicy.orchardFallback(10,0,4));
+        assertFalse(SupplyPolicy.orchardFallback(10,0,6));
         assertTrue(SupplyPolicy.upperCoalProspect(3,0,6,67,16.4,20));
         assertFalse(SupplyPolicy.upperCoalProspect(3,6,6,67,16.4,20));
         assertFalse(SupplyPolicy.upperCoalProspect(3,0,4,67,16.4,20));

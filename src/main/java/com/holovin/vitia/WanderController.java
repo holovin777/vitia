@@ -1721,7 +1721,11 @@ final class WanderController {
             if(now>=projectShiftEnd||now>=completionDeadline[job]){
                 boolean stalled=now>=completionDeadline[job]||!projectShiftProgress;
                 if(stalled)deferStalledProject(job,now,projectPhase);
-                else deferProject(job,now,"completed bounded work shift",20000);
+                else {
+                    // A productive shift earns another bounded shift, not a forced project rotation.
+                    projectShiftEnd=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS);
+                    projectShiftProgress=false;
+                }
             }
         }
         // Keep one project across its short placement/crafting cooldowns.
@@ -1731,7 +1735,7 @@ final class WanderController {
             int job=committedProject>=0?committedProject:planner.operational().projectAfter(lastCompletionProject,i);
             if(now<completionRetry[job]){if(committedProject>=0)return false;continue;}
             if(job==1&&island.upperFinished()||job==3&&pen!=null&&pen.completedCenter(site)!=null||job==4&&!woodwork.recoveringStairs()){
-                deferProject(job,now,"stage complete or not needed",120000);return false;
+                deferProject(job,now,"stage complete or not needed",120000);continue;
             }
             if(committedProject<0){
                 committedProject=job;completionDeadline[job]=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);projectShiftEnd=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS);
