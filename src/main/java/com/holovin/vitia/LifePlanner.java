@@ -27,6 +27,8 @@ final class LifePlanner {
     private boolean readable=true,dirty;
     private Goal active=Goal.EXPLORE;
     private List<Candidate> ranked=List.of();
+    private BrainHost brain;
+    void attachBrain(BrainHost brain){this.brain=brain;}
     private int restRetry;
     private String phase="day";
 
@@ -91,6 +93,10 @@ final class LifePlanner {
         if(settled&&site&&storagePriority>0)add(list,Goal.STORAGE,storagePriority);
         if(settled&&site&&minePriority>0)add(list,Goal.MINE,minePriority);
         // Exploration is always a fallback, even when starving.
+        // Only optional, low-priority work in a healthy, settled daytime life is tunable.
+        if(brain!=null&&settled&&!night&&!shortage&&food>=16&&health>=14){
+            list.replaceAll(c->new Candidate(c.goal(),brain.adjust(c.goal().name(),c.score())));
+        }
         list.sort(Comparator.comparingDouble(Candidate::score).reversed());
         ranked=List.copyOf(list);
         return ranked;

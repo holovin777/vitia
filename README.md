@@ -97,3 +97,15 @@ MIT licensed.
 ## Public railway prototype
 
 Vitia can plan a short straight flat route between a known mine approach and registered public storage, craft and lay real rails from surplus iron, and preserve the route across restart. It excludes hidden sites and protected plots. Cart operation, powered tracks, bridges and inter-island railways remain future work.
+
+
+## Hot-swappable brain policy (API 1)
+
+Install the 1.2.197 or later core normally once. CI includes a separate `vitia-brain-VERSION.jar` and SHA-256 checksum in its verified Actions artifact. Only install modules built from trusted source: Java modules execute with the server process's privileges during staging; the API is not a security sandbox.
+
+1. Extract the CI artifact and verify the brain checksum with `sha256sum -c vitia-brain-VERSION.jar.sha256`.
+2. Create `plugins/Vitia/brains/` if needed. Copy the module there (not directly into `plugins/`), staging under a temporary filename before renaming it to `vitia-brain-VERSION.jar`.
+3. From the server console or RCON, run `vitia brain apply VERSION`. Check `vitia brain status` and the server log for the result.
+4. Use `vitia brain rollback` to restore the previous policy without disconnecting players.
+
+The API loads a trusted Java provider once on a worker thread and copies validated numeric offsets into the core. No provider object or class loader is retained in the tick loop. Invalid files or incompatible APIs leave the active policy unchanged. Selection and rollback history are session-local; a normal server restart returns to the built-in policy. This initial boundary supports optional goal preferences, not replacement of combat, mining mechanics, memory schemas or other core code. The existing production core release workflow remains separate.
