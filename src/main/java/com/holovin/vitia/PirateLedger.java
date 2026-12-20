@@ -39,6 +39,26 @@ final class PirateLedger {
             return new Cell(UUID.fromString(a[0]),x,y,z);
         }
     }
+    record SeaRoute(Cell homeLand,Cell homeWater,Cell guestLand,Cell guestWater) {
+        String encode(){return homeLand.encode()+";"+homeWater.encode()+";"+guestLand.encode()+";"+guestWater.encode();}
+        static SeaRoute decode(String raw){
+            String[] a=raw.split(";");if(a.length!=4)throw new IllegalArgumentException("Invalid sea route");
+            SeaRoute r=new SeaRoute(Cell.decode(a[0]),Cell.decode(a[1]),Cell.decode(a[2]),Cell.decode(a[3]));
+            if(!r.valid())throw new IllegalArgumentException("Invalid sea route geometry");return r;
+        }
+        boolean valid(){
+            return homeLand.world().equals(homeWater.world())&&homeLand.world().equals(guestLand.world())
+                &&homeLand.world().equals(guestWater.world())&&distance(homeLand,homeWater)<=16
+                &&distance(guestLand,guestWater)<=16&&distance(homeWater,guestWater)>=36&&distance(homeWater,guestWater)<=2304;
+        }
+        private static double distance(Cell a,Cell b){return Math.pow((double)a.x()-b.x(),2)+Math.pow((double)a.y()-b.y(),2)+Math.pow((double)a.z()-b.z(),2);}
+    }
+    private final List<SeaRoute> seaRoutes=new ArrayList<>();
+    List<SeaRoute> seaRoutes(){return List.copyOf(seaRoutes);}
+    void rememberSeaRoute(SeaRoute r){
+        if(!readable||!r.valid()||seaRoutes.contains(r)||seaRoutes.size()>=32)return;
+        seaRoutes.add(r);if(!save())seaRoutes.remove(r);
+    }
     record Camp(Cell spawn,Cell foot,Cell head,Material bed,BlockFace direction) {}
     record Permit(UUID enemy,Cell target,Material expected,Mode mode) {}
     record CampPlan(Location spawn,Location foot,Location head,Location column,Material bed,Material roof,BlockFace direction) {}
@@ -67,13 +87,14 @@ final class PirateLedger {
                 if(!campGeometry(c))throw new IllegalArgumentException("Invalid camp geometry");
                 camps.add(c);
             }
+            for(String s:y.getStringList("sea-routes")){if(seaRoutes.size()>=32)throw new IllegalArgumentException("Too many sea routes");seaRoutes.add(SeaRoute.decode(s));}
             for(String s:y.getStringList("permits")){
                 String[] a=s.split(";");if(a.length!=4||permits.size()>=MAX_PERMITS)throw new IllegalArgumentException("Invalid permit");
                 Permit p=new Permit(UUID.fromString(a[0]),Cell.decode(a[1]),Material.valueOf(a[2]),Mode.valueOf(a[3]));
                 if(!allowed(p.mode(),p.expected()))throw new IllegalArgumentException("Invalid raid material");
                 permits.add(p);
             }
-        }catch(Exception e){readable=false;camps.clear();permits.clear();logger.warning("Cannot read pirate ledger; preserved: "+e.getMessage());}
+        }catch(Exception e){readable=false;camps.clear();permits.clear();seaRoutes.clear();logger.warning("Cannot read pirate ledger; preserved: "+e.getMessage());}
     }
     private boolean save(){
         if(!readable)return false;
@@ -81,6 +102,7 @@ final class PirateLedger {
         try{
             Files.createDirectories(file.getParent());temp=Files.createTempFile(file.getParent(),"pirate-",".tmp");
             YamlConfiguration y=new YamlConfiguration();
+            y.set("sea-routes",seaRoutes.stream().map(SeaRoute::encode).toList());
             y.set("camps",camps.stream().map(c->c.spawn().encode()+";"+c.foot().encode()+";"+c.head().encode()+";"+c.bed().name()+";"+c.direction().name()).toList());
             y.set("permits",permits.stream().map(p->p.enemy()+";"+p.target().encode()+";"+p.expected().name()+";"+p.mode().name()).toList());
             Files.writeString(temp,y.saveToString());
