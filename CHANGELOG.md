@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.198 — Durable brain selection and independent delivery
+
+- Save validated active and previous policy versions atomically on the staging worker; restore after a normal restart. Rollback is also staged off-thread and persists; an invalid module leaves the current policy unchanged.
+- Consume local atomic delivery requests without RCON or a server restart. Add an independent brain version, an owner-dispatched non-latest brain-only release, and optional checksum-verifying systemd delivery helper. The production core installer is unchanged.
+- Add restart, request and rollback coverage. Live delivery and activation still require owner installation and verification.
+
 ## v1.2.197 — First hot-swappable brain policy
 
 - Introduce a versioned API for an independently built trusted local brain module. Stage and validate optional goal offsets off-thread; publish an immutable snapshot between ticks. Failed staging keeps the current policy; console-only rollback restores the previous snapshot.

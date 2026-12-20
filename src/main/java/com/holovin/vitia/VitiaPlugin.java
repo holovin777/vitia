@@ -236,6 +236,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
         planner.attachBrain(brain);
+        getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             String result=brain.commitPending();
             if(result!=null)getLogger().info(result);
@@ -623,7 +624,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage(brain.describe());return true;
             }
             if(args.length==2&&args[1].equalsIgnoreCase("rollback")){
-                sender.sendMessage(brain.rollback()?brain.describe():"No previous brain or staging in progress.");return true;
+                if(!brain.beginRollback()){
+                    sender.sendMessage("No previous brain or staging in progress.");return true;
+                }
+                getServer().getScheduler().runTaskAsynchronously(this,brain::stageRollback);
+                sender.sendMessage("Brain rollback staging started; check vitia brain status.");return true;
             }
             if(args.length==3&&args[1].equalsIgnoreCase("apply")){
                 String version=args[2];

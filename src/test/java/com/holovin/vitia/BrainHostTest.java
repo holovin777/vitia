@@ -43,15 +43,17 @@ class BrainHostTest {
         assertTrue(host.begin("1.0.0"));
         host.stage("1.0.0");
         assertEquals(70, host.adjust("MINE", 70));
-        assertFalse(host.rollback());
+        assertFalse(host.beginRollback());
         assertTrue(host.commitPending().contains("active"));
         assertEquals(78, host.adjust("MINE", 70));
         assertEquals(99, host.adjust("MINE", 98));
         assertEquals(100, host.adjust("MINE", 100));
         assertEquals(90, host.adjust("FOOD", 90));
-        assertTrue(host.rollback());
+        assertTrue(host.beginRollback());
+        host.stageRollback(); host.commitPending();
         assertEquals(70, host.adjust("MINE", 70));
-        assertTrue(host.rollback());
+        assertTrue(host.beginRollback());
+        host.stageRollback(); host.commitPending();
         assertEquals(78, host.adjust("MINE", 70));
         assertFalse(host.begin("../bad"));
     }
@@ -73,7 +75,8 @@ class BrainHostTest {
             assertEquals(73, host.adjust("ESTATE", 70));
         }
         assertTrue(host.describe().contains("Brain rejected: 5"));
-        assertTrue(host.rollback());
+        assertTrue(host.beginRollback());
+        host.stageRollback(); host.commitPending();
         assertEquals(70, host.adjust("ESTATE", 70));
     }
 
@@ -86,5 +89,35 @@ class BrainHostTest {
         assertNull(host.commitPending());
         assertFalse(host.begin("1.0.0"));
         assertEquals(70, host.adjust("MINE", 70));
+    }
+    @Test void restoresSelectionAndConsumesRequests() throws Exception {
+        module("1.0.0", 1, "return Map.of(\"MINE\", 2.0);");
+        module("1.0.1", 1, "return Map.of(\"MINE\", 4.0);");
+        BrainHost first = new BrainHost(temp);
+        Files.writeString(temp.resolve("request.txt"), "1.0.0\n");
+        first.poll();
+        assertTrue(first.commitPending().contains("active"));
+        assertFalse(Files.exists(temp.resolve("request.txt")));
+        Files.writeString(temp.resolve("request.txt"), "1.0.1\n");
+        first.poll(); first.commitPending();
+        assertEquals(74, first.adjust("MINE", 70));
+        first.close();
+
+        BrainHost restored = new BrainHost(temp);
+        restored.poll();
+        assertTrue(restored.commitPending().contains("active"));
+        assertEquals(74, restored.adjust("MINE", 70));
+        assertTrue(restored.beginRollback());
+        restored.stageRollback(); restored.commitPending();
+        assertEquals(72, restored.adjust("MINE", 70));
+        restored.close();
+
+        BrainHost again = new BrainHost(temp);
+        again.poll(); again.commitPending();
+        assertEquals(72, again.adjust("MINE", 70));
+        Files.writeString(temp.resolve("request.txt"), "9.0.0\n");
+        again.poll();
+        assertTrue(again.commitPending().contains("rejected"));
+        assertEquals(72, again.adjust("MINE", 70));
     }
 }

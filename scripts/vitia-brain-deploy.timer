@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for approved Vitia brain-only releases
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+Unit=vitia-brain-deploy.service
+
+[Install]
+WantedBy=timers.target

@@ -16,6 +16,15 @@ on:
         type: string
         required: false
 
+      publish_brain:
+        description: Publish a brain-only release (no server restart)
+        type: boolean
+        default: false
+      brain_version:
+        description: Exact independent brain version, required for brain publication
+        type: string
+        required: false
+
 permissions:
   contents: read
 
@@ -25,6 +34,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       version: ${{ steps.version.outputs.value }}
+      brain_version: ${{ steps.version.outputs.brain }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,6 +49,8 @@ jobs:
         env:
           REQUESTED: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish_production }}
+          BRAIN_PUBLISH: ${{ inputs.publish_brain }}
+          BRAIN_REQUESTED: ${{ inputs.brain_version }}
         run: |
           set -euo pipefail
           version=$(python3 - <<'PY'
@@ -50,24 +62,31 @@ jobs:
           if [[ "$PUBLISH" == true ]]; then
             [[ "$GITHUB_REF" == refs/heads/main && "$REQUESTED" == "$version" ]]
           fi
+          brain=$(cat src/brain/version.txt)
+          [[ "$brain" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]]
+          if [[ "$BRAIN_PUBLISH" == true ]]; then
+            [[ "$PUBLISH" != true && "$GITHUB_REF" == refs/heads/main && "$BRAIN_REQUESTED" == "$brain" ]]
+          fi
           echo "value=$version" >> "$GITHUB_OUTPUT"
+          echo "brain=$brain" >> "$GITHUB_OUTPUT"
       - name: Build and verify
         run: mvn -B -ntp clean verify
       - name: Check deployment script syntax
-        run: bash -n scripts/deploy-production.sh
+        run: bash -n scripts/deploy-production.sh && bash -n scripts/deploy-brain.sh
       - name: Prepare verified artifact
         env:
           VERSION: ${{ steps.version.outputs.value }}
+          BRAIN: ${{ steps.version.outputs.brain }}
         run: |
           set -euo pipefail
           mkdir -p dist
           cp "target/vitia-$VERSION.jar" dist/
           mkdir -p target/brain-classes
           javac --release 25 -cp target/classes -d target/brain-classes src/brain/java/com/holovin/vitia/brain/BrainModule.java
-          jar --create --file "dist/vitia-brain-$VERSION.jar" -C target/brain-classes .
+          jar --create --file "dist/vitia-brain-$BRAIN.jar" -C target/brain-classes .
           cd dist
           sha256sum "vitia-$VERSION.jar" > "vitia-$VERSION.jar.sha256"
-          sha256sum "vitia-brain-$VERSION.jar" > "vitia-brain-$VERSION.jar.sha256"
+          sha256sum "vitia-brain-$BRAIN.jar" > "vitia-brain-$BRAIN.jar.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: vitia-${{ steps.version.outputs.value }}-${{ github.sha }}
@@ -103,3 +122,32 @@ jobs:
           gh release create "production-v$VERSION" "vitia-$VERSION.jar" "vitia-$VERSION.jar.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Vitia $VERSION — Production" --notes "Owner-dispatched production build verified from commit $GITHUB_SHA."
+
+  publish-brain:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_brain && !inputs.publish_production && github.ref == 'refs/heads/main' && inputs.brain_version == needs.verify.outputs.brain_version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: vitia-brain-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitia-${{ needs.verify.outputs.version }}-${{ github.sha }}
+          path: dist
+      - name: Publish explicitly approved brain release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRAIN: ${{ needs.verify.outputs.brain_version }}
+        run: |
+          set -euo pipefail
+          [[ "$BRAIN" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]]
+          cd dist
+          sha256sum -c "vitia-brain-$BRAIN.jar.sha256"
+          gh release create "brain-v$BRAIN" "vitia-brain-$BRAIN.jar" "vitia-brain-$BRAIN.jar.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Vitia Brain $BRAIN" --notes "Owner-dispatched brain-only build verified from commit $GITHUB_SHA."
