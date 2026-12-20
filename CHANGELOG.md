@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.201 — Yield unsuccessful compost probes
+
+- Retain the brief compost stand cooldown only after an actual seed batch or maturation. Unsuccessful probes yield to other settlement work instead of reporting committed recycling. Defer blocked output during expedition packing and failed inventory commits, with explicit diagnostic states. Preserve seed reserves, existing routing and safety checks. Brain API 3 and module 1.2.1 remain compatible. Live improvement must be confirmed after core deployment.
+
 ### Brain 1.2.1 — Productive work and prepared expeditions (core 1.2.200 unchanged)
 
 - Independently published API 3 strategy: avoid inflating deep-mine food requirements when lights or bag space are the actual blockers. Favor prepared mining, storage under inventory pressure, and quicker equipment/renewal probes. Shorten no-progress project windows when supplies are limited, retaining core cooldowns and committed work checks. Do not treat tree-cleanup as general timber procurement.
