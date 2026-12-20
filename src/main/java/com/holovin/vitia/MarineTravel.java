@@ -35,6 +35,20 @@ final class MarineTravel {
     private ShoreSurvey survey;
     private final java.util.LinkedHashMap<PirateLedger.Cell,Long> surveyedShores=new java.util.LinkedHashMap<>();
     private int inlandStops,inlandFailures,shoreBerries,shoreStructures,shorePlayers;
+    private static final int DRY_CHECK_BUDGET=4;
+    private record ShorePair(PirateLedger.Cell start,PirateLedger.Cell end){}
+    private final java.util.LinkedHashMap<ShorePair,Long> dryConnections=new java.util.LinkedHashMap<>();
+    private int dryChecks,dryCrossingDeferrals;
+    private boolean allowsCrossing(Location from,Location to,WanderController nav){
+        ShorePair pair=new ShorePair(PirateLedger.Cell.of(from),PirateLedger.Cell.of(to));
+        if(dryConnections.containsKey(pair)||dryChecks>=DRY_CHECK_BUDGET)return false;
+        dryChecks++;
+        if(!nav.dryVisitReachable(from,to))return true;
+        if(dryConnections.size()>=128)dryConnections.pollFirstEntry();
+        dryConnections.put(pair,System.currentTimeMillis()+120000);
+        dryCrossingDeferrals++;
+        return false;
+    }
     private double farthestInland;
     void attachPirates(PirateLedger ledger){pirates=ledger;}
     private Boat boat;
@@ -67,7 +81,7 @@ final class MarineTravel {
     String describe(Backpack bag){
         return "Marine: "+state+" | Boats crafted: "+crafted+" | Sail departures: "+departures+" | Sail landings: "+landings
                 +" | Social visits: "+visits+" | Opposite shore explorations: "+explorations+" | Sail returns: "+returns+" | Sail aborts: "+aborts
-                +" | Boats recovered: "+boatsRecovered+" | Boat carried: "+(carriedBoat(bag)!=null)
+                +" | Dry-connected crossing deferrals: "+dryCrossingDeferrals+" | Boats recovered: "+boatsRecovered+" | Boat carried: "+(carriedBoat(bag)!=null)
                 +" | Fishing rod carried: "+bag.has(Material.FISHING_ROD)
                 +" | Inland stops: "+(inlandStops+(survey==null?0:survey.stops()))+" | Inland route failures: "+(inlandFailures+(survey==null?0:survey.failed()))
                 +" | Inland farthest: "+Math.round(Math.max(farthestInland,survey==null?0:survey.farthest()))+" | Shore berries: "+(shoreBerries+(survey==null?0:survey.berries()))
@@ -117,6 +131,8 @@ final class MarineTravel {
         if(pirates!=null&&!pirates.secrets.kit(bag)&&(pirates.secrets.prepare(body,nav,bag,craft)||PirateLedger.bedItem(bag)==null&&pirates.prepareCampKit(body,nav,bag,craft))){
             nextProbe=0;state="preparing private base kit";return true;
         }
+        dryChecks=0;
+        dryConnections.values().removeIf(until->until<=System.currentTimeMillis());
         List<Shore> starts=shores(here,nav,7);
         if(starts.isEmpty()){state="no verified nearby launch shore";return false;}
         // A confirmed enemy and one exact console permit are both required.
@@ -124,7 +140,7 @@ final class MarineTravel {
             Location target=candidate.target().at(world);
             List<Shore> ends=shores(target,nav,10);
             for(Shore a:starts)for(Shore b:ends){
-                if(!safeSpan(a.water().distance(b.water()))||!line(a.water(),b.water()))continue;
+                if(!safeSpan(a.water().distance(b.water()))||!line(a.water(),b.water())||!allowsCrossing(a.land(),b.land(),nav))continue;
                 raid=candidate;raidAnchor=pirates.automaticAnchor(candidate);trip=new Trip(a,b,target,null);returning=false;landed=false;
                 deadline=System.currentTimeMillis()+60000;state="preparing approved pirate expedition";return true;
             }
@@ -135,7 +151,7 @@ final class MarineTravel {
             Location location=player.getLocation();
             List<Shore> ends=shores(location,nav,10);
             for(Shore a:starts)for(Shore b:ends){
-                if(!safeSpan(a.water().distance(b.water()))||!line(a.water(),b.water()))continue;
+                if(!safeSpan(a.water().distance(b.water()))||!line(a.water(),b.water())||!allowsCrossing(a.land(),b.land(),nav))continue;
                 Location meeting=center(location);
                 // Only enter already open, verified dry areas. Never open or break someone else's door.
                 if(!nav.canStand(meeting)||Math.abs(meeting.getY()-b.land().getY())>6)meeting=b.land();
@@ -156,6 +172,7 @@ final class MarineTravel {
                     Location water=land.clone().add(-2*direction[0],-rise,-2*direction[1]);
                     if(!nav.canStand(land)||!safeSpan(a.water().distance(water))||!clearAccess(water,land)||!line(a.water(),water))continue;
                     if(surveyedShores.keySet().stream().anyMatch(c->c.at(world)!=null&&c.at(world).distanceSquared(land)<64))continue;
+                    if(!allowsCrossing(a.land(),land,nav))continue;
                     trip=new Trip(a,new Shore(land,water),land,null);returning=false;landed=false;
                     deadline=System.currentTimeMillis()+60000;state="preparing opposite shore exploration";return true;
                 }

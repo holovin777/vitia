@@ -3,6 +3,44 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void temporarilyUnavailableRegisteredSitesNeverAuthorizeDuplicateExcavation(){
+        var waiting=SecretBases.ReuseStatus.WAIT;
+        var damaged=SecretBases.ReuseStatus.DAMAGED;
+        var complete=SecretBases.ReuseStatus.COMPLETE;
+        var available=SecretBases.ReuseStatus.AVAILABLE;
+        assertTrue(SecretBases.allowNewSite(java.util.List.of(),false));
+        assertFalse(SecretBases.allowNewSite(java.util.List.of(waiting),true));
+        assertFalse(SecretBases.allowNewSite(java.util.List.of(damaged,waiting),true));
+        assertFalse(SecretBases.allowNewSite(java.util.List.of(damaged,complete),true));
+        assertFalse(SecretBases.allowNewSite(java.util.List.of(damaged,available),true));
+        assertFalse(SecretBases.allowNewSite(java.util.List.of(damaged),false));
+        assertTrue(SecretBases.allowNewSite(java.util.List.of(damaged,damaged),true));
+    }
+    @Test void blockedFirstRefugeDoesNotPreventUsingAnotherRegisteredRefuge(){
+        var waiting=SecretBases.ReuseStatus.WAIT;
+        var complete=SecretBases.ReuseStatus.COMPLETE;
+        var available=SecretBases.ReuseStatus.AVAILABLE;
+        assertEquals(1,SecretBases.chooseRefuge(java.util.List.of(waiting,available),true));
+        assertEquals(0,SecretBases.chooseRefuge(java.util.List.of(available,available),true));
+        assertEquals(-1,SecretBases.chooseRefuge(java.util.List.of(waiting),true));
+        assertEquals(-1,SecretBases.chooseRefuge(java.util.List.of(available,complete),false));
+    }
+    @Test void restartRecognizesOnlyExactRegisteredSubsurfaceCells(){
+        var world=java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
+        var entry=new PirateLedger.Cell(world,10,64,20);
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            var refuge=new SecretBases.Base(entry,d[0],d[1],Material.DIRT,Material.DIRT,true,true);
+            assertFalse(SecretBases.occupiedRefugeCell(refuge,entry));
+            for(int step=1;step<=3;step++)
+                assertTrue(SecretBases.occupiedRefugeCell(refuge,new PirateLedger.Cell(world,10+step*d[0],64-step,20+step*d[1])));
+            var room=new PirateLedger.Cell(world,10+4*d[0],61,20+4*d[1]);
+            assertTrue(SecretBases.occupiedRefugeCell(refuge,room));
+            assertFalse(SecretBases.occupiedRefugeCell(refuge,new PirateLedger.Cell(world,room.x(),62,room.z())));
+            assertFalse(SecretBases.occupiedRefugeCell(refuge,new PirateLedger.Cell(world,room.x()-d[1],61,room.z()+d[0])));
+            assertFalse(SecretBases.occupiedRefugeCell(refuge,new PirateLedger.Cell(java.util.UUID.randomUUID(),room.x(),room.y(),room.z())));
+            assertFalse(SecretBases.occupiedRefugeCell(new SecretBases.Base(entry,d[0],d[1],Material.DIRT,Material.DIRT,true),room));
+        }
+    }
     @Test void starterRefugeUsesNearbyTerrainAndRealHandMining(){
         var offsets=SecretBases.refugeSearchOffsets();
         assertEquals(new SecretBases.SearchOffset(-2,-2),offsets.getFirst());
@@ -85,6 +123,8 @@ final class SecretBasesTest {
         String report=bases.describe();
         assertTrue(report.contains("Starter refuges: 1"));
         assertTrue(report.contains("Registered secret sites: 1"));
+        assertTrue(report.contains("Refuge reuses: 0"));
+        assertTrue(report.contains("Refuge restart recoveries: 0"));
         assertFalse(report.contains("987654"));
         assertFalse(report.contains("00000000-0000-0000-0000-000000000001"));
         assertFalse(report.contains("Active private entry:"));
