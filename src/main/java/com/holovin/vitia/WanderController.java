@@ -1710,7 +1710,7 @@ final class WanderController {
     }
     private boolean completionProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
         long now=System.currentTimeMillis();
-        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<30||needs.food()<15||needs.health()<16)return false;
+        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<(committedProject>=0?30:planner.operational().value(BrainDecisions.Parameter.COMPLETION_RESERVE))||needs.food()<15||needs.health()<16)return false;
         if(committedProject>=0){
             int job=committedProject;
             if(now>=projectShiftEnd||now>=completionDeadline[job]){
@@ -1729,7 +1729,7 @@ final class WanderController {
                 deferProject(job,now,"stage complete or not needed",120000);return false;
             }
             if(committedProject<0){
-                committedProject=job;completionDeadline[job]=now+45000;projectShiftEnd=now+90000;
+                committedProject=job;completionDeadline[job]=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);projectShiftEnd=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS);
                 completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;projectShiftProgress=false;
             }
             if(job==1&&island.upperCooling(now)||job==3&&pen!=null&&pen.cooling(now)){
@@ -1748,7 +1748,7 @@ final class WanderController {
             }
             projectPhase=projectStatus(job,island,farming,woodwork);
             int after=projectMetric(job,island,farming,woodwork);
-            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+45000;completionFailures[job]=0;projectStalls[job]=0;projectShiftProgress=true;}
+            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);completionFailures[job]=0;projectStalls[job]=0;projectShiftProgress=true;}
             if(ok){
                 completionActions++;completionFailures[job]=0;decision="project "+PROJECT_NAMES[job]+": "+projectPhase;
                 dropFocus();cancelSurvey(decision);explorationRoute.clear();
@@ -2488,6 +2488,9 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
+        planner.updateSituation(com.holovin.vitia.api.BrainSituation.from(needs.health(),needs.food(),
+                backpack.foodReserve(),backpack.usedSlots(),entity.getWorld().getTime(),
+                backpack.count(Material.TORCH),timberCount(backpack)));
         if(marine.atSea()){
             clock++;
             marine.sail(entity,this,backpack,needs,gear,paused);
@@ -3267,14 +3270,14 @@ final class WanderController {
                     dropFocus();cancelSurvey("equipment project");explorationRoute.clear();
                     decision="using stored equipment supplies";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
                 }
-                nextEquipmentProject=clock+100;
+                nextEquipmentProject=clock+planner.operational().value(BrainDecisions.Parameter.EQUIPMENT_RETRY_TICKS);
             }
             if(clock>=nextWarehouseProject&&estate!=null&&estate.needsCache(shelter,backpack)){
                 if(estate.tick(entity,this,backpack,island,woodwork,needs)){
                     dropFocus();cancelSurvey("warehouse completion");explorationRoute.clear();
                     decision="completing warehouse";settlementActions++;planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
                 }
-                nextWarehouseProject=clock+100;
+                nextWarehouseProject=clock+planner.operational().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS);
             }
             if(clock>=nextRenewalProject&&current.distanceSquared(shelter)<=18*18){
                 if(storage.recycleBones(entity,this,backpack,shelter)||farming.fertilize(entity,this,backpack,shelter)){
@@ -3283,7 +3286,7 @@ final class WanderController {
                 if(renewal.tick(entity,this,backpack,shelter,false)){
                     decision="renewable timber and seeds";planner.observe(LifePlanner.Goal.RENEW,true,backpack.revision()-before);return;
                 }
-                nextRenewalProject=clock+120;
+                nextRenewalProject=clock+planner.operational().value(BrainDecisions.Parameter.RENEWAL_RETRY_TICKS);
             }
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
@@ -3913,7 +3916,7 @@ final class WanderController {
 
     // Continue a selected job until a real inventory change, then rotate.
     private boolean localProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
-        if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.foodReserve()<15||needs.food()<14||needs.health()<14)return false;
+        if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.foodReserve()<planner.operational().value(BrainDecisions.Parameter.LOCAL_PROJECT_RESERVE)||needs.food()<14||needs.health()<14)return false;
         long now=System.currentTimeMillis();if(now<nextLocalProject)return false;
         long before=bag.revision();
         for(int i=0;i<6;i++){
@@ -3933,7 +3936,7 @@ final class WanderController {
                 planner.observe(goal,true,bag.revision()-before);return true;
             }
         }
-        localProjectChoice=(localProjectChoice+1)%6;nextLocalProject=now+2000;return false;
+        localProjectChoice=(localProjectChoice+1)%6;nextLocalProject=now+planner.operational().value(BrainDecisions.Parameter.LOCAL_RETRY_MILLIS);return false;
     }
     private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner,FarmingBrain farming){
         long now=System.currentTimeMillis();Location here=body.getLocation();
@@ -3946,7 +3949,7 @@ final class WanderController {
             else standbyInspect=null;
         }
         if(now<nextStandbyWork)return false;
-        nextStandbyWork=now+1000;
+        nextStandbyWork=now+planner.operational().value(BrainDecisions.Parameter.STANDBY_RETRY_MILLIS);
         long before=bag.revision();
         for(int i=0;i<5;i++){
             int job=(standbyChoice+i)%5;

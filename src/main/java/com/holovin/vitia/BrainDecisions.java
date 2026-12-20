@@ -13,7 +13,16 @@ final class BrainDecisions {
         DEEP_MINE_RESERVE(55, 55, 85),
         MINE_SUPPLY_RETRY_TICKS(10, 10, 120),
         PURSUIT_HEALTH(0, 0, 20),
-        PURSUIT_FOOD(0, 0, 20);
+        PURSUIT_FOOD(0, 0, 20),
+        LOCAL_PROJECT_RESERVE(15, 15, 60),
+        COMPLETION_RESERVE(30, 30, 75),
+        PROJECT_STALL_SECONDS(45, 30, 60),
+        PROJECT_SHIFT_SECONDS(90, 60, 120),
+        EQUIPMENT_RETRY_TICKS(100, 40, 240),
+        WAREHOUSE_RETRY_TICKS(100, 40, 240),
+        RENEWAL_RETRY_TICKS(120, 40, 240),
+        LOCAL_RETRY_MILLIS(2000, 1000, 10000),
+        STANDBY_RETRY_MILLIS(1000, 1000, 5000);
         final int fallback, min, max;
         Parameter(int fallback, int min, int max) {
             this.fallback = fallback; this.min = min; this.max = max;
@@ -64,6 +73,12 @@ final class BrainDecisions {
                 + ", rail=" + value(Parameter.RAIL_RESERVE) + ", deepMine=" + value(Parameter.DEEP_MINE_RESERVE)
                 + ", mineRetry=" + value(Parameter.MINE_SUPPLY_RETRY_TICKS)
                 + ", pursuit=" + value(Parameter.PURSUIT_HEALTH) + "/" + value(Parameter.PURSUIT_FOOD)
+                + " | Brain local work: reserve=" + value(Parameter.LOCAL_PROJECT_RESERVE)
+                + ", completion=" + value(Parameter.COMPLETION_RESERVE)
+                + ", shift=" + value(Parameter.PROJECT_SHIFT_SECONDS) + "s"
+                + ", equipmentRetry=" + value(Parameter.EQUIPMENT_RETRY_TICKS)
+                + ", warehouseRetry=" + value(Parameter.WAREHOUSE_RETRY_TICKS)
+                + ", renewalRetry=" + value(Parameter.RENEWAL_RETRY_TICKS)
                 + " | Brain project order: " + order.stream().map(PROJECTS::get).toList();
     }
 }

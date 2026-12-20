@@ -99,7 +99,7 @@ MIT licensed.
 Vitia can plan a short straight flat route between a known mine approach and registered public storage, craft and lay real rails from surplus iron, and preserve the route across restart. It excludes hidden sites and protected plots. Cart operation, powered tracks, bridges and inter-island railways remain future work.
 
 
-## Hot-swappable brain policy (APIs 1 and 2)
+## Hot-swappable brain policy (APIs 1–3)
 
 Install the 1.2.197 or later core normally once. CI includes a separate `vitia-brain-VERSION.jar` and SHA-256 checksum in its verified Actions artifact. Only install modules built from trusted source: Java modules execute with the server process's privileges during staging; the API is not a security sandbox.
 
@@ -127,3 +127,7 @@ sudo systemctl start vitia-brain-deploy.service
 ```
 
 The service checks the newest approved brain among the 50 most recent releases, verifies its checksum and archive identity, and atomically delivers a versioned JAR and local request file. It never stops or reloads Minecraft. The core checks local requests every five seconds and records the active and previous selection after validation. The installer records delivery, not activation; inspect `vitia brain status`, the report, and `journalctl -u vitia-brain-deploy.service` separately. Rollback persists and is not automatically undone by the same delivered version. A failed activation can be retried manually with `vitia brain apply VERSION`; keep both selected JARs present and never overwrite a published version. Stop future delivery with `sudo systemctl disable --now vitia-brain-deploy.timer`. Core updates still require the normal approved release process.
+
+### Contextual strategy (API 3, core 1.2.200+)
+
+A trusted provider implements `BrainPolicy.plan(BrainSituation)` and returns a `BrainPlan` of optional goal offsets, validated operational thresholds and a complete project rotation. The core enumerates 432 bounded contexts off-thread (health, hunger, carried reserve, inventory pressure, night, low torches and low timber). A single invalid result rejects the entire candidate. Provider code and loaders are discarded before activation; live ticks only select the matching immutable snapshot. The current context and active strategy appear in the report. API 1 and 2 modules remain supported. Core 1.2.200 must be installed before publishing brain 1.2.0. World mechanics, memory, emergency actions, material checks and server permissions remain in the core. Future module-only strategy code may change independently within this API.
