@@ -29,6 +29,7 @@ final class LifePlanner {
     private List<Candidate> ranked=List.of();
     private BrainHost brain;
     void attachBrain(BrainHost brain){this.brain=brain;}
+    void updateSituation(com.holovin.vitia.api.BrainSituation situation){if(brain!=null)brain.select(situation);}
     BrainDecisions operational(){return brain==null?BrainDecisions.DEFAULT:brain.decisions();}
     private int restRetry;
     private String phase="day";

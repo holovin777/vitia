@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.200 — Contextual brain strategy API 3
+
+- Compile independently supplied Java strategy code for all 432 finite contexts (health, hunger, nutrition reserve, inventory pressure, night, torch and timber readiness) on the staging worker. Validate every plan before swapping; the tick loop only selects immutable core data, without provider callbacks. API 1 and 2 selections remain compatible, including rollback.
+- Move optional local project preparation, completion shift budgets, equipment/warehouse/renewal probe cadence and local work retries into independently tunable policy data, in addition to earlier project rotation, rail, sea, mine and pursuit choices. Actual world actions, emergency gates and in-flight work commitments remain core-owned. API 3 allows bounded contextual preferences for additional eligible productive goals.
+- Brain 1.2.0 adjusts plans for inventory pressure, resource shortage, night and low food, prioritizing storage, timber, light and renewable food when appropriate. Install core 1.2.200 before publishing brain 1.2.0. Live behavior remains to be verified.
+
 ## v1.2.199 — Brain API 2 operational decisions
 
 - Extend the independently hot-swappable policy to optional settlement project rotation, reserve requirements for coastal departures, public railway work and priority deep-mine preparation, lit-shaft probe cadence, and surface pursuit readiness. The core retains existing emergency, direct defense, equipment, PvP, route, material, cache, work commitment and cooldown checks.

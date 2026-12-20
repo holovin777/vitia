@@ -1,6 +1,8 @@
 package com.holovin.vitia;
 
 import com.holovin.vitia.api.BrainPolicy;
+import com.holovin.vitia.api.BrainSituation;
+import com.holovin.vitia.api.BrainPlan;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -15,11 +17,18 @@ import java.util.Set;
 final class BrainHost {
     private static final String PROVIDER = "com.holovin.vitia.brain.BrainModule";
     private static final Set<String> OPTIONAL = Set.of("MINE", "LANDSCAPE", "ESTATE", "EXPAND", "PEN", "HERD");
-    private record Policy(String version, int apiVersion, Map<String, Double> offsets, BrainDecisions decisions) {}
+    private static final Set<String> CONTEXTUAL = Set.of("MINE", "LANDSCAPE", "ESTATE", "EXPAND", "PEN", "HERD",
+            "WOOD", "RENEW", "STORAGE", "WORKSHOP", "BUILD", "FARM");
+    private record Strategy(Map<String, Double> offsets, BrainDecisions decisions) {}
+    private record Policy(String version, int apiVersion, Strategy fallback, Map<BrainSituation, Strategy> situations) {
+        Strategy select(BrainSituation situation) { return situations.getOrDefault(situation, fallback); }
+    }
     private record Result(Policy policy, Policy previous, String error) {}
-    private static final Policy BUILTIN = new Policy("builtin", BrainPolicy.API_VERSION, Map.of(), BrainDecisions.DEFAULT);
+    private static final Policy BUILTIN = new Policy("builtin", BrainPolicy.API_VERSION, new Strategy(Map.of(), BrainDecisions.DEFAULT), Map.of());
     private final Path directory;
     private Policy active = BUILTIN, previous;
+    private BrainSituation situation = BrainSituation.DEFAULT;
+    private Strategy selected = BUILTIN.fallback;
     private Result pending;
     private boolean loading, closed, restoreNeeded = true;
     private long swaps, rejected;
@@ -151,21 +160,36 @@ final class BrainHost {
             if (type.getClassLoader() != loader) throw new IllegalArgumentException("Provider not in module");
             BrainPolicy policy = type.asSubclass(BrainPolicy.class).getConstructor().newInstance();
             int api = policy.apiVersion();
-            if (api != 1 && api != BrainPolicy.API_VERSION) throw new IllegalArgumentException("Incompatible API");
-            Map<String, Double> offsets = policy.goalOffsets();
-            if (offsets == null || offsets.size() > OPTIONAL.size()) throw new IllegalArgumentException("Invalid offsets");
-            Map<String, Double> copy = new HashMap<>();
-            for (var entry : offsets.entrySet()) {
-                String goal = entry.getKey();
-                Double offset = entry.getValue();
-                if (goal == null || !OPTIONAL.contains(goal) || offset == null || !Double.isFinite(offset) || Math.abs(offset) > 8)
-                    throw new IllegalArgumentException("Invalid goal offset");
-                copy.put(goal, offset);
+            if (api < 1 || api > BrainPolicy.API_VERSION) throw new IllegalArgumentException("Incompatible API");
+            if (api < 3) {
+                BrainDecisions decisions = api == 1 ? BrainDecisions.DEFAULT
+                        : new BrainDecisions(policy.operationalParameters(), policy.projectOrder());
+                return new Policy(version, api, new Strategy(validateOffsets(policy.goalOffsets(), OPTIONAL), decisions), Map.of());
             }
-            BrainDecisions decisions = api == 1 ? BrainDecisions.DEFAULT
-                    : new BrainDecisions(policy.operationalParameters(), policy.projectOrder());
-            return new Policy(version, api, Map.copyOf(copy), decisions);
+            // Compile every possible situation before accepting any part of the module.
+            // There are no provider callbacks, references or class loaders in the live plan.
+            Map<BrainSituation, Strategy> situations = new HashMap<>();
+            for (BrainSituation context : BrainSituation.all()) {
+                BrainPlan plan = policy.plan(context);
+                if (plan == null) throw new IllegalArgumentException("Missing situational plan");
+                situations.put(context, new Strategy(validateOffsets(plan.goalOffsets(), CONTEXTUAL),
+                        new BrainDecisions(plan.operationalParameters(), plan.projectOrder())));
+            }
+            return new Policy(version, api, situations.get(BrainSituation.DEFAULT), Map.copyOf(situations));
         }
+    }
+
+    private static Map<String, Double> validateOffsets(Map<String, Double> offsets, Set<String> allowed) {
+        if (offsets == null || offsets.size() > allowed.size()) throw new IllegalArgumentException("Invalid offsets");
+        Map<String, Double> copy = new HashMap<>();
+        for (var entry : offsets.entrySet()) {
+            String goal = entry.getKey();
+            Double offset = entry.getValue();
+            if (goal == null || !allowed.contains(goal) || offset == null || !Double.isFinite(offset) || Math.abs(offset) > 8)
+                throw new IllegalArgumentException("Invalid goal offset");
+            copy.put(goal, offset);
+        }
+        return Map.copyOf(copy);
     }
 
     // Called at the main-thread tick boundary. A failed stage leaves active and previous intact.
@@ -180,23 +204,29 @@ final class BrainHost {
         }
         previous = result.previous;
         active = result.policy;
+        selected = active.select(situation);
         swaps++;
         return "Brain module active: " + active.version;
     }
 
     double adjust(String goal, double score) {
         // Mandatory/high priority candidates remain owned by the core planner.
-        if (score >= 100 || !active.offsets.containsKey(goal)) return score;
-        return Math.max(0, Math.min(99, score + active.offsets.get(goal)));
+        if (score >= 100 || !selected.offsets.containsKey(goal)) return score;
+        return Math.max(0, Math.min(99, score + selected.offsets.get(goal)));
     }
 
-    BrainDecisions decisions() { return active.decisions; }
+    void select(BrainSituation context) {
+        if (!context.equals(situation)) { situation = context; selected = active.select(context); }
+    }
+
+    BrainDecisions decisions() { return selected.decisions; }
 
     synchronized String describe() {
         return "Brain module: " + active.version + " | Brain API: " + BrainPolicy.API_VERSION
                 + " | Brain module API: " + active.apiVersion
                 + " | Brain previous: " + (previous == null ? "none" : previous.version)
-                + " | Brain loading: " + loading + " | Brain swaps: " + swaps + " | Brain rejected: " + rejected + "\n" + active.decisions.describe();
+                + " | Brain loading: " + loading + " | Brain swaps: " + swaps + " | Brain rejected: " + rejected + " | Brain situations: " + active.situations.size()
+                + "\nBrain situation: " + situation + "\n" + selected.decisions.describe();
     }
 
     synchronized void close() {
@@ -204,6 +234,7 @@ final class BrainHost {
         loading = false;
         pending = null;
         active = BUILTIN;
+        selected = BUILTIN.fallback;
         previous = null;
     }
 }

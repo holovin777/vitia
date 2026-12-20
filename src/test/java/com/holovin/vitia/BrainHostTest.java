@@ -65,7 +65,7 @@ class BrainHostTest {
 
     @Test void failedUpdatesDoNotReplaceActivePolicy() throws Exception {
         module("1.0.0", 1, "return Map.of(\"ESTATE\", 3.0);");
-        module("2.0.0", 3, "return Map.of();");
+        module("2.0.0", 4, "return Map.of();");
         module("3.0.0", 1, "return Map.of(\"FOOD\", 8.0);");
         module("4.0.0", 1, "return Map.of(\"MINE\", Double.NaN);");
         module("5.0.0", 1, "throw new IllegalStateException();");
@@ -164,5 +164,41 @@ class BrainHostTest {
         restored.stageRollback(); restored.commitPending();
         assertEquals(55, restored.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE));
         assertTrue(restored.describe().contains("Brain module API: 1"));
+    }
+    @Test void compilesSituationalPlansAndRejectsAnyInvalidContext() throws Exception {
+        module("1.2.0", 3, "return Map.of();", """
+            public com.holovin.vitia.api.BrainPlan plan(com.holovin.vitia.api.BrainSituation s) {
+                return new com.holovin.vitia.api.BrainPlan(
+                    Map.of("STORAGE", s.inventoryPressure()?8.0:0.0),
+                    Map.of("COAST_RESERVE", s.inventoryPressure()?65:45), java.util.List.of());
+            }
+            """);
+        module("1.3.0", 3, "return Map.of();", """
+            public com.holovin.vitia.api.BrainPlan plan(com.holovin.vitia.api.BrainSituation s) {
+                return new com.holovin.vitia.api.BrainPlan(Map.of(),
+                    Map.of("COAST_RESERVE", s.night()?1:45), java.util.List.of());
+            }
+            """);
+        BrainHost host = new BrainHost(temp);
+        var pressure = com.holovin.vitia.api.BrainSituation.from(20,18,70,25,1000,10,10);
+        host.select(pressure);
+        assertTrue(host.begin("1.2.0"));
+        host.stage("1.2.0");
+        assertEquals(30, host.decisions().value(BrainDecisions.Parameter.COAST_RESERVE));
+        assertTrue(host.commitPending().contains("active"));
+        assertEquals(65, host.decisions().value(BrainDecisions.Parameter.COAST_RESERVE));
+        assertEquals(88, host.adjust("STORAGE",80));
+        assertEquals(100, host.adjust("STORAGE",100));
+        assertTrue(host.describe().contains("Brain situations: 432"));
+        host.select(com.holovin.vitia.api.BrainSituation.DEFAULT);
+        assertEquals(45, host.decisions().value(BrainDecisions.Parameter.COAST_RESERVE));
+        assertEquals(80, host.adjust("STORAGE",80));
+        assertTrue(host.begin("1.3.0"));
+        host.stage("1.3.0");
+        assertTrue(host.commitPending().contains("rejected"));
+        assertEquals(45, host.decisions().value(BrainDecisions.Parameter.COAST_RESERVE));
+        assertTrue(host.beginRollback());
+        host.stageRollback(); host.commitPending();
+        assertEquals(30, host.decisions().value(BrainDecisions.Parameter.COAST_RESERVE));
     }
 }
