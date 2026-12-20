@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version 1.2.203 — Concealed stairs for flat-island caches.** Survey both hillside and descending-stair sites; verify routes and natural shelter geometry, use actual tools and restore soil after leaving. Live-world verification is pending.
+**Current experimental version 1.2.204 — Request concealed entrance soil.** Request missing dirt from owned storage after a prior cache survey; preserve the bounded hillside/stair search and real-material entrance restoration. Live-world verification is pending.
 
 ## Features
 
