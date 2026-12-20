@@ -2531,6 +2531,7 @@ final class WanderController {
         if(recoverPillar(entity,backpack,planner))return;
         if(physicsWaiting)return;
         if(recoverGroundEdge(entity))return;
+        if(pirateLedger!=null)pirateLedger.secrets.recoverOccupiedRefuge(current,this);
         if(pirateLedger!=null&&pirateLedger.secrets.refugeOwns(current,this))clearBurial();
         else if(escapeBurial(entity,backpack,planner))return;
         long dayTime=current.getWorld().getTime();
@@ -2730,7 +2731,7 @@ final class WanderController {
         }
         // Do not probe a different job while the last physical step is cooling down.
         if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
-        if(!swimming&&!climbing&&pirateLedger!=null&&pirateLedger.secrets.homeActive()){
+        if(!swimming&&!climbing&&pirateLedger!=null&&(pirateLedger.secrets.homeActive()||pirateLedger.secrets.refugeOwnsInterior(current,this))){
             boolean urgent=pirateLedger.secrets.refugeActive()?needs.food()<6||needs.health()<8||clock-lastDangerAt<40
                     :(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80;
             if(pirateLedger.secrets.step(entity,this,backpack,urgent)){

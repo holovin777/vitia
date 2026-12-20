@@ -95,6 +95,8 @@ final class SecretBases {
     private boolean lastRefugeNight;
     private final Map<PirateLedger.Cell,Long> refugeDeferred=new LinkedHashMap<>();
     private int refugeSearchCursor,refugeProbes,refugeCuts,refugeNights,refugeCovers;
+    private int refugeReuses,refugeReuseDeferrals,refugeRecoveries,refugeReplacements,cacheReuseDeferrals;
+    private boolean refugeRestartChecked;
     private Location handCutTarget;
     private boolean refugeHolding;
     private long nextHomeProbe;
@@ -164,7 +166,12 @@ final class SecretBases {
                 +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals
                 +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections
                 +" | Flat site probes: "+flatProbes+" | Flat site candidates: "+flatGeometryCandidates+" | Flat site route rejections: "+flatRouteRejections+" | Flat stair cuts: "+flatStairCuts+" | Flat entrances restored: "+flatSeals
-                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding;
+                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding
+                +" | Refuge reuses: "+refugeReuses+" | Refuge reuse deferrals: "+refugeReuseDeferrals
+                +" | Refuge restart recoveries: "+refugeRecoveries+" | Refuge replacements: "+refugeReplacements
+                +" | Cache reuse deferrals: "+cacheReuseDeferrals
+                +" | Main island refuge sites: "+bases.stream().filter(b->b.refuge()&&homeSites.contains(b.entry())).count()
+                +" | Main island cache sites: "+bases.stream().filter(b->!b.refuge()&&homeSites.contains(b.entry())).count();
     }
     boolean reportLocationPrivate(Location location){
         if(!readable||active!=null)return true;
@@ -296,13 +303,51 @@ final class SecretBases {
         for(Location p:b.floor(w))if(!solid(p)||!solid(p.clone().add(0,1,0)))return false;
         return true;
     }
+    // A failed bounded route or an unloaded chunk does not prove that the
+    // registered site is destroyed, nor that water separates two islands.
+    private boolean inScope(Base b,Location anchor,boolean home){
+        Location p=b.entry().at(anchor.getWorld());
+        return p!=null&&homeSites.contains(b.entry())==home&&p.distanceSquared(anchor)<=28*28;
+    }
+    private static boolean siteAreaLoaded(Base b,World w){
+        Location entry=b.entry().at(w);
+        if(!loaded(entry))return false;
+        int along=b.refuge()?2:6,side=b.refuge()?1:2;
+        Location a=b.at(w,along,side,0),c=b.at(w,along,-side,0);
+        Location e=b.surface(w,0,side,0),f=b.surface(w,0,-side,0);
+        int minX=Math.min(Math.min(a.getBlockX(),c.getBlockX()),Math.min(e.getBlockX(),f.getBlockX()));
+        int maxX=Math.max(Math.max(a.getBlockX(),c.getBlockX()),Math.max(e.getBlockX(),f.getBlockX()));
+        int minZ=Math.min(Math.min(a.getBlockZ(),c.getBlockZ()),Math.min(e.getBlockZ(),f.getBlockZ()));
+        int maxZ=Math.max(Math.max(a.getBlockZ(),c.getBlockZ()),Math.max(e.getBlockZ(),f.getBlockZ()));
+        for(int x=minX>>4;x<=maxX>>4;x++)for(int z=minZ>>4;z<=maxZ>>4;z++)
+            if(!w.isChunkLoaded(x,z))return false;
+        return true;
+    }
+    enum ReuseStatus { DAMAGED, WAIT, COMPLETE, AVAILABLE }
+    // A new refuge is an emergency fallback only when every registered
+    // candidate in scope has a fully loaded, failed shell inspection.
+    static boolean allowNewSite(List<ReuseStatus> existing,boolean replacementAllowed){
+        return existing.isEmpty()||replacementAllowed&&existing.stream().allMatch(s->s==ReuseStatus.DAMAGED);
+    }
+    static int chooseRefuge(List<ReuseStatus> statuses,boolean night){
+        if(!night&&statuses.contains(ReuseStatus.COMPLETE))return -1;
+        return statuses.indexOf(ReuseStatus.AVAILABLE);
+    }
     private Base choose(Mannequin body,WanderController nav,Backpack bag,Location shore,boolean home){
         World w=body.getWorld();Location here=body.getLocation();
+        List<ReuseStatus> checks=new ArrayList<>();
+        int routeChecks=0;
         for(Base b:bases){
-            if(b.refuge())continue;
+            if(b.refuge()||!inScope(b,shore,home))continue;
             Location p=b.entry().at(w);
-            if(loaded(p)&&privateArea(p)&&p.distanceSquared(shore)<=28*28&&shell(b,w)&&nav.canStand(p)&&homeSites.contains(b.entry())==home&&nav.dryVisitReachable(shore,p))return b;
+            if(!siteAreaLoaded(b,w)){checks.add(ReuseStatus.WAIT);continue;}
+            if(!shell(b,w)){checks.add(ReuseStatus.DAMAGED);continue;}
+            if(routeChecks++<4&&privateArea(p)&&nav.canStand(p)&&nav.dryVisitReachable(shore,p)&&nav.dryVisitReachable(here,p))return b;
+            checks.add(ReuseStatus.WAIT);
         }
+        // Keep the registered cache during temporary access failures. A
+        // replacement never deletes the old geometry or its remembered stock.
+        if(!allowNewSite(checks,true)){cacheReuseDeferrals++;return null;}
         if(bases.size()>=MAX_BASES)return null;
         Location origin=home?shore:here;
         List<SearchOffset> offsets=new ArrayList<>();
@@ -327,7 +372,7 @@ final class SecretBases {
                 Location lo=p.clone().add(d[0],0,d[1]),hi=lo.clone().add(0,1,0);
                 if(!loaded(lo)||!loaded(hi)||!camouflage(lo.getBlock().getType())||!camouflage(hi.getBlock().getType()))continue;
                 Base b=new Base(PirateLedger.Cell.of(p),d[0],d[1],lo.getBlock().getType(),hi.getBlock().getType());
-                if(!fresh(b,w))continue;
+                if(bases.stream().anyMatch(old->old.entry().equals(b.entry()))||!fresh(b,w))continue;
                 if(home)homeShellCandidates++;
                 if(!nav.dryVisitReachable(shore,p)||!nav.dryVisitReachable(here,p)){if(home)homeRouteRejections++;continue;}
                 bases.add(b);if(home)homeSites.add(b.entry());if(!save()){bases.remove(b);homeSites.remove(b.entry());return null;}return b;
@@ -338,7 +383,7 @@ final class SecretBases {
         for(Location p:flatStands)for(int[] d:DIR){
             flatProbes++;
             Base b=new Base(PirateLedger.Cell.of(p),d[0],d[1],Material.DIRT,Material.DIRT,true);
-            if(!freshFlat(b,w,nav))continue;
+            if(bases.stream().anyMatch(old->old.entry().equals(b.entry()))||!freshFlat(b,w,nav))continue;
             flatGeometryCandidates++;
             if(!nav.dryVisitReachable(shore,p)||!nav.dryVisitReachable(here,p)){flatRouteRejections++;continue;}
             bases.add(b);if(home)homeSites.add(b.entry());
@@ -351,8 +396,9 @@ final class SecretBases {
         if(active!=null)return true;
         if(!readable||!privateArea(body.getLocation())){privacyWaits++;state="deferring while players are nearby";return false;}
         if(CraftingBrain.bestTool(bag,"PICKAXE")==null||CraftingBrain.bestTool(bag,"SHOVEL")==null){state="private excavation awaits tools";return false;}
+        int deferredBefore=cacheReuseDeferrals;
         Base b=choose(body,nav,bag,shore,home);
-        if(b==null){state=bag.count(Material.DIRT)<FLAT_CAPS||bag.count(Material.TORCH)==0?"no hillside; stair survey awaits soil and light":"no verified concealed hillside or stair site";return false;}
+        if(b==null){if(cacheReuseDeferrals>deferredBefore){state="registered cache awaiting safe access";return false;}state=bag.count(Material.DIRT)<FLAT_CAPS||bag.count(Material.TORCH)==0?"no hillside; stair survey awaits soil and light":"no verified concealed hillside or stair site";return false;}
         active=b;homeWork=home;approached=false;exiting=false;stairsReady=false;visits++;if(home)homeVisits++;return true;
     }
     boolean start(Mannequin body,WanderController nav,Backpack bag,Location shore){return refugePriority(body,nav,bag,shore,false)||start(body,nav,bag,shore,false);}
@@ -481,12 +527,35 @@ final class SecretBases {
     private static boolean plugAt(Location p){return loaded(p)&&refugePlug(p.getBlock().getType());}
     boolean refugeActive(){return active!=null&&active.refuge();}
     boolean refugeSheltered(Location p){return refugeActive()&&loaded(active.entry().at(p.getWorld()))&&p.distanceSquared(active.at(p.getWorld(),1,0,0))<.3&&refugeClosed(active,p.getWorld());}
+    // No surface-entry match: walking past a remembered refuge must not
+    // reactivate private work or bypass the normal player-presence guard.
+    static boolean occupiedRefugeCell(Base b,PirateLedger.Cell cell){
+        if(!b.refuge()||!b.entry().world().equals(cell.world()))return false;
+        int dx=cell.x()-b.entry().x(),dz=cell.z()-b.entry().z(),dy=cell.y()-b.entry().y();
+        int along=dx*b.dx()+dz*b.dz(),side=-dx*b.dz()+dz*b.dx();
+        return side==0&&(along>=1&&along<=b.steps()&&dy==-along||along==b.steps()+1&&dy==-b.steps());
+    }
+    void recoverOccupiedRefuge(Location p,WanderController nav){
+        if(refugeRestartChecked)return;
+        refugeRestartChecked=true;
+        if(active!=null||!readable||!nav.canStand(p))return;
+        World w=p.getWorld();
+        for(Base b:bases){
+            if(!occupiedRefugeCell(b,PirateLedger.Cell.of(p))||!siteAreaLoaded(b,w)||!refugeShell(b,w))continue;
+            boolean room=p.distanceSquared(b.at(w,1,0,0))<.3;
+            if(!room&&java.util.stream.IntStream.rangeClosed(1,b.steps()).noneMatch(i->p.distanceSquared(b.stair(w,i))<.3))continue;
+            active=b;homeWork=homeSites.contains(b.entry());approached=true;exiting=!room;stairsReady=room;
+            refugeRecoveries++;state="restored occupied registered refuge";return;
+        }
+    }
     boolean refugeOwns(Location p,WanderController nav){
         if(active==null||!active.refuge()||!loaded(active.entry().at(p.getWorld()))||!nav.canStand(p)||!refugeShell(active,p.getWorld()))return false;
         World w=p.getWorld();
-        if(!loaded(active.entry().at(w)))return false;
         for(int i=0;i<=active.steps();i++)if(p.distanceSquared(active.stair(w,i))<.3)return true;
         return p.distanceSquared(active.at(w,1,0,0))<.3;
+    }
+    boolean refugeOwnsInterior(Location p,WanderController nav){
+        return refugeActive()&&occupiedRefugeCell(active,PirateLedger.Cell.of(p))&&refugeOwns(p,nav);
     }
     boolean refugePriority(Mannequin body,WanderController nav,Backpack bag,Location anchor,boolean home){
         if(active!=null||anchor==null||!readable||!body.getWorld().equals(anchor.getWorld()))return false;
@@ -497,22 +566,37 @@ final class SecretBases {
         if(night&&!lastRefugeNight)refugeRetry=0;
         lastRefugeNight=night;
         if(now<refugeRetry)return false;
-        // Existing completed refuges need no daytime visit; after dusk they
-        // take precedence over construction, storage and distant travel.
+        // Try all eligible remembered alternatives before considering new
+        // ground. Prefer a completed room to an unfinished excavation.
+        List<Base> candidates=new ArrayList<>();
+        List<ReuseStatus> checks=new ArrayList<>();
         for(Base b:bases){
-            Location p=b.entry().at(w);
-            if(!b.refuge()||refugeDeferred.getOrDefault(b.entry(),0L)>now||homeSites.contains(b.entry())!=home||!loaded(p)||p.distanceSquared(anchor)>28*28||!refugeShell(b,w))continue;
-            if(refugeComplete(b,w)&&!night){
-                state="starter refuge completed; awaiting night";
-                return false;
-            }
-            if(nav.dryVisitReachable(here,p)&&privateArea(p)){
-                active=b;homeWork=home;approached=false;exiting=false;stairsReady=false;visits++;refugeRetry=now+10000;return true;
-            }
-            state="registered refuge blocked by route or privacy";
-            refugeRetry=now+10000;
-            return false;
+            if(!b.refuge()||!inScope(b,anchor,home))continue;
+            candidates.add(b);
         }
+        candidates.sort(java.util.Comparator.comparing((Base b)->!refugeComplete(b,w)));
+        int routeChecks=0;
+        for(Base b:candidates){
+            Location p=b.entry().at(w);
+            if(refugeDeferred.getOrDefault(b.entry(),0L)>now||!siteAreaLoaded(b,w)){checks.add(ReuseStatus.WAIT);continue;}
+            if(!refugeShell(b,w)){checks.add(ReuseStatus.DAMAGED);continue;}
+            if(refugeComplete(b,w)&&!night){checks.add(ReuseStatus.COMPLETE);continue;}
+            if(routeChecks++>=4||!home&&!nav.dryVisitReachable(anchor,p)||!nav.dryVisitReachable(here,p)){
+                checks.add(ReuseStatus.WAIT);continue;
+            }
+            checks.add(ReuseStatus.AVAILABLE);
+        }
+        int chosen=chooseRefuge(checks,night);
+        if(chosen>=0){
+            active=candidates.get(chosen);homeWork=home;approached=false;exiting=false;stairsReady=false;
+            visits++;refugeReuses++;refugeRetry=now+10000;state="reusing registered refuge";return true;
+        }
+        if(!allowNewSite(checks,night)){
+            if(checks.contains(ReuseStatus.COMPLETE))state="starter refuge completed; awaiting night";
+            else{refugeReuseDeferrals++;state="registered refuge awaiting safe access or repair";}
+            refugeRetry=now+10000;return false;
+        }
+        boolean replacing=!checks.isEmpty();
         if(bases.size()>=MAX_BASES)return false;
         refugeRetry=now+(night?10000:nav.workPolicy().refugeRetryMillis());
         // Nearby dry terrain first, with a rotating bounded wider survey.
@@ -531,7 +615,8 @@ final class SecretBases {
                     bases.add(b);if(home)homeSites.add(b.entry());
                     if(!save()){bases.remove(b);homeSites.remove(b.entry());return false;}
                     active=b;homeWork=home;approached=false;exiting=false;stairsReady=false;visits++;
-                    state="starting tool-independent survival refuge";return true;
+                    if(replacing)refugeReplacements++;
+                    state=replacing?"starting emergency replacement refuge":"starting tool-independent survival refuge";return true;
                 }
             }
         }
@@ -616,7 +701,7 @@ final class SecretBases {
     private boolean refugeStep(Mannequin body,WanderController nav,Backpack bag,boolean urgent){
         Base b=active;World w=body.getWorld();Location entry=b.entry().at(w),room=b.at(w,1,0,0);
         if(!loaded(entry)||!refugeShell(b,w)){clear();return false;}
-        boolean night=refugeNight(w.getTime()),inside=body.getLocation().distanceSquared(room)<=.12;
+        boolean night=refugeNight(w.getTime()),inside=body.getLocation().distanceSquared(room)<.3;
         boolean observed=!privateArea(entry);
         if(!inside&&observed)urgent=true;
         if(inside){

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.209 — Reuse registered secret sites and recover occupied refuges
+
+- Prefer completed registered refuges and try other remembered eligible sites before excavation. Cooldowns, unreachable paths and unloaded site geometry defer new construction; allow a replacement starter refuge at night only after all matching registered shells are loaded and fail inspection. Retain the old private records and remembered stock. Reuse an existing furnished-cache project rather than starting another while its access is temporarily blocked.
+- Restore an exact occupied registered refuge stair or chamber before generic burial recovery after restart, without requiring players to leave before recognizing the existing occupant. Existing player-presence, emergency exit, material and geometry checks remain in force. Reject prospective coastal crossings when a reversible dry route between shores is already verified; a bounded failed path is not proof of island topology. Add aggregate reuse, deferral, restart and replacement diagnostics without locations. Brain API 4 and module 1.3.2 unchanged. Live shelter access and concealment remain to be verified.
+
 ### Brain 1.3.1 — Daylight logistics recovery (core 1.2.207 unchanged)
 
 - In a healthy, well-fed daytime context, keep the minimum permitted deep-mine preparation reserve instead of demanding extra food when timber, light or inventory space is the blocker. Schedule eligible refuge/cache probes at the original core cadence and prioritize mine access and garden before optional construction in pressured completion rotations. Prefer storage over optional building and surplus harvest; once the pack has room, favor new eligible ground during a timber shortage and check the existing lit mine supply opportunity more frequently. Existing urgent food, night refuge behavior, mandatory work, movement safety, real materials and actual inventory gates are unchanged.
