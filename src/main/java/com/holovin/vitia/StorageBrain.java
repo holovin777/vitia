@@ -758,6 +758,11 @@ final class StorageBrain {
             for(ItemStack a:items)if(a.getType()==m&&!reservedSupply(m)&&(!MaterialEconomy.stone(m)||MaterialEconomy.canSpend(MaterialEconomy.supportCount(bag),a.getAmount(),16))&&exactRoom(inv,a)>=a.getAmount())
                 return new Transfer(m,a.getAmount(),false,225,a);
         }
+        // Free room for timber and other gathering jobs using the same
+        // nonessential stack allowlist as expedition packing.
+        for(ItemStack a:items)if(SupplyPolicy.expeditionStowRank(a.getType().name(),bag.usedSlots(),5,
+                a.getAmount(),exactRoom(inv,a),reservedSupply(a.getType()))==4)
+            return new Transfer(a.getType(),a.getAmount(),false,225,a);
         // Bundles are stored intact, including their contents; never discarded.
         for(ItemStack a:items)if(a.getType().name().endsWith("BUNDLE")&&!reservedSupply(a.getType())&&exactRoom(inv,a)>=a.getAmount())
             return new Transfer(a.getType(),a.getAmount(),false,225,a);

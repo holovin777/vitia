@@ -785,8 +785,15 @@ final class MineBrain {
         }
         return tick(body,nav,bag,home,needs,island,woodwork);
     }
+    // At the deepest verified staircase, schedule a safe horizontal job even
+    // without failed surveys. Existing mapped galleries and retry limits remain.
+    private boolean horizonDue(){
+        return shaft!=null&&shaft.slope()==1&&frontier>=24&&shaftWorld()!=null
+                &&(frontier>=descentTarget()||hasMappedTargetAccess()||System.currentTimeMillis()<floorRetryUntil);
+    }
+    private int galleryDemand(){return horizonDue()?Math.max(3,emptySurveyStreak):emptySurveyStreak;}
     private boolean galleryDue(){
-        return shaft!=null&&shaft.slope()==1&&frontier>=24&&SupplyPolicy.galleryWorkDue(emptySurveyStreak,galleryFollowups,System.currentTimeMillis(),nextProductiveGallery);
+        return shaft!=null&&shaft.slope()==1&&frontier>=24&&SupplyPolicy.galleryWorkDue(galleryDemand(),galleryFollowups,System.currentTimeMillis(),nextProductiveGallery);
     }
     private static boolean naturalGalleryRock(Block b){
         return switch(b.getType()){case STONE,DEEPSLATE,TUFF,ANDESITE,DIORITE,GRANITE -> true;default -> false;};
@@ -907,7 +914,7 @@ final class MineBrain {
         // A remembered ore is not a productive job by itself. After three
         // empty shifts give a fresh verified rock face a turn before old ores.
         // The surface preview occurs before expeditionPacked is latched.
-        boolean readyForNew=SupplyPolicy.galleryWorkReady(emptySurveyStreak,galleryFollowups,packed(bag,needs),needs.health(),needs.food());
+        boolean readyForNew=SupplyPolicy.galleryWorkReady(galleryDemand(),galleryFollowups,packed(bag,needs),needs.health(),needs.food());
         if(readyForNew&&galleryDue()){
             productiveGalleryPortal=selectProductiveGallery(w,nav,bag,now);
             if(productiveGalleryPortal!=null)return productiveGalleryPortal;
