@@ -1,0 +1,52 @@
+package com.holovin.vitia;
+
+import com.holovin.vitia.api.BrainSituation;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Comparator;
+
+/** Exercise the exact packaged module with the same loader used in production. */
+public final class BrainArtifactSmoke {
+    public static void main(String[] args) throws Exception {
+        Path directory = Files.createTempDirectory("brain-artifact-smoke-");
+        try {
+            String version = args[1];
+            Files.copy(Path.of(args[0]),directory.resolve("vitia-brain-"+version+".jar"));
+            BrainHost host = new BrainHost(directory);
+            check(host.begin(version),"begin module");
+            host.stage(version);
+            check(host.commitPending().contains("active"),"activate packaged module");
+            check(host.describe().contains("Brain situations: 432"),"all contexts compiled");
+            var all = BrainSituation.all();
+            for(var context : all) {
+                host.select(context);
+                var policy=host.decisions();
+                var projects=new HashSet<Integer>();
+                for(int i=0;i<6;i++)projects.add(policy.projectAfter(-1,i));
+                check(projects.size()==6,"project permutation");
+                check(host.adjust("FOOD",180)==180,"emergency goal unchanged");
+                check(host.adjust("MINE",120)==120,"high priority goal unchanged");
+                check(policy.value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)>=55,"core reserve floor");
+            }
+            host.select(BrainSituation.DEFAULT);
+            check(host.decisions().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)==55,"prepared miner reserve");
+            check(host.adjust("MINE",80)==88,"prepared miner preference");
+            host.select(BrainSituation.from(20,18,60,25,1000,4,0));
+            check(host.decisions().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS)==30,"blocked work window");
+            check(host.adjust("STORAGE",80)==88,"inventory pressure preference");
+            check(host.decisions().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS)==40,"warehouse priority");
+            check(host.beginRollback(),"rollback available");
+            host.stageRollback();
+            check(host.commitPending().contains("active"),"rollback activated");
+            check(host.describe().contains("Brain module: builtin"),"built-in restored");
+            host.close();
+            System.out.println("Packaged brain "+version+": 432 contexts, preferences and rollback verified");
+        } finally {
+            try(var paths=Files.walk(directory)){for(var path:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(path);}
+        }
+    }
+    private static void check(boolean condition,String message) {
+        if(!condition)throw new AssertionError(message);
+    }
+}

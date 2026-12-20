@@ -9,35 +9,50 @@ import java.util.Map;
 
 import static com.holovin.vitia.api.BrainSituation.Band.*;
 
-/** Contextual strategy compiled and validated before the active brain is swapped. */
+/** Favor productive, prepared work over blocked optional projects. */
 public final class BrainModule implements BrainPolicy {
     @Override public int apiVersion() { return API_VERSION; }
     @Override public Map<String, Double> goalOffsets() {
         return Map.of("MINE", 4.0, "ESTATE", 3.0, "PEN", 2.0);
     }
     @Override public BrainPlan plan(BrainSituation s) {
+        boolean ready = s.health()==HIGH && s.hunger()==HIGH && s.reserve()==HIGH && !s.night();
+        boolean shortSupplies = s.lowLight() || s.lowTimber();
         Map<String, Integer> p = new HashMap<>();
-        p.put("COAST_RESERVE", s.lowLight() || s.lowTimber() || s.inventoryPressure() ? 65 : 45);
+        // Core still checks the actual boat, hidden base, tools, food and route.
+        // A missing log or low torch count alone need not block all coastal work.
+        p.put("COAST_RESERVE", s.inventoryPressure() ? 60 : ready ? 45 : 55);
         p.put("RAIL_RESERVE", s.inventoryPressure() ? 60 : 40);
-        p.put("DEEP_MINE_RESERVE", s.lowLight() || s.inventoryPressure() ? 75 : 60);
+        // Keep a useful deep-trip reserve without making an inventory-full
+        // or torch-poor body stockpile more food before the core can prepare tools.
+        p.put("DEEP_MINE_RESERVE", ready && !shortSupplies ? 55 : 60);
         p.put("MINE_SUPPLY_RETRY_TICKS", s.lowLight() ? 10 : 20);
-        p.put("PURSUIT_HEALTH", s.hunger()==HIGH && s.reserve()==HIGH && !s.night() ? 16 : 18);
+        p.put("PURSUIT_HEALTH", ready ? 16 : 18);
         p.put("PURSUIT_FOOD", s.night() ? 16 : 13);
         p.put("LOCAL_PROJECT_RESERVE", s.reserve()==LOW ? 30 : 15);
-        p.put("COMPLETION_RESERVE", s.reserve()==HIGH ? 30 : 40);
-        p.put("EQUIPMENT_RETRY_TICKS", s.inventoryPressure() ? 80 : 100);
+        p.put("COMPLETION_RESERVE", s.reserve()==LOW ? 40 : 30);
+        p.put("EQUIPMENT_RETRY_TICKS", shortSupplies || s.inventoryPressure() ? 60 : 100);
         p.put("WAREHOUSE_RETRY_TICKS", s.inventoryPressure() ? 40 : 100);
         p.put("RENEWAL_RETRY_TICKS", s.lowTimber() ? 40 : 120);
-        p.put("PROJECT_SHIFT_SECONDS", s.reserve()==HIGH && s.health()==HIGH ? 100 : 90);
+        // The core verifies actual project progress; give blocked projects a
+        // shorter window to yield without changing the existing stall backoff.
+        p.put("PROJECT_STALL_SECONDS", shortSupplies || s.inventoryPressure() ? 30 : 45);
+        p.put("PROJECT_SHIFT_SECONDS", ready && !shortSupplies ? 100 : 75);
         Map<String, Double> goals = new HashMap<>(goalOffsets());
-        if(s.inventoryPressure()) { goals.put("ESTATE", 8.0); goals.put("STORAGE", 8.0); goals.put("MINE", -4.0); }
-        else if(s.lowLight()) { goals.put("MINE", 6.0); goals.put("WORKSHOP", 6.0); }
-        if(s.lowTimber()) { goals.put("WOOD", 8.0); goals.put("RENEW", 6.0); }
+        if(s.inventoryPressure()) {
+            goals.put("ESTATE", 8.0); goals.put("STORAGE", 8.0); goals.put("MINE", -4.0);
+        } else if(s.lowLight()) {
+            goals.put("MINE", 6.0); goals.put("WORKSHOP", 8.0);
+        } else if(ready) {
+            goals.put("MINE", 8.0);
+        }
+        if(s.lowTimber()) { goals.put("WOOD", 8.0); goals.put("RENEW", 8.0); }
         if(s.reserve()!=HIGH) goals.put("FARM", 6.0);
         List<String> projects;
-        if(s.reserve()!=HIGH) projects=List.of("GARDEN","MINE_ACCESS","PEN","UPPER_FLOOR","TREE_CLEANUP","HOMESTEAD");
-        else if(s.lowTimber()) projects=List.of("TREE_CLEANUP","MINE_ACCESS","GARDEN","PEN","UPPER_FLOOR","HOMESTEAD");
-        else projects=List.of("MINE_ACCESS","GARDEN","PEN","UPPER_FLOOR","TREE_CLEANUP","HOMESTEAD");
+        if(s.reserve()!=HIGH) projects=List.of("GARDEN","MINE_ACCESS","PEN","UPPER_FLOOR","HOMESTEAD","TREE_CLEANUP");
+        else if(shortSupplies || s.inventoryPressure())
+            projects=List.of("MINE_ACCESS","GARDEN","HOMESTEAD","PEN","UPPER_FLOOR","TREE_CLEANUP");
+        else projects=List.of("MINE_ACCESS","PEN","UPPER_FLOOR","GARDEN","HOMESTEAD","TREE_CLEANUP");
         return new BrainPlan(goals,p,projects);
     }
 }
