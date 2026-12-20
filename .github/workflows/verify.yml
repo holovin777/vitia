@@ -62,8 +62,12 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           cp "target/vitia-$VERSION.jar" dist/
+          mkdir -p target/brain-classes
+          javac --release 25 -cp target/classes -d target/brain-classes src/brain/java/com/holovin/vitia/brain/BrainModule.java
+          jar --create --file "dist/vitia-brain-$VERSION.jar" -C target/brain-classes .
           cd dist
           sha256sum "vitia-$VERSION.jar" > "vitia-$VERSION.jar.sha256"
+          sha256sum "vitia-brain-$VERSION.jar" > "vitia-brain-$VERSION.jar.sha256"
       - uses: actions/upload-artifact@v4
         with:
           name: vitia-${{ steps.version.outputs.value }}-${{ github.sha }}

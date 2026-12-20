@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.197 — First hot-swappable brain policy
+
+- Introduce a versioned API for an independently built trusted local brain module. Stage and validate optional goal offsets off-thread; publish an immutable snapshot between ticks. Failed staging keeps the current policy; console-only rollback restores the previous snapshot.
+- Keep survival, world editing, navigation, memory and high-priority goals in the stable core. Only bounded optional priorities in healthy, settled daytime conditions are affected. Include active policy and swap diagnostics in reports.
+- Produce an independent brain JAR and checksum in CI. The first core installation still requires a normal restart. Module selection is session-local; automatic delivery/persistence and further behavior extraction are future work.
+
 ## v1.2.196 — Starter cache and first public railway project
 
 - Give the initial spawn a concealed-cache preparation turn before optional house construction, using real tools, portable workbench, mixed planks, logs and torch ingredients. Hunger, danger, sunset and unavailable terrain still take precedence. Existing settlement caches use the carried real workbench to avoid repeatedly failing an approach with sufficient planks; keep the material preparation commitment active.

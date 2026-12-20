@@ -90,6 +90,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(reportWriting){sender.sendMessage("A report is already being written.");return;}
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
+        if(brain!=null)out.append(brain.describe()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
                 playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));
@@ -150,6 +151,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         });
     }
     private LifePlanner planner;
+    private BrainHost brain;
     private SurvivalNeeds needs;
     private Backpack backpack;
     private LifeStore lifeStore;
@@ -232,6 +234,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
+        brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
+        planner.attachBrain(brain);
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            String result=brain.commitPending();
+            if(result!=null)getLogger().info(result);
+        }, 1L, 1L);
         getServer().getPluginManager().registerEvents(this, this);
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
@@ -329,6 +337,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if(brain!=null)brain.close();
         if(war!=null)war.flush();
         nameTags.close();
         gear.saveEnemies();
@@ -609,6 +618,23 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
+        if(action.equals("brain")){
+            if(args.length==2&&args[1].equalsIgnoreCase("status")){
+                sender.sendMessage(brain.describe());return true;
+            }
+            if(args.length==2&&args[1].equalsIgnoreCase("rollback")){
+                sender.sendMessage(brain.rollback()?brain.describe():"No previous brain or staging in progress.");return true;
+            }
+            if(args.length==3&&args[1].equalsIgnoreCase("apply")){
+                String version=args[2];
+                if(!brain.begin(version)){
+                    sender.sendMessage("Invalid version, already active, or staging in progress.");return true;
+                }
+                getServer().getScheduler().runTaskAsynchronously(this,()->brain.stage(version));
+                sender.sendMessage("Brain staging started; check vitia brain status or server log.");return true;
+            }
+            return false;
+        }
         if(action.equals("raidstatus")){
             sender.sendMessage(pirates.describe());if(war!=null)sender.sendMessage(war.describe());return true;
         }
