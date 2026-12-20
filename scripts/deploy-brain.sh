@@ -73,8 +73,9 @@ runuser -u "$user" -- bash -c '
     set -Eeuo pipefail
     umask 077
     dir=$1; source=$2; name=$3; version=$4; digest=$5
-    [[ -d "$dir/.." && ! -L "$dir/.." && ! -L "$dir" ]]
-    mkdir -p -- "$dir"
+    parent=${dir%/*}
+    [[ -d "$parent" && ! -L "$parent" && ! -L "$dir" ]] || { echo "Invalid Vitia brain directory: $dir" >&2; exit 1; }
+    mkdir -p -- "$dir" || { echo "Cannot create brain directory: $dir" >&2; exit 1; }
     [[ ! -e "$dir/request.txt" && ! -L "$dir/request.txt" && ! -e "$dir/.request-processing.txt" && ! -L "$dir/.request-processing.txt" ]] || exit 75
     if [[ -e "$dir/$name" || -L "$dir/$name" ]]; then
         [[ -f "$dir/$name" && ! -L "$dir/$name" ]]

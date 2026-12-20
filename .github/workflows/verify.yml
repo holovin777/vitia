@@ -73,6 +73,8 @@ jobs:
         run: mvn -B -ntp clean verify
       - name: Check deployment script syntax
         run: bash -n scripts/deploy-production.sh && bash -n scripts/deploy-brain.sh
+      - name: Test first brain delivery
+        run: python3 scripts/tests/test-deploy-brain.py
       - name: Prepare verified artifact
         env:
           VERSION: ${{ steps.version.outputs.value }}
