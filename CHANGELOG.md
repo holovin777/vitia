@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.202 — Progressive main-island cache survey
+
+- Rotate bounded private-site searches across all horizontal offsets within the existing home search radius, rather than retrying the same sparse positions. Treat intact grass-covered external shell cells as natural cover, without changing excavation or entrance restoration rules. Keep the same per-probe maximum positions, existing dry-route checks, privacy, real materials and persistent base schema. Report aggregate search coverage, stands, viable shells and route rejections without private locations. This improves the search, not a guarantee of a suitable hillside on flat terrain. Brain API and module unchanged; live site discovery remains unverified.
+
 ## v1.2.201 — Yield unsuccessful compost probes
 
 - Retain the brief compost stand cooldown only after an actual seed batch or maturation. Unsuccessful probes yield to other settlement work instead of reporting committed recycling. Defer blocked output during expedition packing and failed inventory commits, with explicit diagnostic states. Preserve seed reserves, existing routing and safety checks. Brain API 3 and module 1.2.1 remain compatible. Live improvement must be confirmed after core deployment.
