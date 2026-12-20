@@ -18,6 +18,7 @@ public final class BrainModule implements BrainPolicy {
     @Override public BrainPlan plan(BrainSituation s) {
         boolean ready = s.health()==HIGH && s.hunger()==HIGH && s.reserve()==HIGH && !s.night();
         boolean shortSupplies = s.lowLight() || s.lowTimber();
+        boolean logisticsPressure = s.inventoryPressure() && shortSupplies;
         Map<String, Integer> p = new HashMap<>();
         // Core still checks the actual boat, hidden base, tools, food and route.
         // A missing log or low torch count alone need not block all coastal work.
@@ -32,24 +33,37 @@ public final class BrainModule implements BrainPolicy {
         p.put("LOCAL_PROJECT_RESERVE", s.reserve()==LOW ? 30 : 15);
         p.put("COMPLETION_RESERVE", s.reserve()==LOW ? 40 : 30);
         p.put("EQUIPMENT_RETRY_TICKS", shortSupplies || s.inventoryPressure() ? 60 : 100);
-        p.put("WAREHOUSE_RETRY_TICKS", s.inventoryPressure() ? 40 : 100);
+        p.put("WAREHOUSE_RETRY_TICKS", logisticsPressure ? 80 : s.inventoryPressure() ? 40 : 100);
         p.put("RENEWAL_RETRY_TICKS", s.lowTimber() ? 40 : 120);
         // The core verifies actual project progress; give blocked projects a
         // shorter window to yield without changing the existing stall backoff.
         p.put("PROJECT_STALL_SECONDS", shortSupplies || s.inventoryPressure() ? 30 : 45);
-        p.put("PROJECT_SHIFT_SECONDS", ready && !shortSupplies ? 100 : 75);
+        p.put("PROJECT_SHIFT_SECONDS", logisticsPressure ? 60 : ready && !shortSupplies ? 100 : 75);
+        p.put("LOCAL_RETRY_MILLIS", logisticsPressure ? 4000 : 2000);
+        p.put("STANDBY_RETRY_MILLIS", logisticsPressure ? 2500 : 1000);
         Map<String, Double> goals = new HashMap<>(goalOffsets());
         if(s.inventoryPressure()) {
-            goals.put("ESTATE", 8.0); goals.put("STORAGE", 8.0); goals.put("MINE", -4.0);
+            goals.put("ESTATE", logisticsPressure ? -4.0 : 8.0);
+            goals.put("STORAGE", 8.0); goals.put("MINE", logisticsPressure ? -8.0 : -4.0);
         } else if(s.lowLight()) {
             goals.put("MINE", 6.0); goals.put("WORKSHOP", 8.0);
         } else if(ready) {
             goals.put("MINE", 8.0);
         }
         if(s.lowTimber()) { goals.put("WOOD", 8.0); goals.put("RENEW", 8.0); }
+        if(s.lowLight()) goals.put("WORKSHOP", 8.0);
+        if(logisticsPressure) {
+            // Avoid competing construction when the inventory and materials
+            // already block travel. Eligible grading can obtain real soil;
+            // the API has no dedicated soil or cache-readiness observation.
+            goals.put("EXPAND", -6.0); goals.put("PEN", -4.0);
+            if(ready) goals.put("LANDSCAPE", 6.0);
+        }
         if(s.reserve()!=HIGH) goals.put("FARM", 6.0);
         List<String> projects;
         if(s.reserve()!=HIGH) projects=List.of("GARDEN","MINE_ACCESS","PEN","UPPER_FLOOR","HOMESTEAD","TREE_CLEANUP");
+        else if(logisticsPressure)
+            projects=List.of("HOMESTEAD","GARDEN","MINE_ACCESS","PEN","UPPER_FLOOR","TREE_CLEANUP");
         else if(shortSupplies || s.inventoryPressure())
             projects=List.of("MINE_ACCESS","GARDEN","HOMESTEAD","PEN","UPPER_FLOOR","TREE_CLEANUP");
         else projects=List.of("MINE_ACCESS","PEN","UPPER_FLOOR","GARDEN","HOMESTEAD","TREE_CLEANUP");
