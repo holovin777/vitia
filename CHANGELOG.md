@@ -1,5 +1,9 @@
 # Changelog
 
+### Brain delivery installer fix (core version unchanged)
+
+- Correct the initial brain directory check so the service account can create a previously absent `brains` directory. Add useful error messages and a regression test covering first delivery, pending requests, repeat delivery and parent symlink rejection. No core or brain release is required; reinstall the updated delivery helper.
+
 ## v1.2.198 — Durable brain selection and independent delivery
 
 - Save validated active and previous policy versions atomically on the staging worker; restore after a normal restart. Rollback is also staged off-thread and persists; an invalid module leaves the current policy unchanged.
