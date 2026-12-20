@@ -153,7 +153,7 @@ final class SupplyPolicy {
         return success?1000:Math.min(300000L,15000L*(1L<<Math.clamp(misses-1,0,5)));
     }
     static boolean orchardFallback(int dx,int dz,int dy){
-        int distance=dx*dx+dz*dz;return distance>=81&&distance<=24*24&&Math.abs(dy)<=3;
+        int distance=dx*dx+dz*dz;return distance>=81&&distance<=32*32&&Math.abs(dy)<=5;
     }
     static boolean upperCoalProspect(int stair,int prospects,int torches,int food,double hunger,double health){
         return stair>=2&&stair<=12&&prospects<6&&torches>=5&&food>=40&&hunger>=14&&health>=18;
