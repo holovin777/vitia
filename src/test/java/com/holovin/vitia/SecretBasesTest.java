@@ -3,6 +3,17 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void staircaseHasThreeRecoverableSurfaceCapsAndTwoRoofLayers(){
+        assertEquals(4,SecretBases.FLAT_STEPS);
+        assertEquals(3,SecretBases.FLAT_CAPS);
+        for(int i=1;i<=SecretBases.FLAT_STEPS;i++)assertEquals(-1,SecretBases.flatStepHeight(i)-SecretBases.flatStepHeight(i-1));
+        assertEquals(-4,SecretBases.flatStepHeight(SecretBases.FLAT_STEPS));
+        assertEquals(-1,SecretBases.flatStepHeight(SecretBases.FLAT_STEPS)+3);
+        assertTrue(SecretBases.flatCapMaterial(Material.DIRT));
+        assertTrue(SecretBases.flatCapMaterial(Material.GRASS_BLOCK));
+        assertFalse(SecretBases.flatCapMaterial(Material.SAND));
+        assertFalse(SecretBases.flatCapMaterial(Material.STONE));
+    }
     @Test void homeSearchEventuallyCoversEveryHorizontalOffsetWithoutRepeatingWithinABatch(){
         var offsets=SecretBases.homeSearchOffsets();
         assertEquals(offsets.size(),new java.util.HashSet<>(offsets).size());

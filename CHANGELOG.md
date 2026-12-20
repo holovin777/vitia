@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.203 — Concealed stairs for flat-island caches
+
+- Try a bounded natural-soil staircase survey after an unsuccessful hillside scan. Verify four descending steps, intact natural side walls and room cover, protected edits, real tools and a reversible dry entrance. Excavate one block at a time; restore the three surface caps with real dirt only after exiting. Grass may regrow on restored dirt; temporary openings are visible and emergency/blocked exits may leave an opening. Extend the private ledger with an optional stairs marker while reading the old hillside records. Add aggregate flat-search, route, excavation and restoration diagnostics. This is an experimental geometry with live Paper movement and cover restoration still to verify; no guarantee on shallow, protected or flooded terrain. Brain module and API unchanged.
+
 ## v1.2.202 — Progressive main-island cache survey
 
 - Rotate bounded private-site searches across all horizontal offsets within the existing home search radius, rather than retrying the same sparse positions. Treat intact grass-covered external shell cells as natural cover, without changing excavation or entrance restoration rules. Keep the same per-probe maximum positions, existing dry-route checks, privacy, real materials and persistent base schema. Report aggregate search coverage, stands, viable shells and route rejections without private locations. This improves the search, not a guarantee of a suitable hillside on flat terrain. Brain API and module unchanged; live site discovery remains unverified.

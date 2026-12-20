@@ -46,9 +46,25 @@ final class SecretBases {
     static int nextHomeSearchCursor(int cursor,int size){
         return Math.floorMod(cursor+Math.min(HOME_SEARCH_BATCH,size),size);
     }
-    record Base(PirateLedger.Cell entry,int dx,int dz,Material lower,Material upper) {
-        Location at(World w,int along,int side,int up){
+    static final int FLAT_STEPS=4;
+    static final int FLAT_CAPS=3;
+    static int flatStepHeight(int step){return -step;}
+    static boolean flatCapMaterial(Material m){return m==Material.DIRT||m==Material.GRASS_BLOCK;}
+    record Base(PirateLedger.Cell entry,int dx,int dz,Material lower,Material upper,boolean stairs) {
+        Base(PirateLedger.Cell entry,int dx,int dz,Material lower,Material upper){this(entry,dx,dz,lower,upper,false);}
+        Location surface(World w,int along,int side,int up){
             Location p=entry.at(w);return p==null?null:p.add(dx*along-dz*side,up,dz*along+dx*side);
+        }
+        Location stair(World w,int step){return surface(w,step,0,flatStepHeight(step));}
+        Location roomEntry(World w){return stairs?stair(w,FLAT_STEPS):entry.at(w);}
+        Location cap(World w,int step){return surface(w,step,0,-1);}
+        boolean isCap(Location p){
+            if(!stairs)return false;
+            for(int i=1;i<=FLAT_CAPS;i++)if(cap(p.getWorld(),i).equals(p))return true;
+            return false;
+        }
+        Location at(World w,int along,int side,int up){
+            Location p=roomEntry(w);return p==null?null:p.add(dx*along-dz*side,up,dz*along+dx*side);
         }
         List<Location> floor(World w){
             List<Location> cells=new ArrayList<>();
@@ -63,11 +79,12 @@ final class SecretBases {
     private final Map<PirateLedger.Cell,Map<String,Integer>> stock=new LinkedHashMap<>();
     private boolean readable=true;
     private Base active;
-    private boolean exiting,approached,homeWork;
+    private boolean exiting,approached,homeWork,stairsReady;
     private long nextHomeProbe;
     private PirateLedger.Cell homeSearchAnchor;
     private int homeSearchCursor;
     private long homePositionsChecked,homeStandCandidates,homeShellCandidates,homeRouteRejections;
+    private long flatProbes,flatGeometryCandidates,flatRouteRejections,flatStairCuts,flatSeals;
     private Material requestedMaterial;
     private int requestedTarget;
     private final Map<Material,Long> withdrawalHold=new java.util.EnumMap<>(Material.class);
@@ -100,9 +117,9 @@ final class SecretBases {
         try{
             YamlConfiguration y=new YamlConfiguration();y.load(file.toFile());
             for(String raw:y.getStringList("bases")){
-                String[] a=raw.split(";");if(a.length!=5||bases.size()>=MAX_BASES)throw new IllegalArgumentException("Invalid private base");
-                Base b=new Base(PirateLedger.Cell.decode(a[0]),Integer.parseInt(a[1]),Integer.parseInt(a[2]),Material.valueOf(a[3]),Material.valueOf(a[4]));
-                if(!direction(b.dx(),b.dz())||!camouflage(b.lower())||!camouflage(b.upper()))throw new IllegalArgumentException("Invalid base geometry");
+                String[] a=raw.split(";");if((a.length!=5&&a.length!=6)||bases.size()>=MAX_BASES||a.length==6&&!a[5].equals("stairs"))throw new IllegalArgumentException("Invalid private base");
+                Base b=new Base(PirateLedger.Cell.decode(a[0]),Integer.parseInt(a[1]),Integer.parseInt(a[2]),Material.valueOf(a[3]),Material.valueOf(a[4]),a.length==6);
+                if(!direction(b.dx(),b.dz())||!camouflage(b.lower())||!camouflage(b.upper())||b.stairs()&&(b.lower()!=Material.DIRT||b.upper()!=Material.DIRT))throw new IllegalArgumentException("Invalid base geometry");
                 bases.add(b);
                 Map<String,Integer> items=new LinkedHashMap<>();
                 for(String pair:y.getStringList("stock."+bases.size())){String[] kv=pair.split(":");if(kv.length==2){Material mat=Material.valueOf(kv[0]);int n=Integer.parseInt(kv[1]);if(n>0&&n<=1728)items.put(mat.name(),n);}}
@@ -118,7 +135,7 @@ final class SecretBases {
             Files.createDirectories(file.getParent());tmp=Files.createTempFile(file.getParent(),"secret-bases-",".tmp");
             YamlConfiguration y=new YamlConfiguration();
             y.set("home-sites",homeSites.stream().map(PirateLedger.Cell::encode).toList());
-            y.set("bases",bases.stream().map(b->b.entry().encode()+";"+b.dx()+";"+b.dz()+";"+b.lower().name()+";"+b.upper().name()).toList());
+            y.set("bases",bases.stream().map(b->b.entry().encode()+";"+b.dx()+";"+b.dz()+";"+b.lower().name()+";"+b.upper().name()+(b.stairs()?";stairs":"")).toList());
             for(int i=0;i<bases.size();i++)y.set("stock."+(i+1),stock.getOrDefault(bases.get(i).entry(),Map.of()).entrySet().stream().map(e->e.getKey()+":"+e.getValue()).toList());
             Files.writeString(tmp,y.saveToString());Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);return true;
         }catch(Exception ex){log.warning("Private base ledger could not be saved.");return false;}
@@ -128,7 +145,8 @@ final class SecretBases {
         int remembered=stock.values().stream().flatMap(m->m.values().stream()).mapToInt(Integer::intValue).sum();
         return "Secret bases: "+state+" | Private work active: "+active()+" | Registered secret sites: "+bases.size()+" | Furnished base visits: "+finished+" | Private base visits: "+visits
                 +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals
-                +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections;
+                +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections
+                +" | Flat site probes: "+flatProbes+" | Flat site candidates: "+flatGeometryCandidates+" | Flat site route rejections: "+flatRouteRejections+" | Flat stair cuts: "+flatStairCuts+" | Flat entrances restored: "+flatSeals;
     }
     boolean active(){return active!=null;}
     boolean homeActive(){return active!=null&&homeWork;}
@@ -203,6 +221,7 @@ final class SecretBases {
     private static boolean inRoom(int x,int side){return x>=1&&x<=5&&(side==0||x>=3&&Math.abs(side)==1);}
     // The entire floor, two roof layers and outer walls must be natural solid blocks.
     static boolean shell(Base b,World w){
+        if(b.stairs()&&!stairShell(b,w))return false;
         for(int x=1;x<=5;x++)for(int side=-1;side<=1;side++){
             if(!inRoom(x,side))continue;
             if(!shellSolid(b.at(w,x,side,-1))||!shellSolid(b.at(w,x,side,2))||!shellSolid(b.at(w,x,side,3)))return false;
@@ -214,12 +233,38 @@ final class SecretBases {
         }
         return true;
     }
+    private static boolean stairShell(Base b,World w){
+        if(!loaded(b.entry().at(w)))return false;
+        for(int i=1;i<=FLAT_STEPS;i++){
+            Location step=b.stair(w,i);
+            if(!shellSolid(step.clone().add(0,-1,0)))return false;
+            // Keep the side walls intact below the original surface.
+            for(int side:new int[]{-1,1})for(int up=0;up<=1;up++){
+                Location sideCell=b.surface(w,i,side,flatStepHeight(i)+up);
+                if(up<i&&!shellSolid(sideCell))return false;
+            }
+        }
+        // The last step is covered by untouched natural surface.
+        return shellSolid(b.surface(w,FLAT_STEPS,0,-1));
+    }
+    private static boolean freshFlat(Base b,World w,WanderController nav){
+        if(!fresh(b,w))return false;
+        for(int i=1;i<=FLAT_STEPS;i++)for(int up=0;up<=2;up++){
+            Location p=b.stair(w,i).add(0,up,0);
+            if(!loaded(p)||!nav.privateEditAllowed(p.getBlock()))return false;
+            if(up>=i){if(!air(p))return false;}
+            else if(b.isCap(p)){if(!flatCapMaterial(p.getBlock().getType())||!air(p.clone().add(0,1,0)))return false;}
+            else if(!solid(p))return false;
+        }
+        for(Location p:b.floor(w))if(!nav.privateEditAllowed(p.getBlock())||!nav.privateEditAllowed(p.clone().add(0,1,0).getBlock()))return false;
+        return true;
+    }
     private static boolean fresh(Base b,World w){
         if(!shell(b,w))return false;
         for(Location p:b.floor(w))if(!solid(p)||!solid(p.clone().add(0,1,0)))return false;
         return true;
     }
-    private Base choose(Mannequin body,WanderController nav,Location shore,boolean home){
+    private Base choose(Mannequin body,WanderController nav,Backpack bag,Location shore,boolean home){
         World w=body.getWorld();Location here=body.getLocation();
         for(Base b:bases){
             Location p=b.entry().at(w);
@@ -238,11 +283,13 @@ final class SecretBases {
             for(int radius:new int[]{0,2,4,6})for(int[] d:SEARCH_DIRECTIONS)
                 offsets.add(new SearchOffset(radius*d[0]/2,radius*d[1]/2));
         }
+        List<Location> flatStands=new ArrayList<>();
         for(SearchOffset offset:offsets)for(int dy:new int[]{0,1,-1,2,-2,3,-3,4,-4}){
             Location p=new Location(w,origin.getBlockX()+.5+offset.x(),origin.getBlockY()+dy,origin.getBlockZ()+.5+offset.z());
             if(home)homePositionsChecked++;
             if(!loaded(p)||!nav.canStand(p)||p.distanceSquared(shore)<(home?64:16)||p.distanceSquared(shore)>24*24||!privateArea(p))continue;
             if(home)homeStandCandidates++;
+            if(flatStands.size()<12&&bag.count(Material.DIRT)>=FLAT_CAPS&&bag.count(Material.TORCH)>0)flatStands.add(p);
             for(int[] d:DIR){
                 Location lo=p.clone().add(d[0],0,d[1]),hi=lo.clone().add(0,1,0);
                 if(!loaded(lo)||!loaded(hi)||!camouflage(lo.getBlock().getType())||!camouflage(hi.getBlock().getType()))continue;
@@ -253,21 +300,37 @@ final class SecretBases {
                 bases.add(b);if(home)homeSites.add(b.entry());if(!save()){bases.remove(b);homeSites.remove(b.entry());return null;}return b;
             }
         }
+        // A flat island cannot supply a hillside. Try a bounded batch of
+        // four-step access geometries after the horizontal entrance survey.
+        for(Location p:flatStands)for(int[] d:DIR){
+            flatProbes++;
+            Base b=new Base(PirateLedger.Cell.of(p),d[0],d[1],Material.DIRT,Material.DIRT,true);
+            if(!freshFlat(b,w,nav))continue;
+            flatGeometryCandidates++;
+            if(!nav.dryVisitReachable(shore,p)||!nav.dryVisitReachable(here,p)){flatRouteRejections++;continue;}
+            bases.add(b);if(home)homeSites.add(b.entry());
+            if(!save()){bases.remove(b);homeSites.remove(b.entry());return null;}
+            return b;
+        }
         return null;
     }
     private boolean start(Mannequin body,WanderController nav,Backpack bag,Location shore,boolean home){
         if(active!=null)return true;
         if(!readable||!privateArea(body.getLocation())){privacyWaits++;state="deferring while players are nearby";return false;}
         if(CraftingBrain.bestTool(bag,"PICKAXE")==null||CraftingBrain.bestTool(bag,"SHOVEL")==null){state="private excavation awaits tools";return false;}
-        Base b=choose(body,nav,shore,home);
-        if(b==null){state="no verified concealed hillside";return false;}
-        active=b;homeWork=home;approached=false;exiting=false;visits++;if(home)homeVisits++;return true;
+        Base b=choose(body,nav,bag,shore,home);
+        if(b==null){state=bag.count(Material.DIRT)<FLAT_CAPS||bag.count(Material.TORCH)==0?"no hillside; stair survey awaits soil and light":"no verified concealed hillside or stair site";return false;}
+        active=b;homeWork=home;approached=false;exiting=false;stairsReady=false;visits++;if(home)homeVisits++;return true;
     }
     boolean start(Mannequin body,WanderController nav,Backpack bag,Location shore){return start(body,nav,bag,shore,false);}
     private static boolean secured(Base b,World w){
         Location lo=b.at(w,1,0,0),hi=b.at(w,1,0,1),torch=b.at(w,5,1,0);
-        return loaded(lo)&&loaded(hi)&&lo.getBlock().getType()==b.lower()&&hi.getBlock().getType()==b.upper()
-                &&shell(b,w)&&chestAt(b.at(w,4,1,0))&&loaded(torch)&&torch.getBlock().getType()==Material.TORCH;
+        boolean closed;
+        if(b.stairs()){
+            closed=true;
+            for(int i=1;i<=FLAT_CAPS;i++){Location cap=b.cap(w,i);if(!loaded(cap)||!flatCapMaterial(cap.getBlock().getType()))closed=false;}
+        }else closed=loaded(lo)&&loaded(hi)&&lo.getBlock().getType()==b.lower()&&hi.getBlock().getType()==b.upper();
+        return closed&&shell(b,w)&&chestAt(b.at(w,4,1,0))&&loaded(torch)&&torch.getBlock().getType()==Material.TORCH;
     }
     boolean readyNear(Location shore,WanderController nav,boolean home){
         if(shore==null)return false;
@@ -317,10 +380,11 @@ final class SecretBases {
         if(start(body,nav,bag,home,true)){nextHomeProbe=now+15000;return true;}
         nextHomeProbe=now+45000;homePriorityDeferrals++;return false;
     }
-    private boolean dig(Mannequin body,Backpack bag,Location p){
+    private boolean dig(Mannequin body,WanderController nav,Backpack bag,Location p){
+        if(!loaded(p))return false;
         Block block=p.getBlock();Material m=block.getType();
-        if(!natural(m)||!noOccupant(p,body)||!privateArea(active.entry().at(body.getWorld())))return false;
-        String kind=m==Material.DIRT||m==Material.COARSE_DIRT||m==Material.ROOTED_DIRT?"SHOVEL":"PICKAXE";
+        if((!natural(m)&&!(active.isCap(p)&&flatCapMaterial(m)))||!nav.privateEditAllowed(block)||!noOccupant(p,body)||!privateArea(active.entry().at(body.getWorld())))return false;
+        String kind=m==Material.DIRT||m==Material.GRASS_BLOCK||m==Material.COARSE_DIRT||m==Material.ROOTED_DIRT?"SHOVEL":"PICKAXE";
         Material tool=CraftingBrain.bestTool(bag,kind);ItemStack held=tool==null?null:bag.tool(tool);
         if(held==null||!bag.useToolAll(tool,new ArrayList<>(block.getDrops(held,body))))return false;
         block.setType(Material.AIR,false);edits++;body.swingMainHand();return true;
@@ -394,7 +458,21 @@ final class SecretBases {
         }
         return false;
     }
-    private void seal(Mannequin body,Backpack bag){
+    // Never close the only exit while still below ground. Recovered soil
+    // restores the surface blocks; ordinary grass can regrow on the dirt.
+    private void sealFlat(Mannequin body,WanderController nav,Backpack bag){
+        World w=body.getWorld();List<Location> open=new ArrayList<>();
+        for(int i=1;i<=FLAT_CAPS;i++){
+            Location p=active.cap(w,i);
+            if(!loaded(p)||!noOccupant(p,body)||!nav.privateEditAllowed(p.getBlock()))return;
+            if(air(p))open.add(p);else if(!flatCapMaterial(p.getBlock().getType()))return;
+        }
+        if(open.isEmpty()||!bag.consumePlain(Material.DIRT,open.size()))return;
+        for(Location p:open)p.getBlock().setType(Material.DIRT,false);
+        seals++;flatSeals++;
+    }
+    private void seal(Mannequin body,WanderController nav,Backpack bag){
+        if(active.stairs()){sealFlat(body,nav,bag);return;}
         World w=body.getWorld();Location lo=active.at(w,1,0,0),hi=active.at(w,1,0,1);
         Map<Material,Integer> needed=new java.util.EnumMap<>(Material.class);
         if(air(lo))needed.merge(active.lower(),1,Integer::sum);
@@ -405,17 +483,40 @@ final class SecretBases {
         if(air(hi))hi.getBlock().setType(active.upper(),false);
         seals++;
     }
+    private boolean prepareStairs(Mannequin body,WanderController nav,Backpack bag){
+        World w=body.getWorld();
+        for(int i=1;i<=FLAT_STEPS;i++){
+            Location stand=active.stair(w,i-1),target=active.stair(w,i);
+            for(int up=2;up>=0;up--){
+                Location cut=target.clone().add(0,up,0);
+                if(air(cut))continue;
+                if(!nav.canStand(stand)){exiting=true;state="private stair stand obstructed";return true;}
+                if(body.getLocation().distanceSquared(stand)>.12){
+                    if(approach(body,nav,stand))return true;
+                    exiting=true;state="private stair approach unavailable";return true;
+                }
+                if(dig(body,nav,bag,cut)){flatStairCuts++;state="excavating concealed stairs";return true;}
+                exiting=true;state="private stair excavation deferred";return true;
+            }
+            if(!nav.canStand(target)){exiting=true;state="private stair footing unavailable";return true;}
+        }
+        if(!nav.dryVisitReachable(active.entry().at(w),active.roomEntry(w))){
+            exiting=true;state="private stair reverse route unavailable";return true;
+        }
+        stairsReady=true;return false;
+    }
     boolean step(Mannequin body,WanderController nav,Backpack bag,boolean urgent){
         if(active==null)return false;
         World w=body.getWorld();Location entry=active.entry().at(w);
         if(!loaded(entry)){clear();return false;}
-        if(urgent||!privateArea(entry)||!shell(active,w)){exiting=true;}
+        if(urgent||!privateArea(entry)||!privateArea(body.getLocation())||!shell(active,w)){exiting=true;}
         if(exiting){
             if(body.getLocation().distanceSquared(entry)>.12&&approached){
                 if(approach(body,nav,entry)){state="leaving private site";return true;}
-                clear();return false;
+                clear();state="private exit route unavailable; opening left accessible";return false;
             }
-            if(approached&&body.getLocation().distanceSquared(entry)<=.12)seal(body,bag);
+            if(approached&&body.getLocation().distanceSquared(entry)<=.12)seal(body,nav,bag);
+            if(homeWork&&!secured(active,w))nextHomeProbe=Math.max(nextHomeProbe,System.currentTimeMillis()+30000);
             clear();state="private site visit ended";return false;
         }
         if(!approached){
@@ -425,21 +526,23 @@ final class SecretBases {
             }
             approached=true;
         }
+        if(active.stairs()&&!stairsReady&&prepareStairs(body,nav,bag))return true;
+        Location roomEntry=active.roomEntry(w);
         for(Location p:active.floor(w)){
             Location up=p.clone().add(0,1,0);
             boolean furniture=p.distanceSquared(active.at(w,4,1,0))<.1&&chestAt(p)
                     ||(p.distanceSquared(active.at(w,4,-1,0))<.1||p.distanceSquared(active.at(w,5,-1,0))<.1)&&bedAt(active,w)
                     ||p.distanceSquared(active.at(w,5,1,0))<.1&&p.getBlock().getType()==Material.TORCH;
             if((air(p)||furniture)&&air(up))continue;
-            int x=(p.getBlockX()-entry.getBlockX())*active.dx()+(p.getBlockZ()-entry.getBlockZ())*active.dz();
-            int s=-(p.getBlockX()-entry.getBlockX())*active.dz()+(p.getBlockZ()-entry.getBlockZ())*active.dx();
+            int x=(p.getBlockX()-roomEntry.getBlockX())*active.dx()+(p.getBlockZ()-roomEntry.getBlockZ())*active.dz();
+            int s=-(p.getBlockX()-roomEntry.getBlockX())*active.dz()+(p.getBlockZ()-roomEntry.getBlockZ())*active.dx();
             Location stand=s==0?active.at(w,x-1,0,0):active.at(w,x,0,0);
             if(!nav.canStand(stand)){exiting=true;return true;}
             if(body.getLocation().distanceSquared(stand)>.12){
                 if(approach(body,nav,stand))return true;
                 exiting=true;return true;
             }
-            if((!air(up)&&dig(body,bag,up))||(!air(p)&&dig(body,bag,p))){state="excavating private room";return true;}
+            if((!air(up)&&dig(body,nav,bag,up))||(!air(p)&&dig(body,nav,bag,p))){state="excavating private room";return true;}
             exiting=true;return true;
         }
         Location work=active.at(w,4,0,0);
@@ -451,7 +554,7 @@ final class SecretBases {
         if(bedAt(active,w)&&chestAt(active.at(w,4,1,0)))finished++;
         exiting=true;return true;
     }
-    void clear(){active=null;approached=false;exiting=false;homeWork=false;requestedMaterial=null;requestedTarget=0;}
+    void clear(){active=null;approached=false;exiting=false;homeWork=false;stairsReady=false;requestedMaterial=null;requestedTarget=0;}
     Location respawn(Location death,Location home,WanderController nav){
         if(death==null||!death.getWorld().equals(home.getWorld())||death.distanceSquared(home)<256)return null;
         World w=death.getWorld();
