@@ -31,7 +31,7 @@ public final class BrainModule implements BrainPolicy {
         // Explore for timber only after packing pressure clears.
         return new BrainWorkPlan(s.night() || prepared || recoveryDay ? 48 : 24,
                 s.night() || recoveryDay ? 10000 : 15000,
-                prepared || recoveryDay ? 45000 : 90000,
+                recoveryDay && s.lowTimber() ? 120000 : prepared || recoveryDay ? 45000 : 90000,
                 prepared ? 36 : 18, prepared ? 150 : 300,
                 prepared ? 30000 : 60000, prepared ? 1 : 2, 2,
                 timberSearch ? 10 : 8, prepared || timberSearch ? 40 : 80,
@@ -56,7 +56,7 @@ public final class BrainModule implements BrainPolicy {
         p.put("LOCAL_PROJECT_RESERVE", s.reserve()==LOW ? 30 : 15);
         p.put("COMPLETION_RESERVE", s.reserve()==LOW ? 40 : 30);
         p.put("EQUIPMENT_RETRY_TICKS", shortSupplies || s.inventoryPressure() ? 60 : 100);
-        p.put("WAREHOUSE_RETRY_TICKS", logisticsPressure ? 80 : s.inventoryPressure() ? 40 : 100);
+        p.put("WAREHOUSE_RETRY_TICKS", logisticsPressure && !ready ? 80 : s.inventoryPressure() ? 40 : 100);
         p.put("RENEWAL_RETRY_TICKS", s.lowTimber() ? 40 : 120);
         // The core verifies actual project progress; give blocked projects a
         // shorter window to yield without changing the existing stall backoff.
@@ -73,7 +73,7 @@ public final class BrainModule implements BrainPolicy {
         } else if(ready) {
             goals.put("MINE", 8.0);
         }
-        if(s.lowTimber()) { goals.put("WOOD", 8.0); goals.put("RENEW", 8.0); }
+        if(s.lowTimber()) { goals.put("WOOD", ready && s.inventoryPressure() ? -8.0 : 8.0); goals.put("RENEW", 8.0); }
         if(s.lowLight()) goals.put("WORKSHOP", 8.0);
         if(logisticsPressure) {
             // Avoid competing construction when the inventory and materials
@@ -88,6 +88,7 @@ public final class BrainModule implements BrainPolicy {
         // prefer freeing slots over another optional harvest or building turn.
         if(ready && s.inventoryPressure()) {
             goals.put("FARM", -4.0);
+            goals.put("STORAGE", 8.0);
             goals.put("BUILD", -8.0);
             goals.put("PEN", -8.0);
             goals.put("EXPAND", -8.0);
