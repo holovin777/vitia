@@ -40,7 +40,7 @@ final class RenewalBrain {
         if(target==null){
             if(!foodOnly){
                 boolean carried=false;for(Material m:SAPLINGS)if(bag.count(m)>0){carried=true;break;}
-                if(!carried)for(Material m:SAPLINGS)if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,2))return true;
+                if(!carried&&bag.usedSlots()<=23)for(Material m:SAPLINGS)if(nav.storedSupply(m)>0&&nav.fetchSupply(body,bag,m,2))return true;
             }
             if(bag.count(Material.WHEAT)>=7 && bag.foodReserve()<32
                     && bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1))){
@@ -138,7 +138,7 @@ final class RenewalBrain {
         int checked=0;double best=Double.POSITIVE_INFINITY;
         java.util.Set<Location> seen=new java.util.HashSet<>();
         for(Location walking:nav.projectStands(here)){
-            if(++checked>300)break;
+            if(++checked>480)break;
             for(int[] d:SIDES){
                 Location p=walking.clone().add(d[0],0,d[1]).getBlock().getLocation();
                 if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||!seen.add(p)||p.equals(deferred))continue;
