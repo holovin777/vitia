@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.204 — Request concealed entrance soil
+
+- After a previous main-island cache survey, request the missing real dirt for the flat staircase from registered owned storage before optional development. Stop at three carried blocks; retain the existing safe-access, inventory, privacy, daylight and tool checks. Failed or unavailable stock requests yield to the normal bounded survey. No change to excavation or concealment geometry, the private ledger or brain API 3/module 1.2.2. Live confirmation of the withdrawal, viable site and entrance restoration remains pending.
+
 ### Brain 1.2.2 — Logistics before optional expansion (core 1.2.203 unchanged)
 
 - In combined inventory and resource pressure, favor storage, timber, renewable resources and eligible local soil work; defer optional mining, estate expansion and pens. Pace failed optional work and warehouse probes while preserving the original warehouse priority when supplies are available. Keep urgent core priorities and safe departure floors unchanged. API 3 has no dedicated dirt and cache-readiness context: it cannot directly request soil for the hidden stair or change its geometry. Independently hot-swappable module; no Minecraft restart. Live results require a subsequent report.

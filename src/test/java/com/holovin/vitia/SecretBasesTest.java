@@ -3,6 +3,13 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void flatEntranceRequestsOnlyMissingSoilBeforeCacheIsReady(){
+        assertTrue(SecretBases.flatSoilNeeded(false,2,31));
+        assertTrue(SecretBases.flatSoilNeeded(false,0,1));
+        assertFalse(SecretBases.flatSoilNeeded(false,3,31));
+        assertFalse(SecretBases.flatSoilNeeded(false,2,0));
+        assertFalse(SecretBases.flatSoilNeeded(true,2,31));
+    }
     @Test void staircaseHasThreeRecoverableSurfaceCapsAndTwoRoofLayers(){
         assertEquals(4,SecretBases.FLAT_STEPS);
         assertEquals(3,SecretBases.FLAT_CAPS);

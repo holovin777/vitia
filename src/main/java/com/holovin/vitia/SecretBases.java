@@ -49,6 +49,7 @@ final class SecretBases {
     static final int FLAT_STEPS=4;
     static final int FLAT_CAPS=3;
     static int flatStepHeight(int step){return -step;}
+    static boolean flatSoilNeeded(boolean ready,int dirt,int torches){return !ready&&dirt<FLAT_CAPS&&torches>0;}
     static boolean flatCapMaterial(Material m){return m==Material.DIRT||m==Material.GRASS_BLOCK;}
     record Base(PirateLedger.Cell entry,int dx,int dz,Material lower,Material upper,boolean stairs) {
         Base(PirateLedger.Cell entry,int dx,int dz,Material lower,Material upper){this(entry,dx,dz,lower,upper,false);}
@@ -376,6 +377,13 @@ final class SecretBases {
             needsVisit=bedMissing&&PirateLedger.bedItem(bag)!=null;
         }
         if(!needsVisit){nextHomeProbe=now+30000;return false;}
+        // A failed hillside search must not leave the flat fallback waiting
+        // forever for the final cap. Use real owned stock before optional work.
+        if(homePositionsChecked>0&&flatSoilNeeded(ready,bag.count(Material.DIRT),bag.count(Material.TORCH))
+                &&CraftingBrain.bestTool(bag,"PICKAXE")!=null&&CraftingBrain.bestTool(bag,"SHOVEL")!=null
+                &&nav.visibleStoredSupply(Material.DIRT)>0&&nav.fetchSupply(body,bag,Material.DIRT,FLAT_CAPS)){
+            nextHomeProbe=now+500;state="main cache: collecting entrance soil from owned storage";return true;
+        }
         landed(bag);
         if(start(body,nav,bag,home,true)){nextHomeProbe=now+15000;return true;}
         nextHomeProbe=now+45000;homePriorityDeferrals++;return false;
