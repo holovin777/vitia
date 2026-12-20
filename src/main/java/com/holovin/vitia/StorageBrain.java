@@ -760,7 +760,8 @@ final class StorageBrain {
         }
         // Free room for timber and other gathering jobs using the same
         // nonessential stack allowlist as expedition packing.
-        for(ItemStack a:items)if(SupplyPolicy.expeditionStowRank(a.getType().name(),bag.usedSlots(),5,
+        for(ItemStack a:items)if(!(a.getType().name().endsWith("_SAPLING")&&bag.count(a.getType())<=2)
+                &&SupplyPolicy.expeditionStowRank(a.getType().name(),bag.usedSlots(),5,
                 a.getAmount(),exactRoom(inv,a),reservedSupply(a.getType()))==4)
             return new Transfer(a.getType(),a.getAmount(),false,225,a);
         // Bundles are stored intact, including their contents; never discarded.
