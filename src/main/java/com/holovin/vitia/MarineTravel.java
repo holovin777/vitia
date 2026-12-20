@@ -172,7 +172,8 @@ final class MarineTravel {
         boolean unsafe=urgent||needs.food()<12||needs.health()<12||now>deadline;
         if(unsafe||trip.player()!=null&&(guest==null||!eligible(guest,gear))||raid!=null&&!pirates.permitted(raid,gear))returning=true;
         if(landed&&pirates!=null&&pirates.secrets.active()){
-            if(pirates.secrets.step(body,nav,bag,unsafe||returning&&!returnCacheActive)){state="private inland work";return true;}
+            boolean refugeUrgent=needs.food()<6||needs.health()<8||(!SecretBases.refugeNight(body.getWorld().getTime())&&unsafe);
+            if(pirates.secrets.step(body,nav,bag,pirates.secrets.refugeActive()?refugeUrgent:unsafe||returning&&!returnCacheActive)){state="private inland work";return true;}
             if(returnCacheActive)returnCacheActive=false;
         }
         if(!landed&&returning){abort("departure deferred for safety");return false;}
