@@ -630,6 +630,7 @@ final class StorageBrain {
         return stock(home,Material.BONE)>0&&takeSupply(body,nav,bag,home,Material.BONE,4);
     }
     private long nextRecycle,nextOrganize,relocationDeadline,compostReserveUntil;
+    private boolean compostBatchAdvanced;
     private Location compostStand;
     private long compostRetry;
     boolean carriedCompostReady(Backpack bag,long now){return bag.count(Material.WHEAT_SEEDS)>24&&now>=compostRetry;}
@@ -837,17 +838,19 @@ final class StorageBrain {
         var out=new java.util.LinkedHashSet<Location>();if(registered(position(home)))out.add(position(home));
         if(estate!=null)out.addAll(estate.storageSlots(home));return new java.util.ArrayList<>(out);
     }
-    boolean recycleCooling(long now){return now<nextRecycle&&now<compostReserveUntil;}
+    boolean recycleCooling(long now){return compostBatchAdvanced&&now<nextRecycle&&now<compostReserveUntil;}
     boolean recycle(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(estate==null||home==null||body.getLocation().distanceSquared(home)>18*18)return false;
         long now=System.currentTimeMillis();if(now<compostRetry)return false;
         if(now<nextRecycle){
-            // Hold a reached compost stand through the brief batch cooldown,
-            // instead of letting another optional goal pull us away.
-            return compostStand!=null&&bag.count(Material.WHEAT_SEEDS)>24
-                    &&body.getLocation().distanceSquared(compostStand)<=.12
+            // Only a successful batch may reserve the stand through its cooldown.
+            // A throttled unsuccessful probe must not claim productive work.
+            return SupplyPolicy.holdCompostCooldown(compostBatchAdvanced,
+                    compostStand!=null&&body.getLocation().distanceSquared(compostStand)<=.12,
+                    bag.count(Material.WHEAT_SEEDS))
                     &&work(nav,"waiting for next compost batch");
         }
+        compostBatchAdvanced=false;
         nextRecycle=now+500;
         var places=ownedSlots(home);int total=0;
         for(Location p:places){Chest c=chestAt(p);if(owned(c))total+=amount(c.getBlockInventory(),Material.WHEAT_SEEDS);}
@@ -894,9 +897,9 @@ final class StorageBrain {
         var hit=body.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
         if(hit!=null&&!block.equals(hit.getHitBlock()))return deferCompost(now,"composter not visible");
         compostApproach.reset();
-        if(level.getLevel()==7){level.setLevel(Math.min(8,level.getMaximumLevel()));block.setBlockData(level,false);nextRecycle=now+1000;return work(nav,"compost maturing");}
+        if(level.getLevel()==7){level.setLevel(Math.min(8,level.getMaximumLevel()));block.setBlockData(level,false);compostBatchAdvanced=true;nextRecycle=now+1000;return work(nav,"compost maturing");}
         if(level.getLevel()>=8){
-            if(!SupplyPolicy.compostFits(reserveExpedition,bag.usedSlots()))return false;
+            if(!SupplyPolicy.compostFits(reserveExpedition,bag.usedSlots())){compostRetry=now+30000;compostReserveUntil=0;state="composter deferred for expedition packing";return false;}
             if(!bag.add(new ItemStack(Material.BONE_MEAL,1))){compostRetry=now+30000;compostReserveUntil=0;state="composter output needs backpack space";return false;}
             level.setLevel(0);block.setBlockData(level,false);mealMade++;body.swingMainHand();return work(nav,"collected bone meal");
         }
@@ -909,8 +912,8 @@ final class StorageBrain {
             consumed++;
             if(height==0||java.util.concurrent.ThreadLocalRandom.current().nextDouble()<.3)height++;
         }
-        if(consumed==0||!bag.consumePlain(Material.WHEAT_SEEDS,consumed))return false;
-        composted+=consumed;compostReserveUntil=now+45000;
+        if(consumed==0||!bag.consumePlain(Material.WHEAT_SEEDS,consumed)){compostRetry=now+30000;compostReserveUntil=0;state="compost inventory commit deferred";return false;}
+        composted+=consumed;compostReserveUntil=now+45000;compostBatchAdvanced=true;
         level.setLevel(height);block.setBlockData(level,false);
         body.swingMainHand();nextRecycle=now+400;return work(nav,"composting surplus wheat seeds");
     }

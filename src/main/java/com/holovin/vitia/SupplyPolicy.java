@@ -41,6 +41,10 @@ final class SupplyPolicy {
             default -> item.endsWith("_HOE")?3:Integer.MAX_VALUE;
         };
     }
+    static boolean holdCompostCooldown(boolean batchAdvanced,boolean atStand,int seeds){
+        return batchAdvanced&&atStand&&seeds>24;
+    }
+
     static boolean compostFits(boolean preparing,int used){
         return !preparing||used<21;
     }

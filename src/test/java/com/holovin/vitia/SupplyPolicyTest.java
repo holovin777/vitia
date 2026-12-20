@@ -4,6 +4,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SupplyPolicyTest {
+    @Test void unsuccessfulCompostProbeCannotHoldTheNextTick(){
+        assertFalse(SupplyPolicy.holdCompostCooldown(false,true,33));
+        assertTrue(SupplyPolicy.holdCompostCooldown(true,true,33));
+        assertFalse(SupplyPolicy.holdCompostCooldown(true,false,33));
+        assertFalse(SupplyPolicy.holdCompostCooldown(true,true,24));
+    }
+
     @Test void gallerySearchIncludesTheWholeVerifiedStair(){
         int[] steps=SupplyPolicy.gallerySearchSteps(71);
         assertEquals(60,steps.length);
