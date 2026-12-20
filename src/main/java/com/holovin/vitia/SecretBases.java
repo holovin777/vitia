@@ -163,7 +163,14 @@ final class SecretBases {
                 +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals
                 +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections
                 +" | Flat site probes: "+flatProbes+" | Flat site candidates: "+flatGeometryCandidates+" | Flat site route rejections: "+flatRouteRejections+" | Flat stair cuts: "+flatStairCuts+" | Flat entrances restored: "+flatSeals
-                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding;
+                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding
+                +" | Registered refuge entries: "
+                +bases.stream()
+                    .filter(Base::refuge)
+                    .map(b -> b.entry().encode())
+                    .toList()
+                +" | Active private entry: "
+                +(active == null ? "none" : active.entry().encode());
     }
     boolean active(){return active!=null;}
     boolean homeActive(){return active!=null&&homeWork;}
@@ -486,10 +493,16 @@ final class SecretBases {
         for(Base b:bases){
             Location p=b.entry().at(w);
             if(!b.refuge()||refugeDeferred.getOrDefault(b.entry(),0L)>now||homeSites.contains(b.entry())!=home||!loaded(p)||p.distanceSquared(anchor)>28*28||!refugeShell(b,w))continue;
-            if(refugeComplete(b,w)&&!night)return false;
+            if(refugeComplete(b,w)&&!night){
+                state="starter refuge completed; awaiting night";
+                return false;
+            }
             if(nav.dryVisitReachable(here,p)&&privateArea(p)){
                 active=b;homeWork=home;approached=false;exiting=false;stairsReady=false;visits++;refugeRetry=now+10000;return true;
             }
+            state="registered refuge blocked by route or privacy";
+            refugeRetry=now+10000;
+            return false;
         }
         if(bases.size()>=MAX_BASES)return false;
         refugeRetry=now+10000;
