@@ -81,7 +81,7 @@ final class MarineTravel {
     String describe(Backpack bag){
         return "Marine: "+state+" | Boats crafted: "+crafted+" | Sail departures: "+departures+" | Sail landings: "+landings
                 +" | Social visits: "+visits+" | Opposite shore explorations: "+explorations+" | Sail returns: "+returns+" | Sail aborts: "+aborts
-                +" | Dry-connected crossing deferrals: "+dryCrossingDeferrals+" | Boats recovered: "+boatsRecovered+" | Boat carried: "+(carriedBoat(bag)!=null)
+                +" | Remembered sea routes: "+(pirates==null?0:pirates.seaRoutes().size())+" | Dry-connected crossing deferrals: "+dryCrossingDeferrals+" | Boats recovered: "+boatsRecovered+" | Boat carried: "+(carriedBoat(bag)!=null)
                 +" | Fishing rod carried: "+bag.has(Material.FISHING_ROD)
                 +" | Inland stops: "+(inlandStops+(survey==null?0:survey.stops()))+" | Inland route failures: "+(inlandFailures+(survey==null?0:survey.failed()))
                 +" | Inland farthest: "+Math.round(Math.max(farthestInland,survey==null?0:survey.farthest()))+" | Shore berries: "+(shoreBerries+(survey==null?0:survey.berries()))
@@ -162,6 +162,17 @@ final class MarineTravel {
         }
         // Prefer another shore while a recently surveyed landing is on cooldown.
         surveyedShores.values().removeIf(until->until<=System.currentTimeMillis());
+        // Revisit confirmed crossings only after checking current terrain and water.
+        if(pirates!=null)for(var remembered:pirates.seaRoutes()){
+            Location hl=remembered.homeLand().at(world),hw=remembered.homeWater().at(world);
+            Location gl=remembered.guestLand().at(world),gw=remembered.guestWater().at(world);
+            if(hl==null||hw==null||gl==null||gw==null||hl.distanceSquared(here)>49
+                    ||surveyedShores.keySet().stream().anyMatch(c->c.at(world)!=null&&c.at(world).distanceSquared(gl)<64))continue;
+            if(!nav.canStand(hl)||!nav.canStand(gl)||!clearAccess(hw,hl)||!clearAccess(gw,gl)
+                    ||!line(hw,gw)||!nav.dryVisitReachable(here,hl)||!allowsCrossing(hl,gl,nav))continue;
+            trip=new Trip(new Shore(hl,hw),new Shore(gl,gw),gl,null);returning=false;landed=false;
+            deadline=System.currentTimeMillis()+60000;state="revisiting verified island connection";return true;
+        }
         for(Shore a:starts)for(int[] direction:DIR){
             for(int distance=8;distance<=48;distance++){
                 Location target=a.water().clone().add(distance*direction[0],0,distance*direction[1]);
@@ -296,7 +307,10 @@ final class MarineTravel {
                 if(bag.add(new ItemStack(recovered))){finished.remove();boatsRecovered++;}
             }
             landings++;
-            if(landed||returning){returns++;clear();state="returned to home island";nextProbe=now+120000;}
+            if(landed||returning){
+                if(landed&&securedIsland&&raid==null&&trip.player()==null&&pirates!=null)
+                    pirates.rememberSeaRoute(new PirateLedger.SeaRoute(PirateLedger.Cell.of(trip.home().land()),PirateLedger.Cell.of(trip.home().water()),PirateLedger.Cell.of(trip.guest().land()),PirateLedger.Cell.of(trip.guest().water())));
+                returns++;clear();state="returned to home island";nextProbe=now+120000;}
             else{landed=true;if(pirates!=null)pirates.secrets.landed(bag);deadline=now+(raid!=null?100000:trip.player()==null?190000:90000);state="landed on neighbor island";}
             return;
         }
