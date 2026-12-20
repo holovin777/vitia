@@ -99,7 +99,7 @@ MIT licensed.
 Vitia can plan a short straight flat route between a known mine approach and registered public storage, craft and lay real rails from surplus iron, and preserve the route across restart. It excludes hidden sites and protected plots. Cart operation, powered tracks, bridges and inter-island railways remain future work.
 
 
-## Hot-swappable brain policy (API 1)
+## Hot-swappable brain policy (APIs 1 and 2)
 
 Install the 1.2.197 or later core normally once. CI includes a separate `vitia-brain-VERSION.jar` and SHA-256 checksum in its verified Actions artifact. Only install modules built from trusted source: Java modules execute with the server process's privileges during staging; the API is not a security sandbox.
 
@@ -108,7 +108,7 @@ Install the 1.2.197 or later core normally once. CI includes a separate `vitia-b
 3. From the server console or RCON, run `vitia brain apply VERSION`. Check `vitia brain status` and the server log for the result.
 4. Use `vitia brain rollback` to restore the previous policy without disconnecting players.
 
-The API loads a trusted Java provider once on a worker thread and copies validated numeric offsets into the core. No provider object or class loader is retained in the tick loop. Invalid files or incompatible APIs leave the active policy unchanged. From core 1.2.198, the active and previous policies persist in an atomic selection file. The core restores them asynchronously after restart; invalid or missing modules leave the built-in policy available. This initial boundary supports optional goal preferences, not replacement of combat, mining mechanics, memory schemas or other core code. The existing production core release workflow remains separate.
+The API loads a trusted Java provider once on a worker thread and copies validated numeric offsets into the core. No provider object or class loader is retained in the tick loop. Invalid files or incompatible APIs leave the active policy unchanged. From core 1.2.198, the active and previous policies persist in an atomic selection file. The core restores them asynchronously after restart; invalid or missing modules leave the built-in policy available. Core 1.2.199 adds API 2: optional completion-project ordering, minimum reserves for coastal/rail/deep-mine work, lit-shaft probe interval, and minimum health/food for surface pursuit. API 1 modules still use the original core defaults. API 2 parameters cannot lower core safety requirements, change direct defense, run world edits, or replace mechanics and memory schemas. The module supplies validated data, not live callbacks. Install core 1.2.199 before publishing brain 1.1.0. The existing production core release workflow remains separate.
 
 
 ### Independent brain delivery (core 1.2.198+)
