@@ -676,7 +676,7 @@ final class MineBrain {
         // when an ordinary side passage at the same stair was marked surveyed.
         long now=System.currentTimeMillis();
         Portal original=mappedPassages.keySet().stream().filter(k->k.shaft().equals(shaft)&&k.sign()==BOTTOM_SIGN&&k.step()<=frontier)
-                .max(java.util.Comparator.<Portal>comparingInt(p->mappedPassages.get(p).stream().anyMatch(c->c.y()<=Math.max(shaftWorld().getMinHeight()+3,-54))?10000:0)
+                .max(java.util.Comparator.<Portal>comparingInt(p->mappedPassages.get(p).stream().anyMatch(c->c.y()<=SupplyPolicy.mineFloor(shaftWorld().getMinHeight()))?10000:0)
                         .thenComparingInt(p->mappedPassages.get(p).size()).thenComparingInt(Portal::step)).orElse(new Portal(shaft,frontier,BOTTOM_SIGN));
         for(int sign=BOTTOM_SIGN;sign<=LAST_BOTTOM_SIGN;sign++){
             Portal p=new Portal(shaft,original.step(),sign);
@@ -692,7 +692,7 @@ final class MineBrain {
     private int deepBacktrack=-1,deepSteps,deepBacktracks,deepOreCuts,diamondOreCuts;
     private String deepObjective="seeking deepest known open passage";
     private int descentTarget(){
-        World w=shaft==null?null:shaftWorld();return w==null?0:Math.min(shaft.slope()==0?64:Math.max(3,shaft.y()+54),shaft.limit(w));
+        World w=shaft==null?null:shaftWorld();return w==null?0:Math.min(shaft.slope()==0?64:Math.max(3,shaft.y()-SupplyPolicy.mineFloor(w.getMinHeight())),shaft.limit(w));
     }
     private World shaftWorld(){return org.bukkit.Bukkit.getWorld(shaft.world());}
     private boolean deepRegion(Portal p){return p.shaft().slope()==1&&p.step()>=24&&(p.step()>=frontier-24||p.shaft().y()-p.step()<=8);}
@@ -706,14 +706,14 @@ final class MineBrain {
     }
     private boolean hasMappedTargetAccess(){
         World w=shaft==null?null:shaftWorld();if(w==null)return false;
-        int target=Math.max(w.getMinHeight()+3,-54);
+        int target=SupplyPolicy.mineFloor(w.getMinHeight());
         return mappedPassages.entrySet().stream().anyMatch(e->e.getKey().shaft().equals(shaft)
                 &&e.getKey().step()<=frontier&&routeDepth(e.getValue())<=target);
     }
     // Historical access can exist beyond the currently verified staircase.
     private int rememberedAccessStep(){
         World w=shaft==null?null:shaftWorld();if(w==null||hasMappedTargetAccess())return -1;
-        int target=Math.max(w.getMinHeight()+3,-54);
+        int target=SupplyPolicy.mineFloor(w.getMinHeight());
         return mappedPassages.entrySet().stream().filter(e->e.getKey().shaft().equals(shaft)
                 &&e.getKey().step()>frontier&&e.getKey().step()<=shaft.limit(w)&&routeDepth(e.getValue())<=target)
                 .mapToInt(e->e.getKey().step()).min().orElse(-1);
@@ -3561,7 +3561,7 @@ final class MineBrain {
         World w=p.getWorld();
         if(!loaded(w,p.getBlockX(),p.getBlockY(),p.getBlockZ())||!w.getWorldBorder().isInside(p))
             return rejectVeinTile(VeinRoute.Tile.UNLOADED,"unloaded_or_border",trace);
-        if(p.getBlockY()<Math.max(w.getMinHeight()+3,-54)||fatalNearby(p)||outpostDanger(p,1))
+        if(p.getBlockY()<SupplyPolicy.mineFloor(w.getMinHeight())||fatalNearby(p)||outpostDanger(p,1))
             return rejectVeinTile(VeinRoute.Tile.HAZARD,"depth_or_hazard",trace);
         if(cavePath.contains(CaveCell.of(p))||routeOf(shaft,p,frontier))return rejectVeinTile(VeinRoute.Tile.PROTECTED,"active_exit_or_shaft",trace);
         Block foot=p.getBlock(),head=foot.getRelative(0,1,0);
@@ -4446,7 +4446,7 @@ final class MineBrain {
                 Location q=from.clone().add(d[0],dy,d[1]);CaveCell next=CaveCell.of(q);
                 if(!loaded(w,next.x(),next.y(),next.z())||routeOf(shaft,q,frontier)||fatalNearby(q)
                         ||lightBlocked(from,q)||frontierDeferred(cavePortal,next)||!spatialReady(w,SpatialKind.FRONTIER,next)
-                        ||bottomMode()&&(bottomDeferred.containsKey(next)||next.y()<Math.max(w.getMinHeight()+3,-54))
+                        ||bottomMode()&&(bottomDeferred.containsKey(next)||next.y()<SupplyPolicy.mineFloor(w.getMinHeight()))
                         ||!caveStand(q,nav)||!nav.mineEdge(from,q))continue;
                 neighbours.add(next);
             }
@@ -4663,8 +4663,8 @@ final class MineBrain {
         // The bottom-access job ends when the chosen depth is reached.
         // Keep this policy while backtracking and on later visits.
         return deepLandmarks.containsKey(cavePortal)||nearLandmark(here)
-                ||here.getBlockY()<=Math.max(here.getWorld().getMinHeight()+3,-54)
-                ||visitedDeep(cavePortal).stream().anyMatch(c->c.y()<=Math.max(here.getWorld().getMinHeight()+3,-54));
+                ||here.getBlockY()<=SupplyPolicy.mineFloor(here.getWorld().getMinHeight())
+                ||visitedDeep(cavePortal).stream().anyMatch(c->c.y()<=SupplyPolicy.mineFloor(here.getWorld().getMinHeight()));
     }
 
     // Optional kit, never a new requirement for departure. Pay real wood
@@ -5180,7 +5180,7 @@ final class MineBrain {
     }
     private int accessCost(Location here,Location q,WanderController nav,Backpack bag){
         World w=q.getWorld();int x=q.getBlockX(),y=q.getBlockY(),z=q.getBlockZ();
-        if(y<Math.max(w.getMinHeight()+3,-54)||!loaded(w,x,y,z)||!w.getWorldBorder().isInside(q)
+        if(y<SupplyPolicy.mineFloor(w.getMinHeight())||!loaded(w,x,y,z)||!w.getWorldBorder().isInside(q)
                 ||cavePath.contains(CaveCell.of(q))||routeOf(shaft,q,frontier))return Integer.MAX_VALUE;
         for(Shaft old:retired)if(!sealed.contains(old)&&routeOf(old,q,old.limit(w)))return Integer.MAX_VALUE;
         int cost=0,clearance=here.getBlockY()>y?3:2;
@@ -5259,7 +5259,7 @@ final class MineBrain {
         for(int[] d:SIDES)for(int dy:new int[]{-1,0,1}){
             Location q=here.clone().add(d[0],dy,d[1]);CaveCell c=CaveCell.of(q);
             if(cavePath.contains(c)||visitedDeep(cavePortal).contains(c)||bottomDeferred.containsKey(c)||routeOf(shaft,q,frontier)
-                    ||q.getBlockY()<Math.max(w.getMinHeight()+3,-54)||!caveStand(q,nav)||!nav.mineEdge(here,q))continue;
+                    ||q.getBlockY()<SupplyPolicy.mineFloor(w.getMinHeight())||!caveStand(q,nav)||!nav.mineEdge(here,q))continue;
             double score=(dy==-1?0:dy==0?6:15)-q.getBlock().getLightFromBlocks()*.2;
             if(score<openScore){openScore=score;openStep=q;}
         }
