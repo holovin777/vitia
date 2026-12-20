@@ -77,3 +77,7 @@ Compare `Unproductive forest returns` with `Supply logs harvested`. A return wit
 
 Live behavior still requires verification. Review supply-run route recovery, resource yield, wood acquisition, irrigation dependency, courtyard work, upper-floor access, and combat before expanding features.
 Use the report's actual measurements (supply runs/cuts, empty runs, path steps, inventory, farm level, courtyard fills, roof progress, deaths) to establish whether a change worked. Do not confuse a planned task or route with completed work.
+
+### Local settlement work rotation (1.2.215)
+
+Compare `Local project actions`, `Local project result actions`, `Local project stall deferrals`, `Standby work/inspections/pauses`, `Standby project result actions`, `Standby project stall deferrals` and `Verified project results` in the same session. A successful movement or work-animation tick alone does not rotate a local or standby job. A measured edit, harvest or inventory revision permits rotation; an unavailable controller yields to alternatives, and an expired no-result commitment rests for 60 seconds. Result actions are not completed structures or a guarantee of net resource gain. The bounded lease does not override urgent needs, travel, maintenance quotas or previously established controller safety checks. State remains session-local; persisted memory and private site coordinates are unchanged.

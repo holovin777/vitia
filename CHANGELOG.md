@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.215 — Bounded productive settlement work rotation
+
+- Keep a handled local or standby job selected while it approaches a work stand or performs multi-tick work. Rotate after an actual inventory revision or a controller edit/harvest counter increases, or yield when the controller cannot act. Bound movement-only commitments with the current Brain project-stall interval; defer an expired job for 60 seconds so other work remains eligible. Use a fixed start for each completion-project scan, even when skipping a complete or unnecessary stage changes the stored cursor. Do not count replacing a pen plan as an edit.
+- Report local and standby result-action and stall-deferral counts separately from handled attempts. Result actions are not completed projects. No new world edits, saved-state changes, location fields, survival overrides or Brain API changes. Core installation requires the normal approved release; live work and movement remain to be verified.
+
 ## v1.2.210 — Compact cache expansion of an existing starter refuge
 
 - Before surveying another cache, verify a compact seven-cell chamber branching straight, left or right from a completed registered refuge. Retain its exact entry, three stairs, vestibule and existing stock index. Verify loaded stable roof, floor, wall shell, protected edits and reversible dry approaches; excavate one real block at a time with an appropriate tool and inventory capacity. A temporarily blocked or unsuitable existing refuge defers the cache rather than proliferating sites. Keep the backup refuge and committed expansion geometry.
