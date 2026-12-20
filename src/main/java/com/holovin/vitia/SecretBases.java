@@ -280,10 +280,17 @@ final class SecretBases {
         return false;
     }
     private static boolean loaded(Location p){return WarMemory.loaded(p);}
+    static boolean withinPrivacyRadius(double dx,double dz){
+        return dx*dx+dz*dz<=64.0*64.0;
+    }
     private static boolean privateArea(Location p){
-        // No owner, operator, spectator or distance exception: a player in
-        // this world may follow or observe the approach to a private site.
-        return p.getWorld().getPlayers().isEmpty();
+        if(p==null||p.getWorld()==null)return false;
+        // Horizontal radius also protects shallow underground entrances.
+        // All players count, including operators and spectators.
+        return p.getWorld().getPlayers().stream().noneMatch(player->{
+            Location q=player.getLocation();
+            return withinPrivacyRadius(q.getX()-p.getX(),q.getZ()-p.getZ());
+        });
     }
     private static boolean solid(Location p){return loaded(p)&&natural(p.getBlock().getType());}
     static boolean shellMaterial(Material m){return natural(m)||m==Material.GRASS_BLOCK;}
@@ -690,7 +697,7 @@ final class SecretBases {
     }
     boolean refugePriority(Mannequin body,WanderController nav,Backpack bag,Location anchor,boolean home){
         if(active!=null||anchor==null||!readable||!body.getWorld().equals(anchor.getWorld()))return false;
-        if(!privateArea(body.getLocation())){privacyWaits++;state="refuge visit deferred while players are in world";return false;}
+        if(!privateArea(body.getLocation())){privacyWaits++;state="refuge visit deferred while players are nearby";return false;}
         World w=body.getWorld();Location here=body.getLocation();
         boolean night=refugeNight(w.getTime());
         long now=System.currentTimeMillis();
@@ -893,7 +900,7 @@ final class SecretBases {
         Base b=active;World w=body.getWorld();Location entry=b.entry().at(w),room=b.at(w,1,0,0);
         if(!loaded(entry)||!refugeShell(b,w)){clear();return false;}
         boolean night=refugeNight(w.getTime()),inside=body.getLocation().distanceSquared(room)<.3;
-        boolean observed=!privateArea(entry);
+        boolean observed=!privateArea(entry)||!privateArea(body.getLocation());
         boolean inExtension=b.expanded()&&!inside&&b.floor(w).stream().anyMatch(p->body.getLocation().distanceSquared(p)<.3);
         if(night||urgent||observed)cacheWork=false;
         if(!inside&&!inExtension&&observed)urgent=true;
@@ -906,7 +913,7 @@ final class SecretBases {
             if(holdSealedRefuge(night,observed,urgent,refugeClosed(b,w))&&noOccupant(room,body)){
                 if(night&&!refugeHolding)refugeNights++;
                 refugeHolding=true;
-                state=observed?"remaining sealed until players leave world":"sheltering inside sealed starter refuge";
+                state=observed?"remaining sealed until nearby players leave":"sheltering inside sealed starter refuge";
                 return true;
             }
             if((night||observed)&&!urgent&&noOccupant(room,body)){

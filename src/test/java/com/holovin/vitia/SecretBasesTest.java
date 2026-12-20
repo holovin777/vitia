@@ -3,6 +3,13 @@ import org.bukkit.Material;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 final class SecretBasesTest {
+    @Test void privacyRadiusIncludesBoundaryAndIgnoresDistantPlayers(){
+        assertTrue(SecretBases.withinPrivacyRadius(0,0));
+        assertTrue(SecretBases.withinPrivacyRadius(64,0));
+        assertTrue(SecretBases.withinPrivacyRadius(-32,32));
+        assertFalse(SecretBases.withinPrivacyRadius(64.01,0));
+        assertFalse(SecretBases.withinPrivacyRadius(48,48));
+    }
     @Test void compactExpansionRetainsEntryStairsAndFitsThreeCardinalDirections(){
         var world=java.util.UUID.fromString("00000000-0000-0000-0000-000000000001");
         var entry=new PirateLedger.Cell(world,10,64,20);
