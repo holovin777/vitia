@@ -38,4 +38,31 @@ class GoalInboxTest {
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tUNSUPPORTED\t"));
         assertNull(inbox.eligible(true,false,10,20,true));
     }
+    @Test void plannerBiasOnlyTouchesEligibleFoodCandidate()throws Exception{
+        Files.createFile(dir.resolve("enabled"));Files.createFile(dir.resolve("goals-enabled"));
+        Files.writeString(dir.resolve("ack.txt"),"40\n");
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tEAT\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
+        var baseline=rank(planner,10,20,6000);
+        planner.attachGoalInbox(inbox);
+        var biased=rank(planner,10,20,6000);
+        assertEquals(baseline.size(),biased.size());
+        for(var candidate:baseline){
+            double score=biased.stream().filter(c->c.goal()==candidate.goal()).findFirst().orElseThrow().score();
+            assertEquals(candidate.score()+(candidate.goal()==LifePlanner.Goal.FARM?8:0),score,1e-9);
+        }
+        assertTrue(planner.intelligenceProbe(LifePlanner.Goal.FARM));
+        assertEquals(rank(planner,7,20,6000),rankWithoutHint(7,20,6000));
+        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.FARM));
+        assertEquals(rank(planner,10,20,14000),rankWithoutHint(10,20,14000));
+        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.FARM));
+    }
+    private java.util.List<LifePlanner.Candidate> rankWithoutHint(double food,double health,long time){
+        return rank(new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger()),food,health,time);
+    }
+    private static java.util.List<LifePlanner.Candidate> rank(LifePlanner planner,double food,double health,long time){
+        return planner.rank(food,health,0,true,true,false,false,false,false,time,
+            false,false,false,false,false,false,false,0,0,false,false,false,0,0);
+    }
 }
