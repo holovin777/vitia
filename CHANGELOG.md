@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.221 — Opt-in Intelligence goal mailbox
+
+- Add an expiring local goal mailbox with separate activation marker. Only a near-tied, eligible food-related probe can receive a bounded score hint; existing survival, job commitment and permission checks remain in charge. Report handled probe and immediate food/reserve deltas, not assumed task completion. No persisted world or Brain API changes. Production approval and live testing are separate.
+
 ## v1.2.220 — Extended Intelligence perception
 
 - Extend the opt-in read-only sensor with bounded local block and visible dropped item observations, carried material types, coarse health/food bands and an active-body heartbeat. Add scalar scan, queue, sequence and transport diagnostics. Protocol 1 remains compatible with Intelligence 0.4.0; no Brain API or persisted world state changes. No production deployment or gameplay verification. See docs/INTELLIGENCE-BRIDGE.md.

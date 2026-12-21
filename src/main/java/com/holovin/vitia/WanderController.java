@@ -3713,6 +3713,9 @@ final class WanderController {
                 goalRetry.put(goal,clock+30);continue;
             }
             long before=backpack.revision();
+            boolean intelligenceProbe=planner.intelligenceProbe(goal);
+            double intelligenceFoodBefore=intelligenceProbe?needs.food():0;
+            int intelligenceReserveBefore=intelligenceProbe?backpack.foodReserve():0;
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
@@ -3737,6 +3740,8 @@ final class WanderController {
                 default -> false;
             };
             planner.observe(goal,handled,backpack.revision()-before);
+            if(intelligenceProbe)planner.intelligenceResult(handled,needs.food()-intelligenceFoodBefore,
+                    backpack.foodReserve()-intelligenceReserveBefore);
             if(handled){
                 failedGoalStreak.remove(goal);
                 if(backpack.revision()!=before)localNoWorkSince=0;
