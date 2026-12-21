@@ -41,23 +41,64 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private Perception perception;
     private PerceptionOutbox intelligenceOutbox;
     private final Map<String,Long> perceptionSightings=new HashMap<>();
+    private long intelligenceScans, intelligenceHeartbeats, lastIntelligenceSnapshot;
+    private boolean intelligenceSnapshotTaken;
     private record PendingImpact(UUID body,String type,double before,double expected){}
     private PendingImpact pendingImpact;
     private int observedDamageEvents;
     private void sampleIntelligenceSightings(){
         if(intelligenceOutbox==null||!intelligenceOutbox.enabled()||!isActive())return;
+        intelligenceScans++;
         long now=System.nanoTime();
         perceptionSightings.entrySet().removeIf(e->now-e.getValue()>=30_000_000_000L);
         int checked=0;
+        Location origin=vitia.getLocation();
         for(Entity e:vitia.getNearbyEntities(8,8,8)){
             if(++checked>64)break;
             if(!e.isValid()||e.isDead()||e instanceof Player p&&p.getGameMode()==GameMode.SPECTATOR
-                    ||vitia.getLocation().distanceSquared(e.getLocation())>64||!vitia.hasLineOfSight(e))continue;
-            String type=e.getType().name();
-            if(perceptionSightings.size()<256&&!perceptionSightings.containsKey(type)){
-                perceptionSightings.put(type,now);intelligenceOutbox.sight(type);
+                    ||origin.distanceSquared(e.getLocation())>64||!vitia.hasLineOfSight(e))continue;
+            observeIntelligence("entity",e.getType().name(),now);
+            if(e instanceof Item item)observeIntelligence("item",item.getItemStack().getType().name(),now);
+        }
+        // Independent, low-rate snapshot, even if no entity is visible.
+        if(intelligenceSnapshotTaken&&now-lastIntelligenceSnapshot<30_000_000_000L)return;
+        intelligenceSnapshotTaken=true;lastIntelligenceSnapshot=now;
+        if(intelligenceOutbox.observe("sensor","HEARTBEAT"))intelligenceHeartbeats++;
+        observeIntelligence("body","HEALTH_"+needBand(vitia.getHealth()),now);
+        if(needs!=null)observeIntelligence("body","FOOD_"+needBand(needs.food()),now);
+        World world=origin.getWorld();
+        sampleIntelligenceBlock(world,origin.getBlockX(),origin.getBlockY()-1,origin.getBlockZ(),now);
+        // First non-air sample along the actual gaze; never inspect behind it
+        // or request an unloaded chunk. This is a coarse local ray, not a map.
+        Location eye=vitia.getEyeLocation();
+        var direction=eye.getDirection();
+        for(int step=0;step<=20;step++){
+            Location point=eye.clone().add(direction.clone().multiply(step*.25));
+            int x=point.getBlockX(),y=point.getBlockY(),z=point.getBlockZ();
+            if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))break;
+            if(sampleIntelligenceBlock(world,x,y,z,now))break;
+        }
+        if(backpack!=null){
+            int slots=0;
+            for(ItemStack item:backpack.snapshot()){
+                if(++slots>36)break;
+                if(item!=null&&!item.getType().isAir())observeIntelligence("carried",item.getType().name(),now);
             }
         }
+    }
+    private static String needBand(double value){
+        return value<=6?"LOW":value<=12?"MEDIUM":"HIGH";
+    }
+    private boolean sampleIntelligenceBlock(World world,int x,int y,int z,long now){
+        if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))return false;
+        Material type=world.getBlockAt(x,y,z).getType();
+        if(type.isAir())return false;
+        observeIntelligence("block",type.name(),now);return true;
+    }
+    private void observeIntelligence(String category,String type,long now){
+        String key=category+":"+type;
+        if(perceptionSightings.size()<256&&!perceptionSightings.containsKey(key)
+                &&intelligenceOutbox.observe(category,type))perceptionSightings.put(key,now);
     }
     private void settleIntelligenceImpact(){
         PendingImpact p=pendingImpact;
@@ -128,7 +169,14 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(intelligenceOutbox!=null)out.append("Intelligence sensor enabled: ").append(intelligenceOutbox.enabled())
                 .append(" | Published events this session: ").append(intelligenceOutbox.published())
                 .append(" | Dropped events this session: ").append(intelligenceOutbox.dropped())
-                .append(" | Outbox errors this session: ").append(intelligenceOutbox.errors()).append('\n');
+                .append(" | Outbox errors this session: ").append(intelligenceOutbox.errors())
+                .append(" | Active sensor scans this session: ").append(intelligenceScans)
+                .append(" | Queued heartbeats this session: ").append(intelligenceHeartbeats)
+                .append(" | Queued events: ").append(intelligenceOutbox.queued())
+                .append(" | Transport: ").append(intelligenceOutbox.transport().status())
+                .append(" | Last batch sequence: ").append(intelligenceOutbox.transport().lastBatch())
+                .append(" | Acknowledged sequence: ").append(intelligenceOutbox.transport().acknowledged())
+                .append(" | Staged events: ").append(intelligenceOutbox.transport().staged()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
                 playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));

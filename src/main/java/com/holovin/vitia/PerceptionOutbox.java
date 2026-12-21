@@ -14,6 +14,8 @@ final class PerceptionOutbox {
     private final ArrayBlockingQueue<String> queue=new ArrayBlockingQueue<>(512);
     private final List<String> staged=new ArrayList<>(128);
     private volatile boolean enabled;
+    record Transport(long lastBatch,long acknowledged,int staged,String status){}
+    private volatile Transport transport=new Transport(0,0,0,"NOT_POLLED");
     private final AtomicLong dropped=new AtomicLong(), published=new AtomicLong(), errors=new AtomicLong();
 
     PerceptionOutbox(Path directory){this.directory=directory;}
@@ -22,30 +24,42 @@ final class PerceptionOutbox {
     long published(){return published.get();}
     long errors(){return errors.get();}
 
-    void sight(String type){offer("SIGHT\t"+token(type));}
+    Transport transport(){return transport;}
+    int queued(){return queue.size();}
+    boolean sight(String type){return observe("entity",type);}
+    boolean observe(String category,String type){
+        if(!List.of("entity","block","item","carried","body","sensor").contains(category))
+            throw new IllegalArgumentException("Invalid observation category");
+        return offer("SIGHT\t"+category+":"+typeToken(type));
+    }
     void impact(String type,double loss){
         if(Double.isFinite(loss)&&loss>0&&loss<=20)offer("IMPACT\t"+token(type)+"\t"+(-loss)+"\t0");
     }
     void death(){offer("DEATH");}
     private static String token(String type){
-        if(type==null||!type.matches("[A-Z0-9_]{1,80}"))throw new IllegalArgumentException("Invalid entity type");
-        return "entity:"+type;
+        return "entity:"+typeToken(type);
     }
-    private void offer(String row){
-        if(enabled&&!queue.offer(row))dropped.incrementAndGet();
+    private static String typeToken(String type){
+        if(type==null||!type.matches("[A-Z0-9_]{1,80}"))throw new IllegalArgumentException("Invalid observation type");
+        return type;
+    }
+    private boolean offer(String row){
+        if(!enabled)return false;
+        if(queue.offer(row))return true;
+        dropped.incrementAndGet();return false;
     }
 
     /** Called asynchronously. A published batch remains intact until exact acknowledgement. */
     synchronized void poll(){
         try{
             enabled=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS);
-            if(!enabled)return;
+            if(!enabled){transport=new Transport(transport.lastBatch(),transport.acknowledged(),staged.size(),"DISABLED");return;}
             Path batch=directory.resolve("events.tsv"),ack=directory.resolve("ack.txt");
             long last=lastSequence(batch),acknowledged=readAck(ack);
             if(acknowledged>last)throw new IOException("Acknowledgement ahead of producer");
-            if(acknowledged<last)return;
+            if(acknowledged<last){transport=new Transport(last,acknowledged,staged.size(),"WAITING_ACK");return;}
             if(staged.isEmpty())queue.drainTo(staged,128);
-            if(staged.isEmpty())return;
+            if(staged.isEmpty()){transport=new Transport(last,acknowledged,0,"IDLE");return;}
             if(last>Long.MAX_VALUE-1-staged.size())throw new IOException("Sequence exhausted");
             StringBuilder output=new StringBuilder(HEADER).append('\n');
             long seq=last;
@@ -58,7 +72,8 @@ final class PerceptionOutbox {
             }finally{Files.deleteIfExists(tmp);}
             published.addAndGet(staged.size());
             staged.clear();
-        }catch(IOException|RuntimeException ex){errors.incrementAndGet();}
+            transport=new Transport(seq,acknowledged,0,"WAITING_ACK");
+        }catch(IOException|RuntimeException ex){errors.incrementAndGet();transport=new Transport(transport.lastBatch(),transport.acknowledged(),staged.size(),"ERROR");}
     }
     private static long readAck(Path file)throws IOException{
         if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS))return 0;
