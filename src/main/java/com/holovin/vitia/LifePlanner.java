@@ -115,19 +115,24 @@ final class LifePlanner {
         if(brain!=null&&settled&&!night&&!shortage&&food>=16&&health>=14){
             list.replaceAll(c->new Candidate(c.goal(),brain.adjust(c.goal().name(),c.score())));
         }
-        // Advertise near-tied existing candidates, never a promise of executable work.
-        // Existing emergency, committed-job and mandatory work ordering still runs in WanderController.
+        // In the default mode, keep the legacy bounded near-tie hint.
+        // Director mode delegates the choice of ordinary optional work only.
+        // Safety, food, repairs, workshop, construction, storage and mining
+        // retain their original ranking positions; committed work and runtime
+        // checks are still enforced by WanderController.
+        boolean director=goalInbox!=null&&goalInbox.directorEnabled()
+                &&settled&&!night&&!shortage&&food>=16&&health>=14;
         if(goalInbox!=null){
             var choices=new EnumMap<GoalInbox.Intent,Candidate>(GoalInbox.Intent.class);
             double best=list.stream().mapToDouble(Candidate::score).max().orElse(0);
             if(settled&&!night&&health>=14){
                 for(var c:list){
-                    if(c.score()<best-8)continue;
+                    if(!director&&c.score()<best-8)continue;
                     GoalInbox.Intent intent=null;
                     if(shortage&&food>8&&food<=12&&(c.goal()==Goal.FOOD||c.goal()==Goal.FARM||c.goal()==Goal.COOK))intent=GoalInbox.Intent.EAT;
                     else if(!shortage&&food>=16){
                         if(c.goal()==Goal.WOOD)intent=GoalInbox.Intent.GATHER;
-                        else if(c.goal()==Goal.REPAIR||c.goal()==Goal.LANDSCAPE||c.goal()==Goal.WORKSHOP)intent=GoalInbox.Intent.MAINTAIN;
+                        else if(c.goal()==Goal.LANDSCAPE||!director&&(c.goal()==Goal.REPAIR||c.goal()==Goal.WORKSHOP))intent=GoalInbox.Intent.MAINTAIN;
                     }
                     if(intent!=null)choices.merge(intent,c,(x,y)->x.score()>=y.score()?x:y);
                 }
@@ -136,12 +141,41 @@ final class LifePlanner {
             var hint=goalInbox.eligible(settled,night,food,health,shortage);
             if(hint!=null&&choices.containsKey(hint.intent())){
                 intelligenceHint=hint;intelligenceHintGoal=choices.get(hint.intent()).goal();
-                list.replaceAll(c->c.goal()==intelligenceHintGoal?new Candidate(c.goal(),c.score()+8):c);
+                if(director){
+                    list.sort(Comparator.comparingDouble(Candidate::score).reversed());
+                    promoteOptional(list,intelligenceHintGoal);
+                }else{
+                    list.replaceAll(c->c.goal()==intelligenceHintGoal?new Candidate(c.goal(),c.score()+8):c);
+                }
             }
         }
-        list.sort(Comparator.comparingDouble(Candidate::score).reversed());
+        if(!director||intelligenceHint==null)list.sort(Comparator.comparingDouble(Candidate::score).reversed());
         ranked=List.copyOf(list);
         return ranked;
+    }
+
+    private static boolean directorOptional(Goal goal){
+        return switch(goal){
+            case WOOD,LANDSCAPE,RENEW,EXPAND,PEN,HERD,ESTATE -> true;
+            default -> false;
+        };
+    }
+
+    /** Rotate only the optional rank slots; never move a protected candidate
+     * or change its score (mandatory mining/storage thresholds use scores).
+     * Keep each goal's original score as diagnostic utility, not a reward. */
+    static void promoteOptional(List<Candidate> ordered,Goal selected){
+        var slots=new ArrayList<Integer>();
+        for(int i=0;i<ordered.size();i++){
+            var c=ordered.get(i);
+            if(!directorOptional(c.goal()))continue;
+            slots.add(i);
+            if(c.goal()!=selected)continue;
+            for(int j=slots.size()-1;j>0;j--)
+                ordered.set(slots.get(j),ordered.get(slots.get(j-1)));
+            ordered.set(slots.getFirst(),c);
+            return;
+        }
     }
 
     private void add(List<Candidate> list,Goal goal,double base){
@@ -168,6 +202,7 @@ final class LifePlanner {
         StringBuilder s=new StringBuilder("Plan: ").append(active).append(" | ").append(phase);
         for(Candidate c:ranked)s.append("\n").append(c.goal()).append(": ")
                 .append(String.format(Locale.ROOT,"%.1f",c.score()));
+        if(goalInbox!=null)s.append("\nIntelligence director: ").append(goalInbox.directorEnabled()?"ENABLED (optional work)":"OFF (near-tie hints)");
         s.append("\nExperience (active seconds / inventory transactions):");
         for(Goal g:Goal.values()){
             Experience e=experience.get(g);

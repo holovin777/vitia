@@ -19,6 +19,8 @@ final class GoalInbox {
     private final Path directory;
     private final AtomicReference<State> state=new AtomicReference<>();
     private volatile boolean enabled;
+    private volatile boolean director;
+    boolean directorEnabled(){return enabled&&director;}
     private volatile String status="NOT_POLLED";
     private long lastCursor;
     GoalInbox(Path directory){this.directory=directory;}
@@ -52,6 +54,7 @@ final class GoalInbox {
         try{
             boolean sensor=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS);
             enabled=sensor&&Files.isRegularFile(directory.resolve("goals-enabled"),LinkOption.NOFOLLOW_LINKS);
+            director=enabled&&Files.isRegularFile(directory.resolve("director-enabled"),LinkOption.NOFOLLOW_LINKS);
             var c=capabilities;long sampledNow=System.currentTimeMillis();
             if(sensor&&freshCapabilities(c,sampledNow)&&c.sampledMillis()!=writtenSample&&sampledNow-writtenSample>=1000){
                 write(directory.resolve("affordances.tsv"),"VITIA-AFFORDANCES\t1\t"+c.sampledMillis()+"\t"+encode(c.available())+"\n");
