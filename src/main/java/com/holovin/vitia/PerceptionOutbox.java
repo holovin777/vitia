@@ -56,8 +56,9 @@ final class PerceptionOutbox {
         dropped.addAndGet(entry.rows());return false;
     }
     boolean actionOutcome(String subject,String action,String goal,double foodDelta,double progress){
-        if(!subject.matches("goal:(FOOD|WOOD)")||!action.matches("ordinary:[A-Z_]{1,32}")
-                ||!List.of("EAT","SUPPLY").contains(goal)||!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20
+        boolean timber="goal:WOOD".equals(subject)&&"ordinary:WOOD".equals(action)&&"SUPPLY".equals(goal)&&foodDelta==0;
+        boolean food="goal:FOOD".equals(subject)&&List.of("ordinary:FOOD","ordinary:FARM","ordinary:COOK","ordinary:HUNT","ordinary:EAT").contains(action)&&"EAT".equals(goal);
+        if((!timber&&!food)||!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20
                 ||!Double.isFinite(progress)||progress<0||progress>1)
             throw new IllegalArgumentException("Invalid measured action");
         boolean accepted=offer(new Entry("ACTION\t"+subject+"\t"+action+"\t"+goal,

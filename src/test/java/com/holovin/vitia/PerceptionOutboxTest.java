@@ -78,5 +78,6 @@ class PerceptionOutboxTest {
         assertFalse(outbox.actionOutcome("goal:WOOD","ordinary:WOOD","SUPPLY",0,.25));
         assertEquals(2,outbox.dropped());assertEquals(0,outbox.actionSamples());
         assertEquals(512,outbox.queued());
+        assertThrows(IllegalArgumentException.class,()->outbox.actionOutcome("goal:WOOD","ordinary:FARM","EAT",0,.25));
     }
 }
