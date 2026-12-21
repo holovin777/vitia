@@ -116,3 +116,28 @@ rows. Report includes queued measured action pairs (not acknowledged count).
 Existing Intelligence 1.1+ already parses the same perception protocol 1 and
 stores forecasts. No world edits, goal policy changes, new permissions or
 SQLite modifications. No arbitrary construction/mining action measurements yet.
+
+## Optional-work director (Core 1.2.225)
+
+After owner-approved installation, create an empty `director-enabled` marker
+beside `enabled` and `goals-enabled` to delegate ordinary optional-work ordering
+during healthy, settled daytime life (food >=16, health >=14, no reserve shortage).
+No additional restart is needed to enable or disable this marker. Without all
+three regular-file markers the existing near-tie policy remains the default.
+
+GATHER may select an existing WOOD candidate and MAINTAIN an existing LANDSCAPE
+candidate even when its original utility is more than eight points below the top.
+The selected candidate rotates into the first optional rank slot; other optional
+candidates rotate behind it, without changing any score or the position of any
+protected candidate. Optional slots are WOOD, LANDSCAPE, RENEW, EXPAND, PEN, HERD,
+ESTATE. Food, repair, workshop, construction, supply, mines and storage remain
+protected, including score thresholds; EAT retains its old narrow authorization.
+All existing emergency, commitment, retry, physical and world-action checks remain.
+The snapshot still describes possible work, not a guarantee of work or success.
+
+When no valid eligible request is present, the old planner (including Brain)
+continues unchanged. Remove `director-enabled` to restore near-tie hints or
+`goals-enabled` to disable all goal influence. Report contains Intelligence director
+mode; goal-result.tsv and Intelligence feedback remain the evidence of actual
+probes. Protocol 1/2 is unchanged, so Intelligence 1.2.2 remains compatible.
+No Brain removal, database migration or production release is performed by this change.
