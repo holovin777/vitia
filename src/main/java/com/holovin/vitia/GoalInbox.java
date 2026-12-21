@@ -60,6 +60,11 @@ final class GoalInbox {
                 write(directory.resolve("affordances.tsv"),"VITIA-AFFORDANCES\t1\t"+c.sampledMillis()+"\t"+encode(c.available())+"\n");
                 writtenSample=c.sampledMillis();
             }
+            // Explicitly withdraw expired offers; never renew an old planner sample.
+            if(sensor&&!freshCapabilities(c,sampledNow)&&writtenSample>0){
+                write(directory.resolve("affordances.tsv"),"VITIA-AFFORDANCES\t1\t"+sampledNow+"\t-\n");
+                writtenSample=0;
+            }
             State s=state.get();
             Path result=directory.resolve("goal-result.tsv");
             if(s!=null&&s.feedback()!=null){
