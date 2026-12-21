@@ -36,4 +36,22 @@ class PerceptionOutboxTest {
         assertEquals(128,outbox.published());
         assertTrue(Files.readString(dir.resolve("events.tsv")).contains("128\tSIGHT"));
     }
+    @Test void extendedSightingsUseExistingWireFormatAndExposeBackpressure()throws Exception{
+        var outbox=new PerceptionOutbox(dir);
+        assertFalse(outbox.observe("sensor","HEARTBEAT"));
+        Files.createFile(dir.resolve("enabled"));outbox.poll();
+        assertTrue(outbox.observe("sensor","HEARTBEAT"));
+        assertTrue(outbox.observe("block","STONE"));
+        assertTrue(outbox.observe("item","BREAD"));
+        assertTrue(outbox.observe("carried","BREAD"));
+        assertTrue(outbox.observe("body","FOOD_LOW"));
+        assertThrows(IllegalArgumentException.class,()->outbox.observe("player","ALICE"));
+        assertThrows(IllegalArgumentException.class,()->outbox.observe("item","PRIVATE NAME"));
+        assertEquals(5,outbox.queued());
+        outbox.poll();
+        assertEquals("VITIA-PERCEPTION\t1\n1\tSIGHT\tsensor:HEARTBEAT\n2\tSIGHT\tblock:STONE\n3\tSIGHT\titem:BREAD\n4\tSIGHT\tcarried:BREAD\n5\tSIGHT\tbody:FOOD_LOW\nEND\n",Files.readString(dir.resolve("events.tsv")));
+        assertEquals(new PerceptionOutbox.Transport(5,0,0,"WAITING_ACK"),outbox.transport());
+        Files.writeString(dir.resolve("ack.txt"),"5\n");outbox.poll();
+        assertEquals(new PerceptionOutbox.Transport(5,5,0,"IDLE"),outbox.transport());
+    }
 }

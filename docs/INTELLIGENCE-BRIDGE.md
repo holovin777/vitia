@@ -27,3 +27,24 @@ One producer and one consumer per directory; no network endpoint or authenticati
 Inspect sensor enabled, published/dropped/outbox error counts in the private report
 and consumer cursor after actual test encounters. No live testing or production release
 is included; action/outcome attribution, blocks, inventory and control are future work.
+
+## Expanded observations (Core 1.2.220 / Intelligence 0.5.0)
+
+The sensor still checks nearby visible entity types every two seconds at most
+64 candidates per scan. Visible dropped item material types share that scan.
+Every 30 seconds with an active body, it queues a heartbeat, coarse health/food
+bands (LOW <= 6, MEDIUM <= 12, otherwise HIGH), the non-air block below its feet,
+the first non-air sample along its gaze (up to five blocks), and up to 36 carried
+stack types. The coarse ray stops before unloaded chunks and does not search
+behind the first non-air sample; no complete map is inferred. No quantities,
+coordinates, item metadata, player identities or chat are sent. A sighting is
+not an action result. Observations are deduplicated by category and type for
+30 seconds, except the periodic heartbeat. Protocol 1 remains compatible
+with Intelligence 0.4.0 and 0.5.0.
+
+Check active sensor scans and queued heartbeats in the private report, then
+queued/staged counts, published events, last batch and acknowledged sequence,
+and transport state (NOT_POLLED, DISABLED, IDLE, WAITING_ACK, ERROR).
+A queued heartbeat is not proof of receipt; only the acknowledged sequence
+and consumer summary confirm receipt. These are session diagnostics except
+for the on-disk sequence values, read during the last successful poll.

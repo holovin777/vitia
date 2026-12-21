@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.220 — Extended Intelligence perception
+
+- Extend the opt-in read-only sensor with bounded local block and visible dropped item observations, carried material types, coarse health/food bands and an active-body heartbeat. Add scalar scan, queue, sequence and transport diagnostics. Protocol 1 remains compatible with Intelligence 0.4.0; no Brain API or persisted world state changes. No production deployment or gameplay verification. See docs/INTELLIGENCE-BRIDGE.md.
+
 ## v1.2.219 — Opt-in Intelligence world sensor
 
 - Add an experimental read-only entity-type perception outbox for Intelligence 0.4.0. Opt-in marker, bounded queue, atomic asynchronous batches and exact consumer acknowledgements. Sample visible entity types and conservatively matched actual health losses; record confirmed deaths. No player identities, locations, action commands or behavior changes. Core installation requires separate owner approval; current hot-swappable brain API is unchanged. See docs/INTELLIGENCE-BRIDGE.md. No live verification yet.
