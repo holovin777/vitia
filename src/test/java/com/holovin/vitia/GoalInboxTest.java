@@ -127,6 +127,22 @@ class GoalInboxTest {
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).startsWith("VITIA-GOAL-RESULT\t2\t"));
     }
 
+    @Test void expiredAffordancesAreWithdrawn()throws Exception{
+        Files.createFile(dir.resolve("enabled"));
+        var inbox=new GoalInbox(dir);
+        inbox.capabilities(java.util.Set.of(GoalInbox.Intent.GATHER));
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("affordances.tsv")).endsWith("\tGATHER\n"));
+        // Expire the original sample without waiting eight seconds.
+        var field=GoalInbox.class.getDeclaredField("capabilities");
+        field.setAccessible(true);
+        field.set(inbox,new GoalInbox.Capabilities(System.currentTimeMillis()-9000,
+                java.util.Set.of(GoalInbox.Intent.GATHER)));
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("affordances.tsv")).endsWith("\t-\n"));
+        assertEquals("STALE",inbox.capabilitiesStatus());
+    }
+
     @Test void directorRequiresAllMarkersAndIsReversible()throws Exception{
         Files.createFile(dir.resolve("director-enabled"));
         var inbox=new GoalInbox(dir);
