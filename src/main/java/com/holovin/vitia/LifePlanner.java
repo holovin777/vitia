@@ -29,6 +29,10 @@ final class LifePlanner {
     private List<Candidate> ranked=List.of();
     private BrainHost brain;
     private GoalInbox goalInbox;
+    private ActionLearning actionLearning;
+    void attachActionLearning(ActionLearning learning){actionLearning=learning;}
+    boolean measureOrdinary(Goal goal){return actionLearning!=null&&actionLearning.enabled()&&ActionLearning.supports(goal);}
+    void ordinaryOutcome(Goal goal,boolean handled,double food,int reserve,int wood){if(actionLearning!=null)actionLearning.ordinary(goal,handled,food,reserve,wood);}
     private GoalInbox.Request intelligenceHint;
     private Goal intelligenceHintGoal;
     void attachGoalInbox(GoalInbox inbox){goalInbox=inbox;}

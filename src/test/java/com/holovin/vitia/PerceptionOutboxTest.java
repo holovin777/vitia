@@ -54,4 +54,29 @@ class PerceptionOutboxTest {
         Files.writeString(dir.resolve("ack.txt"),"5\n");outbox.poll();
         assertEquals(new PerceptionOutbox.Transport(5,5,0,"IDLE"),outbox.transport());
     }
+    @Test void measuredPairNeverSplitsAcrossBatchAndReplaysExactly()throws Exception{
+        Files.createFile(dir.resolve("enabled"));
+        var outbox=new PerceptionOutbox(dir);outbox.poll();
+        for(int i=0;i<127;i++)outbox.sight("COW");
+        assertTrue(outbox.actionOutcome("goal:WOOD","ordinary:WOOD","SUPPLY",0,.25));
+        outbox.sight("SHEEP");outbox.poll();
+        String first=Files.readString(dir.resolve("events.tsv"));
+        assertTrue(first.endsWith("127\tSIGHT\tentity:COW\nEND\n"));
+        assertEquals(127,outbox.published());assertEquals(3,outbox.queued());
+        Files.writeString(dir.resolve("ack.txt"),"127\n");outbox.poll();
+        String pair=Files.readString(dir.resolve("events.tsv"));
+        assertEquals("VITIA-PERCEPTION\t1\n128\tACTION\tgoal:WOOD\tordinary:WOOD\tSUPPLY\n129\tOUTCOME\t128\t0.0\t0.0\t0.25\n130\tSIGHT\tentity:SHEEP\nEND\n",pair);
+        assertEquals(130,outbox.published());
+        var restarted=new PerceptionOutbox(dir);restarted.poll();
+        assertEquals(pair,Files.readString(dir.resolve("events.tsv")));
+        Files.writeString(dir.resolve("ack.txt"),"130\n");restarted.poll();
+        assertEquals("IDLE",restarted.transport().status());
+    }
+    @Test void fullQueueDropsWholePair()throws Exception{
+        Files.createFile(dir.resolve("enabled"));var outbox=new PerceptionOutbox(dir);outbox.poll();
+        for(int i=0;i<512;i++)outbox.sight("COW");
+        assertFalse(outbox.actionOutcome("goal:WOOD","ordinary:WOOD","SUPPLY",0,.25));
+        assertEquals(2,outbox.dropped());assertEquals(0,outbox.actionSamples());
+        assertEquals(512,outbox.queued());
+    }
 }
