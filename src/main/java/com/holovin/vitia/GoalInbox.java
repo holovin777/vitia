@@ -7,11 +7,14 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Local opt-in, expiring intent mailbox. All disk operations run off the tick thread. */
 final class GoalInbox {
     static final long TTL=15_000;
-    enum Intent { RECOVER,EAT,KEEP_DISTANCE,INVESTIGATE,REVISIT,CONNECT,EXPLORE,OBSERVE }
+    enum Intent { RECOVER,EAT,KEEP_DISTANCE,INVESTIGATE,REVISIT,CONNECT,EXPLORE,OBSERVE,GATHER,MAINTAIN }
     record Request(long cursor,long issued,Intent intent) {
         boolean fresh(long now){return now>=issued&&now-issued<TTL;}
     }
-    record Feedback(Request request,String status,double foodDelta,int reserveDelta){}
+    record Feedback(Request request,String status,double foodDelta,int reserveDelta,int woodDelta){}
+    record Capabilities(long sampledMillis,java.util.Set<Intent> available){}
+    private volatile Capabilities capabilities;
+    private long writtenSample;
     private record State(Request request,Feedback feedback){}
     private final Path directory;
     private final AtomicReference<State> state=new AtomicReference<>();
@@ -20,6 +23,10 @@ final class GoalInbox {
     private long lastCursor;
     GoalInbox(Path directory){this.directory=directory;}
     String status(){return status;}
+    void capabilities(java.util.Set<Intent> available){capabilities=new Capabilities(System.currentTimeMillis(),java.util.Set.copyOf(available));}
+    String capabilitiesStatus(){var c=capabilities;return c==null||!freshCapabilities(c,System.currentTimeMillis())?"STALE":encode(c.available());}
+    private static boolean freshCapabilities(Capabilities c,long now){return c!=null&&now>=c.sampledMillis()&&now-c.sampledMillis()<8000;}
+    private static String encode(java.util.Set<Intent> available){return available.isEmpty()?"-":available.stream().map(Enum::name).sorted().collect(java.util.stream.Collectors.joining(","));}
     static Request parse(String value){
         String[] f=value.split("\\t",-1);
         if(f.length!=5||!f[0].equals("VITIA-GOAL")||!f[1].equals("1")||!f[4].endsWith("\n"))
@@ -43,13 +50,19 @@ final class GoalInbox {
     }
     void poll(){
         try{
-            enabled=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS)
-                &&Files.isRegularFile(directory.resolve("goals-enabled"),LinkOption.NOFOLLOW_LINKS);
+            boolean sensor=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS);
+            enabled=sensor&&Files.isRegularFile(directory.resolve("goals-enabled"),LinkOption.NOFOLLOW_LINKS);
+            var c=capabilities;long sampledNow=System.currentTimeMillis();
+            if(sensor&&freshCapabilities(c,sampledNow)&&c.sampledMillis()!=writtenSample&&sampledNow-writtenSample>=1000){
+                write(directory.resolve("affordances.tsv"),"VITIA-AFFORDANCES\t1\t"+c.sampledMillis()+"\t"+encode(c.available())+"\n");
+                writtenSample=c.sampledMillis();
+            }
             State s=state.get();
             Path result=directory.resolve("goal-result.tsv");
             if(s!=null&&s.feedback()!=null){
                 var f=s.feedback();var r=f.request();
-                write(result,"VITIA-GOAL-RESULT\t1\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+"\n");
+                boolean extended=r.intent()==Intent.GATHER||r.intent()==Intent.MAINTAIN;
+                write(result,"VITIA-GOAL-RESULT\t"+(extended?"2":"1")+"\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+(extended?"\t"+f.woodDelta():"")+"\n");
                 lastCursor=Math.max(lastCursor,r.cursor());state.compareAndSet(s,null);
                 status=f.status();return;
             }
@@ -64,7 +77,7 @@ final class GoalInbox {
             }
             if(Files.exists(result,LinkOption.NOFOLLOW_LINKS)){
                 String[] f=read(result).strip().split("\\t",-1);
-                if(f.length!=8||!f[0].equals("VITIA-GOAL-RESULT")||!f[1].equals("1"))throw new IOException("Invalid prior result");
+                if(!f[0].equals("VITIA-GOAL-RESULT")||!((f.length==8&&f[1].equals("1"))||(f.length==9&&f[1].equals("2"))))throw new IOException("Invalid prior result");
                 long n=Long.parseLong(f[2]);if(n<1)throw new IOException("Invalid prior sequence");
                 lastCursor=Math.max(lastCursor,n);
             }
@@ -76,23 +89,28 @@ final class GoalInbox {
             if(ack<r.cursor()||ack-r.cursor()>128){status="CURSOR_MISMATCH";return;}
             state.set(new State(r,null));status="PENDING";
             if(!r.fresh(now))finish(r,"EXPIRED",0,0);
-            else if(r.intent()!=Intent.EAT)finish(r,"UNSUPPORTED",0,0);
+            else if(r.intent()!=Intent.EAT&&r.intent()!=Intent.GATHER&&r.intent()!=Intent.MAINTAIN)finish(r,"UNSUPPORTED",0,0);
         }catch(IOException|RuntimeException ex){enabled=false;status="ERROR";}
     }
     Request eligible(boolean settled,boolean night,double food,double health,boolean shortage){
         State s=state.get();
         if(!enabled||s==null||s.feedback()!=null||!s.request().fresh(System.currentTimeMillis())
-                ||s.request().intent()!=Intent.EAT||!settled||night||!shortage||food<=8||food>12||health<14)return null;
-        return s.request();
+                ||!settled||night||health<14)return null;
+        return switch(s.request().intent()){
+            case EAT -> shortage&&food>8&&food<=12?s.request():null;
+            case GATHER,MAINTAIN -> !shortage&&food>=16?s.request():null;
+            default -> null;
+        };
     }
     boolean isPending(Request r){
         State s=state.get();
         return enabled&&s!=null&&s.feedback()==null&&s.request().equals(r)&&r.fresh(System.currentTimeMillis());
     }
-    void finish(Request r,String result,double foodDelta,int reserveDelta){
+    void finish(Request r,String result,double foodDelta,int reserveDelta){finish(r,result,foodDelta,reserveDelta,0);}
+    void finish(Request r,String result,double foodDelta,int reserveDelta,int woodDelta){
         State s=state.get();
         if(s==null||s.feedback()!=null||!s.request().equals(r))return;
-        if(!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20||Math.abs((long)reserveDelta)>10000)return;
-        state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta)));
+        if(!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20||Math.abs((long)reserveDelta)>10000||Math.abs((long)woodDelta)>10000)return;
+        state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta,woodDelta)));
     }
 }

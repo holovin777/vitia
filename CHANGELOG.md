@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.222 — Available-work snapshot and additional Intelligence goals
+
+- Publish a bounded timestamped snapshot of near-tied ordinary food, timber and settlement-maintenance candidates. Permit opt-in +8 hints for existing WOOD or REPAIR/LANDSCAPE/WORKSHOP candidates only when healthy, fed, settled and daytime. Report measured carried log gains for timber; maintenance feedback is diagnostic only. The existing brain, safety and task controllers remain authoritative. No production deployment or live verification.
+
 ## v1.2.221 — Opt-in Intelligence goal mailbox
 
 - Add an expiring local goal mailbox with separate activation marker. Only a near-tied, eligible food-related probe can receive a bounded score hint; existing survival, job commitment and permission checks remain in charge. Report handled probe and immediate food/reserve deltas, not assumed task completion. No persisted world or Brain API changes. Production approval and live testing are separate.

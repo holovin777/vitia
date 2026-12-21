@@ -178,7 +178,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 .append(" | Last batch sequence: ").append(intelligenceOutbox.transport().lastBatch())
                 .append(" | Acknowledged sequence: ").append(intelligenceOutbox.transport().acknowledged())
                 .append(" | Staged events: ").append(intelligenceOutbox.transport().staged())
-                .append(" | Goal mailbox: ").append(intelligenceGoals==null?"NOT_READY":intelligenceGoals.status()).append('\n');
+                .append(" | Goal mailbox: ").append(intelligenceGoals==null?"NOT_READY":intelligenceGoals.status())
+                .append(" | Available goal groups: ").append(intelligenceGoals==null?"NOT_READY":intelligenceGoals.capabilitiesStatus()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
                 playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));

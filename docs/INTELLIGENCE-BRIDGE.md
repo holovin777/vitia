@@ -67,3 +67,18 @@ memory reset is needed when disabling. Remove goals-enabled to disable after
 the next asynchronous poll. The sensor continues with enabled alone.
 One process per side; local atomic rename, no authentication beyond ownership.
 A crash before final result publication can lose or repeat a bounded probe.
+
+## Available work (Core 1.2.222 / Intelligence 0.8.0)
+
+The asynchronous worker publishes an atomic, timestamped affordances.tsv
+snapshot under the sensor marker, even when goals-enabled is absent. It lists
+near-tied EAT, GATHER or MAINTAIN groups from the most recent ordinary rank call.
+An eight-second lifetime bounds the consumer's use; actual runtime conditions
+are rechecked. This does not guarantee routes or completed work. GATHER maps
+to WOOD; MAINTAIN maps to REPAIR, LANDSCAPE or WORKSHOP. Both require settled
+daytime, no reserve shortage, food >=16, health >=14. Same +8 maximum, no
+new controllers or bypasses. Extended result version 2 adds measured carried
+log delta, which is not an edit or harvest counter; maintenance has no reward.
+Check Available goal groups and Goal mailbox in the private report. Older
+Intelligence/Core pairs do not understand new intents; disable and archive the
+three goal mailbox/snapshot files before rollback, preserving perception and DB.

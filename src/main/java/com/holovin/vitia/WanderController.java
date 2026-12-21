@@ -1243,6 +1243,12 @@ final class WanderController {
     private int focusTimeouts,unavailableGoals;
     private boolean nightFoodTrip;
     private static final long FOCUS_WINDOW=400;
+    private static int carriedLogs(Backpack backpack){
+        int count=0;
+        for(var type:Woodwork.LOG_TYPES)count+=backpack.count(type);
+        return count;
+    }
+
     private static boolean survivalGoal(LifePlanner.Goal g){
         return g==LifePlanner.Goal.FOOD||g==LifePlanner.Goal.FARM||g==LifePlanner.Goal.COOK
                 ||g==LifePlanner.Goal.HUNT||g==LifePlanner.Goal.SUPPLY||g==LifePlanner.Goal.MEMORY||g==LifePlanner.Goal.STORAGE;
@@ -3716,6 +3722,8 @@ final class WanderController {
             boolean intelligenceProbe=planner.intelligenceProbe(goal);
             double intelligenceFoodBefore=intelligenceProbe?needs.food():0;
             int intelligenceReserveBefore=intelligenceProbe?backpack.foodReserve():0;
+            boolean woodProbe=intelligenceProbe&&planner.intelligenceWoodProbe();
+            int intelligenceWoodBefore=woodProbe?carriedLogs(backpack):0;
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
@@ -3741,7 +3749,7 @@ final class WanderController {
             };
             planner.observe(goal,handled,backpack.revision()-before);
             if(intelligenceProbe)planner.intelligenceResult(handled,needs.food()-intelligenceFoodBefore,
-                    backpack.foodReserve()-intelligenceReserveBefore);
+                    backpack.foodReserve()-intelligenceReserveBefore,woodProbe?carriedLogs(backpack)-intelligenceWoodBefore:0);
             if(handled){
                 failedGoalStreak.remove(goal);
                 if(backpack.revision()!=before)localNoWorkSince=0;

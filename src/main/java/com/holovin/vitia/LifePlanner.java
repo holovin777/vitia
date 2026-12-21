@@ -33,8 +33,10 @@ final class LifePlanner {
     private Goal intelligenceHintGoal;
     void attachGoalInbox(GoalInbox inbox){goalInbox=inbox;}
     boolean intelligenceProbe(Goal goal){return goal==intelligenceHintGoal&&intelligenceHint!=null&&goalInbox.isPending(intelligenceHint);}
-    void intelligenceResult(boolean handled,double foodDelta,int reserveDelta){
-        if(intelligenceHint!=null){goalInbox.finish(intelligenceHint,handled?"HANDLED":"PROBED",handled?foodDelta:0,handled?reserveDelta:0);intelligenceHint=null;}
+    boolean intelligenceWoodProbe(){return intelligenceHint!=null&&intelligenceHint.intent()==GoalInbox.Intent.GATHER;}
+    void intelligenceResult(boolean handled,double foodDelta,int reserveDelta){intelligenceResult(handled,foodDelta,reserveDelta,0);}
+    void intelligenceResult(boolean handled,double foodDelta,int reserveDelta,int woodDelta){
+        if(intelligenceHint!=null){goalInbox.finish(intelligenceHint,handled?"HANDLED":"PROBED",handled?foodDelta:0,handled?reserveDelta:0,handled?woodDelta:0);intelligenceHint=null;}
     }
     void attachBrain(BrainHost brain){this.brain=brain;}
     void updateSituation(com.holovin.vitia.api.BrainSituation situation){if(brain!=null)brain.select(situation);}
@@ -109,18 +111,28 @@ final class LifePlanner {
         if(brain!=null&&settled&&!night&&!shortage&&food>=16&&health>=14){
             list.replaceAll(c->new Candidate(c.goal(),brain.adjust(c.goal().name(),c.score())));
         }
-        // Only a near-tied, already eligible food-search probe can receive a small hint.
+        // Advertise near-tied existing candidates, never a promise of executable work.
         // Existing emergency, committed-job and mandatory work ordering still runs in WanderController.
         if(goalInbox!=null){
-            var hint=goalInbox.eligible(settled,night,food,health,shortage);
-            if(hint!=null){
-                double best=list.stream().mapToDouble(Candidate::score).max().orElse(0);
-                var foodCandidate=list.stream().filter(c->c.goal()==Goal.FOOD||c.goal()==Goal.FARM||c.goal()==Goal.COOK)
-                        .max(Comparator.comparingDouble(Candidate::score));
-                if(foodCandidate.isPresent()&&foodCandidate.get().score()>=best-8){
-                    intelligenceHint=hint;intelligenceHintGoal=foodCandidate.get().goal();
-                    list.replaceAll(c->c.goal()==intelligenceHintGoal?new Candidate(c.goal(),c.score()+8):c);
+            var choices=new EnumMap<GoalInbox.Intent,Candidate>(GoalInbox.Intent.class);
+            double best=list.stream().mapToDouble(Candidate::score).max().orElse(0);
+            if(settled&&!night&&health>=14){
+                for(var c:list){
+                    if(c.score()<best-8)continue;
+                    GoalInbox.Intent intent=null;
+                    if(shortage&&food>8&&food<=12&&(c.goal()==Goal.FOOD||c.goal()==Goal.FARM||c.goal()==Goal.COOK))intent=GoalInbox.Intent.EAT;
+                    else if(!shortage&&food>=16){
+                        if(c.goal()==Goal.WOOD)intent=GoalInbox.Intent.GATHER;
+                        else if(c.goal()==Goal.REPAIR||c.goal()==Goal.LANDSCAPE||c.goal()==Goal.WORKSHOP)intent=GoalInbox.Intent.MAINTAIN;
+                    }
+                    if(intent!=null)choices.merge(intent,c,(x,y)->x.score()>=y.score()?x:y);
                 }
+            }
+            goalInbox.capabilities(choices.keySet());
+            var hint=goalInbox.eligible(settled,night,food,health,shortage);
+            if(hint!=null&&choices.containsKey(hint.intent())){
+                intelligenceHint=hint;intelligenceHintGoal=choices.get(hint.intent()).goal();
+                list.replaceAll(c->c.goal()==intelligenceHintGoal?new Candidate(c.goal(),c.score()+8):c);
             }
         }
         list.sort(Comparator.comparingDouble(Candidate::score).reversed());
