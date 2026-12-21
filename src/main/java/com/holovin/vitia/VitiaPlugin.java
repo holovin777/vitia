@@ -39,6 +39,36 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private final NameTagVisibility nameTags = new NameTagVisibility();
     private WanderController wander;
     private Perception perception;
+    private PerceptionOutbox intelligenceOutbox;
+    private final Map<String,Long> perceptionSightings=new HashMap<>();
+    private record PendingImpact(UUID body,String type,double before,double expected){}
+    private PendingImpact pendingImpact;
+    private int observedDamageEvents;
+    private void sampleIntelligenceSightings(){
+        if(intelligenceOutbox==null||!intelligenceOutbox.enabled()||!isActive())return;
+        long now=System.nanoTime();
+        perceptionSightings.entrySet().removeIf(e->now-e.getValue()>=30_000_000_000L);
+        int checked=0;
+        for(Entity e:vitia.getNearbyEntities(8,8,8)){
+            if(++checked>64)break;
+            if(!e.isValid()||e.isDead()||e instanceof Player p&&p.getGameMode()==GameMode.SPECTATOR
+                    ||vitia.getLocation().distanceSquared(e.getLocation())>64||!vitia.hasLineOfSight(e))continue;
+            String type=e.getType().name();
+            if(perceptionSightings.size()<256&&!perceptionSightings.containsKey(type)){
+                perceptionSightings.put(type,now);intelligenceOutbox.sight(type);
+            }
+        }
+    }
+    private void settleIntelligenceImpact(){
+        PendingImpact p=pendingImpact;
+        int count=observedDamageEvents;
+        pendingImpact=null;observedDamageEvents=0;
+        if(p==null||count!=1||intelligenceOutbox==null||!intelligenceOutbox.enabled()
+                ||vitia==null||!vitia.getUniqueId().equals(p.body()))return;
+        double loss=p.before()-Math.max(0,vitia.getHealth());
+        if(Double.isFinite(loss)&&loss>0&&Math.abs(loss-p.expected())<0.05)
+            intelligenceOutbox.impact(p.type(),loss);
+    }
     private WorldMemory memory;
     private TerrainMemory terrain;
     private EngineeringBrain engineering;
@@ -95,6 +125,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
         if(brain!=null)out.append(brain.describe()).append('\n');
+        if(intelligenceOutbox!=null)out.append("Intelligence sensor enabled: ").append(intelligenceOutbox.enabled())
+                .append(" | Published events this session: ").append(intelligenceOutbox.published())
+                .append(" | Dropped events this session: ").append(intelligenceOutbox.dropped())
+                .append(" | Outbox errors this session: ").append(intelligenceOutbox.errors()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
                 playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));
@@ -245,6 +279,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
         brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
         planner.attachBrain(brain);
+        intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
+        getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             String result=brain.commitPending();
@@ -254,6 +290,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
+            settleIntelligenceImpact();
             if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) {
                 beginRespawn();
                 return;
@@ -279,6 +316,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) {
                 perception = Perception.scan(vitia);
+                sampleIntelligenceSightings();
                 memory.observe(vitia, perception, island == null ? null : island.site());
                 farming.observe(island == null ? null : island.site());
                 mine.observeGeometry(island==null?null:island.site(),wander);
@@ -448,6 +486,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private void beginRespawn() {
         if (vitia == null || savedLife == null) return;
         // Only a confirmed dead body reaches this method; admin removal is not death.
+        settleIntelligenceImpact();
+        if(intelligenceOutbox!=null)intelligenceOutbox.death();
         LifeStore.State next = new LifeStore.State(savedLife.home(),LifeStore.Point.of(vitia.getLocation()),
                 20.0,20.0,false,true,savedLife.site(),true);
         boolean saved = lifeStore.save(next);
@@ -1079,12 +1119,21 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onVitiaDamage(EntityDamageEvent event){
         if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
+        if(intelligenceOutbox!=null&&intelligenceOutbox.enabled()){
+            observedDamageEvents++;
+            if(observedDamageEvents>1)pendingImpact=null;
+        }
         lastDamage=event.getCause().name();lastAttackerType="none";lastPlayerDamager=null;
         // The backpack is authoritative. Approximate wear: one point per positive combat hit.
         if(!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit))return;
         Entity damager=hit.getDamager();
         if(damager instanceof org.bukkit.entity.Projectile projectile && projectile.getShooter() instanceof Entity shooter)damager=shooter;
         lastAttackerType=damager.getType().name();
+        if(intelligenceOutbox!=null&&intelligenceOutbox.enabled()&&observedDamageEvents==1){
+            double before=vitia.getHealth(),expected=Math.min(before,event.getFinalDamage());
+            if(Double.isFinite(expected)&&expected>0&&before<=20)
+                pendingImpact=new PendingImpact(vitia.getUniqueId(),lastAttackerType,before,expected);
+        }
         if(damager instanceof Player player){
             lastPlayerDamager=player.getUniqueId();playerDamageHits++;playerDamageTaken+=event.getFinalDamage();
         }

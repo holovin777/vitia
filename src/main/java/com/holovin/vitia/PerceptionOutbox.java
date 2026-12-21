@@ -1,0 +1,87 @@
+package com.holovin.vitia;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
+
+/** Bounded, opt-in, single-producer transport. No disk access from offer(). */
+final class PerceptionOutbox {
+    static final String HEADER="VITIA-PERCEPTION\t1";
+    private final Path directory;
+    private final ArrayBlockingQueue<String> queue=new ArrayBlockingQueue<>(512);
+    private final List<String> staged=new ArrayList<>(128);
+    private volatile boolean enabled;
+    private final AtomicLong dropped=new AtomicLong(), published=new AtomicLong(), errors=new AtomicLong();
+
+    PerceptionOutbox(Path directory){this.directory=directory;}
+    boolean enabled(){return enabled;}
+    long dropped(){return dropped.get();}
+    long published(){return published.get();}
+    long errors(){return errors.get();}
+
+    void sight(String type){offer("SIGHT\t"+token(type));}
+    void impact(String type,double loss){
+        if(Double.isFinite(loss)&&loss>0&&loss<=20)offer("IMPACT\t"+token(type)+"\t"+(-loss)+"\t0");
+    }
+    void death(){offer("DEATH");}
+    private static String token(String type){
+        if(type==null||!type.matches("[A-Z0-9_]{1,80}"))throw new IllegalArgumentException("Invalid entity type");
+        return "entity:"+type;
+    }
+    private void offer(String row){
+        if(enabled&&!queue.offer(row))dropped.incrementAndGet();
+    }
+
+    /** Called asynchronously. A published batch remains intact until exact acknowledgement. */
+    synchronized void poll(){
+        try{
+            enabled=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS);
+            if(!enabled)return;
+            Path batch=directory.resolve("events.tsv"),ack=directory.resolve("ack.txt");
+            long last=lastSequence(batch),acknowledged=readAck(ack);
+            if(acknowledged>last)throw new IOException("Acknowledgement ahead of producer");
+            if(acknowledged<last)return;
+            if(staged.isEmpty())queue.drainTo(staged,128);
+            if(staged.isEmpty())return;
+            if(last>Long.MAX_VALUE-1-staged.size())throw new IOException("Sequence exhausted");
+            StringBuilder output=new StringBuilder(HEADER).append('\n');
+            long seq=last;
+            for(String row:staged)output.append(++seq).append('\t').append(row).append('\n');
+            output.append("END\n");
+            Path tmp=Files.createTempFile(directory,".events-",".tmp");
+            try{
+                Files.writeString(tmp,output);
+                Files.move(tmp,batch,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            }finally{Files.deleteIfExists(tmp);}
+            published.addAndGet(staged.size());
+            staged.clear();
+        }catch(IOException|RuntimeException ex){errors.incrementAndGet();}
+    }
+    private static long readAck(Path file)throws IOException{
+        if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS))return 0;
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>32)throw new IOException("Invalid ack");
+        long n=Long.parseLong(Files.readString(file).strip());
+        if(n<0)throw new IOException("Invalid ack");
+        return n;
+    }
+    private static long lastSequence(Path file)throws IOException{
+        if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS))return 0;
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>262144)throw new IOException("Invalid batch");
+        String text=Files.readString(file);
+        String[] lines=text.split("\n",-1);
+        if(lines.length<4||!HEADER.equals(lines[0])||!"END".equals(lines[lines.length-2])||!lines[lines.length-1].isEmpty())
+            throw new IOException("Invalid prior batch");
+        long last=0;
+        for(int i=1;i<lines.length-2;i++){
+            int tab=lines[i].indexOf('\t');
+            if(tab<1)throw new IOException("Invalid prior event");
+            long seq=Long.parseLong(lines[i].substring(0,tab));
+            if(seq<1||seq==Long.MAX_VALUE||(last>0&&seq!=last+1))throw new IOException("Invalid sequence");
+            last=seq;
+        }
+        return last;
+    }
+}

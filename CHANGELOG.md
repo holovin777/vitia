@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.219 — Opt-in Intelligence world sensor
+
+- Add an experimental read-only entity-type perception outbox for Intelligence 0.4.0. Opt-in marker, bounded queue, atomic asynchronous batches and exact consumer acknowledgements. Sample visible entity types and conservatively matched actual health losses; record confirmed deaths. No player identities, locations, action commands or behavior changes. Core installation requires separate owner approval; current hot-swappable brain API is unchanged. See docs/INTELLIGENCE-BRIDGE.md. No live verification yet.
+
 ## v1.2.218 — Reachable, direction-diverse coastal exploration
 
 - Survey already reachable dry stands within 12 blocks of Vitia (one bounded reversible navigation survey); keep at most six distinct launch-water options, with different directions preferred. Inspect diagonal as well as cardinal opposite shores while retaining the existing 6–48 block verified water corridor, daylight, health, food, return checks and secret-cache requirement. Report coastal survey count and latest launch options as scalar diagnostics. Brain API 4/module 1.3.2 and all persisted state remain unchanged. No guarantee that the bounded survey finds a suitable coast or that a crossing leads to a separate island.
