@@ -48,3 +48,22 @@ and transport state (NOT_POLLED, DISABLED, IDLE, WAITING_ACK, ERROR).
 A queued heartbeat is not proof of receipt; only the acknowledged sequence
 and consumer summary confirm receipt. These are session diagnostics except
 for the on-disk sequence values, read during the last successful poll.
+
+## Goal mailbox (Core 1.2.221 / Intelligence 0.7.0)
+
+The existing enabled marker is insufficient to activate control. The owner must
+also create goals-enabled in the private intelligence directory after staging.
+An expiring, cursor-correlated goal.tsv file carries one intent. The only
+supported bounded influence is EAT -> best existing FOOD, FARM or COOK candidate, at most eight
+utility points within eight points of the top candidate, during daylight with
+settlement, real reserve shortage, health >= 14 and food > 8 and <= 12.
+Existing emergency, commitments, mandatory priorities and local path/action
+checks remain in force. No direct eating, movement, combat, commands or edits
+are authorized by the mailbox. Other intents receive UNSUPPORTED. Expired
+requests receive EXPIRED. A matched ordinary probe reports PROBED or HANDLED
+and immediate food/reserve deltas for a handled probe only. This is not a
+completed goal or proof that the hint alone caused the probe. No result or
+memory reset is needed when disabling. Remove goals-enabled to disable after
+the next asynchronous poll. The sensor continues with enabled alone.
+One process per side; local atomic rename, no authentication beyond ownership.
+A crash before final result publication can lose or repeat a bounded probe.

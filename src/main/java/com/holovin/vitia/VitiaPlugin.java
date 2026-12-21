@@ -40,6 +40,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private WanderController wander;
     private Perception perception;
     private PerceptionOutbox intelligenceOutbox;
+    private GoalInbox intelligenceGoals;
     private final Map<String,Long> perceptionSightings=new HashMap<>();
     private long intelligenceScans, intelligenceHeartbeats, lastIntelligenceSnapshot;
     private boolean intelligenceSnapshotTaken;
@@ -176,7 +177,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 .append(" | Transport: ").append(intelligenceOutbox.transport().status())
                 .append(" | Last batch sequence: ").append(intelligenceOutbox.transport().lastBatch())
                 .append(" | Acknowledged sequence: ").append(intelligenceOutbox.transport().acknowledged())
-                .append(" | Staged events: ").append(intelligenceOutbox.transport().staged()).append('\n');
+                .append(" | Staged events: ").append(intelligenceOutbox.transport().staged())
+                .append(" | Goal mailbox: ").append(intelligenceGoals==null?"NOT_READY":intelligenceGoals.status()).append('\n');
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
                 playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));
@@ -328,6 +330,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
         planner.attachBrain(brain);
         intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
+        intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
+        planner.attachGoalInbox(intelligenceGoals);
+        getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
         getServer().getScheduler().runTaskTimer(this, () -> {
