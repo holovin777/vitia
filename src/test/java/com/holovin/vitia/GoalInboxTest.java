@@ -38,6 +38,43 @@ class GoalInboxTest {
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tUNSUPPORTED\t"));
         assertNull(inbox.eligible(true,false,10,20,true));
     }
+    @Test void completedLegacyRequestDoesNotLeaveMailboxDisabledAfterUpgrade()throws Exception{
+        Files.createFile(dir.resolve("enabled"));
+        Path marker=Files.createFile(dir.resolve("goals-enabled"));
+        Files.writeString(dir.resolve("ack.txt"),"40\n");
+        long issued=System.currentTimeMillis();
+        Path requestFile=dir.resolve("goal.tsv"),resultFile=dir.resolve("goal-result.tsv");
+        Files.writeString(requestFile,"VITIA-GOAL\t1\t40\t"+issued+"\tOBSERVE\n");
+        var inbox=new GoalInbox(dir);
+        inbox.poll();inbox.poll();
+        assertEquals("UNSUPPORTED",inbox.status());
+        String result=Files.readString(resultFile);
+        Files.delete(marker);inbox.poll();
+        assertEquals("DISABLED",inbox.status());
+        Files.createFile(marker);inbox.poll();
+        assertEquals("WAITING",inbox.status());
+        assertEquals(result,Files.readString(resultFile));
+        assertNull(inbox.eligible(true,false,20,20,false));
+        // A new supported request can still be handled after the old result.
+        Files.writeString(dir.resolve("ack.txt"),"41\n");
+        Files.writeString(requestFile,"VITIA-GOAL\t1\t41\t"+System.currentTimeMillis()+"\tGATHER\n");
+        inbox.poll();assertEquals("PENDING",inbox.status());
+        assertNotNull(inbox.eligible(true,false,20,20,false));
+    }
+    @Test void finishedFeedbackDoesNotMaskDisabledMarker()throws Exception{
+        Files.createFile(dir.resolve("enabled"));
+        Path marker=Files.createFile(dir.resolve("goals-enabled"));
+        Files.writeString(dir.resolve("ack.txt"),"40\n");
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tEAT\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        var request=inbox.eligible(true,false,10,20,true);
+        assertNotNull(request);
+        inbox.finish(request,"HANDLED",1,2);
+        Files.delete(marker);inbox.poll();
+        assertEquals("DISABLED",inbox.status());
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tHANDLED\t"));
+        assertNull(inbox.eligible(true,false,10,20,true));
+    }
     @Test void plannerBiasOnlyTouchesEligibleFoodCandidate()throws Exception{
         Files.createFile(dir.resolve("enabled"));Files.createFile(dir.resolve("goals-enabled"));
         Files.writeString(dir.resolve("ack.txt"),"40\n");

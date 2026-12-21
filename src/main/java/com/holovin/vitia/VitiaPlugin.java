@@ -40,6 +40,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private WanderController wander;
     private Perception perception;
     private PerceptionOutbox intelligenceOutbox;
+    private ActionLearning actionLearning;
     private GoalInbox intelligenceGoals;
     private final Map<String,Long> perceptionSightings=new HashMap<>();
     private long intelligenceScans, intelligenceHeartbeats, lastIntelligenceSnapshot;
@@ -169,6 +170,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(brain!=null)out.append(brain.describe()).append('\n');
         if(intelligenceOutbox!=null)out.append("Intelligence sensor enabled: ").append(intelligenceOutbox.enabled())
                 .append(" | Published events this session: ").append(intelligenceOutbox.published())
+                .append(" | Queued measured action pairs: ").append(intelligenceOutbox.actionSamples())
                 .append(" | Dropped events this session: ").append(intelligenceOutbox.dropped())
                 .append(" | Outbox errors this session: ").append(intelligenceOutbox.errors())
                 .append(" | Active sensor scans this session: ").append(intelligenceScans)
@@ -333,6 +335,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
         intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
         planner.attachGoalInbox(intelligenceGoals);
+        actionLearning=new ActionLearning(intelligenceOutbox);
+        planner.attachActionLearning(actionLearning);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
@@ -411,6 +415,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
 
     private boolean feedSurvival(){
+        double before=needs.food();
+        boolean fed=consumeSurvivalFood();
+        if(fed&&actionLearning!=null)actionLearning.ate(needs.food()-before);
+        return fed;
+    }
+
+    private boolean consumeSurvivalFood(){
         Location site=island==null?null:island.site();
         boolean urgent=needs.food()<=12||needs.recovering()||mine!=null
                 &&(mine.returnCommitted(site,vitia.getLocation())||mine.inMine(site,vitia.getLocation()));

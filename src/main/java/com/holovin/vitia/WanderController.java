@@ -3720,10 +3720,12 @@ final class WanderController {
             }
             long before=backpack.revision();
             boolean intelligenceProbe=planner.intelligenceProbe(goal);
-            double intelligenceFoodBefore=intelligenceProbe?needs.food():0;
-            int intelligenceReserveBefore=intelligenceProbe?backpack.foodReserve():0;
+            boolean ordinary=!intelligenceProbe&&planner.measureOrdinary(goal);
+            double intelligenceFoodBefore=intelligenceProbe||ordinary?needs.food():0;
+            int intelligenceReserveBefore=intelligenceProbe||ordinary?backpack.foodReserve():0;
             boolean woodProbe=intelligenceProbe&&planner.intelligenceWoodProbe();
-            int intelligenceWoodBefore=woodProbe?carriedLogs(backpack):0;
+            boolean measureWood=woodProbe||ordinary&&goal==LifePlanner.Goal.WOOD;
+            int intelligenceWoodBefore=measureWood?carriedLogs(backpack):0;
             boolean handled=switch(goal){
                 case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
                 case FOOD -> foraging.tick(entity,this,backpack,needs);
@@ -3750,6 +3752,8 @@ final class WanderController {
             planner.observe(goal,handled,backpack.revision()-before);
             if(intelligenceProbe)planner.intelligenceResult(handled,needs.food()-intelligenceFoodBefore,
                     backpack.foodReserve()-intelligenceReserveBefore,woodProbe?carriedLogs(backpack)-intelligenceWoodBefore:0);
+            if(ordinary)planner.ordinaryOutcome(goal,handled,needs.food()-intelligenceFoodBefore,
+                    backpack.foodReserve()-intelligenceReserveBefore,measureWood?carriedLogs(backpack)-intelligenceWoodBefore:0);
             if(handled){
                 failedGoalStreak.remove(goal);
                 if(backpack.revision()!=before)localNoWorkSince=0;

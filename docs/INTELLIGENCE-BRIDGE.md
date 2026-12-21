@@ -82,3 +82,37 @@ log delta, which is not an edit or harvest counter; maintenance has no reward.
 Check Available goal groups and Goal mailbox in the private report. Older
 Intelligence/Core pairs do not understand new intents; disable and archive the
 three goal mailbox/snapshot files before rollback, preserving perception and DB.
+
+## Mailbox status recovery (Core 1.2.223)
+
+After a temporary disable/re-enable (for example during an Intelligence-only
+upgrade), an already acknowledged request now reports WAITING, rather than
+retaining a misleading DISABLED or previous result status. The previous result
+file remains intact. A pending request reports PENDING; disabled markers take
+precedence over a just-flushed result. An empty affordance set is not a failure:
+it means no currently eligible work was offered by the ordinary planner.
+The existing eight-second freshness and action authorization checks are unchanged.
+No changes to perception protocol, database, or action capabilities.
+
+## Ordinary action learning (Core 1.2.224)
+
+When the perception sensor is enabled, ordinary ranked FOOD/FARM/COOK/HUNT and
+WOOD probes may emit an ACTION/OUTCOME pair when a handled call has a measured
+food-bar change, positive food-reserve gain or positive carried-log gain.
+Independent survival eating emits the same pair when it changes the food bar.
+These samples do not require goals-enabled. Mailbox-influenced calls are
+excluded to avoid double reward. Progress is bounded to one (reserve gain / 12,
+log gain / 16). Inventory consumption and zero-change movement are not
+treated as failure or task completion. Health deltas remain in the existing
+attributed IMPACT stream. One sample per action per two seconds limits volume.
+This is a partial, outcome-selected sample of observed immediate effects,
+not a representative probability of success or proof of causal attribution.
+
+Pairs are indivisible in the queue, numbered together during staging, and
+never split between batches; existing acknowledgement/replay rules apply.
+Overflow drops the complete pair, increments dropped by two. Queue capacity
+is bounded to 512 entries (one or two event rows per entry), batches to 128
+rows. Report includes queued measured action pairs (not acknowledged count).
+Existing Intelligence 1.1+ already parses the same perception protocol 1 and
+stores forecasts. No world edits, goal policy changes, new permissions or
+SQLite modifications. No arbitrary construction/mining action measurements yet.
