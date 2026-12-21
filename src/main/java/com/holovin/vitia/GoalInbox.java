@@ -64,7 +64,7 @@ final class GoalInbox {
                 boolean extended=r.intent()==Intent.GATHER||r.intent()==Intent.MAINTAIN;
                 write(result,"VITIA-GOAL-RESULT\t"+(extended?"2":"1")+"\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+(extended?"\t"+f.woodDelta():"")+"\n");
                 lastCursor=Math.max(lastCursor,r.cursor());state.compareAndSet(s,null);
-                status=f.status();return;
+                status=enabled?f.status():"DISABLED";return;
             }
             if(!enabled){
                 if(s!=null)state.compareAndSet(s,null);
@@ -73,7 +73,7 @@ final class GoalInbox {
             long now=System.currentTimeMillis();
             if(s!=null){
                 if(!s.request().fresh(now))finish(s.request(),"EXPIRED",0,0);
-                return;
+                status="PENDING";return;
             }
             if(Files.exists(result,LinkOption.NOFOLLOW_LINKS)){
                 String[] f=read(result).strip().split("\\t",-1);
@@ -84,7 +84,9 @@ final class GoalInbox {
             Path file=directory.resolve("goal.tsv");
             if(!Files.exists(file,LinkOption.NOFOLLOW_LINKS)){status="WAITING";return;}
             Request r=parse(read(file));
-            if(r.cursor()<=lastCursor)return;
+            // An already acknowledged request is not pending. In particular,
+            // a deploy may have toggled the marker while this file remained.
+            if(r.cursor()<=lastCursor){status="WAITING";return;}
             long ack=Long.parseLong(read(directory.resolve("ack.txt")).strip());
             if(ack<r.cursor()||ack-r.cursor()>128){status="CURSOR_MISMATCH";return;}
             state.set(new State(r,null));status="PENDING";

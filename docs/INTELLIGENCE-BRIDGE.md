@@ -82,3 +82,14 @@ log delta, which is not an edit or harvest counter; maintenance has no reward.
 Check Available goal groups and Goal mailbox in the private report. Older
 Intelligence/Core pairs do not understand new intents; disable and archive the
 three goal mailbox/snapshot files before rollback, preserving perception and DB.
+
+## Mailbox status recovery (Core 1.2.223)
+
+After a temporary disable/re-enable (for example during an Intelligence-only
+upgrade), an already acknowledged request now reports WAITING, rather than
+retaining a misleading DISABLED or previous result status. The previous result
+file remains intact. A pending request reports PENDING; disabled markers take
+precedence over a just-flushed result. An empty affordance set is not a failure:
+it means no currently eligible work was offered by the ordinary planner.
+The existing eight-second freshness and action authorization checks are unchanged.
+No changes to perception protocol, database, or action capabilities.
