@@ -4260,8 +4260,7 @@ final class WanderController {
             case BUILD -> workshopIsland.renovate(body,this,bag,wood)||workshopIsland.expand(body,this,bag,wood);
             case CRAFT -> crafting.renewShovel(body,this,bag)||crafting.tick(body,this,bag,wood,cooking);
             case STORE -> stockJob!=null&&storage.upkeep(body,this,bag,stockJob);
-            case MAINTAIN -> stockJob!=null?storage.upkeep(body,this,bag,stockJob)
-                    :cropReady?farm.maintainHarvest(body,this,bag,site)
+            case MAINTAIN -> cropReady?farm.maintainHarvest(body,this,bag,site)
                     :gradeReady&&landscapeJob!=null&&landscape(body,site,bag);
             default -> false;
         };
@@ -4287,7 +4286,7 @@ final class WanderController {
         }
         planner.observe(eating?LifePlanner.Goal.FOOD:order.intent()==GoalInbox.Intent.GATHER?LifePlanner.Goal.WOOD:
             order.intent()==GoalInbox.Intent.BUILD?LifePlanner.Goal.BUILD:order.intent()==GoalInbox.Intent.CRAFT?LifePlanner.Goal.WORKSHOP:
-            stockJob!=null?LifePlanner.Goal.STORAGE:cropReady?LifePlanner.Goal.FARM:LifePlanner.Goal.LANDSCAPE,
+            order.intent()==GoalInbox.Intent.STORE?LifePlanner.Goal.STORAGE:cropReady?LifePlanner.Goal.FARM:LifePlanner.Goal.LANDSCAPE,
             acting,bag.revision()-before);
     }
 

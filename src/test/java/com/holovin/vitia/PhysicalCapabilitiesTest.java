@@ -198,6 +198,7 @@ class PhysicalCapabilitiesTest {
         assertFalse(sample.offers().contains(GoalInbox.Intent.STORE));
         var offers=sample.work(READY,READY,true).offers();
         assertTrue(offers.containsAll(java.util.Set.of(GoalInbox.Intent.BUILD,GoalInbox.Intent.CRAFT,GoalInbox.Intent.STORE)));
+        assertFalse(offers.contains(GoalInbox.Intent.MAINTAIN));
         assertFalse(sample.work(NO_BUILD_WORK,NO_RECIPE,false).offers().contains(GoalInbox.Intent.BUILD));
         assertFalse(sample.offers().contains(GoalInbox.Intent.CRAFT));
         assertFalse(sample.offers().contains(GoalInbox.Intent.STORE));

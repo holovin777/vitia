@@ -26,7 +26,7 @@ final class PhysicalCapabilities {
     static boolean provisioning(double food,double health,int reserve){
         return health>=14&&food>8&&reserve<StorageBrain.CARRY_FOOD;
     }
-    private boolean standalone;
+    private boolean standalone,groundsOrCrops;
     private final EnumMap<Kind,Reason> reasons=new EnumMap<>(Kind.class);
     PhysicalCapabilities(Reason blocked){
         for(var kind:Kind.values())reasons.put(kind,blocked);
@@ -42,6 +42,7 @@ final class PhysicalCapabilities {
         r.put(Kind.FARMING,bodyGate!=Reason.READY?bodyGate:e.slots()>=25?Reason.INVENTORY_FULL:
             e.crops()?Reason.READY:Reason.NO_REACHABLE_CROP);
         r.put(Kind.STORAGE,bodyGate!=Reason.READY?bodyGate:e.transfer()?Reason.READY:Reason.NO_TRANSFER);
+        result.groundsOrCrops=r.get(Kind.FARMING)==Reason.READY||e.grounds()&&gate==Reason.READY;
         r.put(Kind.MAINTAIN,bodyGate!=Reason.READY?bodyGate:e.transfer()||r.get(Kind.FARMING)==Reason.READY||e.grounds()&&gate==Reason.READY
             ?Reason.READY:Reason.NO_VERIFIED_JOB);
         r.put(Kind.EXPLORE,gate!=Reason.READY?gate:e.health()<16?Reason.LOW_HEALTH:
@@ -57,7 +58,9 @@ final class PhysicalCapabilities {
     }
     PhysicalCapabilities mining(Reason reason){reasons.put(Kind.MINING,reason);return this;}
     PhysicalCapabilities work(Reason build,Reason craft,boolean allowStorage){
-        standalone=allowStorage;reasons.put(Kind.BUILDING,build);reasons.put(Kind.CRAFTING,craft);return this;
+        standalone=allowStorage;
+        if(standalone&&reason(Kind.MAINTAIN)==Reason.READY&&!groundsOrCrops)reasons.put(Kind.MAINTAIN,Reason.NO_VERIFIED_JOB);
+        reasons.put(Kind.BUILDING,build);reasons.put(Kind.CRAFTING,craft);return this;
     }
     Reason reason(Kind kind){return reasons.get(kind);}
     Set<GoalInbox.Intent> offers(){
