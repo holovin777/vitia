@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Current experimental version 1.2.207 — Brain API 4 domain strategy.** Independently tune bounded refuge, mine and exploration decisions while retaining core-owned state and safety checks. First API 4 core installation requires an approved restart; later compatible brain-only releases do not. Live-world verification is pending.
+**Core 1.2.227 — Brain Removal.** [Intelligence-only mode](docs/INTELLIGENCE-ONLY.md) delegates supported ordinary work to Intelligence 1.2.4. Legacy policy remains the default for rollback. The hot-swappable Brain instructions below apply only to legacy mode.
 
 ## Features
 

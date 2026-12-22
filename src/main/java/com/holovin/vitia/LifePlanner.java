@@ -69,7 +69,39 @@ final class LifePlanner {
     void intelligenceResult(boolean handled,double foodDelta,int reserveDelta,int woodDelta){
         if(intelligenceHint!=null){goalInbox.finish(intelligenceHint,handled?"HANDLED":"PROBED",handled?foodDelta:0,handled?reserveDelta:0,handled?woodDelta:0);intelligenceHint=null;}
     }
-    void attachBrain(BrainHost brain){this.brain=brain;}
+    private boolean intelligenceOnly;
+    void useIntelligenceOnly(){
+        if(brain!=null)throw new IllegalStateException("Brain already attached");
+        intelligenceOnly=true;
+    }
+    boolean intelligenceOnly(){return intelligenceOnly;}
+    void attachBrain(BrainHost brain){
+        if(intelligenceOnly)throw new IllegalStateException("Brain disabled");
+        this.brain=brain;
+    }
+
+    // Merge verified survey availability with local work for this tick only.
+    GoalInbox.Request localOrder(double food,double health,int reserve,boolean timber,boolean grounds){
+        if(!intelligenceOnly||!directorEnabled()||health<14)return null;
+        var available=java.util.EnumSet.noneOf(GoalInbox.Intent.class);
+        if(tickOffers!=null)available.addAll(tickOffers);
+        boolean shortage=reserve<30||food<=12;
+        if(food>8&&food<=12)available.add(GoalInbox.Intent.EAT);
+        if(!shortage&&food>=16){
+            if(timber)available.add(GoalInbox.Intent.GATHER);
+            if(grounds)available.add(GoalInbox.Intent.MAINTAIN);
+        }
+        offer(available);
+        var request=goalInbox.eligible(true,false,food,health,shortage);
+        return request!=null&&request.intent()!=GoalInbox.Intent.EXPLORE&&available.contains(request.intent())
+                ?request:null;
+    }
+    boolean authorized(GoalInbox.Request request){
+        return intelligenceOnly&&directorEnabled()&&goalInbox.isPending(request);
+    }
+    void completeOrder(GoalInbox.Request request,boolean handled,double food,int reserve,int logs){
+        goalInbox.finish(request,handled?"HANDLED":"PROBED",handled?food:0,handled?reserve:0,handled?logs:0);
+    }
     void updateSituation(com.holovin.vitia.api.BrainSituation situation){if(brain!=null)brain.select(situation);}
     com.holovin.vitia.api.BrainWorkPlan workPolicy(){return brain==null?com.holovin.vitia.api.BrainWorkPlan.DEFAULT:brain.work();}
     BrainDecisions operational(){return brain==null?BrainDecisions.DEFAULT:brain.decisions();}
@@ -88,6 +120,7 @@ final class LifePlanner {
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
                          boolean queuedWood,boolean finishingTree,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority,int estatePriority){
+        if(intelligenceOnly)return ranked=List.of();
         intelligenceHint=null;intelligenceHintGoal=null;
         if(restRetry>0)restRetry--;
         boolean night=time>=12000 && time<23000;
@@ -229,7 +262,7 @@ final class LifePlanner {
         StringBuilder s=new StringBuilder("Plan: ").append(active).append(" | ").append(phase);
         for(Candidate c:ranked)s.append("\n").append(c.goal()).append(": ")
                 .append(String.format(Locale.ROOT,"%.1f",c.score()));
-        if(goalInbox!=null)s.append("\nIntelligence director: ").append(goalInbox.directorEnabled()?"ENABLED (optional work)":"OFF (near-tie hints)").append(" | Survey arrivals: ").append(directorSurveyArrivals).append(" | Survey interrupted: ").append(directorSurveyFailures);
+        if(goalInbox!=null)s.append("\nIntelligence director: ").append(intelligenceOnly?(directorEnabled()?"INTELLIGENCE ONLY":"INTELLIGENCE ONLY (waiting)"):goalInbox.directorEnabled()?"ENABLED (optional work)":"OFF (near-tie hints)").append(" | Survey arrivals: ").append(directorSurveyArrivals).append(" | Survey interrupted: ").append(directorSurveyFailures);
         s.append("\nExperience (active seconds / inventory transactions):");
         for(Goal g:Goal.values()){
             Experience e=experience.get(g);
