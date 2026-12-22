@@ -4240,10 +4240,15 @@ final class WanderController {
                         &&here.getWorld().getTime()<8500){
                     nextIdleProbe=clock+200;
                     World w=here.getWorld();
-                    Cell next=neighbors(w,from).stream()
-                        .filter(b->localWorkCell(b.at(w))&&surveyEdge(w,from,b,site))
-                        .filter(b->!idleProbeVisited.contains(b))
-                        .min(java.util.Comparator.comparingInt(b->visits.getOrDefault(b,0))).orElse(null);
+                    var recovery=DirectorFrontier.route(from,
+                        a->neighbors(w,a).stream()
+                            .filter(b->localWorkCell(b.at(w))&&surveyEdge(w,a,b,site)).toList(),
+                        b->!idleProbeVisited.contains(b));
+                    Cell next=recovery.isEmpty()?null:recovery.getFirst();
+                    if(next==null&&!idleProbeVisited.isEmpty()){
+                        // Exhaustion is temporary: revisit after a bounded pause.
+                        idleProbeVisited.clear();
+                    }
                     if(next!=null){
                         idleProbeVisited.add(from);
                         if(idleProbeVisited.size()>64)idleProbeVisited.clear();
