@@ -1,0 +1,32 @@
+package com.holovin.vitia.runtime;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+import static com.holovin.vitia.runtime.ActionPlanner.*;
+class ActionPlannerTest {
+    private Action action(String id, String need, String effect, int cost) {
+        return new Action(id, Set.of(need), Set.of(effect), Set.of(), cost);
+    }
+    @Test void findsPrerequisites() {
+        var actions = List.of(action("mine","pick","ore",1), action("craft","iron","pick",1),
+            action("withdraw","chest","iron",1), action("approach","home","chest",1));
+        var result = plan(Set.of("home"),Set.of("ore"),actions,100);
+        assertEquals(Status.FOUND,result.status());
+        assertEquals(List.of("approach","withdraw","craft","mine"),result.steps().stream().map(Action::id).toList());
+    }
+    @Test void refusesMissingPrerequisites() {
+        assertEquals(Status.UNREACHABLE,plan(Set.of(),Set.of("ore"),List.of(action("mine","pick","ore",1)),100).status());
+    }
+    @Test void choosesCheaperRoute() {
+        var actions=List.of(action("expensive","home","goal",9),action("first","home","middle",1),action("second","middle","goal",1));
+        assertEquals(2,plan(Set.of("home"),Set.of("goal"),actions,100).steps().size());
+    }
+    @Test void respectsBudgetAndAlreadySatisfied() {
+        assertEquals(Status.BUDGET_EXHAUSTED,plan(Set.of("home"),Set.of("goal"),List.of(action("go","home","goal",1)),1).status());
+        assertEquals(Status.SATISFIED,plan(Set.of("goal"),Set.of("goal"),List.of(),1).status());
+    }
+    @Test void respectsConsumedFacts() {
+        var spend=new Action("spend",Set.of("iron"),Set.of("pick"),Set.of("iron"),1);
+        assertEquals(Status.UNREACHABLE,plan(Set.of("iron"),Set.of("iron","pick"),List.of(spend),100).status());
+    }
+}
