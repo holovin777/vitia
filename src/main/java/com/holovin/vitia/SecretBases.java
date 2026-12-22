@@ -660,6 +660,7 @@ final class SecretBases {
         return refugeComplete(b,w)&&plugAt(b.roomEntry(w))&&plugAt(b.roomEntry(w).add(0,1,0));
     }
     private static boolean plugAt(Location p){return loaded(p)&&refugePlug(p.getBlock().getType());}
+    boolean refugeHolding(){return refugeActive()&&refugeHolding;}
     boolean refugeActive(){return active!=null&&active.refuge();}
     boolean refugeCacheWork(){return refugeActive()&&cacheWork;}
     boolean refugeSheltered(Location p){return refugeActive()&&loaded(active.entry().at(p.getWorld()))&&p.distanceSquared(active.at(p.getWorld(),1,0,0))<.3&&refugeClosed(active,p.getWorld());}
@@ -719,7 +720,7 @@ final class SecretBases {
             if(refugeDeferred.getOrDefault(b.entry(),0L)>now||!siteAreaLoaded(b,w)){checks.add(ReuseStatus.WAIT);continue;}
             if(!refugeShell(b,w)){checks.add(ReuseStatus.DAMAGED);continue;}
             if(refugeComplete(b,w)&&!night){checks.add(ReuseStatus.COMPLETE);continue;}
-            if(routeChecks++>=4||!home&&!nav.dryVisitReachable(anchor,p)||!nav.dryVisitReachable(here,p)){
+            if(!privateArea(p)||routeChecks++>=4||!home&&!nav.dryVisitReachable(anchor,p)||!nav.dryVisitReachable(here,p)){
                 checks.add(ReuseStatus.WAIT);continue;
             }
             checks.add(ReuseStatus.AVAILABLE);
@@ -947,7 +948,12 @@ final class SecretBases {
         if(!approached){
             if(body.getLocation().distanceSquared(entry)>.12){
                 if(approach(body,nav,entry))return true;
-                clear();return false;
+                long retryAt=System.currentTimeMillis();
+                refugeDeferred.put(b.entry(),retryAt+120000L);
+                clear();
+                refugeRetry=retryAt+15000L;
+                state="starter refuge approach unavailable; retry deferred";
+                return false;
             }
             approached=true;
         }
