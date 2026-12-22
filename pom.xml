@@ -48,6 +48,23 @@
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <executions>
+                    <execution>
+                        <id>standalone-runtime</id>
+                        <phase>package</phase>
+                        <goals><goal>jar</goal></goals>
+                        <configuration>
+                            <classifier>runtime</classifier>
+                            <includes><include>com/holovin/vitia/runtime/**</include></includes>
+                            <archive><manifest><mainClass>com.holovin.vitia.runtime.ShadowRuntime</mainClass></manifest></archive>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>

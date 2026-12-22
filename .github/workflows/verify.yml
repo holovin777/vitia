@@ -85,6 +85,89 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           cp "target/vitia-$VERSION.jar" dist/
+          cp "target/vitia-$VERSION-runtime.jar" "dist/vitia-core-runtime-$VERSION.jar"
+          java -jar "dist/vitia-core-runtime-$VERSION.jar" </dev/null
+          jar tf "dist/vitia-core-runtime-$VERSION.jar" > target/runtime-entries.txt
+          grep -Fx 'com/holovin/vitia/runtime/ShadowRuntime.class' target/runtime-entries.txt
+          if grep -E '^com/holovin/vitia/.*\.class
+          mkdir -p target/brain-classes
+          javac --release 25 -cp target/classes -d target/brain-classes src/brain/java/com/holovin/vitia/brain/BrainModule.java
+          jar --create --file "dist/vitia-brain-$BRAIN.jar" -C target/brain-classes .
+          mkdir -p target/brain-test-classes
+          javac --release 25 -cp target/classes -d target/brain-test-classes src/brain/test/com/holovin/vitia/BrainArtifactSmoke.java
+          java -cp target/classes:target/brain-test-classes com.holovin.vitia.BrainArtifactSmoke "dist/vitia-brain-$BRAIN.jar" "$BRAIN"
+          cd dist
+          sha256sum "vitia-$VERSION.jar" > "vitia-$VERSION.jar.sha256"
+          sha256sum "vitia-core-runtime-$VERSION.jar" > "vitia-core-runtime-$VERSION.jar.sha256"
+          sha256sum "vitia-brain-$BRAIN.jar" > "vitia-brain-$BRAIN.jar.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vitia-${{ steps.version.outputs.value }}-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_production && github.ref == 'refs/heads/main' && inputs.version == needs.verify.outputs.version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: vitia-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitia-${{ needs.verify.outputs.version }}-${{ github.sha }}
+          path: dist
+      - name: Publish explicitly approved release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd dist
+          sha256sum -c "vitia-$VERSION.jar.sha256"
+          gh release create "production-v$VERSION" "vitia-$VERSION.jar" "vitia-$VERSION.jar.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Vitia $VERSION — Production" --notes "Owner-dispatched production build verified from commit $GITHUB_SHA."
+
+  publish-brain:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_brain && !inputs.publish_production && github.ref == 'refs/heads/main' && inputs.brain_version == needs.verify.outputs.brain_version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: vitia-brain-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitia-${{ needs.verify.outputs.version }}-${{ github.sha }}
+          path: dist
+      - name: Publish explicitly approved brain release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRAIN: ${{ needs.verify.outputs.brain_version }}
+        run: |
+          set -euo pipefail
+          [[ "$BRAIN" =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]]
+          cd dist
+          sha256sum -c "vitia-brain-$BRAIN.jar.sha256"
+          gh release create "brain-v$BRAIN" "vitia-brain-$BRAIN.jar" "vitia-brain-$BRAIN.jar.sha256" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "Vitia Brain $BRAIN" --notes "Owner-dispatched brain-only build verified from commit $GITHUB_SHA."
+ target/runtime-entries.txt | grep -v '^com/holovin/vitia/runtime/'; then
+            echo "Unexpected plugin class in standalone runtime" >&2
+            exit 1
+          fi
           mkdir -p target/brain-classes
           javac --release 25 -cp target/classes -d target/brain-classes src/brain/java/com/holovin/vitia/brain/BrainModule.java
           jar --create --file "dist/vitia-brain-$BRAIN.jar" -C target/brain-classes .
