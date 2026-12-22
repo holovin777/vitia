@@ -28,8 +28,26 @@ public final class ShadowRuntime {
         var decision=ProblemSolver.solve(world,skills,now,goal,Set.of(),OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
     }
+    private static void watch(java.nio.file.Path path) throws IOException {
+        String previous=null;
+        while(!Thread.currentThread().isInterrupted()){
+            String status;
+            try(var in=java.nio.file.Files.newInputStream(path)){
+                var snapshot=BridgeCodec.snapshot(BridgeTransport.read(in));
+                if(in.read()!=-1)throw new IOException("trailing frame data");
+                var a=assess(snapshot,System.currentTimeMillis());
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe());
+            }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
+            catch(IOException e){status="shadow status=INVALID_SNAPSHOT";}
+            if(!status.equals(previous)){System.out.println(status);previous=status;}
+            try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+        }
+    }
     public static void main(String[] args) throws IOException {
-        if(args.length!=0)throw new IllegalArgumentException("reads framed snapshots from stdin");
+        if(args.length==2&&args[0].equals("--watch")){
+            watch(java.nio.file.Path.of(args[1]));return;
+        }
+        if(args.length!=0)throw new IllegalArgumentException("usage: [--watch snapshot-file]");
         var in=new BufferedInputStream(System.in);
         while(true){
             in.mark(1);if(in.read()==-1)return;in.reset();
