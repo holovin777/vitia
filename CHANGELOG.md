@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.227 — Brain Removal
+
+- Add opt-in Intelligence-only execution for local food, timber, grounds and verified frontier requests. Skip legacy Brain loading and local job ranking in this mode. Keep survival checks and existing file formats. See [migration and limitations](docs/INTELLIGENCE-ONLY.md). No live verification or deployment.
+
 ## v1.2.222 — Available-work snapshot and additional Intelligence goals
 
 - Publish a bounded timestamped snapshot of near-tied ordinary food, timber and settlement-maintenance candidates. Permit opt-in +8 hints for existing WOOD or REPAIR/LANDSCAPE/WORKSHOP candidates only when healthy, fed, settled and daytime. Report measured carried log gains for timber; maintenance feedback is diagnostic only. The existing brain, safety and task controllers remain authoritative. No production deployment or live verification.

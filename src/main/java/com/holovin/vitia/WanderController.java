@@ -1708,6 +1708,11 @@ final class WanderController {
         return " | Active project: "+(committedProject<0?"none":PROJECT_NAMES[committedProject])+" | Project phase: "+projectPhase+
                 " | Verified project results: "+projectResults+" | Project rotations: "+projectRotations+" | Deferred projects: "+waiting;
     }
+    private boolean groundBudgetAvailable(){
+        long now=System.currentTimeMillis();
+        return optionalGroundWindow==0||now-optionalGroundWindow>=120000
+                ||groundsEdits-optionalGroundBaseline<8&&(optionalGroundStarted==0||now-optionalGroundStarted<20000);
+    }
     private boolean optionalGroundAllowed(){
         long now=System.currentTimeMillis();
         if(optionalGroundWindow==0||now-optionalGroundWindow>=120000){
@@ -2658,7 +2663,7 @@ final class WanderController {
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
         // A remembered enemy can be attacked on sight, not only after a new hit.
         // Creepers, falling/water and committed underground survival exits win priority.
-        if(creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
+        if(!planner.intelligenceOnly()&&creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
                 &&gear.engageEnemy(entity,this,backpack,needs,!underground&&!sheltered
                         &&planner.operational().allowPursuit(needs.health(),needs.food()))){
             lastDangerAt=clock;dropFocus();cancelSurvey("remembered enemy encounter");cancelTrail();cancelTerrainLink();
@@ -2771,7 +2776,7 @@ final class WanderController {
             dropFocus();cancelSurvey("starter survival refuge");explorationRoute.clear();
             decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
-        if((island==null||!island.complete())&&!curfew&&current.getWorld().getTime()<10000&&!underground&&!swimming&&!climbing
+        if(!planner.intelligenceOnly()&&(island==null||!island.complete())&&!curfew&&current.getWorld().getTime()<10000&&!underground&&!swimming&&!climbing
                 &&pirateLedger!=null&&!marine.active()&&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=14
                 &&pirateLedger.secrets.starterPriority(entity,this,backpack,shelterSite==null?home:shelterSite,crafting,woodwork,cooking)){
             dropFocus();cancelSurvey("starter concealed reserve");explorationRoute.clear();
@@ -2783,7 +2788,7 @@ final class WanderController {
         if(!underground&&!swimming&&!climbing&&war!=null&&island!=null&&needs.health()>=8&&needs.food()>4&&war.defendHome(entity,this,backpack,gear,island)){
             planner.observe(LifePlanner.Goal.REPAIR,true,0);return;
         }
-        if(!homeEmergency&&!underground&&!swimming&&!climbing&&island!=null&&shelterSite!=null&&current.distanceSquared(shelterSite)<=16*16
+        if(!planner.intelligenceOnly()&&!homeEmergency&&!underground&&!swimming&&!climbing&&island!=null&&shelterSite!=null&&current.distanceSquared(shelterSite)<=16*16
                 &&needs.health()>=10&&needs.food()>6&&clock-lastDangerAt>=40&&island.fortifyShelter(entity,this,backpack,needs.food()>=10)){
             planner.observe(LifePlanner.Goal.REPAIR,true,0);return;
         }
@@ -2792,7 +2797,7 @@ final class WanderController {
         }
         if(woodwork.onStair(current)){
             long before=backpack.revision();
-            boolean unsafe=homeEmergency&&!repairSupplyTrip||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
+            boolean unsafe=planner.intelligenceOnly()||homeEmergency&&!repairSupplyTrip||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
             if(unsafe?woodwork.leaveStair(entity,this):woodwork.tick(entity,this,backpack)){
                 planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
             }
@@ -2842,7 +2847,7 @@ final class WanderController {
         // emergency returns always retain their own survival checks.
         boolean travelStock=storage.travelStock(shelterSite,backpack.foodReserve());
         if(mine!=null)mine.travelStock(travelStock);
-        boolean safeNightMine=curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
+        boolean safeNightMine=!planner.intelligenceOnly()&&curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
                 &&(mine.inMine(shelterSite,current)||nightMineShift||clock-lastDangerAt>=80&&System.currentTimeMillis()>=nightMineRetry
                 &&shelterSite!=null&&current.distanceSquared(shelterSite)<=24*24);
         if(mine!=null&&mine.mustExit(shelterSite,current,backpack,needs)&&moveCooldown<=0){
@@ -2998,7 +3003,7 @@ final class WanderController {
         if(settled){int target=Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5);farming.foodTarget(target);foraging.foodTarget(target);}
         storage.reserveExpedition(settled&&backpack.foodReserve()>=StorageBrain.CARRY_FOOD&&mine!=null&&mine.wantsPreparation(shelter));
         // Food reserve gets a dedicated early turn, before optional projects.
-        if(settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
+        if((!planner.intelligenceOnly()||needs.food()<=8)&&settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
                 &&(!curfew||island.secureInterior(current))){
             long before=backpack.revision();
             if(!curfew&&storage.stock(shelter,Material.BREAD)>0&&storage.takeSupply(entity,this,backpack,shelter,Material.BREAD,6)){
@@ -3013,13 +3018,55 @@ final class WanderController {
         }
         // Give carried crafting materials an indoor preparation opportunity
         // before a new night departure. Never fetch from outside at night.
-        if(curfew&&!homeEmergency&&settled&&island.secureInterior(current)&&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=14
+        if(!planner.intelligenceOnly()&&curfew&&!homeEmergency&&settled&&island.secureInterior(current)&&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=14
                 &&crafting.protectionProject(entity,this,backpack,true)){
             nightWorkState="preparing protective equipment";planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return;
         }
         if(!homeEmergency&&forestReturning&&!underground&&!swimming&&!climbing&&shelter!=null&&clock-lastDangerAt>=80
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
+        if(planner.intelligenceOnly()){
+            state=decision="waiting for Intelligence";
+            if(underground){
+                mine.exitForFood(entity,this,shelter);
+                return;
+            }
+            if(needs.food()<=8){
+                if(!curfew)foraging.tick(entity,this,backpack,needs);
+                return;
+            }
+            if(!settled||shelter==null||homeEmergency||nightWindow||forestReturning||idleReturn
+                    ||swimming||climbing||clock-lastDangerAt<80||marine.active()
+                    ||current.distanceSquared(shelter)>24*24)return;
+            if(directorSurvey(entity,shelter,needs,backpack,planner,!storage.movingStock()))return;
+            double food=needs.food();
+            int reserve=backpack.foodReserve();
+            var order=planner.localOrder(food,needs.health(),reserve,
+                    woodwork.count()>0&&!woodwork.recoveringStairs()&&backpack.usedSlots()<26,
+                    reserve>=65&&groundBudgetAvailable()&&current.distanceSquared(shelter)<=(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2));
+            if(order==null||!planner.authorized(order))return;
+            int logs=carriedLogs(backpack);
+            long before=backpack.revision();
+            LifePlanner.Goal goal=switch(order.intent()){
+                case GATHER -> LifePlanner.Goal.WOOD;
+                case MAINTAIN -> LifePlanner.Goal.LANDSCAPE;
+                case EAT -> LifePlanner.Goal.FOOD;
+                default -> throw new IllegalStateException("Unexpected local order");
+            };
+            boolean handled=switch(goal){
+                case WOOD -> woodwork.tick(entity,this,backpack);
+                case LANDSCAPE -> landscape(entity,shelter,backpack);
+                case FOOD -> storage.takeHomeMeal(entity,this,backpack,shelter,needs)
+                        ||farming.tick(entity,this,backpack,needs,shelter)
+                        ||foraging.tick(entity,this,backpack,needs);
+                default -> false;
+            };
+            decision="Intelligence: "+order.intent();
+            planner.observe(goal,handled,backpack.revision()-before);
+            planner.completeOrder(order,handled,needs.food()-food,backpack.foodReserve()-reserve,
+                    goal==LifePlanner.Goal.WOOD?carriedLogs(backpack)-logs:0);
+            return;
+        }
         // Finish a mining shift or its exit before any farm/gear/forest goal
         // can send a miner back and forth along the same staircase.
         if(!homeEmergency&&!curfew&&settled&&mine!=null&&(mine.inMine(shelter,current)||mine.transitPending(shelter,current))){
@@ -7078,7 +7125,7 @@ final class WanderController {
                 if(here.distanceSquared(home)<=.12&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD))){nightCrafts++;body.swingMainHand();nightState="crafted emergency bread";planner.observe(LifePlanner.Goal.FARM,true,1);return true;}
             }
             nightMineShift=false;litMineRoute.clear();nightState="committed emergency food search";return false;}
-        boolean ready=mine!=null&&mine.nightReady(home,here,bag,needs,this)&&clock-lastDangerAt>=80;
+        boolean ready=!planner.intelligenceOnly()&&mine!=null&&mine.nightReady(home,here,bag,needs,this)&&clock-lastDangerAt>=80;
         if(!ready){nightMineShift=false;litMineRoute.clear();}
         if(ready&&now>=nightMineRetry&&(nightMineShift||island.inside(here)||mine.inMine(home,here)||here.distanceSquared(home)<=24*24)){
             Location entrance=mine.entrance(home);
@@ -7105,7 +7152,7 @@ final class WanderController {
                     if(needs.food()<=3&&bag.foodReserve()==0){
                         nightState="emergency hunger; seeking food";return false;
                     }
-                    if(clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=12&&nightIndoorWork(body,island,bag,needs,planner))return true;
+                    if(clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=12&&!planner.intelligenceOnly()&&nightIndoorWork(body,island,bag,needs,planner))return true;
                     if(!nightWorkState.startsWith("waiting"))nightWorkState="resting; no safe useful indoor task";clearRoute();state="sheltering for the night";decision="night safety";
                     nightState="inside closed shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;
                 }

@@ -50,7 +50,7 @@ final class GoalInbox {
         try{Files.writeString(tmp,text);Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         finally{Files.deleteIfExists(tmp);}
     }
-    void poll(){
+    synchronized void poll(){
         try{
             boolean sensor=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS);
             enabled=sensor&&Files.isRegularFile(directory.resolve("goals-enabled"),LinkOption.NOFOLLOW_LINKS);

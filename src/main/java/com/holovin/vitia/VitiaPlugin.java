@@ -330,8 +330,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
-        brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
-        planner.attachBrain(brain);
+        if(Boolean.getBoolean("vitia.intelligenceOnly")){
+            planner.useIntelligenceOnly();
+            getLogger().info("Intelligence-only mode enabled. Legacy Brain disabled.");
+        }else{
+            brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
+            planner.attachBrain(brain);
+        }
         intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
         intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
         planner.attachGoalInbox(intelligenceGoals);
@@ -339,11 +344,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         planner.attachActionLearning(actionLearning);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
-        getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
-        getServer().getScheduler().runTaskTimer(this, () -> {
-            String result=brain.commitPending();
-            if(result!=null)getLogger().info(result);
-        }, 1L, 1L);
+        if(brain!=null){
+            getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
+            getServer().getScheduler().runTaskTimer(this, () -> {
+                String result=brain.commitPending();
+                if(result!=null)getLogger().info(result);
+            }, 1L, 1L);
+        }
         getServer().getPluginManager().registerEvents(this, this);
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
@@ -734,6 +741,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
         if(action.equals("brain")){
+            if(brain==null){
+                sender.sendMessage("Intelligence-only mode. Legacy Brain disabled.");
+                return true;
+            }
             if(args.length==2&&args[1].equalsIgnoreCase("status")){
                 sender.sendMessage(brain.describe());return true;
             }
