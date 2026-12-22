@@ -1,0 +1,25 @@
+[Unit]
+Description=Vitia Core Runtime (read-only shadow mode)
+After=local-fs.target
+
+[Service]
+Type=simple
+User=minecraft
+Group=minecraft
+WorkingDirectory=/opt/vitia-core
+ExecStart=/usr/bin/java -Xms16m -Xmx96m -jar /opt/vitia-core/vitia-core-runtime.jar --watch /var/lib/vitia-core/snapshot.bin
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
