@@ -7,11 +7,11 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Local opt-in, expiring intent mailbox. All disk operations run off the tick thread. */
 final class GoalInbox {
     static final long TTL=15_000;
-    enum Intent { RECOVER,EAT,KEEP_DISTANCE,INVESTIGATE,REVISIT,CONNECT,EXPLORE,OBSERVE,GATHER,MAINTAIN }
+    enum Intent { RECOVER,EAT,KEEP_DISTANCE,INVESTIGATE,REVISIT,CONNECT,EXPLORE,OBSERVE,GATHER,MAINTAIN,MINE }
     record Request(long cursor,long issued,Intent intent) {
-        boolean fresh(long now){return now>=issued&&now-issued<TTL;}
+        boolean fresh(long now){return now>=issued&&now-issued<(intent==Intent.MINE?180_000:TTL);}
     }
-    record Feedback(Request request,String status,double foodDelta,int reserveDelta,int woodDelta){}
+    record Feedback(Request request,String status,double foodDelta,int reserveDelta,int woodDelta,int minedDelta){}
     record Capabilities(long sampledMillis,java.util.Set<Intent> available,PhysicalCapabilities physical){}
     private volatile Capabilities capabilities;
     private long writtenSample;
@@ -80,7 +80,7 @@ final class GoalInbox {
             if(s!=null&&s.feedback()!=null){
                 var f=s.feedback();var r=f.request();
                 boolean extended=r.intent()==Intent.GATHER||r.intent()==Intent.MAINTAIN;
-                write(result,"VITIA-GOAL-RESULT\t"+(extended?"2":"1")+"\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+(extended?"\t"+f.woodDelta():"")+"\n");
+                write(result,"VITIA-GOAL-RESULT\t"+(r.intent()==Intent.MINE?"3":extended?"2":"1")+"\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+(r.intent()==Intent.MINE?"\t"+f.minedDelta():extended?"\t"+f.woodDelta():"")+"\n");
                 lastCursor=Math.max(lastCursor,r.cursor());state.compareAndSet(s,null);
                 status=enabled?f.status():"DISABLED";return;
             }
@@ -95,7 +95,7 @@ final class GoalInbox {
             }
             if(Files.exists(result,LinkOption.NOFOLLOW_LINKS)){
                 String[] f=read(result).strip().split("\\t",-1);
-                if(!f[0].equals("VITIA-GOAL-RESULT")||!((f.length==8&&f[1].equals("1"))||(f.length==9&&f[1].equals("2"))))throw new IOException("Invalid prior result");
+                if(!f[0].equals("VITIA-GOAL-RESULT")||!((f.length==8&&f[1].equals("1"))||(f.length==9&&f[1].equals("2"))||(f.length==9&&f[1].equals("3"))))throw new IOException("Invalid prior result");
                 long n=Long.parseLong(f[2]);if(n<1)throw new IOException("Invalid prior sequence");
                 lastCursor=Math.max(lastCursor,n);
             }
@@ -110,7 +110,7 @@ final class GoalInbox {
             state.set(new State(r,null));status="PENDING";
             if(!r.fresh(now))finish(r,"EXPIRED",0,0);
             else if(r.intent()!=Intent.EAT&&r.intent()!=Intent.GATHER&&r.intent()!=Intent.MAINTAIN
-                    &&!(r.intent()==Intent.EXPLORE&&directorEnabled()))finish(r,"UNSUPPORTED",0,0);
+                    &&!((r.intent()==Intent.EXPLORE||r.intent()==Intent.MINE)&&directorEnabled()))finish(r,"UNSUPPORTED",0,0);
         }catch(IOException|RuntimeException ex){enabled=false;status="ERROR";}
     }
     Request eligible(boolean settled,boolean night,double food,double health,boolean shortage){
@@ -132,7 +132,7 @@ final class GoalInbox {
                 ||health<14||!available.contains(s.request().intent()))return null;
         return switch(s.request().intent()){
             case EAT -> food>8?s.request():null;
-            case GATHER,MAINTAIN,EXPLORE -> food>=16?s.request():null;
+            case GATHER,MAINTAIN,EXPLORE,MINE -> food>=16?s.request():null;
             default -> null;
         };
     }
@@ -142,10 +142,15 @@ final class GoalInbox {
     }
     void finish(Request r,String result,double foodDelta,int reserveDelta){finish(r,result,foodDelta,reserveDelta,0);}
     void finish(Request r,String result,double foodDelta,int reserveDelta,int woodDelta){
+        finish(r,result,foodDelta,reserveDelta,woodDelta,0);
+    }
+    void finishMine(Request r,int mined){finish(r,mined>0?"HANDLED":"PROBED",0,0,0,mined);}
+    private void finish(Request r,String result,double foodDelta,int reserveDelta,int woodDelta,int minedDelta){
         State s=state.get();
         if(s==null||s.feedback()!=null||!s.request().equals(r))return;
+        if(minedDelta<0||minedDelta>256||r.intent()!=Intent.MINE&&minedDelta!=0)return;
         if(!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20||Math.abs((long)reserveDelta)>10000||Math.abs((long)woodDelta)>10000)return;
-        state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta,woodDelta)));
+        state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta,woodDelta,minedDelta)));
     }
 }
 

@@ -751,6 +751,12 @@ final class MineBrain {
     private boolean deep(){return shaft!=null&&Math.max(frontier,inspectedThrough.getOrDefault(shaft,0))>=16;}
     int torchSupplyTarget(){return shaft==null?4:requiredTorches();}
     private int requiredTorches(){return deep()?16:DEEP_TORCHES;}
+    int directedMined(){return mined;}
+    boolean directedOpportunity(Location home,Location here,Backpack bag,SurvivalNeeds needs){
+        return wantsPreparation(home)&&travelStock&&here.getWorld().equals(home.getWorld())
+            &&!inMine(home,here)&&needs.health()>=16&&needs.food()>=16&&enoughDay(home.getWorld())
+            &&System.currentTimeMillis()>=nextRetry&&System.currentTimeMillis()>=nextPack;
+    }
     boolean wantsPreparation(Location home){return readable&&home!=null&&shaft!=null&&shaft.matches(home)&&deep()&&deepWork()&&!returning&&!dangerDeferred()&&!surveyRest.cooling(System.currentTimeMillis());}
     int foodTarget(Location home){return wantsPreparation(home)?PREFERRED_FOOD:0;}
     boolean waitingForMorning(Location home,Backpack bag,SurvivalNeeds needs){return wantsPreparation(home)&&packed(bag,needs)&&!enoughDay(home.getWorld());}

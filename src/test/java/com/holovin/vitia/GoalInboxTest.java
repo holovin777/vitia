@@ -226,5 +226,20 @@ class GoalInboxTest {
         planner.intelligenceResult(false,0,0);inbox.poll();
         assertEquals(baseline,healthyRank(planner,20,20,6000,100));
     }
-}
 
+    @Test void miningLeaseAndMeasuredResultSurviveRestart()throws Exception{
+        for(String marker:java.util.Set.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40\n");
+        long issued=System.currentTimeMillis()-30_000;
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+issued+"\tMINE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        assertNull(inbox.eligible(true,false,20,20,false));
+        assertNull(inbox.eligiblePhysical(java.util.Set.of(),20,20));
+        var request=inbox.eligiblePhysical(java.util.Set.of(GoalInbox.Intent.MINE),20,20);
+        assertNotNull(request);
+        inbox.finishMine(request,8);inbox.poll();
+        assertEquals("VITIA-GOAL-RESULT\t3\t40\t"+issued+"\tMINE\tHANDLED\t0.0\t0\t8\n",Files.readString(dir.resolve("goal-result.tsv")));
+        var restarted=new GoalInbox(dir);restarted.poll();
+        assertNull(restarted.eligiblePhysical(java.util.Set.of(GoalInbox.Intent.MINE),20,20));
+    }
+}
