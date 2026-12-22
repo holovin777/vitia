@@ -265,6 +265,19 @@ final class FarmingBrain {
         return workCrop(body,nav,bag,home,urgent,here,now);
     }
     int harvested(){return harvestedCrops;}
+    boolean probeBread(Location home,Location here,WanderController nav,Backpack bag){
+        return bag.count(Material.WHEAT)>=3&&bag.foodReserve()<foodTarget
+                &&bag.plainCapacity(Material.BREAD)>0&&nav.installedWorkbench()
+                &&nav.localWorkCell(home)&&nav.canStand(home)
+                &&nav.stockDistance(here,home)!=Integer.MAX_VALUE;
+    }
+    boolean provisionBread(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(!probeBread(home,body.getLocation(),nav,bag))return false;
+        if(body.getLocation().distanceSquared(home)>.12)return nav.approachStock(body,home);
+        if(nav.workshopAccess(body,bag)!=2)return false;
+        if(!bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1)))return false;
+        breadMade++;state="crafted bread to replenish reserve";nav.setWorkState(state);return true;
+    }
     boolean probeHarvest(Location home,Location here,WanderController nav,Backpack bag){
         long now=System.currentTimeMillis();
         if(bag.usedSlots()>=25||!hasRipe()||bag.foodReserve()>=foodTarget||now<nextSelection)return false;

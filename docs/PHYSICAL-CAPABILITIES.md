@@ -1,4 +1,4 @@
-# Core 1.2.228 physical capabilities
+# Core 1.2.229 physical capabilities
 
 ## Why a healthy body could wait
 
@@ -28,7 +28,7 @@ probe returns PROBED. Expired work cannot claim a later result.
 
 | Intent | Physical evidence and completion |
 | --- | --- |
-| EAT | Hunger window and body checks. Meal retrieval, farm or forage. Report only an actual food or reserve increase as handled. |
+| EAT | Above critical hunger and with health 14+, replenish carried nutrition below 60 regardless of current satiety. Look for an owned ready-food withdrawal, reachable bread recipe or harvest. A blocked owned pantry may offer a bounded access inspection/repair under the same authorization. Only an actual carried nutrition increase counts as handled. |
 | GATHER | Check loaded observations and queued trees against a reversible stand, tool reach, visibility and protected areas. Require a real cut and positive carried log delta. |
 | MAINTAIN | Use an owned chest for permitted surplus at 22+ slots or travel food below 60. Otherwise harvest a reachable ripe crop below the food target or perform a verified grading job with reserve 65+. Require a transfer, harvest or terrain edit. |
 | EXPLORE | Search at most 40 nodes per AI tick, 1,600 cells total and 24 steps within 32 blocks of the settlement. Require the existing daylight, nutrition, weather and danger gates. Confirm arrival on a previously unvisited dry cell. |
@@ -39,6 +39,8 @@ interruption Core retraces them. Changed geometry hands control to homeward
 recovery. Survey arrival and completed return are distinct counters.
 Exhausting the wider search still permits local offers. There is no unlimited
 roaming or guarantee of a fresh frontier.
+
+In 1.2.229, EAT includes reserve replenishment and MAINTAIN can harvest or transfer below 30 carried nutrition. The body no longer requires hunger at most 12 for a verified Intelligence-only EAT; legacy hints retain their original hunger window. Stock access repair is an attempt, not proof of a path. An inaccessible or changed source may still fail, triggering a bounded retry delay. A wheat harvest may be useful preparation but does not count as a nutrition gain until bread is actually crafted.
 
 MAINTAIN does not grant food or wood project credit in Intelligence 1.2.5.
 A pantry withdrawal changes carried reserve without producing food. A new
@@ -51,7 +53,7 @@ journals, private base files and inventory formats remain unchanged.
 Inspect Physical capabilities, Available goal groups, Goal mailbox,
 Directed logs/harvests/items transferred/terrain edits/survey returns this
 session, Survey arrivals and Survey interrupted. Compare session counters
-with actual changes in stock and the world. The physical snapshot records
+with actual changes in stock and the world. Reserve provisioning distinguishes an owned food source with a verified stand from an offered access inspection or an unavailable route. The physical snapshot records
 a blocking reason per capability, including active safety or movement
 ownership. During a search, SEARCHING is transient. Local probes are
 refreshed after movement, inventory revision or 40 AI ticks. A cached stand

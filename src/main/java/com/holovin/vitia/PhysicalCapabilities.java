@@ -14,27 +14,34 @@ final class PhysicalCapabilities {
         NO_REACHABLE_TREE, NO_VERIFIED_JOB, NO_REACHABLE_CROP, NO_TRANSFER, STOCK_IN_TRANSIT,
         STORM, TOO_LATE, INVALID_STAND, SEARCHING, NO_REVERSIBLE_FRONTIER, REQUEST_ACTIVE,
         NEEDS_CONTRACT, NO_VERIFIED_ROUTE, NO_MINE_WORK, NO_BUILD_WORK, NO_RECIPE, DISABLED,
-        MINE_EXIT, RECOVERY, EMERGENCY_FOOD, RECENT_DANGER
+        MINE_EXIT, RECOVERY, EMERGENCY_FOOD, RECENT_DANGER, NO_FOOD_SOURCE
     }
     record Evidence(double food,double health,int reserve,int slots,boolean timber,boolean crops,
-                    boolean transfer,boolean grounds,Reason exploration){}
+                    boolean transfer,boolean grounds,Reason exploration,Reason foodAccess){
+        Evidence(double food,double health,int reserve,int slots,boolean timber,boolean crops,
+                 boolean transfer,boolean grounds,Reason exploration){
+            this(food,health,reserve,slots,timber,crops,transfer,grounds,exploration,Reason.NO_FOOD_SOURCE);
+        }
+    }
+    static boolean provisioning(double food,double health,int reserve){
+        return health>=14&&food>8&&reserve<StorageBrain.CARRY_FOOD;
+    }
     private final EnumMap<Kind,Reason> reasons=new EnumMap<>(Kind.class);
     PhysicalCapabilities(Reason blocked){
         for(var kind:Kind.values())reasons.put(kind,blocked);
     }
     static PhysicalCapabilities evaluate(Evidence e){
         var result=new PhysicalCapabilities(Reason.NEEDS_CONTRACT);
-        Reason gate=e.health()<14?Reason.LOW_HEALTH:e.food()<16?Reason.FOOD_WINDOW:
-            e.reserve()<30?Reason.LOW_RESERVE:Reason.READY;
+        Reason bodyGate=e.health()<14?Reason.LOW_HEALTH:e.food()<16?Reason.FOOD_WINDOW:Reason.READY;
+        Reason gate=bodyGate!=Reason.READY?bodyGate:e.reserve()<30?Reason.LOW_RESERVE:Reason.READY;
         var r=result.reasons;
-        r.put(Kind.EAT,e.health()<14?Reason.LOW_HEALTH:e.food()>8&&e.food()<=12?Reason.READY:Reason.FOOD_WINDOW);
+        r.put(Kind.EAT,e.health()<14?Reason.LOW_HEALTH:!provisioning(e.food(),e.health(),e.reserve())?Reason.FOOD_WINDOW:e.foodAccess());
         r.put(Kind.GATHER,gate!=Reason.READY?gate:e.slots()>=26?Reason.INVENTORY_FULL:
             e.timber()?Reason.READY:Reason.NO_REACHABLE_TREE);
-        r.put(Kind.FARMING,gate!=Reason.READY?gate:e.slots()>=25?Reason.INVENTORY_FULL:
+        r.put(Kind.FARMING,bodyGate!=Reason.READY?bodyGate:e.slots()>=25?Reason.INVENTORY_FULL:
             e.crops()?Reason.READY:Reason.NO_REACHABLE_CROP);
-        if(gate==Reason.LOW_RESERVE&&e.transfer())gate=Reason.READY;
-        r.put(Kind.STORAGE,gate!=Reason.READY?gate:e.transfer()?Reason.READY:Reason.NO_TRANSFER);
-        r.put(Kind.MAINTAIN,gate!=Reason.READY?gate:e.transfer()||r.get(Kind.FARMING)==Reason.READY||e.grounds()
+        r.put(Kind.STORAGE,bodyGate!=Reason.READY?bodyGate:e.transfer()?Reason.READY:Reason.NO_TRANSFER);
+        r.put(Kind.MAINTAIN,bodyGate!=Reason.READY?bodyGate:e.transfer()||r.get(Kind.FARMING)==Reason.READY||e.grounds()&&gate==Reason.READY
             ?Reason.READY:Reason.NO_VERIFIED_JOB);
         r.put(Kind.EXPLORE,gate!=Reason.READY?gate:e.health()<16?Reason.LOW_HEALTH:
             e.reserve()<StorageBrain.CARRY_FOOD?Reason.LOW_RESERVE:e.exploration());
@@ -61,7 +68,7 @@ final class PhysicalCapabilities {
         return switch(intent){
             case GATHER -> logs>0;
             case MAINTAIN -> maintained;
-            case EAT -> food>0||reserve>0;
+            case EAT -> reserve>0;
             default -> false;
         };
     }

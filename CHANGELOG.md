@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.229 — Reserve Provisioning and Pantry Access
+
+- In Intelligence-only mode, offer EAT for a low carried reserve even with a full hunger bar. Check owned pantry transfers, reachable ripe crops and an existing table for bread. Permit bounded, daytime inspection/repair of a blocked owned food chest only under an active EAT order; report no gain until real nutrition enters the backpack. Preserve legacy hints and immediate survival guards.
+- Keep low-reserve harvest/storage maintenance available, expose food-access diagnostics, and retain the existing command and feedback formats. No deployment or live terrain verification.
+
 ## v1.2.228 — Autonomous Physical Capabilities
 
 - In Intelligence-only mode, check reachable remembered timber, owned storage transfers, ripe crops and grading jobs before offering local work. Keep orders pending through movement and report measured outcomes. Search farther for reversible dry frontiers in bounded slices and retrace confirmed steps.

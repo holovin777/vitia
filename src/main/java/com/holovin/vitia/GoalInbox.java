@@ -124,6 +124,18 @@ final class GoalInbox {
             default -> null;
         };
     }
+    // Intelligence-only orders are authorized by the current physical sample,
+    // not by the legacy near-tie hunger window. The body still owns safety.
+    Request eligiblePhysical(java.util.Set<Intent> available,double food,double health){
+        State s=state.get();
+        if(!directorEnabled()||s==null||s.feedback()!=null||!s.request().fresh(System.currentTimeMillis())
+                ||health<14||!available.contains(s.request().intent()))return null;
+        return switch(s.request().intent()){
+            case EAT -> food>8?s.request():null;
+            case GATHER,MAINTAIN,EXPLORE -> food>=16?s.request():null;
+            default -> null;
+        };
+    }
     boolean isPending(Request r){
         State s=state.get();
         return enabled&&s!=null&&s.feedback()==null&&s.request().equals(r)&&r.fresh(System.currentTimeMillis());

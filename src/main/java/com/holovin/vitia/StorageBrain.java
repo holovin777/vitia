@@ -1015,6 +1015,82 @@ final class StorageBrain {
         if(!ok){Block obstacle=hit.getHitBlock();traceStock("actual chest ray blocked chest="+xyz(block.getLocation())+" from="+xyz(body.getLocation())+" hit="+(obstacle==null?"unknown":obstacle.getType()+"@"+xyz(obstacle.getLocation())));}
         return ok;
     }
+    // Food-specific probe: unlike general upkeep, never select an unrelated
+    // deposit or use hunger as a precondition for taking owned ready food.
+    record ReserveFood(Location chest,Location stand){
+        boolean recovery(){return stand==null;}
+    }
+    private long nextReserveAccess;
+    private String reserveAccessState="idle";
+    String reserveAccessState(){return reserveAccessState;}
+
+    private Transfer reserveTransfer(Backpack bag,Inventory inv){
+        if(bag.foodReserve()>=CARRY_FOOD)return null;
+        for(Material m:FOODS){
+            int value=SurvivalNeeds.nutrition(m);
+            if(value<=0)continue;
+            int n=Math.min(bag.plainCapacity(m),Math.min(amount(inv,m),(CARRY_FOOD-bag.foodReserve()+value-1)/value));
+            if(n>0)return new Transfer(m,n,true,0);
+        }
+        return null;
+    }
+    ReserveFood probeReserveFood(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(movingStock()){reserveAccessState="stock in transit";return null;}
+        long now=System.currentTimeMillis();
+        Location recovery=null;double best=Double.POSITIVE_INFINITY;
+        reserveAccessState="no owned food that fits";
+        int checked=0;
+        for(Location p:ownedSlots(home)){
+            if(!nav.localWorkCell(p))continue;
+            Chest c=chestAt(p);
+            if(!owned(c)||reserveTransfer(bag,c.getBlockInventory())==null)continue;
+            if(++checked>4)break;
+            Location stand=supplyStand(body,nav,home,p);
+            if(stand!=null&&nav.localWorkCell(stand)){
+                reserveAccessState="verified pantry stand";return new ReserveFood(p,stand);
+            }
+            reserveAccessState="owned food; no verified route";
+            double d=body.getLocation().distanceSquared(p);
+            if(now>=nextReserveAccess&&nav.reserveAccessWindow(body.getLocation(),p)&&d<best){
+                recovery=p;best=d;
+            }
+        }
+        if(recovery!=null){
+            // Inspection/repair is a bounded attempt, not a proven access or gain.
+            reserveAccessState="owned food; access inspection offered";
+            return new ReserveFood(recovery,null);
+        }
+        return null;
+    }
+    boolean refillReserve(Mannequin body,WanderController nav,Backpack bag,ReserveFood job){
+        Chest c=chestAt(job.chest());
+        if(movingStock()||!owned(c)||!nav.localWorkCell(job.chest()))return false;
+        Inventory inv=c.getBlockInventory();
+        Transfer t=reserveTransfer(bag,inv);
+        if(t==null)return false;
+        Location here=body.getLocation();
+        if(job.recovery()){
+            if(!nav.reserveAccessWindow(here,job.chest()))return false;
+            if(!nav.repairStandSafe(here,c.getBlock())||!visible(body,c.getBlock())){
+                int result=nav.repairStockAccess(body,job.chest());
+                reserveAccessState="pantry access: "+(result==1?"working":result==2?"verified":"unavailable");
+                if(result==1)return true;
+                if(result!=2){
+                    nextReserveAccess=System.currentTimeMillis()+30000;
+                    nav.cancelStockAccess();return false;
+                }
+                if(!nav.repairStandSafe(body.getLocation(),c.getBlock())||!visible(body,c.getBlock()))return false;
+            }
+        }else{
+            if(!nav.localWorkCell(job.stand())||!nav.canStand(job.stand()))return false;
+            if(here.distanceSquared(job.stand())>.12)return nav.approachStock(body,job.stand());
+            if(!visible(body,c.getBlock()))return false;
+        }
+        if(System.currentTimeMillis()<nextTransfer)return work(nav,"waiting for pantry transfer");
+        boolean moved=transfer(body,nav,bag,inv,t);
+        if(moved){reserveAccessState="withdrew ready food";chestReached(job.chest());}
+        return moved;
+    }
     record Upkeep(Location chest,Location stand){}
     int transferred(){return stored+taken;}
     private Transfer upkeepTransfer(Backpack bag,Inventory inv){
