@@ -167,6 +167,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(reportWriting){sender.sendMessage("A report is already being written.");return;}
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
+        if(planner!=null&&planner.intelligenceOnly()&&wander!=null)out.append(wander.physicalOutcomes()).append('\n');
         if(brain!=null)out.append(brain.describe()).append('\n');
         if(intelligenceOutbox!=null)out.append("Intelligence sensor enabled: ").append(intelligenceOutbox.enabled())
                 .append(" | Published events this session: ").append(intelligenceOutbox.published())

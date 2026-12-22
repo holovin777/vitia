@@ -38,9 +38,25 @@ final class LifePlanner {
     void attachGoalInbox(GoalInbox inbox){goalInbox=inbox;}
     private java.util.Set<GoalInbox.Intent> tickOffers;
     private int directorSurveyArrivals,directorSurveyFailures;
-    void beginTick(){tickOffers=java.util.Set.of();}
+    private PhysicalCapabilities physical=new PhysicalCapabilities(PhysicalCapabilities.Reason.CONTROLLER_BUSY);
+    void blocked(PhysicalCapabilities.Reason reason){
+        physical=new PhysicalCapabilities(reason);
+        if(tickOffers!=null)tickOffers=java.util.Set.of();
+    }
+    void beginTick(){
+        tickOffers=java.util.Set.of();
+        if(intelligenceOnly)blocked(PhysicalCapabilities.Reason.SAFETY);
+    }
+    GoalInbox.Request physicalOrder(PhysicalCapabilities sample,double food,double health){
+        if(!intelligenceOnly||!directorEnabled()){blocked(PhysicalCapabilities.Reason.MAILBOX_OFF);return null;}
+        physical=sample;
+        var choices=sample.offers();
+        offer(choices);
+        var order=goalInbox.eligible(true,false,food,health,food<=12);
+        return order!=null&&choices.contains(order.intent())?order:null;
+    }
     void endTick(){
-        if(goalInbox!=null&&tickOffers!=null)goalInbox.capabilities(tickOffers);
+        if(goalInbox!=null&&tickOffers!=null)goalInbox.capabilities(tickOffers,intelligenceOnly?physical:null);
         tickOffers=null;
     }
     private void offer(java.util.Set<GoalInbox.Intent> choices){
@@ -80,22 +96,6 @@ final class LifePlanner {
         this.brain=brain;
     }
 
-    // Merge verified survey availability with local work for this tick only.
-    GoalInbox.Request localOrder(double food,double health,int reserve,boolean timber,boolean grounds){
-        if(!intelligenceOnly||!directorEnabled()||health<14)return null;
-        var available=java.util.EnumSet.noneOf(GoalInbox.Intent.class);
-        if(tickOffers!=null)available.addAll(tickOffers);
-        boolean shortage=reserve<30||food<=12;
-        if(food>8&&food<=12)available.add(GoalInbox.Intent.EAT);
-        if(!shortage&&food>=16){
-            if(timber)available.add(GoalInbox.Intent.GATHER);
-            if(grounds)available.add(GoalInbox.Intent.MAINTAIN);
-        }
-        offer(available);
-        var request=goalInbox.eligible(true,false,food,health,shortage);
-        return request!=null&&request.intent()!=GoalInbox.Intent.EXPLORE&&available.contains(request.intent())
-                ?request:null;
-    }
     boolean authorized(GoalInbox.Request request){
         return intelligenceOnly&&directorEnabled()&&goalInbox.isPending(request);
     }
@@ -262,6 +262,7 @@ final class LifePlanner {
         StringBuilder s=new StringBuilder("Plan: ").append(active).append(" | ").append(phase);
         for(Candidate c:ranked)s.append("\n").append(c.goal()).append(": ")
                 .append(String.format(Locale.ROOT,"%.1f",c.score()));
+        if(intelligenceOnly)s.append("\nPhysical capabilities: ").append(physical.summary());
         if(goalInbox!=null)s.append("\nIntelligence director: ").append(intelligenceOnly?(directorEnabled()?"INTELLIGENCE ONLY":"INTELLIGENCE ONLY (waiting)"):goalInbox.directorEnabled()?"ENABLED (optional work)":"OFF (near-tie hints)").append(" | Survey arrivals: ").append(directorSurveyArrivals).append(" | Survey interrupted: ").append(directorSurveyFailures);
         s.append("\nExperience (active seconds / inventory transactions):");
         for(Goal g:Goal.values()){

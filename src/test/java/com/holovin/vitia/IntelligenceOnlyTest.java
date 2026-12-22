@@ -33,10 +33,16 @@ class IntelligenceOnlyTest {
         inbox.poll();
     }
 
+    private GoalInbox.Request localOrder(double food,double health,int reserve,boolean timber,boolean grounds){
+        var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(food,health,reserve,20,
+            timber,false,false,grounds,PhysicalCapabilities.Reason.NO_REVERSIBLE_FRONTIER));
+        return planner.physicalOrder(sample,food,health);
+    }
+
     @Test void noLegacyFallbackEvenWithoutMailbox(){
         assertFalse(new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger()).intelligenceOnly());
         assertThrows(IllegalStateException.class,()->planner.attachBrain(null));
-        assertNull(planner.localOrder(20,20,80,true,true));
+        assertNull(localOrder(20,20,80,true,true));
         assertTrue(planner.rank(20,20,80,true,true,true,true,true,true,1000,
                 true,true,true,true,true,true,true,90,90,true,true,true,90,90).isEmpty());
         assertSame(BrainDecisions.DEFAULT,planner.operational());
@@ -44,8 +50,8 @@ class IntelligenceOnlyTest {
 
     @Test void advertisesOnlyCurrentCapabilities() throws Exception {
         planner.beginTick();
-        planner.explorationOffer(true,20,20);
-        planner.localOrder(20,20,80,true,true);
+        planner.physicalOrder(PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+                20,20,80,20,true,false,false,true,PhysicalCapabilities.Reason.READY)),20,20);
         planner.endTick();
         inbox.poll();
         assertTrue(Files.readString(dir.resolve("affordances.tsv"))
@@ -57,14 +63,14 @@ class IntelligenceOnlyTest {
 
     @Test void reconnectAndRestartKeepAcknowledgedWorkClosed() throws Exception {
         publish(1,"GATHER",System.currentTimeMillis());
-        assertNull(planner.localOrder(20,20,80,false,true));
-        assertNull(planner.localOrder(20,20,12,true,true));
-        var order=planner.localOrder(20,20,80,true,true);
+        assertNull(localOrder(20,20,80,false,true));
+        assertNull(localOrder(20,20,12,true,true));
+        var order=localOrder(20,20,80,true,true);
         assertNotNull(order);
         Files.delete(dir.resolve("director-enabled"));
         inbox.poll();
         assertFalse(planner.authorized(order));
-        assertNull(planner.localOrder(20,20,80,true,true));
+        assertNull(localOrder(20,20,80,true,true));
         Files.createFile(dir.resolve("director-enabled"));
         inbox.poll();
         assertTrue(planner.authorized(order));
@@ -73,18 +79,18 @@ class IntelligenceOnlyTest {
         inbox.poll();
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tGATHER\tHANDLED\t0.0\t0\t2\n"));
         restart();
-        assertNull(planner.localOrder(20,20,80,true,true));
+        assertNull(localOrder(20,20,80,true,true));
         publish(2,"MAINTAIN",System.currentTimeMillis());
-        assertNull(planner.localOrder(20,20,80,true,false));
-        assertNotNull(planner.localOrder(20,20,80,true,true));
+        assertNull(localOrder(20,20,80,true,false));
+        assertNotNull(localOrder(20,20,80,true,true));
     }
 
     @Test void foodOrderRequiresSafeBodyAndProbesNeverEarnReward() throws Exception {
         publish(1,"EAT",System.currentTimeMillis());
-        assertNull(planner.localOrder(8,20,0,true,true));
-        assertNull(planner.localOrder(10,12,0,true,true));
-        assertNull(planner.localOrder(20,20,80,true,true));
-        var order=planner.localOrder(10,20,0,false,false);
+        assertNull(localOrder(8,20,0,true,true));
+        assertNull(localOrder(10,12,0,true,true));
+        assertNull(localOrder(20,20,80,true,true));
+        var order=localOrder(10,20,0,false,false);
         assertNotNull(order);
         planner.completeOrder(order,false,2,3,0);
         inbox.poll();
@@ -93,12 +99,12 @@ class IntelligenceOnlyTest {
 
     @Test void staleMalformedAndSurveyOrdersCannotAuthorizeLocalJobs() throws Exception {
         publish(1,"GATHER",System.currentTimeMillis()-GoalInbox.TTL-1000);
-        assertNull(planner.localOrder(20,20,80,true,true));
+        assertNull(localOrder(20,20,80,true,true));
         inbox.poll();
         publish(2,"INVALID",System.currentTimeMillis());
         assertFalse(planner.directorEnabled());
         publish(3,"EXPLORE",System.currentTimeMillis());
-        assertNull(planner.localOrder(20,20,80,true,true));
+        assertNull(localOrder(20,20,80,true,true));
         assertNotNull(planner.explorationOffer(true,20,20));
     }
 }

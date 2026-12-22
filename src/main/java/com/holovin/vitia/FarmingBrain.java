@@ -262,6 +262,34 @@ final class FarmingBrain {
                 nextSelection=now+3000;return false;
             }
         }
+        return workCrop(body,nav,bag,home,urgent,here,now);
+    }
+    int harvested(){return harvestedCrops;}
+    boolean probeHarvest(Location home,Location here,WanderController nav,Backpack bag){
+        long now=System.currentTimeMillis();
+        if(bag.usedSlots()>=25||!hasRipe()||bag.foodReserve()>=foodTarget||now<nextSelection)return false;
+        failedStands.values().removeIf(t->t<=now);
+        if(now>=deferredUntil)deferred=null;
+        if(crop==null){
+            layoutHome=home;
+            reorganize=false;
+            if(!choose(home,here,nav,bag,true))return false;
+        }
+        if(!harvest||stand==null)return false;
+        if(!nav.localWorkCell(crop)||!nav.localWorkCell(stand)||!valid(crop,type,true)
+                ||!nav.canStand(stand)||nav.timberDistance(here,stand)==Integer.MAX_VALUE){
+            abandon();return false;
+        }
+        return true;
+    }
+    boolean maintainHarvest(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(!harvest||crop==null||stand==null||!nav.localWorkCell(crop)||!nav.localWorkCell(stand)
+                ||bag.usedSlots()>=25)return false;
+        retireHarvest=false;
+        return workCrop(body,nav,bag,home,true,body.getLocation(),System.currentTimeMillis());
+    }
+    private boolean workCrop(Mannequin body,WanderController nav,Backpack bag,Location home,
+                             boolean urgent,Location here,long now){
         if ((!valid(crop,type,harvest)&&!(!harvest&&!urgent&&canPrepare(crop,type,bag))) || !nav.canStand(stand) || (!harvest&&!aisle(stand,home))) {
             abandon(); return false;
         }

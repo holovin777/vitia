@@ -1,5 +1,6 @@
 # Core 1.2.227 — Brain Removal
 
+For Core 1.2.228 execution and feedback semantics, see [physical capabilities](PHYSICAL-CAPABILITIES.md). The following describes the 1.2.227 baseline.
 This is an experimental mode for an established settlement. Test with a private copy first. A new world can stall because Intelligence 1.2.4 cannot yet request settlement construction. Legacy mode remains the default.
 
 ## Operation and rollback

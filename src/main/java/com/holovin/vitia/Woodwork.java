@@ -255,9 +255,65 @@ final class Woodwork {
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return true;
         return false;
     }
+    record TimberJob(Location log,Location stand,Material expected){}
+    int harvestedLogs(){return harvested;}
+    private boolean naturalSegment(Pos p){
+        // A stricter local version of the tree journal's root/leaf check.
+        for(int dy=0;dy>=-4;dy--){
+            Pos trunk=p.add(0,dy,0),below=trunk.add(0,-1,0);
+            if(!trunk.loaded()||trunk.block().getType()!=p.block().getType()||!below.loaded())break;
+            if(Set.of(Material.GRASS_BLOCK,Material.DIRT,Material.COARSE_DIRT,Material.PODZOL,
+                    Material.ROOTED_DIRT,Material.MOSS_BLOCK,Material.MUD).contains(below.block().getType()))return true;
+        }
+        for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){
+            Pos q=p.add(x,y,z);
+            if(q.loaded()&&leaves(q.block()))return true;
+        }
+        return false;
+    }
+    private boolean directorLog(Pos p,WanderController nav,long now){
+        if(!readable||!editable(p,nav)||!nav.localWorkCell(p.cell())||!log(p.block().getType())
+                ||isDeferred(p.block())||supplyAreaDeferred(p,now)||supplyDeferred.getOrDefault(p,0L)>now)return false;
+        if(logs.containsKey(p))return canSupplyRetainedTree()&&logs.get(p)==p.block().getType();
+        if(supplyLogs.containsKey(p))return supplyLogs.get(p)==p.block().getType();
+        return naturalSegment(p);
+    }
+    TimberJob probeTimber(Mannequin body,WanderController nav,WorldMemory memory){
+        Location here=body.getLocation();
+        var options=new java.util.LinkedHashSet<Pos>();
+        for(Location loc:memory.localTimber(here))options.add(Pos.of(loc));
+        for(var journal:List.of(supplyLogs,logs))
+            journal.keySet().stream().filter(q->q.world.equals(here.getWorld().getUID())&&q.loaded()
+                &&q.center().distanceSquared(here)<=24*24).limit(16).forEach(options::add);
+        if(options.isEmpty())return null;
+        long now=System.currentTimeMillis();
+        var stands=nav.projectStands(here);
+        for(Pos q:options){
+            if(!directorLog(q,nav,now)||occupied(body,q))continue;
+            for(Location stand:stands){
+                if(!TimberAccess.withinReach(q.x-stand.getBlockX(),q.y-stand.getBlockY(),q.z-stand.getBlockZ())
+                    ||!nav.localWorkCell(stand)||ownsSupport(stand.clone().subtract(0,1,0))
+                    ||nav.targetDeferred(stand,false)||!nav.canStand(stand)||!near(q,stand.clone().add(0,1.62,0),false))continue;
+                return new TimberJob(q.cell(),stand,q.block().getType());
+            }
+        }
+        return null;
+    }
+    boolean gather(Mannequin body,WanderController nav,Backpack bag,TimberJob job){
+        Pos p=Pos.of(job.log());
+        if(bag.usedSlots()>=26||!directorLog(p,nav,System.currentTimeMillis())||p.block().getType()!=job.expected()
+                ||!nav.canStand(job.stand())||!nav.localWorkCell(job.stand()))return false;
+        if(body.getLocation().distanceSquared(job.stand())>.12)return nav.approachProject(body,job.stand());
+        if(logs.containsKey(p))return cutLog(body,nav,bag,p,false);
+        if(supplyLogs.containsKey(p))return cutLog(body,nav,bag,p,true);
+        // Keep unrelated scaffolds and supply journals intact for single-log orders.
+        return cutLog(body,nav,bag,p,true,new LinkedHashMap<>(Map.of(p,job.expected())));
+    }
     private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p){return cutLog(body,nav,bag,p,false);}
     private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p,boolean supply){
-        Map<Pos,Material> target=supply?supplyLogs:logs;
+        return cutLog(body,nav,bag,p,supply,supply?supplyLogs:logs);
+    }
+    private boolean cutLog(Mannequin body,WanderController nav,Backpack bag,Pos p,boolean supply,Map<Pos,Material> target){
         if(!editable(p,nav)||p.block().getType()!=target.get(p)||!near(p,body.getEyeLocation(),false))return false;
         if(occupied(body,p)){if(supply)supplyBlocker="log occupied";defer(p);interrupt();return false;}
         Material axe=CraftingBrain.bestTool(bag,"AXE");

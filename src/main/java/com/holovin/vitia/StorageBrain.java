@@ -1015,6 +1015,45 @@ final class StorageBrain {
         if(!ok){Block obstacle=hit.getHitBlock();traceStock("actual chest ray blocked chest="+xyz(block.getLocation())+" from="+xyz(body.getLocation())+" hit="+(obstacle==null?"unknown":obstacle.getType()+"@"+xyz(obstacle.getLocation())));}
         return ok;
     }
+    record Upkeep(Location chest,Location stand){}
+    int transferred(){return stored+taken;}
+    private Transfer upkeepTransfer(Backpack bag,Inventory inv){
+        if(bag.usedSlots()>=22){
+            Transfer surplus=unload(bag,inv);
+            if(surplus!=null)return surplus;
+        }
+        if(bag.foodReserve()>=CARRY_FOOD||bag.usedSlots()>=27)return null;
+        for(Material m:FOODS){
+            int value=SurvivalNeeds.nutrition(m);
+            if(value<=0)continue;
+            int n=Math.min(amount(inv,m),(CARRY_FOOD-bag.foodReserve()+value-1)/value);
+            if(n>0)return new Transfer(m,n,true,0);
+        }
+        return null;
+    }
+    Upkeep probeUpkeep(Mannequin body,WanderController nav,Backpack bag,Location home){
+        long now=System.currentTimeMillis();
+        if(movingStock()||now<nextTransfer||bag.usedSlots()<22&&bag.foodReserve()>=CARRY_FOOD)return null;
+        int checked=0;
+        for(Location p:ownedSlots(home)){
+            if(routeDeferred(p,now)||!nav.localWorkCell(p))continue;
+            Chest c=chestAt(p);
+            if(!owned(c)||upkeepTransfer(bag,c.getBlockInventory())==null)continue;
+            if(++checked>4)break;
+            Location stand=supplyStand(body,nav,home,p);
+            if(stand!=null&&nav.localWorkCell(stand))return new Upkeep(p,stand);
+        }
+        return null;
+    }
+    boolean upkeep(Mannequin body,WanderController nav,Backpack bag,Upkeep job){
+        Chest c=chestAt(job.chest());
+        if(movingStock()||!owned(c)||!nav.localWorkCell(job.chest())||!nav.canStand(job.stand()))return false;
+        Inventory inv=c.getBlockInventory();
+        Transfer t=upkeepTransfer(bag,inv);
+        if(t==null)return false;
+        if(body.getLocation().distanceSquared(job.stand())>.12)return nav.approachStock(body,job.stand());
+        return visible(body,c.getBlock())&&transfer(body,nav,bag,inv,t);
+    }
     boolean tick(Mannequin body,WanderController nav,Backpack bag,IslandBuilder island,SurvivalNeeds needs,boolean needSeeds){
         Location home=island==null?null:island.site();
         if(home==null||!body.getWorld().equals(home.getWorld())||priority(home,bag,needs.food(),needSeeds)==0)return false;
@@ -1054,6 +1093,9 @@ final class StorageBrain {
         Inventory inv=c.getBlockInventory();
         Transfer t=choose(bag,inv,needs.food(),needSeeds);
         if(t==null){nextProbe=0;return false;}
+        return transfer(body,nav,bag,inv,t);
+    }
+    private boolean transfer(Mannequin body,WanderController nav,Backpack bag,Inventory inv,Transfer t){
         long now=System.currentTimeMillis();
         if(now<nextTransfer)return false;
         // Transfer one stack portion at a time; update bag first and then

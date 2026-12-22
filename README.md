@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Core 1.2.227 — Brain Removal.** [Intelligence-only mode](docs/INTELLIGENCE-ONLY.md) delegates supported ordinary work to Intelligence 1.2.4. Legacy policy remains the default for rollback. The hot-swappable Brain instructions below apply only to legacy mode.
+**Core 1.2.228 — Autonomous Physical Capabilities.** [Physical capabilities and diagnostics](docs/PHYSICAL-CAPABILITIES.md) for [Intelligence-only mode](docs/INTELLIGENCE-ONLY.md). Legacy policy remains the default for rollback. The hot-swappable Brain instructions below apply only to legacy mode.
 
 ## Features
 
