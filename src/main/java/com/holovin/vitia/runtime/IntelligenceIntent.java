@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Reads existing Intelligence recommendations without consuming or acknowledging them. */
 public record IntelligenceIntent(long cursor,long issued,Goal goal) {
-    public enum Goal { EAT,GATHER,MAINTAIN,EXPLORE,MINE,BUILD,FARM,STORE,CRAFT,TRANSPORT }
+    public enum Goal { EAT,GATHER,MAINTAIN,EXPLORE,MINE,BUILD,STORE,CRAFT }
     public IntelligenceIntent {
         if(cursor<1||issued<1)throw new IllegalArgumentException("invalid intent sequence");
         Objects.requireNonNull(goal);
@@ -19,7 +19,7 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
         return new IntelligenceIntent(Long.parseLong(f[2]),Long.parseLong(f[3]),Goal.valueOf(f[4].substring(0,f[4].length()-1)));
     }
     public boolean fresh(long now){
-        long ttl=switch(goal){case MINE->180000;case BUILD,FARM,STORE,CRAFT,TRANSPORT->60000;default->15000;};
+        long ttl=switch(goal){case MINE->180000;case BUILD,STORE,CRAFT->60000;default->15000;};
         return now>=issued&&now-issued<ttl;
     }
     public static Optional<IntelligenceIntent> read(Path file,long now) throws IOException {
