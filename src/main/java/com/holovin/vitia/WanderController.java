@@ -3064,7 +3064,7 @@ final class WanderController {
             if(homeEmergency||swimming||climbing||marine.active())return;
             if(nightWindow){planner.blocked(Reason.NIGHT);return;}
             if(forestReturning||idleReturn){planner.blocked(Reason.RETURNING);return;}
-            physicalWork(entity,shelter,needs,backpack,planner,woodwork,farming,foraging,memory,crafting);
+            physicalWork(entity,shelter,needs,backpack,planner,woodwork,farming,foraging,memory,crafting,cooking);
             return;
         }
         // Finish a mining shift or its exit before any farm/gear/forest goal
@@ -4162,7 +4162,7 @@ final class WanderController {
     }
 
     private void physicalWork(Mannequin body,Location site,SurvivalNeeds needs,Backpack bag,LifePlanner planner,
-                              Woodwork wood,FarmingBrain farm,ForagingBrain forage,WorldMemory memory,CraftingBrain crafting){
+                              Woodwork wood,FarmingBrain farm,ForagingBrain forage,WorldMemory memory,CraftingBrain crafting,CookingBrain cooking){
         Location here=body.getLocation();Cell from=Cell.of(here);
         if(directorRequest!=null){
             planner.blocked(Reason.REQUEST_ACTIVE);
@@ -4199,8 +4199,8 @@ final class WanderController {
                 timberJob=null;stockJob=null;foodJob=null;cropReady=false;gradeReady=false;breadReady=false;
                 foodAccess=Reason.NO_FOOD_SOURCE;
                 mineWork=mine!=null&&mine.wantsPreparation(site);
-                buildWork=workshopIsland.needsDoor()||workshopIsland.wantsRenovation(bag)||workshopIsland.expansionPending(bag);
-                craftWork=crafting.wants(bag);
+                buildWork=workshopIsland.directedBuildOpportunity(bag);
+                craftWork=crafting.directedOpportunity(this,bag);
                 if(PhysicalCapabilities.provisioning(needs.food(),needs.health(),bag.foodReserve())){
                     foodJob=storage.probeReserveFood(body,this,bag,site);
                     breadReady=farm.probeBread(site,here,this,bag);
@@ -4225,7 +4225,9 @@ final class WanderController {
             var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(needs.food(),needs.health(),
                 bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration,foodAccess))
                     .future(mineWork,buildWork,crafting.enabled(),craftWork)
-                    .mining(mine!=null&&mine.directedOpportunity(site,here,bag,needs)?Reason.READY:Reason.NO_MINE_WORK);
+                    .mining(mine!=null&&mine.directedOpportunity(site,here,bag,needs)?Reason.READY:Reason.NO_MINE_WORK)
+                    .work(needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:buildWork?Reason.READY:Reason.NO_BUILD_WORK,
+                          needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:craftWork?Reason.READY:Reason.NO_RECIPE,true);
             var request=planner.physicalOrder(sample,needs.food(),needs.health());
             if(request==null||!planner.authorized(request))return;
             if(request.intent()==GoalInbox.Intent.EXPLORE){
@@ -4245,15 +4247,19 @@ final class WanderController {
         double food=needs.food();int reserve=bag.foodReserve();
         boolean eating=order.intent()==GoalInbox.Intent.EAT;
         if(needs.health()<14||(eating?!PhysicalCapabilities.provisioning(food,needs.health(),reserve):
-                food<16||reserve<30&&order.intent()==GoalInbox.Intent.GATHER)){
-            planner.completeOrder(order,false,0,0,0);clearPhysicalOrder();return;
+                food<16||reserve<30&&(order.intent()==GoalInbox.Intent.GATHER||order.intent()==GoalInbox.Intent.BUILD||order.intent()==GoalInbox.Intent.CRAFT))){
+            if(order.intent().work())planner.completeWork(order,0);else planner.completeOrder(order,false,0,0,0);clearPhysicalOrder();return;
         }
         long before=bag.revision();
         int harvested=wood.harvestedLogs(),logs=carriedLogs(bag),crops=farm.harvested();
         int transfers=storage.transferred(),edits=landFills+landCuts+landPlants;
+        int buildings=workshopIsland.directedChanges(),recipes=crafting.directedProducts();
         boolean acting=switch(order.intent()){
             case EAT -> provisionFood(body,site,bag,farm);
             case GATHER -> timberJob!=null&&reserve>=30&&wood.gather(body,this,bag,timberJob);
+            case BUILD -> workshopIsland.renovate(body,this,bag,wood)||workshopIsland.expand(body,this,bag,wood);
+            case CRAFT -> crafting.renewShovel(body,this,bag)||crafting.tick(body,this,bag,wood,cooking);
+            case STORE -> stockJob!=null&&storage.upkeep(body,this,bag,stockJob);
             case MAINTAIN -> stockJob!=null?storage.upkeep(body,this,bag,stockJob)
                     :cropReady?farm.maintainHarvest(body,this,bag,site)
                     :gradeReady&&landscapeJob!=null&&landscape(body,site,bag);
@@ -4265,14 +4271,22 @@ final class WanderController {
         directedTransfers+=storage.transferred()-transfers;
         directedEdits+=landFills+landCuts+landPlants-edits;
         boolean changed=storage.transferred()>transfers||farm.harvested()>crops||landFills+landCuts+landPlants>edits;
-        boolean completed=PhysicalCapabilities.completed(order.intent(),gained,changed,needs.food()-food,bag.foodReserve()-reserve);
+        int units=switch(order.intent()){
+            case BUILD -> workshopIsland.directedChanges()-buildings;
+            case CRAFT -> crafting.directedProducts()-recipes;
+            case STORE -> storage.transferred()-transfers;
+            default -> 0;
+        };
+        boolean completed=order.intent().work()?units>0:PhysicalCapabilities.completed(order.intent(),gained,changed,needs.food()-food,bag.foodReserve()-reserve);
         decision="Intelligence: "+order.intent();
         if(!acting||completed){
             decision+=" "+(completed?"verified outcome":"unavailable");
-            planner.completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
+            if(order.intent().work())planner.completeWork(order,Math.min(256,Math.max(0,units)));
+            else planner.completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
             clearPhysicalOrder();
         }
         planner.observe(eating?LifePlanner.Goal.FOOD:order.intent()==GoalInbox.Intent.GATHER?LifePlanner.Goal.WOOD:
+            order.intent()==GoalInbox.Intent.BUILD?LifePlanner.Goal.BUILD:order.intent()==GoalInbox.Intent.CRAFT?LifePlanner.Goal.WORKSHOP:
             stockJob!=null?LifePlanner.Goal.STORAGE:cropReady?LifePlanner.Goal.FARM:LifePlanner.Goal.LANDSCAPE,
             acting,bag.revision()-before);
     }

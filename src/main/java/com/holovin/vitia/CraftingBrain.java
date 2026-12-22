@@ -59,6 +59,19 @@ final class CraftingBrain {
         if(current==0)return Material.valueOf("WOODEN_"+tool);
         return null;
     }
+    private int directedProducts;
+    int directedProducts(){return directedProducts;}
+    boolean directedOpportunity(WanderController nav,Backpack bag){
+        if(!enabled||!nav.installedWorkbench())return false;
+        int iron=bag.count(Material.IRON_INGOT)+nav.storedSupply(Material.IRON_INGOT);
+        int stone=bag.count(Material.COBBLESTONE)+nav.storedSupply(Material.COBBLESTONE);
+        Material shovel=bestTool(bag,"SHOVEL");ItemStack worn=shovel==null?null:bag.tool(shovel);
+        if(stone>0&&worn!=null&&worn.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable d&&shovel.getMaxDurability()-d.getDamage()<=10)return true;
+        if(!bag.has(Material.SHIELD)&&iron>0)return true;
+        if(level(bestTool(bag,"PICKAXE"))>=3&&level(bestTool(bag,"SWORD"))>=3)
+            for(int i=0;i<ARMOR.length;i++)if(!DefensePolicy.hasIronOrBetter(ARMOR[i],bag::has)&&iron>=ARMOR_COST[i])return true;
+        return wants(bag)&&(iron>=2||stone>=1||IslandBuilder.plankCount(bag)>=2);
+    }
     boolean wants(Backpack bag){
         if(!enabled)return false;
         for(int i=0;i<TOOLS.length;i++)
@@ -114,7 +127,7 @@ final class CraftingBrain {
         if(bag.count(Material.STICK)<2){if(nav.fetchSupply(body,bag,Material.STICK,2))return true;return withPlanks(nav,bag,2,Map.of(),Material.STICK,4);}
         int access=nav.workshopAccess(body,bag);if(access!=2)return access==1;
         if(!bag.replaceWornTool(old,Map.of(Material.COBBLESTONE,1,Material.STICK,2),Material.STONE_SHOVEL,10))return false;
-        toolsMade++;stoneMade++;progressState="renewed worn shovel from real materials";nav.setWorkState(progressState);body.swingMainHand();return true;
+        directedProducts++;toolsMade++;stoneMade++;progressState="renewed worn shovel from real materials";nav.setWorkState(progressState);body.swingMainHand();return true;
     }
     boolean equipmentProject(Mannequin body,WanderController nav,Backpack bag){
         if(!enabled)return false;
@@ -242,7 +255,7 @@ final class CraftingBrain {
     }
     private boolean make(WanderController nav,Backpack bag,Map<Material,Integer> recipe,Material output,int amount){
         if(!bag.craft(recipe,new ItemStack(output,amount)))return false;
-        lastAction=output.name()+" x"+amount;nav.setWorkState("crafted "+output.name());return true;
+        directedProducts+=amount;lastAction=output.name()+" x"+amount;nav.setWorkState("crafted "+output.name());return true;
     }
     static boolean needsTable(Material output){
         String n=output.name();

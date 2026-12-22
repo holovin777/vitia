@@ -242,4 +242,27 @@ class GoalInboxTest {
         var restarted=new GoalInbox(dir);restarted.poll();
         assertNull(restarted.eligiblePhysical(java.util.Set.of(GoalInbox.Intent.MINE),20,20));
     }
+
+    @Test void standaloneWorkRequiresDirectorAndReportsMeasuredUnits()throws Exception{
+        for(String marker:java.util.Set.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        long issued=System.currentTimeMillis()-20_000;
+        long cursor=40;
+        for(var intent:java.util.List.of(GoalInbox.Intent.BUILD,GoalInbox.Intent.CRAFT,GoalInbox.Intent.STORE)){
+            Files.writeString(dir.resolve("ack.txt"),cursor+"\n");
+            Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t"+cursor+"\t"+issued+"\t"+intent+"\n");
+            var inbox=new GoalInbox(dir);inbox.poll();
+            assertNull(inbox.eligible(true,false,20,20,false));
+            assertNull(inbox.eligiblePhysical(java.util.Set.of(),20,20));
+            assertNull(inbox.eligiblePhysical(java.util.Set.of(intent),10,20));
+            var request=inbox.eligiblePhysical(java.util.Set.of(intent),20,20);
+            assertNotNull(request);
+            int units=intent==GoalInbox.Intent.STORE?0:2;
+            inbox.finishWork(request,units);inbox.poll();
+            assertEquals("VITIA-GOAL-RESULT\t4\t"+cursor+"\t"+issued+"\t"+intent+"\t"+(units>0?"HANDLED":"PROBED")+"\t0.0\t0\t"+units+"\n",Files.readString(dir.resolve("goal-result.tsv")));
+            var restarted=new GoalInbox(dir);restarted.poll();
+            assertNull(restarted.eligiblePhysical(java.util.Set.of(intent),20,20));
+            cursor++;
+        }
+    }
+
 }

@@ -703,7 +703,7 @@ final class IslandBuilder {
                 if(!b.getType().isAir()||!nav.homeResizeExteriorAllowed(b)||!annexVisible(body.getEyeLocation(),b,false)||resizeOccupied(body,b))continue;
                 if(!nav.mineBudgetAvailable()){resizeState="waiting for edit budget";return true;}
                 if(!bag.consumePlain(material,1))return false;
-                b.setType(material,false);resizeBuilt++;nav.countMineEdit();nav.groundsEdited(b);body.swingMainHand();
+                b.setType(material,false);if(b.getType()==material)directedChanges++;resizeBuilt++;nav.countMineEdit();nav.groundsEdited(b);body.swingMainHand();
                 resizeState="building chosen extension before removing old wall";nav.setWorkState(resizeState);nextExpansionEdit=now+800;return true;
             }
             resizeState="extension has no reachable building stand";nextResizeProbe=now+8000;return false;
@@ -737,6 +737,7 @@ final class IslandBuilder {
         // Both blocks form one deliberate opening. Commit the geometry and
         // forget their obsolete repair entries in the same controller step.
         low.setType(Material.AIR,false);high.setType(Material.AIR,true);
+        if(low.getType().isAir())directedChanges++;if(high.getType().isAir())directedChanges++;
         nav.countMineEdit();nav.countMineEdit();nav.groundsEdited(low);nav.groundsEdited(high);
         resizeReclaimed+=2;resizeCompleted++;resizePlan=null;
         room=inspectRoom();adaptedRoom=room!=null;inspectionClock=0;
@@ -787,14 +788,14 @@ final class IslandBuilder {
                 if(!plank(block.getType())&&tool==null)return false;
                 var drops=new ArrayList<>(tool==null?block.getDrops():block.getDrops(bag.tool(tool)));
                 if(drops.isEmpty()||!(tool==null?bag.addAll(drops):bag.useToolAll(tool,drops)))return false;
-                block.setType(Material.AIR,true);nav.gardenEdited(block);expansionState="opening internal passage";
+                block.setType(Material.AIR,true);if(block.getType().isAir())directedChanges++;nav.gardenEdited(block);expansionState="opening internal passage";
             }else{
                 if(!block.getType().isAir())return false;
                 Material m=null;for(Material p:PLANKS)if(bag.count(p)>0){m=p;break;}
                 if(m==null&&bag.count(Material.SANDSTONE)>0)m=Material.SANDSTONE;
                 if(m==null&&bag.count(Material.COBBLESTONE)>0)m=Material.COBBLESTONE;
                 if(m==null||!bag.consumePlain(m,1))return false;
-                block.setType(m,false);annexBlocks=countAnnex();expansionState="building house annex";
+                block.setType(m,false);if(block.getType()==m)directedChanges++;annexBlocks=countAnnex();expansionState="building house annex";
             }
             body.swingMainHand();nav.penTerrainChanged();nextExpansionEdit=System.currentTimeMillis()+800;
             nav.setWorkState(expansionState);return true;
@@ -1235,6 +1236,13 @@ final class IslandBuilder {
         renovation=replacement==Material.GLASS?"installed shelter window":"replaced earthen wall with wooden wall";
         nav.setWorkState(renovation);return true;
     }
+    private int directedChanges;
+    int directedChanges(){return directedChanges;}
+    boolean directedBuildOpportunity(Backpack bag){
+        boolean material=plankCount(bag)>0||bag.count(Material.COBBLESTONE)>0||bag.count(Material.SANDSTONE)>0
+            ||bag.count(Material.TORCH)>0||bag.count(Material.GLASS)>0||bag.has(Material.CRAFTING_TABLE);
+        return material&&(wantsRenovation(bag)||wantsExpansion(bag));
+    }
     boolean wantsRenovation(Backpack bag) {
         if(adaptedRoom){
             return complete&&site!=null&&upgradeRetry==0&&(
@@ -1327,7 +1335,7 @@ final class IslandBuilder {
                 if(plank(floor.getType())||!floor(floor.getType()))continue;
                 for(Material p:PLANKS)if(bag.count(p)>0 && bag.consumePlain(p,1)){
                     // Swap solid support for solid support, without creating an open hole.
-                    floor.setType(p,false);floors++;
+                    floor.setType(p,false);if(floor.getType()==p)directedChanges++;floors++;
                     renovation="renovating wooden floor";nav.setWorkState(renovation);
                     upgradeRetry=10;return true;
                 }
@@ -1339,7 +1347,7 @@ final class IslandBuilder {
                 if(!plank(wall.getType()))continue;
                 // Reuse the displaced plank: glass input and recovered wood are one bag transaction.
                 if(bag.craft(Map.of(Material.GLASS,1),new ItemStack(wall.getType(),1))){
-                    wall.setType(Material.GLASS,false);windows++;
+                    wall.setType(Material.GLASS,false);if(wall.getType()==Material.GLASS)directedChanges++;windows++;
                     renovation="replacing wall with window";nav.setWorkState(renovation);
                     upgradeRetry=10;return true;
                 }
@@ -1420,6 +1428,7 @@ final class IslandBuilder {
         lower.setHinge(Door.Hinge.LEFT);lower.setOpen(false);lower.setPowered(false);
         Door upper=(Door)lower.clone();upper.setHalf(Bisected.Half.TOP);
         bottom.setBlockData(lower,false);top.setBlockData(upper,false);
+        if(bottom.getType()==material&&top.getType()==material)directedChanges+=2;
         door=true;inspectionClock=0;renovation="installed wooden door";nav.setWorkState(renovation);upgradeRetry=10;
         return true;
     }
@@ -1472,6 +1481,7 @@ final class IslandBuilder {
             if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box)){upgradeRetry=20;return false;}
         if(!bag.consumePlain(material,1)){upgradeRetry=30;return false;}
         block.setType(material,false);
+        if(block.getType()==material)directedChanges++;
         if(material==Material.TORCH)lit=true;
         if(material==Material.CRAFTING_TABLE)workbench=true;
         if(material==Material.CHEST){chest=true;StorageBrain.markNew(block);}

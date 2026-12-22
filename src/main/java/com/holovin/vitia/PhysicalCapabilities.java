@@ -26,6 +26,7 @@ final class PhysicalCapabilities {
     static boolean provisioning(double food,double health,int reserve){
         return health>=14&&food>8&&reserve<StorageBrain.CARRY_FOOD;
     }
+    private boolean standalone;
     private final EnumMap<Kind,Reason> reasons=new EnumMap<>(Kind.class);
     PhysicalCapabilities(Reason blocked){
         for(var kind:Kind.values())reasons.put(kind,blocked);
@@ -55,12 +56,18 @@ final class PhysicalCapabilities {
         return this;
     }
     PhysicalCapabilities mining(Reason reason){reasons.put(Kind.MINING,reason);return this;}
+    PhysicalCapabilities work(Reason build,Reason craft,boolean allowStorage){
+        standalone=allowStorage;reasons.put(Kind.BUILDING,build);reasons.put(Kind.CRAFTING,craft);return this;
+    }
     Reason reason(Kind kind){return reasons.get(kind);}
     Set<GoalInbox.Intent> offers(){
         var available=EnumSet.noneOf(GoalInbox.Intent.class);
         for(var intent:Set.of(GoalInbox.Intent.EAT,GoalInbox.Intent.GATHER,GoalInbox.Intent.MAINTAIN,GoalInbox.Intent.EXPLORE))
             if(reason(Kind.valueOf(intent.name()))==Reason.READY)available.add(intent);
         if(reason(Kind.MINING)==Reason.READY)available.add(GoalInbox.Intent.MINE);
+        if(reason(Kind.BUILDING)==Reason.READY)available.add(GoalInbox.Intent.BUILD);
+        if(reason(Kind.CRAFTING)==Reason.READY)available.add(GoalInbox.Intent.CRAFT);
+        if(standalone&&reason(Kind.STORAGE)==Reason.READY)available.add(GoalInbox.Intent.STORE);
         return Set.copyOf(available);
     }
     String summary(){
