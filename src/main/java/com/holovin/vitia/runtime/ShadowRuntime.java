@@ -28,14 +28,25 @@ public final class ShadowRuntime {
         var decision=ProblemSolver.solve(world,skills,now,goal,Set.of(),OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
     }
-    private static void watch(java.nio.file.Path path,RuntimeState state) throws IOException,java.sql.SQLException {
+    private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile) throws IOException,java.sql.SQLException {
         String previous=null;
         while(!Thread.currentThread().isInterrupted()){
             String status;
             try(var in=java.nio.file.Files.newInputStream(path)){
                 var snapshot=BridgeCodec.snapshot(BridgeTransport.read(in));
                 if(in.read()!=-1)throw new IOException("trailing frame data");
-                var a=assess(snapshot,System.currentTimeMillis());
+                long now=System.currentTimeMillis();
+                var a=assess(snapshot,now);
+                if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
+                    try{
+                        var intent=IntelligenceIntent.read(intentFile,now);
+                        if(intent.isPresent()&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
+                            var i=intent.get();
+                            var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),List.of()),now,Set.of(),OBSERVABLE,128);
+                            a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
+                        }
+                    }catch(IOException e){a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
+                }
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
@@ -48,10 +59,13 @@ public final class ShadowRuntime {
     }
     public static void main(String[] args) throws IOException,java.sql.SQLException {
         if(args.length==2&&args[0].equals("--watch")){
-            watch(java.nio.file.Path.of(args[1]),null);return;
+            watch(java.nio.file.Path.of(args[1]),null,null);return;
         }
         if(args.length==4&&args[0].equals("--watch")&&args[2].equals("--state")){
-            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state);}return;
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,null);}return;
+        }
+        if(args.length==6&&args[0].equals("--watch")&&args[2].equals("--state")&&args[4].equals("--intent")){
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,java.nio.file.Path.of(args[5]));}return;
         }
         if(args.length!=0)throw new IllegalArgumentException("usage: [--watch snapshot-file]");
         var in=new BufferedInputStream(System.in);
