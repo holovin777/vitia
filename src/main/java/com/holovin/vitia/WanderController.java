@@ -1470,6 +1470,18 @@ final class WanderController {
     boolean installedWorkbench(){return workshopIsland!=null&&workshopIsland.installedWorkbench();}
     String workshopDescription(){return "Workshop: "+workshopState+" | Table installed: "+installedWorkbench();}
     // 0 unavailable, 1 useful preparation/travel action, 2 ready to craft.
+    // Read-only shadow probe: never travel, craft, place blocks or load chunks.
+    private com.holovin.vitia.runtime.WorldModel.Truth shadowWorkbench(Mannequin body){
+        var unknown=com.holovin.vitia.runtime.WorldModel.Truth.UNKNOWN;
+        var absent=com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
+        if(body==null||!body.isValid()||body.isDead()||workshopIsland==null||shelterSite==null||!workshopIsland.complete())return unknown;
+        if(!body.getWorld().equals(shelterSite.getWorld()))return absent;
+        var w=shelterSite.getWorld();
+        int x=shelterSite.getBlockX()+1,z=shelterSite.getBlockZ();
+        if(!w.isChunkLoaded(x>>4,z>>4))return unknown;
+        if(!installedWorkbench()||body.getLocation().distanceSquared(shelterSite)>.12)return absent;
+        return canStand(shelterSite)?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:absent;
+    }
     int workshopAccess(Mannequin body,Backpack bag){
         if(workshopIsland==null||!workshopIsland.complete()||shelterSite==null){
             // Preserve bootstrap recipes before a home exists.
@@ -2539,7 +2551,7 @@ final class WanderController {
                     shadowPublisher=new ShadowSnapshotPublisher(java.nio.file.Path.of(path));
                 }
             }
-            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs));
+            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity)));
         }catch(RuntimeException e){
             shadowPublisher=null;
             java.util.logging.Logger.getLogger("Vitia").warning("Shadow observer disabled: "+e.getClass().getSimpleName());
