@@ -116,7 +116,9 @@ final class SecretBases {
     private final Map<PirateLedger.Cell,Long> refugeDeferred=new LinkedHashMap<>();
     private int refugeSearchCursor,refugeProbes,refugeCuts,refugeNights,refugeCovers;
     private int refugeReuses,refugeReuseDeferrals,refugeRecoveries,refugeReplacements,cacheReuseDeferrals;
-    private boolean refugeRestartChecked;
+    private long nextRefugeRecovery;
+    private int refugeDawnDepartures,refugeExitRetries,refugeSurfaceReturns;
+    private boolean refugeDayExit;
     private int expansionPlans,expansionProbes,expansionDeferrals,expansionCuts,expansionFurniture,expansionSecuredVisits;
     private Location handCutTarget;
     private boolean refugeHolding;
@@ -198,7 +200,7 @@ final class SecretBases {
                 +" | Private excavation blocks: "+edits+" | Concealed entrances: "+seals+" | Cached items deposited: "+deposits+" | Cached items withdrawn: "+withdrawals+" | Remembered cached items: "+remembered+" | Privacy deferrals: "+privacyWaits+" | Main island sites: "+homeSites.size()+" | Main island cache visits: "+homeVisits+" | Main site deferrals: "+homePriorityDeferrals+" | Island priority deferrals: "+remotePriorityDeferrals
                 +" | Main search cursor/size: "+homeSearchCursor+"/"+HOME_SEARCH.size()+" | Main site positions checked: "+homePositionsChecked+" | Main site stand candidates: "+homeStandCandidates+" | Main site shell candidates: "+homeShellCandidates+" | Main site route rejections: "+homeRouteRejections
                 +" | Flat site probes: "+flatProbes+" | Flat site candidates: "+flatGeometryCandidates+" | Flat site route rejections: "+flatRouteRejections+" | Flat stair cuts: "+flatStairCuts+" | Flat entrances restored: "+flatSeals
-                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding
+                +" | Starter refuges: "+bases.stream().filter(Base::refuge).count()+" | Refuge probes: "+refugeProbes+" | Refuge excavation blocks: "+refugeCuts+" | Refuge nights started: "+refugeNights+" | Refuge surface caps placed: "+refugeCovers+" | Refuge holding: "+refugeHolding+" | Refuge daylight exits/retries/surface returns: "+refugeDawnDepartures+"/"+refugeExitRetries+"/"+refugeSurfaceReturns
                 +" | Refuge reuses: "+refugeReuses+" | Refuge reuse deferrals: "+refugeReuseDeferrals
                 +" | Refuge restart recoveries: "+refugeRecoveries+" | Refuge replacements: "+refugeReplacements
                 +" | Cache reuse deferrals: "+cacheReuseDeferrals
@@ -673,9 +675,12 @@ final class SecretBases {
         return side==0&&(along>=1&&along<=b.steps()&&dy==-along||along==b.steps()+1&&dy==-b.steps());
     }
     void recoverOccupiedRefuge(Location p,WanderController nav){
-        if(refugeRestartChecked)return;
-        refugeRestartChecked=true;
-        if(active!=null||!readable||!nav.canStand(p))return;
+        // Reacquire ownership after an interrupted visit as well as after restart.
+        // Never reactivate on a surface entry, and bound the scan frequency.
+        long now=System.currentTimeMillis();
+        if(active!=null||!readable||now<nextRefugeRecovery)return;
+        nextRefugeRecovery=now+1000;
+        if(!nav.canStand(p))return;
         World w=p.getWorld();
         for(Base b:bases){
             if(!occupiedRefugeCell(b,PirateLedger.Cell.of(p))||!siteAreaLoaded(b,w)||!refugeShell(b,w))continue;
@@ -837,6 +842,7 @@ final class SecretBases {
         if(!bag.add(recovered))roof.getWorld().dropItemNaturally(roof,recovered);
         state="stabilized starter refuge roof with real material";return true;
     }
+    static boolean retainRefugeExit(boolean occupied,boolean surfaceReached){return occupied&&!surfaceReached;}
     static boolean holdSealedRefuge(boolean night,boolean observed,boolean urgent,boolean sealed){
         return sealed&&!urgent&&(night||observed);
     }
@@ -907,7 +913,7 @@ final class SecretBases {
         if((inside||inExtension)&&cacheWork&&!exiting)return expansionStep(body,nav,bag,b);
         if(inExtension){
             if(approach(body,nav,room))return true;
-            clear();state="refuge extension exit route unavailable";return false;
+            refugeExitRetries++;state="refuge extension exit route unavailable";return true;
         }
         if(inside){
             if(holdSealedRefuge(night,observed,urgent,refugeClosed(b,w))&&noOccupant(room,body)){
@@ -923,18 +929,34 @@ final class SecretBases {
                 }
                 if(refugeSeal(body,nav,bag,b)){state="closing starter refuge from inside";return true;}
             }
+            if(!night&&!observed&&!urgent&&!refugeDayExit){refugeDawnDepartures++;refugeDayExit=true;}
             refugeHolding=false;
+            exiting=true;approached=true;
             for(Location p:List.of(b.roomEntry(w).add(0,1,0),b.roomEntry(w))){
                 if(!air(p)){
                     if(refugeDig(body,nav,bag,p)){state="reopening starter refuge exit";return true;}
-                    state="starter refuge exit obstructed";clear();return false;
+                    // Do not abandon ownership while the only exit is obstructed.
+                    // A subsequent tick can retry after the obstruction changes.
+                    refugeExitRetries++;state="starter refuge exit obstructed";return true;
                 }
             }
             exiting=true;approached=true;
         }
         if(exiting||urgent){
-            if(approached&&body.getLocation().distanceSquared(entry)>.12&&approach(body,nav,entry))return true;
+            if(approached&&body.getLocation().distanceSquared(entry)>.12){
+                // Prefer the known reverse stair edge over a new global route.
+                Location here=body.getLocation();
+                for(int i=b.steps();i>=1;i--)if(here.distanceSquared(b.stair(w,i))<.3){
+                    if(approach(body,nav,b.stair(w,i-1)))return true;
+                    break;
+                }
+                if(approach(body,nav,entry))return true;
+                if(retainRefugeExit(occupiedRefugeCell(b,PirateLedger.Cell.of(here)),false)){
+                    refugeExitRetries++;state="starter refuge exit awaiting verified stair route";return true;
+                }
+            }
             if(approached&&body.getLocation().distanceSquared(entry)<=.12&&refugeComplete(b,w)){
+                refugeSurfaceReturns++;
                 coverRefuge(body,nav,bag,b);
                 if(cacheVisit){
                     if(secured(b,w))expansionSecuredVisits++;
@@ -1151,7 +1173,7 @@ final class SecretBases {
         if(bedAt(active,w)&&chestAt(active.at(w,4,1,0)))finished++;
         exiting=true;return true;
     }
-    void clear(){cacheWork=false;cacheVisit=false;refugeHolding=false;handCutTarget=null;handCutAt=0;active=null;approached=false;exiting=false;homeWork=false;stairsReady=false;requestedMaterial=null;requestedTarget=0;}
+    void clear(){refugeDayExit=false;cacheWork=false;cacheVisit=false;refugeHolding=false;handCutTarget=null;handCutAt=0;active=null;approached=false;exiting=false;homeWork=false;stairsReady=false;requestedMaterial=null;requestedTarget=0;}
     Location respawn(Location death,Location home,WanderController nav){
         if(death==null||!death.getWorld().equals(home.getWorld())||death.distanceSquared(home)<256)return null;
         World w=death.getWorld();

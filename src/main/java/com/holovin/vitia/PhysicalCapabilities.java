@@ -14,7 +14,7 @@ final class PhysicalCapabilities {
         NO_REACHABLE_TREE, NO_VERIFIED_JOB, NO_REACHABLE_CROP, NO_TRANSFER, STOCK_IN_TRANSIT,
         STORM, TOO_LATE, INVALID_STAND, SEARCHING, NO_REVERSIBLE_FRONTIER, REQUEST_ACTIVE,
         NEEDS_CONTRACT, NO_VERIFIED_ROUTE, NO_MINE_WORK, NO_BUILD_WORK, NO_RECIPE, DISABLED,
-        MINE_EXIT, RECOVERY, EMERGENCY_FOOD, RECENT_DANGER, NO_FOOD_SOURCE
+        MINE_EXIT, RECOVERY, EMERGENCY_FOOD, RECENT_DANGER, NO_FOOD_SOURCE, REFUGE
     }
     record Evidence(double food,double health,int reserve,int slots,boolean timber,boolean crops,
                     boolean transfer,boolean grounds,Reason exploration,Reason foodAccess){

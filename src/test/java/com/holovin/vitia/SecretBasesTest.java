@@ -190,4 +190,12 @@ final class SecretBasesTest {
         assertFalse(report.contains("00000000-0000-0000-0000-000000000001"));
         assertFalse(report.contains("Active private entry:"));
     }
+    @Test void exitOwnershipRemainsUntilTheBodyIsOutsideTheRefuge(){
+        assertTrue(SecretBases.retainRefugeExit(true,false));
+        assertFalse(SecretBases.retainRefugeExit(false,false));
+        assertFalse(SecretBases.retainRefugeExit(true,true));
+        assertFalse(SecretBases.holdSealedRefuge(false,false,false,true));
+        assertTrue(SecretBases.holdSealedRefuge(true,false,false,true));
+        assertTrue(SecretBases.holdSealedRefuge(false,true,false,true));
+    }
 }

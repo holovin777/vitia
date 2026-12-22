@@ -2771,6 +2771,8 @@ final class WanderController {
             boolean urgent=pirateLedger.secrets.refugeActive()&&!pirateLedger.secrets.refugeCacheWork()?needs.food()<6||needs.health()<8||clock-lastDangerAt<40
                     :(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80;
             if(pirateLedger.secrets.step(entity,this,backpack,urgent)){
+                planner.blocked(pirateLedger.secrets.refugeActive()?Reason.REFUGE:Reason.SAFETY);
+                decision=pirateLedger.secrets.refugeActive()?"starter refuge safety or verified exit":"private site safety";
                 planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
             }
         }
@@ -2781,7 +2783,7 @@ final class WanderController {
                 &&current.distanceSquared(shelterSite==null?home:shelterSite)<=24*24
                 &&pirateLedger.secrets.refugePriority(entity,this,backpack,shelterSite==null?home:shelterSite,true)){
             dropFocus();cancelSurvey("starter survival refuge");explorationRoute.clear();
-            decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
+            planner.blocked(Reason.REFUGE);decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
         if(!planner.intelligenceOnly()&&(island==null||!island.complete())&&!curfew&&current.getWorld().getTime()<10000&&!underground&&!swimming&&!climbing
                 &&pirateLedger!=null&&!marine.active()&&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=14
