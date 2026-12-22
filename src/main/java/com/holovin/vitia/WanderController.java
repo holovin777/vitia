@@ -4232,7 +4232,30 @@ final class WanderController {
                     .work(needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:buildWork?Reason.READY:Reason.NO_BUILD_WORK,
                           needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:craftWork?Reason.READY:Reason.NO_RECIPE,true);
             var request=planner.physicalOrder(sample,needs.food(),needs.health());
-            if(request==null||!planner.authorized(request))return;
+            if(request==null){
+                // Reposition the body only when the mind has no advertised work.
+                // This is a bounded sensor recovery, not an autonomous work order.
+                if(sample.offers().isEmpty()&&clock>=nextIdleProbe&&needs.health()>=16
+                        &&needs.food()>=16&&bag.foodReserve()>=30&&!here.getWorld().hasStorm()
+                        &&here.getWorld().getTime()<8500){
+                    nextIdleProbe=clock+200;
+                    World w=here.getWorld();
+                    Cell next=neighbors(w,from).stream()
+                        .filter(b->localWorkCell(b.at(w))&&surveyEdge(w,from,b,site))
+                        .filter(b->!idleProbeVisited.contains(b))
+                        .min(java.util.Comparator.comparingInt(b->visits.getOrDefault(b,0))).orElse(null);
+                    if(next!=null){
+                        idleProbeVisited.add(from);
+                        if(idleProbeVisited.size()>64)idleProbeVisited.clear();
+                        if(move(body,from,next,"idle sensor reposition")){
+                            scanCell=null;decision="rechecking local work from safe stand";
+                        }
+                    }
+                }
+                return;
+            }
+            if(!planner.authorized(request))return;
+            idleProbeVisited.clear();
             if(request.intent()==GoalInbox.Intent.EXPLORE){
                 if(!DirectorFrontier.revalidate(from,directorPath,(a,b)->surveyEdge(here.getWorld(),a,b,site))){
                     planner.explorationResult(request,false);clearDirectorSurvey(false);return;
@@ -4299,6 +4322,8 @@ final class WanderController {
     private LifePlanner directorPlanner;
     private Cell directorExpected,directorTarget,directorPlanOrigin;
     private long nextDirectorPlan;
+    private long nextIdleProbe;
+    private final java.util.Set<Cell> idleProbeVisited=new java.util.HashSet<>();
     private static final String DIRECTOR_SURVEY_ACTION="director surveying frontier";
 
     private void clearDirectorSurvey(boolean failed){
