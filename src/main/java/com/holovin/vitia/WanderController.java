@@ -2664,6 +2664,7 @@ final class WanderController {
         // do not send its occupant out to fight a creature beyond the plug.
         if(pirateLedger!=null&&pirateLedger.secrets.refugeSheltered(current)&&!swimming&&!climbing&&moveCooldown==0
                 &&pirateLedger.secrets.step(entity,this,backpack,needs.food()<6||needs.health()<8)){
+            planner.blocked(pirateLedger.secrets.refugeHolding()?Reason.REFUGE_HOLD:Reason.REFUGE_WORK);
             planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
@@ -2771,6 +2772,7 @@ final class WanderController {
             boolean urgent=pirateLedger.secrets.refugeActive()&&!pirateLedger.secrets.refugeCacheWork()?needs.food()<6||needs.health()<8||clock-lastDangerAt<40
                     :(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80;
             if(pirateLedger.secrets.step(entity,this,backpack,urgent)){
+                if(pirateLedger.secrets.refugeActive())planner.blocked(pirateLedger.secrets.refugeHolding()?Reason.REFUGE_HOLD:Reason.REFUGE_WORK);
                 planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
             }
         }
@@ -2780,6 +2782,7 @@ final class WanderController {
                 &&clock-lastDangerAt>=40&&needs.food()>=6&&needs.health()>=8
                 &&current.distanceSquared(shelterSite==null?home:shelterSite)<=24*24
                 &&pirateLedger.secrets.refugePriority(entity,this,backpack,shelterSite==null?home:shelterSite,true)){
+            planner.blocked(Reason.REFUGE_WORK);
             dropFocus();cancelSurvey("starter survival refuge");explorationRoute.clear();
             decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
@@ -4281,6 +4284,7 @@ final class WanderController {
         if(!acting||completed){
             decision+=" "+(completed?"verified outcome":"unavailable");
             if(order.intent().work())planner.completeWork(order,Math.min(256,Math.max(0,units)));
+            else if(order.intent()==GoalInbox.Intent.MAINTAIN)planner.completeMaintenance(order,changed);
             else planner.completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
             clearPhysicalOrder();
         }

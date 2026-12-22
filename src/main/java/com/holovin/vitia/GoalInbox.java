@@ -81,8 +81,9 @@ final class GoalInbox {
             Path result=directory.resolve("goal-result.tsv");
             if(s!=null&&s.feedback()!=null){
                 var f=s.feedback();var r=f.request();
+                boolean maintenance=r.intent()==Intent.MAINTAIN&&f.minedDelta()>0&&Files.isRegularFile(directory.resolve("maintenance-v5-enabled"),LinkOption.NOFOLLOW_LINKS);
                 boolean extended=r.intent()==Intent.GATHER||r.intent()==Intent.MAINTAIN;
-                write(result,"VITIA-GOAL-RESULT\t"+(r.intent()==Intent.MINE?"3":r.intent().work()?"4":extended?"2":"1")+"\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+((r.intent()==Intent.MINE||r.intent().work())?"\t"+f.minedDelta():extended?"\t"+f.woodDelta():"")+"\n");
+                write(result,"VITIA-GOAL-RESULT\t"+(r.intent()==Intent.MINE?"3":r.intent().work()?"4":maintenance?"5":extended?"2":"1")+"\t"+r.cursor()+"\t"+r.issued()+"\t"+r.intent()+"\t"+f.status()+"\t"+f.foodDelta()+"\t"+f.reserveDelta()+((r.intent()==Intent.MINE||r.intent().work()||maintenance)?"\t"+f.minedDelta():extended?"\t"+f.woodDelta():"")+"\n");
                 lastCursor=Math.max(lastCursor,r.cursor());state.compareAndSet(s,null);
                 status=enabled?f.status():"DISABLED";return;
             }
@@ -97,7 +98,7 @@ final class GoalInbox {
             }
             if(Files.exists(result,LinkOption.NOFOLLOW_LINKS)){
                 String[] f=read(result).strip().split("\\t",-1);
-                if(!f[0].equals("VITIA-GOAL-RESULT")||!((f.length==8&&f[1].equals("1"))||(f.length==9&&f[1].equals("2"))||(f.length==9&&(f[1].equals("3")||f[1].equals("4")))))throw new IOException("Invalid prior result");
+                if(!f[0].equals("VITIA-GOAL-RESULT")||!((f.length==8&&f[1].equals("1"))||(f.length==9&&f[1].equals("2"))||(f.length==9&&(f[1].equals("3")||f[1].equals("4")||f[1].equals("5")))))throw new IOException("Invalid prior result");
                 long n=Long.parseLong(f[2]);if(n<1)throw new IOException("Invalid prior sequence");
                 lastCursor=Math.max(lastCursor,n);
             }
@@ -147,11 +148,12 @@ final class GoalInbox {
         finish(r,result,foodDelta,reserveDelta,woodDelta,0);
     }
     void finishMine(Request r,int mined){finish(r,mined>0?"HANDLED":"PROBED",0,0,0,mined);}
+    void finishMaintenance(Request r,boolean changed){if(r.intent()==Intent.MAINTAIN)finish(r,changed?"HANDLED":"PROBED",0,0,0,changed?1:0);}
     void finishWork(Request r,int units){if(r.intent().work())finish(r,units>0?"HANDLED":"PROBED",0,0,0,units);}
     private void finish(Request r,String result,double foodDelta,int reserveDelta,int woodDelta,int minedDelta){
         State s=state.get();
         if(s==null||s.feedback()!=null||!s.request().equals(r))return;
-        if(minedDelta<0||minedDelta>256||r.intent()!=Intent.MINE&&!r.intent().work()&&minedDelta!=0)return;
+        if(minedDelta<0||minedDelta>256||r.intent()!=Intent.MINE&&r.intent()!=Intent.MAINTAIN&&!r.intent().work()&&minedDelta!=0)return;
         if(!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20||Math.abs((long)reserveDelta)>10000||Math.abs((long)woodDelta)>10000)return;
         state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta,woodDelta,minedDelta)));
     }
