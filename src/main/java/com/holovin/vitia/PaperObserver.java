@@ -1,0 +1,45 @@
+package com.holovin.vitia;
+
+import com.holovin.vitia.runtime.*;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.entity.Mannequin;
+import java.util.*;
+
+/** Shadow-mode adapter. Call on the Paper thread; publish immutable snapshots off-thread. */
+final class PaperObserver {
+    private static final long VALID_MS=3000;
+    private final String character;
+    private final UUID session=UUID.randomUUID();
+    private long revision;
+    PaperObserver(String character) {
+        if(character==null||character.isBlank())throw new IllegalArgumentException("character");
+        this.character=character;
+    }
+    BridgeContract.Snapshot sample(Mannequin body,Backpack bag,SurvivalNeeds needs) {
+        if(!Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+        long now=System.currentTimeMillis();
+        var facts=new HashMap<String,WorldModel.Observation>();
+        boolean alive=body!=null&&body.isValid()&&!body.isDead();
+        put(facts,"body.alive",alive,now);
+        if(alive){
+            var world=body.getWorld();
+            long time=world.getTime();
+            put(facts,"world.daylight",time<12000||time>=23000,now);
+            put(facts,"world.storm",world.hasStorm(),now);
+            put(facts,"body.health.ready",needs.health()>=16,now);
+            put(facts,"body.food.ready",needs.food()>=16,now);
+            put(facts,"inventory.food.reserve30",bag.foodReserve()>=30,now);
+            put(facts,"inventory.free6",bag.usedSlots()<=21,now);
+            put(facts,"inventory.iron",bag.count(Material.IRON_INGOT)>0,now);
+            put(facts,"inventory.stick",bag.count(Material.STICK)>0,now);
+            put(facts,"inventory.crafting_table",bag.count(Material.CRAFTING_TABLE)>0,now);
+        }
+        var model=new WorldModel(character,++revision,facts);
+        // No physical command is authorized by this experimental observer.
+        return new BridgeContract.Snapshot(BridgeContract.VERSION,session,model,Set.of(),now);
+    }
+    private static void put(Map<String,WorldModel.Observation> facts,String key,boolean value,long now){
+        facts.put(key,new WorldModel.Observation(value?WorldModel.Truth.PRESENT:WorldModel.Truth.ABSENT,now,VALID_MS));
+    }
+}
