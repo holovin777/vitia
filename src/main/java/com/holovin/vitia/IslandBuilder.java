@@ -1239,9 +1239,13 @@ final class IslandBuilder {
     private int directedChanges;
     int directedChanges(){return directedChanges;}
     boolean directedBuildOpportunity(Backpack bag){
-        boolean material=plankCount(bag)>0||bag.count(Material.COBBLESTONE)>0||bag.count(Material.SANDSTONE)>0
-            ||bag.count(Material.TORCH)>0||bag.count(Material.GLASS)>0||bag.has(Material.CRAFTING_TABLE);
-        return material&&(wantsRenovation(bag)||wantsExpansion(bag));
+        boolean shellMaterial=plankCount(bag)>0||bag.count(Material.COBBLESTONE)>0||bag.count(Material.SANDSTONE)>0;
+        boolean renovationInputs=!door&&plankCount(bag)>=6
+            ||!lit&&(bag.count(Material.TORCH)>0||bag.count(Material.COAL)>0||bag.count(Material.CHARCOAL)>0)
+            ||floors<4&&plankCount(bag)>0
+            ||!workbench&&(bag.has(Material.CRAFTING_TABLE)||plankCount(bag)>=4)
+            ||!defensiveMode&&windows<2&&(bag.count(Material.GLASS)>0||plankCount(bag)>0);
+        return renovationInputs&&wantsRenovation(bag)||shellMaterial&&wantsExpansion(bag);
     }
     boolean wantsRenovation(Backpack bag) {
         if(adaptedRoom){

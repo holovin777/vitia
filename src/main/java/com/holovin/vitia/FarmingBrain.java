@@ -265,16 +265,30 @@ final class FarmingBrain {
         return workCrop(body,nav,bag,home,urgent,here,now);
     }
     int harvested(){return harvestedCrops;}
+    // The home anchor is not the only legal work position at a real table.
+    private Location breadStand(Location home,Location here,WanderController nav,Backpack bag){
+        if(bag.count(Material.WHEAT)<3||bag.foodReserve()>=foodTarget
+                ||bag.plainCapacity(Material.BREAD)<=0||!nav.installedWorkbench())return null;
+        Location table=home.getBlock().getLocation().add(1,0,0);
+        if(!nav.localWorkCell(table)||table.getBlock().getType()!=Material.CRAFTING_TABLE)return null;
+        Location best=null;int cost=Integer.MAX_VALUE;
+        for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++)for(int dy=-1;dy<=1;dy++){
+            Location stand=table.clone().add(dx+.5,dy,dz+.5);
+            if(!nav.localWorkCell(stand)||!nav.canStand(stand)
+                    ||!visible(stand.clone().add(0,1.62,0),table))continue;
+            int distance=nav.stockDistance(here,stand);
+            if(distance<cost){best=stand;cost=distance;}
+        }
+        return best;
+    }
     boolean probeBread(Location home,Location here,WanderController nav,Backpack bag){
-        return bag.count(Material.WHEAT)>=3&&bag.foodReserve()<foodTarget
-                &&bag.plainCapacity(Material.BREAD)>0&&nav.installedWorkbench()
-                &&nav.localWorkCell(home)&&nav.canStand(home)
-                &&nav.stockDistance(here,home)!=Integer.MAX_VALUE;
+        return breadStand(home,here,nav,bag)!=null;
     }
     boolean provisionBread(Mannequin body,WanderController nav,Backpack bag,Location home){
-        if(!probeBread(home,body.getLocation(),nav,bag))return false;
-        if(body.getLocation().distanceSquared(home)>.12)return nav.approachStock(body,home);
-        if(nav.workshopAccess(body,bag)!=2)return false;
+        Location stand=breadStand(home,body.getLocation(),nav,bag);
+        if(stand==null)return false;
+        if(body.getLocation().distanceSquared(stand)>.12)return nav.approachStock(body,stand);
+        if(!visible(body.getEyeLocation(),home.getBlock().getLocation().add(1,0,0)))return false;
         if(!bag.craft(java.util.Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1)))return false;
         breadMade++;state="crafted bread to replenish reserve";nav.setWorkState(state);return true;
     }
