@@ -38,6 +38,31 @@ class GoalInboxTest {
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tUNSUPPORTED\t"));
         assertNull(inbox.eligible(true,false,10,20,true));
     }
+    @Test void surveyRequiresDirectorAndSafeBodyAndUsesLegacyFeedback()throws Exception{
+        Files.createFile(dir.resolve("enabled"));Files.createFile(dir.resolve("goals-enabled"));
+        Files.createFile(dir.resolve("director-enabled"));
+        Files.writeString(dir.resolve("ack.txt"),"40\n");
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tEXPLORE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        assertNull(inbox.eligible(true,true,20,20,false));
+        assertNull(inbox.eligible(true,false,15,20,false));
+        assertNull(inbox.eligible(true,false,20,13,false));
+        assertNull(inbox.eligible(true,false,20,20,true));
+        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
+        planner.attachGoalInbox(inbox);
+        planner.beginTick();
+        assertNull(planner.explorationOffer(false,20,20));
+        planner.endTick();assertEquals("-",inbox.capabilitiesStatus());
+        planner.beginTick();
+        var request=planner.explorationOffer(true,20,20);
+        assertNotNull(request);planner.endTick();
+        assertEquals("EXPLORE",inbox.capabilitiesStatus());
+        planner.beginTick();planner.endTick();
+        assertEquals("-",inbox.capabilitiesStatus(),"early return withdraws a previous offer");
+        planner.explorationResult(request,true);inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEXPLORE\tHANDLED\t0.0\t0\n"));
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).startsWith("VITIA-GOAL-RESULT\t1\t"));
+    }
     @Test void completedLegacyRequestDoesNotLeaveMailboxDisabledAfterUpgrade()throws Exception{
         Files.createFile(dir.resolve("enabled"));
         Path marker=Files.createFile(dir.resolve("goals-enabled"));
@@ -202,3 +227,4 @@ class GoalInboxTest {
         assertEquals(baseline,healthyRank(planner,20,20,6000,100));
     }
 }
+

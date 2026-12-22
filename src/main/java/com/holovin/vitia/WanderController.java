@@ -2501,6 +2501,7 @@ final class WanderController {
 
     void setPaused(boolean paused) {
         this.paused = paused;
+        clearDirectorSurvey(true);
         if(paused&&herd!=null)herd.interrupt(this);
         interruptLandscape();if(mine!=null)mine.interrupt();dropFocus();clearRoute();currentEntry=null;cancelSurvey("paused or resumed");
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();resetShoreReturn();
@@ -2510,6 +2511,14 @@ final class WanderController {
     com.holovin.vitia.api.BrainWorkPlan workPolicy(){return workPolicy;}
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
+              IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
+        planner.beginTick();
+        try{
+            tickBody(entity,perception,needs,woodwork,backpack,island,saveSite,foraging,farming,cooking,livestock,renewal,memory,planner,gear,crafting);
+        }finally{planner.endTick();}
+    }
+
+    private void tickBody(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
         planner.updateSituation(com.holovin.vitia.api.BrainSituation.from(needs.health(),needs.food(),
                 backpack.foodReserve(),backpack.usedSlots(),entity.getWorld().getTime(),
@@ -3856,8 +3865,10 @@ final class WanderController {
                 if(followHomeward(entity)||approach(entity,shelter)){standbyState="returning to settlement for expedition";decision=standbyState;planner.observe(LifePlanner.Goal.MINE,true,0);return;}
             }
             if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
+            if(directorSurvey(entity,shelter,needs,backpack,planner,daylight&&!underground&&!forestTrip&&!forestReturning&&!idleReturn&&!storage.movingStock()))return;
             standbyState="no verified local job; retrying";state=standbyState;decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
+        if(settled&&directorSurvey(entity,shelter,needs,backpack,planner,daylight&&!underground&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!storage.movingStock()))return;
         if(localReserve&&daylight&&!homeEmergency){
             cancelSurvey("local food reserve sufficient");explorationRoute.clear();
             if(!nearGarden&&clock-lastDangerAt>=80){
@@ -3966,6 +3977,76 @@ final class WanderController {
         }
         decision=foodNeeded?"no reachable fresh survey region; retrying":"no new reachable ground; retrying after pause";
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
+    }
+
+    private final ArrayDeque<Cell> directorPath=new ArrayDeque<>();
+    private GoalInbox.Request directorRequest;
+    private LifePlanner directorPlanner;
+    private Cell directorExpected,directorTarget,directorPlanOrigin;
+    private long nextDirectorPlan;
+    private static final String DIRECTOR_SURVEY_ACTION="director surveying frontier";
+
+    private void clearDirectorSurvey(boolean failed){
+        if(failed&&directorRequest!=null&&directorPlanner!=null)directorPlanner.explorationResult(directorRequest,false);
+        directorRequest=null;directorPlanner=null;directorExpected=null;directorTarget=null;
+        directorPath.clear();directorPlanOrigin=null;
+    }
+
+    private boolean directorStep(World w,Cell from,Cell to,Location shelter){
+        Location a=from.at(w),b=to.at(w);
+        return Math.abs(from.y()-to.y())<=1
+                &&a.distanceSquared(shelter)<=24*24&&b.distanceSquared(shelter)<=24*24
+                &&Math.abs(to.y()-shelter.getBlockY())<=3
+                &&canStand(a)&&canStand(b)&&b.getBlock().getLightLevel()>=8
+                &&(mine==null||!mine.inMine(shelter,b))
+                &&legal(w,from,to)&&legal(w,to,from)&&progressEdge(w,from,to)&&progressEdge(w,to,from);
+    }
+
+    /** The external mind chooses whether to survey. The body independently
+     * proves a nearby dry frontier and checks every edge; it never digs,
+     * sails, abandons survival work or treats a scheduled move as progress. */
+    private boolean directorSurvey(Mannequin entity,Location shelter,SurvivalNeeds needs,Backpack bag,
+                                   LifePlanner planner,boolean safeWindow){
+        Location here=entity.getLocation();World w=here.getWorld();Cell from=Cell.of(here);
+        planner.explorationOffer(false,needs.food(),needs.health());
+        long day=w.getTime();
+        if(!planner.directorEnabled()||!safeWindow||shelter==null||!w.equals(shelter.getWorld())
+                ||homeEmergency||day>=8500&&day<23000||w.hasStorm()||clock-lastDangerAt<80
+                ||needs.health()<16||needs.food()<16||bag.foodReserve()<StorageBrain.CARRY_FOOD
+                ||here.distanceSquared(shelter)>24*24||!canStand(here)||swimming||climbing){
+            clearDirectorSurvey(true);return false;
+        }
+        if(directorRequest!=null&&!planner.explorationPending(directorRequest))clearDirectorSurvey(false);
+        if(directorRequest!=null&&!from.equals(directorExpected)){clearDirectorSurvey(true);return false;}
+        if(moveCooldown>0||!centered(here,from)){
+            // Keep an accepted survey's route while waiting for the physical step.
+            return directorRequest!=null;
+        }
+        if(directorRequest==null){
+            if(!from.equals(directorPlanOrigin)||clock>=nextDirectorPlan){
+                if(clock<nextDirectorPlan)return false;
+                directorPlanOrigin=from;nextDirectorPlan=clock+20;
+                directorPath.clear();
+                directorPath.addAll(DirectorFrontier.route(from,
+                        a->neighbors(w,a).stream().filter(b->directorStep(w,a,b,shelter)).toList(),
+                        b->unexplored(b,w)));
+                directorTarget=directorPath.peekLast();
+            }
+            boolean available=directorTarget!=null&&!directorPath.isEmpty()
+                    &&unexplored(directorTarget,w)&&directorStep(w,from,directorPath.peekFirst(),shelter);
+            var request=planner.explorationOffer(available,needs.food(),needs.health());
+            if(!available||request==null)return false;
+            directorRequest=request;directorPlanner=planner;directorExpected=from;
+        }
+        var next=directorPath.peekFirst();
+        if(next==null||!directorStep(w,from,next,shelter)||!unexplored(directorTarget,w)){
+            clearDirectorSurvey(true);return false;
+        }
+        directorPath.removeFirst();directorExpected=next;
+        if(!move(entity,from,next,DIRECTOR_SURVEY_ACTION)){clearDirectorSurvey(true);return false;}
+        decision="Intelligence: bounded frontier survey";
+        planner.observe(LifePlanner.Goal.EXPLORE,true,0);
+        return true;
     }
 
     // Local and standby jobs may need many movement/work ticks for one edit.
@@ -7939,6 +8020,7 @@ final class WanderController {
     }
 
     private void abortMotion(Mannequin body,Motion m,boolean correct){
+        if(DIRECTOR_SURVEY_ACTION.equals(m.action()))clearDirectorSurvey(true);
         motion=null;clearRoute();cancelSurvey("movement interrupted");explorationRoute.clear();climbRoute.clear();crossing.clear();rescueRoute.clear();dropFocus();
         if(correct&&body.getWorld().equals(m.start().getWorld())&&canStand(m.start()))body.teleport(m.start());
         state="movement interrupted";moveCooldown=1;
@@ -7971,7 +8053,13 @@ final class WanderController {
         }
         closeHomeDoor(entity);
         closeGardenGate(entity);
-        if(unexplored(to,w)&&!wet)newCells++;
+        if(directorRequest!=null&&!DIRECTOR_SURVEY_ACTION.equals(action))clearDirectorSurvey(true);
+        boolean discovered=unexplored(to,w)&&!wet;
+        if(discovered)newCells++;
+        if(DIRECTOR_SURVEY_ACTION.equals(action)&&directorRequest!=null&&to.equals(directorTarget)){
+            if(directorPlanner!=null)directorPlanner.explorationResult(directorRequest,discovered);
+            clearDirectorSurvey(false);
+        }
         if(terrain!=null&&!wet&&!wasWet&&landOrClimb(from.at(w))&&landOrClimb(to.at(w)))terrain.record(from.at(w),to.at(w));
         recordForestFootstep(w,from,to);
         if(mine!=null&&!from.equals(to))mine.noteMineMove(shelterSite,from.at(w),to.at(w),action);
