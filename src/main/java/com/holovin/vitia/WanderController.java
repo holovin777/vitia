@@ -2522,8 +2522,33 @@ final class WanderController {
     private com.holovin.vitia.api.BrainWorkPlan workPolicy = com.holovin.vitia.api.BrainWorkPlan.DEFAULT;
     com.holovin.vitia.api.BrainWorkPlan workPolicy(){return workPolicy;}
 
+    private PaperObserver shadowObserver;
+    private ShadowSnapshotPublisher shadowPublisher;
+    private long nextShadowSample;
+    private boolean shadowConfigured;
+    private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs) {
+        long now=System.currentTimeMillis();
+        if(now<nextShadowSample)return;
+        nextShadowSample=now+1000;
+        try {
+            if(!shadowConfigured){
+                shadowConfigured=true;
+                String path=System.getProperty("vitia.shadow.snapshot");
+                if(path!=null&&!path.isBlank()){
+                    shadowObserver=new PaperObserver("vitia");
+                    shadowPublisher=new ShadowSnapshotPublisher(java.nio.file.Path.of(path));
+                }
+            }
+            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs));
+        }catch(RuntimeException e){
+            shadowPublisher=null;
+            java.util.logging.Logger.getLogger("Vitia").warning("Shadow observer disabled: "+e.getClass().getSimpleName());
+        }
+    }
+
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
+        sampleShadow(entity,backpack,needs);
         planner.beginTick();
         try{
             tickBody(entity,perception,needs,woodwork,backpack,island,saveSite,foraging,farming,cooking,livestock,renewal,memory,planner,gear,crafting);
