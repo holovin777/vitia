@@ -12,7 +12,7 @@ final class GoalInbox {
         boolean fresh(long now){return now>=issued&&now-issued<TTL;}
     }
     record Feedback(Request request,String status,double foodDelta,int reserveDelta,int woodDelta){}
-    record Capabilities(long sampledMillis,java.util.Set<Intent> available){}
+    record Capabilities(long sampledMillis,java.util.Set<Intent> available,PhysicalCapabilities physical){}
     private volatile Capabilities capabilities;
     private long writtenSample;
     private record State(Request request,Feedback feedback){}
@@ -25,7 +25,10 @@ final class GoalInbox {
     private long lastCursor;
     GoalInbox(Path directory){this.directory=directory;}
     String status(){return status;}
-    void capabilities(java.util.Set<Intent> available){capabilities=new Capabilities(System.currentTimeMillis(),java.util.Set.copyOf(available));}
+    void capabilities(java.util.Set<Intent> available){capabilities(available,null);}
+    void capabilities(java.util.Set<Intent> available,PhysicalCapabilities physical){
+        capabilities=new Capabilities(System.currentTimeMillis(),java.util.Set.copyOf(available),physical);
+    }
     String capabilitiesStatus(){var c=capabilities;return c==null||!freshCapabilities(c,System.currentTimeMillis())?"STALE":encode(c.available());}
     private static boolean freshCapabilities(Capabilities c,long now){return c!=null&&now>=c.sampledMillis()&&now-c.sampledMillis()<8000;}
     private static String encode(java.util.Set<Intent> available){return available.isEmpty()?"-":available.stream().map(Enum::name).sorted().collect(java.util.stream.Collectors.joining(","));}
@@ -59,6 +62,13 @@ final class GoalInbox {
             if(sensor&&freshCapabilities(c,sampledNow)&&c.sampledMillis()!=writtenSample&&sampledNow-writtenSample>=1000){
                 write(directory.resolve("affordances.tsv"),"VITIA-AFFORDANCES\t1\t"+c.sampledMillis()+"\t"+encode(c.available())+"\n");
                 writtenSample=c.sampledMillis();
+                // Advisory side channel. A failed optional write must not disable v1.
+                if(c.physical()!=null&&Files.isRegularFile(directory.resolve("capabilities-v2-enabled"),LinkOption.NOFOLLOW_LINKS)){
+                    try{
+                        write(directory.resolve("capabilities-v2.tsv"),"VITIA-CAPABILITIES\t2\t"+writtenSample
+                            +"\t"+encode(c.available())+"\t"+c.physical().summary()+"\n");
+                    }catch(IOException ignored){/* v2 readers expire the prior sample after eight seconds. */}
+                }
             }
             // Explicitly withdraw expired offers; never renew an old planner sample.
             if(sensor&&!freshCapabilities(c,sampledNow)&&writtenSample>0){

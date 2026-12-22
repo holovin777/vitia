@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.228 — Autonomous Physical Capabilities
+
+- In Intelligence-only mode, check reachable remembered timber, owned storage transfers, ripe crops and grading jobs before offering local work. Keep orders pending through movement and report measured outcomes. Search farther for reversible dry frontiers in bounded slices and retrace confirmed steps.
+- Add per-capability diagnostics and an opt-in advisory snapshot without changing the Intelligence 1.2.5 command set. See [protocol and restart requirements](docs/PHYSICAL-CAPABILITIES.md). No deployment or live gameplay verification.
+
 ## v1.2.227 — Brain Removal
 
 - Add opt-in Intelligence-only execution for local food, timber, grounds and verified frontier requests. Skip legacy Brain loading and local job ranking in this mode. Keep survival checks and existing file formats. See [migration and limitations](docs/INTELLIGENCE-ONLY.md). No live verification or deployment.

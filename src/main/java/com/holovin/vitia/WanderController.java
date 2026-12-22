@@ -1,5 +1,6 @@
 package com.holovin.vitia;
 
+import com.holovin.vitia.PhysicalCapabilities.Reason;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -1149,6 +1150,12 @@ final class WanderController {
         if(dryStep!=null&&executeDryStep(body,bag,site,planner))return true;
         boolean forced=returnRequired&&homewardFailures>=3;
         if((!forced&&now-dryWatchSince<30000)||now<nextDryRecovery)return false;
+        if(planner.intelligenceOnly()&&!returnRequired&&PhysicalCapabilities.ordinaryDryStand(false,
+                from.y()-site.getBlockY(),(int)neighbors(w,from).stream()
+                    .filter(q->canStand(q.at(w))&&legal(w,q,from)).limit(2).count())){
+            // Waiting at an ordinary dry stand is not evidence of entrapment.
+            dryWatchSince=now;return false;
+        }
         nextDryRecovery=now+12000;dryRestRecoveries++;
         if(forced)nightRescueSwitches++;
         if(terrain!=null&&here.getBlockY()<site.getBlockY()-1)
@@ -2536,7 +2543,7 @@ final class WanderController {
             return;
         }
         boolean physicsWaiting=checkPhysics(entity);
-        if(paused||motion!=null)return;
+        if(paused||motion!=null){planner.blocked(paused?Reason.PAUSED:Reason.MOTION);return;}
         // Landing recovery must run even when the ordinary physics gate
         // reports a fall; otherwise a frozen mannequin can never recover.
         if(physicsWaiting&&expectedPillarLanding==null&&unsupportedPillarLanding(entity,island==null?null:island.site())==null)return;
@@ -2759,7 +2766,7 @@ final class WanderController {
             nightState="daytime threat recovery";planner.observe(LifePlanner.Goal.EVADE,true,0);return;
         }
         // Do not probe a different job while the last physical step is cooling down.
-        if(moveCooldown>0){planner.observe(planner.active(),true,0);return;}
+        if(moveCooldown>0){planner.blocked(Reason.MOTION);planner.observe(planner.active(),true,0);return;}
         if(!swimming&&!climbing&&pirateLedger!=null&&(pirateLedger.secrets.homeActive()||pirateLedger.secrets.refugeOwnsInterior(current,this))){
             boolean urgent=pirateLedger.secrets.refugeActive()&&!pirateLedger.secrets.refugeCacheWork()?needs.food()<6||needs.health()<8||clock-lastDangerAt<40
                     :(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80;
@@ -2833,6 +2840,7 @@ final class WanderController {
             if(followHomeward(entity)){emergencyState="committed return home";planner.observe(LifePlanner.Goal.REPAIR,true,0);return;}
         }else if(!homeward.isEmpty()&&(shelterSite==null||!homeEmergency&&!curfew&&!idleReturn&&!forestReturning)){homeward.clear();homewardState="return no longer required";}
         if(mine!=null&&threat==null&&!underground&&!swimming&&!climbing&&mine.surfaceReturnStalled(shelterSite,current)){
+            if(!idleReturn||idleReturnUntil<=0)idleReturnUntil=System.currentTimeMillis()+90000;
             idleReturn=true;homewardFailures=Math.max(homewardFailures,3);
             if(followHomeward(entity)||returnRescue(entity,backpack,shelterSite,planner)){
                 decision="alternate surface mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
@@ -2884,7 +2892,12 @@ final class WanderController {
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="safety routine owns movement";
         }
         if(idleReturn){
-            if(curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6&&backpack.foodReserve()==0)
+            boolean released=planner.intelligenceOnly()&&shelterSite!=null&&idleReturnUntil>0&&clock-lastDangerAt>=80
+                    &&(mine==null||!mine.returnCommitted(shelterSite,current))
+                    &&PhysicalCapabilities.releaseIdleReturn(System.currentTimeMillis()>=idleReturnUntil,!homeEmergency&&!curfew&&!underground&&!swimming&&!climbing
+                    && !forestReturning,current.distanceSquared(shelterSite)<=12*12,
+                    neighbors(current.getWorld(),Cell.of(current)).stream().anyMatch(cell->surveyEdge(current.getWorld(),Cell.of(current),cell,shelterSite)));
+            if(released||curfew||homeEmergency||shelterSite==null||(!harvestReturn&&needs.food()<=6&&backpack.foodReserve()==0)
                     ||island.inside(current)||(harvestReturn&&current.distanceSquared(shelterSite)<=10*10)){
                 idleReturn=false;harvestReturn=false;idleSince=0;
                 if(!curfew&&!homeEmergency)homeward.clear();
@@ -3024,47 +3037,27 @@ final class WanderController {
         }
         if(!homeEmergency&&forestReturning&&!underground&&!swimming&&!climbing&&shelter!=null&&clock-lastDangerAt>=80
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
-        if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite))return;
+        if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite)){
+            planner.blocked(Reason.NIGHT);return;
+        }
         if(planner.intelligenceOnly()){
             state=decision="waiting for Intelligence";
             if(underground){
+                planner.blocked(Reason.MINE_EXIT);
                 mine.exitForFood(entity,this,shelter);
                 return;
             }
             if(needs.food()<=8){
+                planner.blocked(Reason.EMERGENCY_FOOD);
                 if(!curfew)foraging.tick(entity,this,backpack,needs);
                 return;
             }
-            if(!settled||shelter==null||homeEmergency||nightWindow||forestReturning||idleReturn
-                    ||swimming||climbing||clock-lastDangerAt<80||marine.active()
-                    ||current.distanceSquared(shelter)>24*24)return;
-            if(directorSurvey(entity,shelter,needs,backpack,planner,!storage.movingStock()))return;
-            double food=needs.food();
-            int reserve=backpack.foodReserve();
-            var order=planner.localOrder(food,needs.health(),reserve,
-                    woodwork.count()>0&&!woodwork.recoveringStairs()&&backpack.usedSlots()<26,
-                    reserve>=65&&groundBudgetAvailable()&&current.distanceSquared(shelter)<=(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2));
-            if(order==null||!planner.authorized(order))return;
-            int logs=carriedLogs(backpack);
-            long before=backpack.revision();
-            LifePlanner.Goal goal=switch(order.intent()){
-                case GATHER -> LifePlanner.Goal.WOOD;
-                case MAINTAIN -> LifePlanner.Goal.LANDSCAPE;
-                case EAT -> LifePlanner.Goal.FOOD;
-                default -> throw new IllegalStateException("Unexpected local order");
-            };
-            boolean handled=switch(goal){
-                case WOOD -> woodwork.tick(entity,this,backpack);
-                case LANDSCAPE -> landscape(entity,shelter,backpack);
-                case FOOD -> storage.takeHomeMeal(entity,this,backpack,shelter,needs)
-                        ||farming.tick(entity,this,backpack,needs,shelter)
-                        ||foraging.tick(entity,this,backpack,needs);
-                default -> false;
-            };
-            decision="Intelligence: "+order.intent();
-            planner.observe(goal,handled,backpack.revision()-before);
-            planner.completeOrder(order,handled,needs.food()-food,backpack.foodReserve()-reserve,
-                    goal==LifePlanner.Goal.WOOD?carriedLogs(backpack)-logs:0);
+            if(!settled||shelter==null){planner.blocked(Reason.NO_SETTLEMENT);return;}
+            if(clock-lastDangerAt<80){planner.blocked(Reason.RECENT_DANGER);return;}
+            if(homeEmergency||swimming||climbing||marine.active())return;
+            if(nightWindow){planner.blocked(Reason.NIGHT);return;}
+            if(forestReturning||idleReturn){planner.blocked(Reason.RETURNING);return;}
+            physicalWork(entity,shelter,needs,backpack,planner,woodwork,farming,foraging,memory,crafting);
             return;
         }
         // Finish a mining shift or its exit before any farm/gear/forest goal
@@ -4026,6 +4019,185 @@ final class WanderController {
         state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
     }
 
+    private final ArrayDeque<Cell> surveyReturn=new ArrayDeque<>();
+    private DirectorFrontier.Survey<Cell> widerSearch;
+    private Cell scanCell;
+    private long nextPhysicalScan;
+    private Woodwork.TimberJob timberJob;
+    private StorageBrain.Upkeep stockJob;
+    private boolean cropReady,gradeReady,mineWork,buildWork,craftWork;
+    private long scanRevision;
+    private int directedLogs,directedHarvests,directedTransfers,directedEdits,verifiedReturns;
+    String physicalOutcomes(){
+        return "Directed logs/harvests/items transferred/terrain edits/survey returns this session: "
+            +directedLogs+"/"+directedHarvests+"/"+directedTransfers+"/"+directedEdits+"/"+verifiedReturns;
+    }
+    private GoalInbox.Request localRequest;
+    private static final String SURVEY_RETURN="returning from verified survey";
+
+    boolean localWorkCell(Location p){
+        return shelterSite!=null&&shelterSite.getWorld().equals(p.getWorld())&&inWorkArea(p)
+                &&p.distanceSquared(shelterSite)<=24*24&&p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)
+                &&(mine==null||!mine.inMine(shelterSite,p)&&!mine.protectRoute(p))
+                &&(pirateLedger==null||!pirateLedger.secrets.railExcluded(p));
+    }
+
+    private boolean surveyEdge(World w,Cell from,Cell to,Location site){
+        Location a=from.at(w),b=to.at(w);
+        return inWorkArea(a)&&inWorkArea(b)&&a.distanceSquared(site)<=32*32&&b.distanceSquared(site)<=32*32
+                &&w.isChunkLoaded(from.x()>>4,from.z()>>4)&&w.isChunkLoaded(to.x()>>4,to.z()>>4)
+                &&Math.abs(from.y()-to.y())<=1&&Math.abs(to.y()-site.getBlockY())<=3
+                &&canStand(a)&&canStand(b)&&a.getBlock().getLightLevel()>=8&&b.getBlock().getLightLevel()>=8
+                &&(mine==null||!mine.inMine(site,b)&&!mine.protectRoute(b)&&!mine.protectRoute(a))
+                &&(pirateLedger==null||!pirateLedger.secrets.railExcluded(b)&&!pirateLedger.secrets.railExcluded(a))
+                &&legal(w,from,to)&&legal(w,to,from)&&progressEdge(w,from,to)&&progressEdge(w,to,from);
+    }
+
+    private Reason frontier(Location here,Location site,SurvivalNeeds needs,Backpack bag){
+        World w=here.getWorld();Cell from=Cell.of(here);
+        if(storage.movingStock())return Reason.STOCK_IN_TRANSIT;
+        if(needs.health()<16)return Reason.LOW_HEALTH;
+        if(needs.food()<16)return Reason.FOOD_WINDOW;
+        if(bag.foodReserve()<StorageBrain.CARRY_FOOD)return Reason.LOW_RESERVE;
+        if(w.hasStorm())return Reason.STORM;
+        if(w.getTime()>=8500&&w.getTime()<23000)return Reason.TOO_LATE;
+        if(!centered(here,from)||!canStand(here))return Reason.INVALID_STAND;
+        if(directorRequest==null){
+            if(!from.equals(directorPlanOrigin)){
+                directorPlanOrigin=from;directorPath.clear();directorTarget=null;
+                widerSearch=null;nextDirectorPlan=0;
+            }
+            if(directorTarget==null){
+                if(clock<nextDirectorPlan)return Reason.NO_REVERSIBLE_FRONTIER;
+                if(widerSearch==null)widerSearch=new DirectorFrontier.Survey<>(from);
+                directorPath.addAll(widerSearch.advance(
+                    a->neighbors(w,a).stream().filter(b->surveyEdge(w,a,b,site)).toList(),
+                    b->w.isChunkLoaded(b.x()>>4,b.z()>>4)&&unexplored(b,w)));
+                if(!widerSearch.finished())return Reason.SEARCHING;
+                widerSearch=null;directorTarget=directorPath.peekLast();
+                if(directorTarget==null){nextDirectorPlan=clock+100;return Reason.NO_REVERSIBLE_FRONTIER;}
+            }
+        }
+        if(directorTarget==null||directorPath.isEmpty()||!w.isChunkLoaded(directorTarget.x()>>4,directorTarget.z()>>4)
+                ||!unexplored(directorTarget,w)||!surveyEdge(w,from,directorPath.peekFirst(),site)){
+            clearDirectorSurvey(true);
+            return Reason.NO_REVERSIBLE_FRONTIER;
+        }
+        return Reason.READY;
+    }
+
+    private void surveyMove(Mannequin body,LifePlanner planner,GoalInbox.Request order){
+        Cell from=Cell.of(body.getLocation());
+        if(!planner.explorationPending(order)||directorRequest!=null&&!from.equals(directorExpected)){
+            clearDirectorSurvey(true);return;
+        }
+        directorRequest=order;directorPlanner=planner;
+        directorExpected=directorPath.removeFirst();
+        if(!move(body,from,directorExpected,DIRECTOR_SURVEY_ACTION)){clearDirectorSurvey(true);return;}
+        decision="Intelligence: verified survey";
+        planner.observe(LifePlanner.Goal.EXPLORE,true,0);
+    }
+
+    private void physicalWork(Mannequin body,Location site,SurvivalNeeds needs,Backpack bag,LifePlanner planner,
+                              Woodwork wood,FarmingBrain farm,ForagingBrain forage,WorldMemory memory,CraftingBrain crafting){
+        Location here=body.getLocation();Cell from=Cell.of(here);
+        if(directorRequest!=null){
+            planner.blocked(Reason.REQUEST_ACTIVE);
+            if(!planner.explorationPending(directorRequest)||frontier(here,site,needs,bag)!=Reason.READY)
+                clearDirectorSurvey(true);
+            else{surveyMove(body,planner,directorRequest);return;}
+        }
+        // Only confirmed outbound arrivals add a breadcrumb. Safety may preempt at any tick.
+        if(!surveyReturn.isEmpty()){
+            planner.blocked(Reason.RETURNING);
+            decision="returning from survey";
+            Cell step=surveyReturn.peekFirst();
+            if(surveyEdge(here.getWorld(),from,step,site)&&move(body,from,step,SURVEY_RETURN))return;
+            surveyReturn.clear();
+            idleReturn=true;idleReturnUntil=System.currentTimeMillis()+45000;
+            return;
+        }
+        if(here.distanceSquared(site)>24*24){
+            planner.blocked(Reason.OUTSIDE_LOCAL_AREA);
+            idleReturn=true;idleReturnUntil=System.currentTimeMillis()+45000;
+            return;
+        }
+        if(!planner.directorEnabled()){planner.blocked(Reason.MAILBOX_OFF);return;}
+        if(!canStand(here)){planner.blocked(Reason.INVALID_STAND);return;}
+        if(!centered(here,from)){
+            planner.blocked(Reason.RECOVERY);
+            center(body,from);return;
+        }
+        if(localRequest!=null&&!planner.authorized(localRequest)){localRequest=null;scanCell=null;}
+        if(localRequest==null){
+            Reason exploration=frontier(here,site,needs,bag);
+            if(!from.equals(scanCell)||clock>=nextPhysicalScan||bag.revision()!=scanRevision){
+                scanCell=from;nextPhysicalScan=clock+40;scanRevision=bag.revision();
+                timberJob=null;stockJob=null;cropReady=false;gradeReady=false;
+                mineWork=mine!=null&&mine.wantsPreparation(site);
+                buildWork=workshopIsland.needsDoor()||workshopIsland.wantsRenovation(bag)||workshopIsland.expansionPending(bag);
+                craftWork=crafting.wants(bag);
+                if(needs.health()>=14&&needs.food()>=16){
+                    stockJob=storage.probeUpkeep(body,this,bag,site);
+                    if(bag.foodReserve()>=30){
+                        if(bag.usedSlots()<26)timberJob=wood.probeTimber(body,this,memory);
+                        cropReady=farm.probeHarvest(site,here,this,bag);
+                        gradeReady=bag.foodReserve()>=65&&groundBudgetAvailable()
+                            &&here.distanceSquared(site)<=(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2)
+                            &&prepareLandscape(body,site,bag,true);
+                    }
+                }
+            }
+            var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(needs.food(),needs.health(),
+                bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration))
+                    .future(mineWork,buildWork,crafting.enabled(),craftWork);
+            var request=planner.physicalOrder(sample,needs.food(),needs.health());
+            if(request==null||!planner.authorized(request))return;
+            if(request.intent()==GoalInbox.Intent.EXPLORE){
+                if(!DirectorFrontier.revalidate(from,directorPath,(a,b)->surveyEdge(here.getWorld(),a,b,site))){
+                    planner.explorationResult(request,false);clearDirectorSurvey(false);return;
+                }
+                surveyMove(body,planner,request);return;
+            }
+            localRequest=request;
+        }
+        planner.blocked(Reason.REQUEST_ACTIVE);
+        var order=localRequest;
+        double food=needs.food();int reserve=bag.foodReserve();
+        boolean eating=order.intent()==GoalInbox.Intent.EAT;
+        if(needs.health()<14||(eating?food<=8||food>12:food<16||reserve<30&&stockJob==null)){
+            planner.completeOrder(order,false,0,0,0);localRequest=null;scanCell=null;return;
+        }
+        long before=bag.revision();
+        int harvested=wood.harvestedLogs(),logs=carriedLogs(bag),crops=farm.harvested();
+        int transfers=storage.transferred(),edits=landFills+landCuts+landPlants;
+        boolean acting=switch(order.intent()){
+            case EAT -> storage.takeHomeMeal(body,this,bag,site,needs)
+                    ||farm.tick(body,this,bag,needs,site)||forage.tick(body,this,bag,needs);
+            case GATHER -> timberJob!=null&&reserve>=30&&wood.gather(body,this,bag,timberJob);
+            case MAINTAIN -> stockJob!=null?storage.upkeep(body,this,bag,stockJob)
+                    :cropReady?farm.maintainHarvest(body,this,bag,site)
+                    :gradeReady&&landscapeJob!=null&&landscape(body,site,bag);
+            default -> false;
+        };
+        int gained=wood.harvestedLogs()>harvested?Math.max(0,carriedLogs(bag)-logs):0;
+        directedLogs+=gained;
+        directedHarvests+=farm.harvested()-crops;
+        directedTransfers+=storage.transferred()-transfers;
+        directedEdits+=landFills+landCuts+landPlants-edits;
+        boolean changed=storage.transferred()>transfers||farm.harvested()>crops||landFills+landCuts+landPlants>edits;
+        boolean completed=PhysicalCapabilities.completed(order.intent(),gained,changed,needs.food()-food,bag.foodReserve()-reserve);
+        decision="Intelligence: "+order.intent();
+        if(!acting||completed){
+            decision+=" "+(completed?"verified outcome":"unavailable");
+            planner.completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
+            localRequest=null;scanCell=null;
+        }
+        planner.observe(eating?LifePlanner.Goal.FOOD:order.intent()==GoalInbox.Intent.GATHER?LifePlanner.Goal.WOOD:
+            stockJob!=null?LifePlanner.Goal.STORAGE:cropReady?LifePlanner.Goal.FARM:LifePlanner.Goal.LANDSCAPE,
+            acting,bag.revision()-before);
+    }
+
     private final ArrayDeque<Cell> directorPath=new ArrayDeque<>();
     private GoalInbox.Request directorRequest;
     private LifePlanner directorPlanner;
@@ -4545,12 +4717,8 @@ final class WanderController {
         if(best==null||!approachSupply(body,best))return false;
         groundsSurvey=best;groundsSurveyUntil=now+20000;groundsSurveys++;setWorkState("surveying island development area");return true;
     }
-    private boolean landscape(Mannequin body,Location site,Backpack bag){
-        if(!optionalGroundAllowed())return false;
-        Location here=body.getLocation();World w=here.getWorld();
-        if(site==null||!site.getWorld().equals(w)||here.distanceSquared(site)>(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2))return false;
-        // Grounds work is paced by movement, tool use and work ticks, not
-        // the emergency path-edit budget. No total plot edit quota.
+    private boolean prepareLandscape(Mannequin body,Location site,Backpack bag,boolean probeOnly){
+        Location here=body.getLocation();
         if(landscapeJob==null){
             if(clock<nextLandscape)return false;
             nextLandscape=clock+60;
@@ -4564,6 +4732,7 @@ final class WanderController {
                 for(int[] d:DIRECTIONS)for(int h=-2;h<=2;h++){
                     Block block=stand.getBlock().getRelative(d[0],h,d[1]);Material expected=block.getType();
                     if(!groundsCell(block.getLocation(),site))continue;
+                    if(probeOnly&&(!localWorkCell(stand)||!localWorkCell(block.getLocation())))continue;
                     Material replacement=expected.isAir()?(fill==null?Material.DIRT:fill):null;
                     if(!expected.isAir()&&!landscapeSoil(expected)&&!landscapePlant(expected))continue;
                     if(!landscapeValid(block,site,expected,replacement)||!repairStandSafe(stand,block)
@@ -4575,10 +4744,20 @@ final class WanderController {
                     else if(best==null||score<best.score())best=candidate;
                 }
             }
-            if(best==null&&needsDirt!=null&&fetchGroundDirt(body,bag,site)){nextLandscape=clock+2;landscapeState="fetching fill dirt";return true;}
+            if(!probeOnly&&best==null&&needsDirt!=null&&fetchGroundDirt(body,bag,site)){nextLandscape=clock+2;landscapeState="fetching fill dirt";return true;}
             landscapeJob=best;landscapeWork=0;
             if(best==null){landscapeState="no suitable local grading job";return false;}
         }
+        return true;
+    }
+    private boolean landscape(Mannequin body,Location site,Backpack bag){
+        if(!optionalGroundAllowed())return false;
+        Location here=body.getLocation();World w=here.getWorld();
+        if(site==null||!site.getWorld().equals(w)||here.distanceSquared(site)>(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2))return false;
+        // Grounds work is paced by movement, tool use and work ticks, not
+        // the emergency path-edit budget. No total plot edit quota.
+        if(!prepareLandscape(body,site,bag,false))return false;
+        if(landscapeJob==null)return true; // fetching fill dirt
         LandscapeJob job=landscapeJob;
         if(!w.isChunkLoaded(job.block().getBlockX()>>4,job.block().getBlockZ()>>4)){
             interruptLandscape();return false;
@@ -8101,6 +8280,12 @@ final class WanderController {
         closeHomeDoor(entity);
         closeGardenGate(entity);
         if(directorRequest!=null&&!DIRECTOR_SURVEY_ACTION.equals(action))clearDirectorSurvey(true);
+        if(DIRECTOR_SURVEY_ACTION.equals(action)&&directorPlanner!=null&&directorPlanner.intelligenceOnly())
+            surveyReturn.addFirst(from);
+        if(SURVEY_RETURN.equals(action)&&to.equals(surveyReturn.peekFirst())){
+            surveyReturn.removeFirst();
+            if(surveyReturn.isEmpty())verifiedReturns++;
+        }
         boolean discovered=unexplored(to,w)&&!wet;
         if(discovered)newCells++;
         if(DIRECTOR_SURVEY_ACTION.equals(action)&&directorRequest!=null&&to.equals(directorTarget)){

@@ -1,0 +1,74 @@
+package com.holovin.vitia;
+
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/** Coordinate-free evidence. Only the four v1 intents can cross the action boundary. */
+final class PhysicalCapabilities {
+    enum Kind { EAT, GATHER, MAINTAIN, EXPLORE, MINING, BUILDING, FARMING, STORAGE, CRAFTING, TRANSPORT }
+    enum Reason {
+        READY, CONTROLLER_BUSY, MOTION, PAUSED, SAFETY, NO_SETTLEMENT, NIGHT, RETURNING,
+        OUTSIDE_LOCAL_AREA, LOW_HEALTH, FOOD_WINDOW, LOW_RESERVE, MAILBOX_OFF, INVENTORY_FULL,
+        NO_REACHABLE_TREE, NO_VERIFIED_JOB, NO_REACHABLE_CROP, NO_TRANSFER, STOCK_IN_TRANSIT,
+        STORM, TOO_LATE, INVALID_STAND, SEARCHING, NO_REVERSIBLE_FRONTIER, REQUEST_ACTIVE,
+        NEEDS_CONTRACT, NO_VERIFIED_ROUTE, NO_MINE_WORK, NO_BUILD_WORK, NO_RECIPE, DISABLED,
+        MINE_EXIT, RECOVERY, EMERGENCY_FOOD, RECENT_DANGER
+    }
+    record Evidence(double food,double health,int reserve,int slots,boolean timber,boolean crops,
+                    boolean transfer,boolean grounds,Reason exploration){}
+    private final EnumMap<Kind,Reason> reasons=new EnumMap<>(Kind.class);
+    PhysicalCapabilities(Reason blocked){
+        for(var kind:Kind.values())reasons.put(kind,blocked);
+    }
+    static PhysicalCapabilities evaluate(Evidence e){
+        var result=new PhysicalCapabilities(Reason.NEEDS_CONTRACT);
+        Reason gate=e.health()<14?Reason.LOW_HEALTH:e.food()<16?Reason.FOOD_WINDOW:
+            e.reserve()<30?Reason.LOW_RESERVE:Reason.READY;
+        var r=result.reasons;
+        r.put(Kind.EAT,e.health()<14?Reason.LOW_HEALTH:e.food()>8&&e.food()<=12?Reason.READY:Reason.FOOD_WINDOW);
+        r.put(Kind.GATHER,gate!=Reason.READY?gate:e.slots()>=26?Reason.INVENTORY_FULL:
+            e.timber()?Reason.READY:Reason.NO_REACHABLE_TREE);
+        r.put(Kind.FARMING,gate!=Reason.READY?gate:e.slots()>=25?Reason.INVENTORY_FULL:
+            e.crops()?Reason.READY:Reason.NO_REACHABLE_CROP);
+        if(gate==Reason.LOW_RESERVE&&e.transfer())gate=Reason.READY;
+        r.put(Kind.STORAGE,gate!=Reason.READY?gate:e.transfer()?Reason.READY:Reason.NO_TRANSFER);
+        r.put(Kind.MAINTAIN,gate!=Reason.READY?gate:e.transfer()||r.get(Kind.FARMING)==Reason.READY||e.grounds()
+            ?Reason.READY:Reason.NO_VERIFIED_JOB);
+        r.put(Kind.EXPLORE,gate!=Reason.READY?gate:e.health()<16?Reason.LOW_HEALTH:
+            e.reserve()<StorageBrain.CARRY_FOOD?Reason.LOW_RESERVE:e.exploration());
+        r.put(Kind.TRANSPORT,r.get(Kind.EXPLORE)==Reason.READY?Reason.NEEDS_CONTRACT:Reason.NO_VERIFIED_ROUTE);
+        return result;
+    }
+    PhysicalCapabilities future(boolean mineWork,boolean buildWork,boolean craftingEnabled,boolean recipe){
+        reasons.put(Kind.MINING,mineWork?Reason.NEEDS_CONTRACT:Reason.NO_MINE_WORK);
+        reasons.put(Kind.BUILDING,buildWork?Reason.NEEDS_CONTRACT:Reason.NO_BUILD_WORK);
+        reasons.put(Kind.CRAFTING,!craftingEnabled?Reason.DISABLED:recipe?Reason.NEEDS_CONTRACT:Reason.NO_RECIPE);
+        return this;
+    }
+    Reason reason(Kind kind){return reasons.get(kind);}
+    Set<GoalInbox.Intent> offers(){
+        var available=EnumSet.noneOf(GoalInbox.Intent.class);
+        for(var intent:Set.of(GoalInbox.Intent.EAT,GoalInbox.Intent.GATHER,GoalInbox.Intent.MAINTAIN,GoalInbox.Intent.EXPLORE))
+            if(reason(Kind.valueOf(intent.name()))==Reason.READY)available.add(intent);
+        return Set.copyOf(available);
+    }
+    String summary(){
+        return reasons.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).collect(Collectors.joining(","));
+    }
+    static boolean completed(GoalInbox.Intent intent,int logs,boolean maintained,double food,int reserve){
+        return switch(intent){
+            case GATHER -> logs>0;
+            case MAINTAIN -> maintained;
+            case EAT -> food>0||reserve>0;
+            default -> false;
+        };
+    }
+    static boolean ordinaryDryStand(boolean returning,int heightAboveHome,int reversibleExits){
+        return !returning&&heightAboveHome>=-1&&reversibleExits>=2;
+    }
+    static boolean releaseIdleReturn(boolean expired,boolean safe,boolean nearHome,boolean dryExit){
+        return expired&&safe&&nearHome&&dryExit;
+    }
+}

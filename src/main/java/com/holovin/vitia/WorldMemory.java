@@ -296,6 +296,19 @@ final class WorldMemory {
         return best;
     }
     // Recall a real, still-loaded log when the local resource search fails.
+    // Read-only candidate list. Discovery never marks a tree or consumes a retry.
+    List<Location> localTimber(Location here){
+        World w=here.getWorld();
+        long now=System.currentTimeMillis();
+        return entries.values().stream().filter(s->{
+            Key k=s.key();
+            return k.kind()==Kind.WOOD&&k.world().equals(w.getUID())&&fresh(s,now)
+                &&distance(here,k)<=24*24&&retryAfter.getOrDefault(k,0L)<=now
+                &&w.isChunkLoaded(k.x()>>4,k.z()>>4)&&knownPresent(s,w);
+        }).sorted(Comparator.comparingDouble(s->distance(here,s.key()))).limit(48)
+            .map(s->new Location(w,s.key().x(),s.key().y(),s.key().z())).filter(p->!dangerous(p)).toList();
+    }
+
     boolean queueWood(Location here,WanderController nav,Woodwork woodwork){return queueWood(here,nav,woodwork,false);}
     boolean queueWood(Location here,WanderController nav,Woodwork woodwork,boolean supply){
         World w=here.getWorld();
