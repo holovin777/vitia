@@ -35,7 +35,7 @@ class IntelligenceOnlyTest {
 
     private GoalInbox.Request localOrder(double food,double health,int reserve,boolean timber,boolean grounds){
         var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(food,health,reserve,20,
-            timber,false,false,grounds,PhysicalCapabilities.Reason.NO_REVERSIBLE_FRONTIER));
+            timber,false,false,grounds,PhysicalCapabilities.Reason.NO_REVERSIBLE_FRONTIER,PhysicalCapabilities.Reason.READY));
         return planner.physicalOrder(sample,food,health);
     }
 

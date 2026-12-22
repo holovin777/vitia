@@ -52,8 +52,7 @@ final class LifePlanner {
         physical=sample;
         var choices=sample.offers();
         offer(choices);
-        var order=goalInbox.eligible(true,false,food,health,food<=12);
-        return order!=null&&choices.contains(order.intent())?order:null;
+        return goalInbox.eligiblePhysical(choices,food,health);
     }
     void endTick(){
         if(goalInbox!=null&&tickOffers!=null)goalInbox.capabilities(tickOffers,intelligenceOnly?physical:null);

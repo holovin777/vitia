@@ -25,7 +25,61 @@ class PhysicalCapabilitiesTest {
         assertEquals(Set.of(GoalInbox.Intent.MAINTAIN),production(false,false,true).offers());
         assertEquals(Set.of(GoalInbox.Intent.GATHER),production(true,false,false).offers());
         assertEquals(LOW_RESERVE,production(true,true,true).reason(EXPLORE));
-        assertEquals(FOOD_WINDOW,production(true,true,true).reason(EAT));
+        assertEquals(NO_FOOD_SOURCE,production(true,true,true).reason(EAT));
+    }
+    @Test void fullHungerBarDoesNotBlockReserveProvisioning(){
+        // Production report: health 20, food 19.5, 20 carried nutrition,
+        // 22 occupied slots. Only a genuine food operation may be offered.
+        var stocked=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+                19.5,20,20,22,false,false,false,false,LOW_RESERVE,READY));
+        assertEquals(Set.of(GoalInbox.Intent.EAT),stocked.offers());
+        assertEquals(LOW_RESERVE,stocked.reason(GATHER));
+        assertEquals(LOW_RESERVE,stocked.reason(EXPLORE));
+        var crops=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+                16.7,20,25,22,false,true,false,false,LOW_RESERVE,READY));
+        assertEquals(Set.of(GoalInbox.Intent.EAT,GoalInbox.Intent.MAINTAIN),crops.offers());
+        assertEquals(READY,crops.reason(FARMING));
+        var blocked=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+                19.5,20,20,22,false,false,false,false,LOW_RESERVE,NO_VERIFIED_ROUTE));
+        assertTrue(blocked.offers().isEmpty());
+        assertEquals(NO_VERIFIED_ROUTE,blocked.reason(EAT));
+        assertFalse(PhysicalCapabilities.provisioning(8,20,20));
+        assertFalse(PhysicalCapabilities.provisioning(19.5,13,20));
+        assertFalse(PhysicalCapabilities.provisioning(19.5,20,60));
+    }
+    @Test void healthyReserveOrderUsesFreshMailboxAndMeasuredNutrition()throws Exception{
+        for(String marker:List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
+        planner.useIntelligenceOnly();
+        var inbox=new GoalInbox(dir);
+        planner.attachGoalInbox(inbox);
+        inbox.poll();
+        var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+            19.5,20,20,22,false,false,false,false,LOW_RESERVE,READY));
+        planner.beginTick();
+        assertNull(planner.physicalOrder(sample,19.5,20));
+        planner.endTick();inbox.poll();
+        assertEquals("EAT",inbox.capabilitiesStatus());
+        Files.writeString(dir.resolve("ack.txt"),"13");
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t13\t"+System.currentTimeMillis()+"\tEAT\n");
+        inbox.poll();
+        assertNull(inbox.eligible(true,false,19.5,20,true)); // legacy unchanged
+        assertNull(planner.physicalOrder(sample,8,20));
+        assertNull(planner.physicalOrder(sample,19.5,13));
+        var unavailable=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+            19.5,20,20,22,false,false,false,false,LOW_RESERVE,NO_VERIFIED_ROUTE));
+        assertNull(planner.physicalOrder(unavailable,19.5,20));
+        var request=planner.physicalOrder(sample,19.5,20);
+        assertNotNull(request);
+        assertTrue(planner.authorized(request));
+        // Inspection, a wheat cut or a full stomach alone is not reserve gain.
+        assertFalse(PhysicalCapabilities.completed(request.intent(),0,true,4,0));
+        assertTrue(planner.authorized(request));
+        assertTrue(PhysicalCapabilities.completed(request.intent(),0,true,0,40));
+        planner.completeOrder(request,true,0,40,0);
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEAT\tHANDLED\t0.0\t40\n"));
+        assertFalse(planner.authorized(request));
     }
     @Test void observedResourcesWithoutPhysicalAccessNeverAuthorizeWork(){
         var p=production(false,false,false);

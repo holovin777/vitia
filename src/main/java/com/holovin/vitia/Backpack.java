@@ -86,6 +86,17 @@ final class Backpack {
         }
     }
 
+    // Exact capacity for a plain stack; a full bag may still fit an existing
+    // partial food stack. This is a read-only probe, not a reservation.
+    int plainCapacity(Material material){
+        if(!available)return 0;
+        ItemStack sample=new ItemStack(material);
+        int room=(CAPACITY-items.size())*sample.getMaxStackSize();
+        for(ItemStack stack:items)if(stack.isSimilar(sample))
+            room+=Math.max(0,stack.getMaxStackSize()-stack.getAmount());
+        return room;
+    }
+
     boolean add(ItemStack offered) {
         if (!available || offered.getType().isAir() || offered.getAmount() <= 0) return false;
         List<ItemStack> next = copy();

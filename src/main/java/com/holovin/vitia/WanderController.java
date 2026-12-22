@@ -4025,12 +4025,16 @@ final class WanderController {
     private long nextPhysicalScan;
     private Woodwork.TimberJob timberJob;
     private StorageBrain.Upkeep stockJob;
+    private StorageBrain.ReserveFood foodJob;
+    private Reason foodAccess=Reason.NO_FOOD_SOURCE;
+    private boolean breadReady;
     private boolean cropReady,gradeReady,mineWork,buildWork,craftWork;
     private long scanRevision;
     private int directedLogs,directedHarvests,directedTransfers,directedEdits,verifiedReturns;
     String physicalOutcomes(){
         return "Directed logs/harvests/items transferred/terrain edits/survey returns this session: "
-            +directedLogs+"/"+directedHarvests+"/"+directedTransfers+"/"+directedEdits+"/"+verifiedReturns;
+            +directedLogs+"/"+directedHarvests+"/"+directedTransfers+"/"+directedEdits+"/"+verifiedReturns
+            +"\nReserve provisioning: "+storage.reserveAccessState()+" | Bread recipe reachable: "+breadReady;
     }
     private GoalInbox.Request localRequest;
     private static final String SURVEY_RETURN="returning from verified survey";
@@ -4040,6 +4044,33 @@ final class WanderController {
                 &&p.distanceSquared(shelterSite)<=24*24&&p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)
                 &&(mine==null||!mine.inMine(shelterSite,p)&&!mine.protectRoute(p))
                 &&(pirateLedger==null||!pirateLedger.secrets.railExcluded(p));
+    }
+
+    // The existing stock-access engineer may inspect or repair a real food
+    // chest only inside the daytime safety boundary and an authorized EAT.
+    boolean reserveAccessWindow(Location here,Location chest){
+        return localWorkCell(here)&&localWorkCell(chest)&&canStand(here)
+                &&!homeEmergency&&!swimming&&!climbing&&clock-lastDangerAt>=80
+                &&!here.getWorld().isThundering()&&StockAccessPolicy.workTime(here.getWorld().getTime());
+    }
+
+    private boolean provisionFood(Mannequin body,Location site,Backpack bag,FarmingBrain farm){
+        if(foodJob!=null&&!foodJob.recovery())return storage.refillReserve(body,this,bag,foodJob);
+        if(farm.probeBread(site,body.getLocation(),this,bag))
+            return farm.provisionBread(body,this,bag,site);
+        if(cropReady){
+            // A wheat cut may increase ingredients, not nutrition. Continue
+            // under the same authorization toward an actual bread/food gain.
+            if(farm.probeHarvest(site,body.getLocation(),this,bag))
+                return farm.maintainHarvest(body,this,bag,site);
+            cropReady=false;
+        }
+        return foodJob!=null&&storage.refillReserve(body,this,bag,foodJob);
+    }
+    private void clearPhysicalOrder(){
+        if(localRequest!=null&&localRequest.intent()==GoalInbox.Intent.EAT
+                &&foodJob!=null&&foodJob.recovery())cancelStockAccess();
+        localRequest=null;scanCell=null;
     }
 
     private boolean surveyEdge(World w,Cell from,Cell to,Location site){
@@ -4128,20 +4159,31 @@ final class WanderController {
             planner.blocked(Reason.RECOVERY);
             center(body,from);return;
         }
-        if(localRequest!=null&&!planner.authorized(localRequest)){localRequest=null;scanCell=null;}
+        if(localRequest!=null&&!planner.authorized(localRequest))clearPhysicalOrder();
         if(localRequest==null){
             Reason exploration=frontier(here,site,needs,bag);
             if(!from.equals(scanCell)||clock>=nextPhysicalScan||bag.revision()!=scanRevision){
                 scanCell=from;nextPhysicalScan=clock+40;scanRevision=bag.revision();
-                timberJob=null;stockJob=null;cropReady=false;gradeReady=false;
+                timberJob=null;stockJob=null;foodJob=null;cropReady=false;gradeReady=false;breadReady=false;
+                foodAccess=Reason.NO_FOOD_SOURCE;
                 mineWork=mine!=null&&mine.wantsPreparation(site);
                 buildWork=workshopIsland.needsDoor()||workshopIsland.wantsRenovation(bag)||workshopIsland.expansionPending(bag);
                 craftWork=crafting.wants(bag);
+                if(PhysicalCapabilities.provisioning(needs.food(),needs.health(),bag.foodReserve())){
+                    foodJob=storage.probeReserveFood(body,this,bag,site);
+                    breadReady=farm.probeBread(site,here,this,bag);
+                    // A low carried reserve is a reason to check ripe crops,
+                    // not a reason to hide them from the external mind.
+                    cropReady=farm.probeHarvest(site,here,this,bag);
+                    foodAccess=foodJob!=null||breadReady||cropReady?Reason.READY:
+                        storage.pantryNutrition(site)>0||farm.hasRipe()||bag.count(Material.WHEAT)>=3
+                            ?Reason.NO_VERIFIED_ROUTE:Reason.NO_FOOD_SOURCE;
+                }
                 if(needs.health()>=14&&needs.food()>=16){
                     stockJob=storage.probeUpkeep(body,this,bag,site);
                     if(bag.foodReserve()>=30){
                         if(bag.usedSlots()<26)timberJob=wood.probeTimber(body,this,memory);
-                        cropReady=farm.probeHarvest(site,here,this,bag);
+                        if(!cropReady)cropReady=farm.probeHarvest(site,here,this,bag);
                         gradeReady=bag.foodReserve()>=65&&groundBudgetAvailable()
                             &&here.distanceSquared(site)<=(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2)
                             &&prepareLandscape(body,site,bag,true);
@@ -4149,7 +4191,7 @@ final class WanderController {
                 }
             }
             var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(needs.food(),needs.health(),
-                bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration))
+                bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration,foodAccess))
                     .future(mineWork,buildWork,crafting.enabled(),craftWork);
             var request=planner.physicalOrder(sample,needs.food(),needs.health());
             if(request==null||!planner.authorized(request))return;
@@ -4165,15 +4207,15 @@ final class WanderController {
         var order=localRequest;
         double food=needs.food();int reserve=bag.foodReserve();
         boolean eating=order.intent()==GoalInbox.Intent.EAT;
-        if(needs.health()<14||(eating?food<=8||food>12:food<16||reserve<30&&stockJob==null)){
-            planner.completeOrder(order,false,0,0,0);localRequest=null;scanCell=null;return;
+        if(needs.health()<14||(eating?!PhysicalCapabilities.provisioning(food,needs.health(),reserve):
+                food<16||reserve<30&&order.intent()==GoalInbox.Intent.GATHER)){
+            planner.completeOrder(order,false,0,0,0);clearPhysicalOrder();return;
         }
         long before=bag.revision();
         int harvested=wood.harvestedLogs(),logs=carriedLogs(bag),crops=farm.harvested();
         int transfers=storage.transferred(),edits=landFills+landCuts+landPlants;
         boolean acting=switch(order.intent()){
-            case EAT -> storage.takeHomeMeal(body,this,bag,site,needs)
-                    ||farm.tick(body,this,bag,needs,site)||forage.tick(body,this,bag,needs);
+            case EAT -> provisionFood(body,site,bag,farm);
             case GATHER -> timberJob!=null&&reserve>=30&&wood.gather(body,this,bag,timberJob);
             case MAINTAIN -> stockJob!=null?storage.upkeep(body,this,bag,stockJob)
                     :cropReady?farm.maintainHarvest(body,this,bag,site)
@@ -4191,7 +4233,7 @@ final class WanderController {
         if(!acting||completed){
             decision+=" "+(completed?"verified outcome":"unavailable");
             planner.completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
-            localRequest=null;scanCell=null;
+            clearPhysicalOrder();
         }
         planner.observe(eating?LifePlanner.Goal.FOOD:order.intent()==GoalInbox.Intent.GATHER?LifePlanner.Goal.WOOD:
             stockJob!=null?LifePlanner.Goal.STORAGE:cropReady?LifePlanner.Goal.FARM:LifePlanner.Goal.LANDSCAPE,
