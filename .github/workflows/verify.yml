@@ -86,6 +86,8 @@ jobs:
           mkdir -p dist
           cp "target/vitia-$VERSION.jar" dist/
           cp "target/vitia-$VERSION-runtime.jar" "dist/vitia-core-runtime-$VERSION.jar"
+          mkdir -p dist/runtime-lib
+          cp target/runtime-lib/*.jar dist/runtime-lib/
           java -jar "dist/vitia-core-runtime-$VERSION.jar" </dev/null
           jar tf "dist/vitia-core-runtime-$VERSION.jar" > target/runtime-entries.txt
           grep -Fx 'com/holovin/vitia/runtime/ShadowRuntime.class' target/runtime-entries.txt
@@ -99,6 +101,7 @@ jobs:
           cd dist
           sha256sum "vitia-$VERSION.jar" > "vitia-$VERSION.jar.sha256"
           sha256sum "vitia-core-runtime-$VERSION.jar" > "vitia-core-runtime-$VERSION.jar.sha256"
+          sha256sum runtime-lib/*.jar > runtime-lib.sha256
           sha256sum "vitia-brain-$BRAIN.jar" > "vitia-brain-$BRAIN.jar.sha256"
       - uses: actions/upload-artifact@v4
         with:

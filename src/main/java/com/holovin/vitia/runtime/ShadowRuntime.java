@@ -28,7 +28,7 @@ public final class ShadowRuntime {
         var decision=ProblemSolver.solve(world,skills,now,goal,Set.of(),OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
     }
-    private static void watch(java.nio.file.Path path) throws IOException {
+    private static void watch(java.nio.file.Path path,RuntimeState state) throws IOException,java.sql.SQLException {
         String previous=null;
         while(!Thread.currentThread().isInterrupted()){
             String status;
@@ -36,6 +36,9 @@ public final class ShadowRuntime {
                 var snapshot=BridgeCodec.snapshot(BridgeTransport.read(in));
                 if(in.read()!=-1)throw new IOException("trailing frame data");
                 var a=assess(snapshot,System.currentTimeMillis());
+                if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
+                    state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
+                }
                 status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe());
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";}
@@ -43,9 +46,12 @@ public final class ShadowRuntime {
             try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         }
     }
-    public static void main(String[] args) throws IOException {
+    public static void main(String[] args) throws IOException,java.sql.SQLException {
         if(args.length==2&&args[0].equals("--watch")){
-            watch(java.nio.file.Path.of(args[1]));return;
+            watch(java.nio.file.Path.of(args[1]),null);return;
+        }
+        if(args.length==4&&args[0].equals("--watch")&&args[2].equals("--state")){
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state);}return;
         }
         if(args.length!=0)throw new IllegalArgumentException("usage: [--watch snapshot-file]");
         var in=new BufferedInputStream(System.in);
