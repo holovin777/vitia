@@ -192,4 +192,16 @@ class PhysicalCapabilitiesTest {
         assertTrue(sample.mining(READY).offers().contains(GoalInbox.Intent.MINE));
         assertFalse(sample.mining(NO_MINE_WORK).offers().contains(GoalInbox.Intent.MINE));
     }
+
+    @Test void standaloneContractsRequireSeparateOffers(){
+        var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(20,20,65,22,false,false,true,false,NO_VERIFIED_ROUTE));
+        assertFalse(sample.offers().contains(GoalInbox.Intent.STORE));
+        var offers=sample.work(READY,READY,true).offers();
+        assertTrue(offers.containsAll(java.util.Set.of(GoalInbox.Intent.BUILD,GoalInbox.Intent.CRAFT,GoalInbox.Intent.STORE)));
+        assertFalse(offers.contains(GoalInbox.Intent.MAINTAIN));
+        assertFalse(sample.work(NO_BUILD_WORK,NO_RECIPE,false).offers().contains(GoalInbox.Intent.BUILD));
+        assertFalse(sample.offers().contains(GoalInbox.Intent.CRAFT));
+        assertFalse(sample.offers().contains(GoalInbox.Intent.STORE));
+    }
+
 }

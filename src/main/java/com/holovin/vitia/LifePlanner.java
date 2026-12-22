@@ -98,6 +98,7 @@ final class LifePlanner {
     boolean authorized(GoalInbox.Request request){
         return intelligenceOnly&&directorEnabled()&&goalInbox.isPending(request);
     }
+    void completeWork(GoalInbox.Request request,int units){if(authorized(request))goalInbox.finishWork(request,units);}
     void completeMine(GoalInbox.Request request,int mined){if(authorized(request))goalInbox.finishMine(request,mined);}
     void completeOrder(GoalInbox.Request request,boolean handled,double food,int reserve,int logs){
         goalInbox.finish(request,handled?"HANDLED":"PROBED",handled?food:0,handled?reserve:0,handled?logs:0);
