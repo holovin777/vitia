@@ -99,7 +99,8 @@ final class GoalInbox {
             if(ack<r.cursor()||ack-r.cursor()>128){status="CURSOR_MISMATCH";return;}
             state.set(new State(r,null));status="PENDING";
             if(!r.fresh(now))finish(r,"EXPIRED",0,0);
-            else if(r.intent()!=Intent.EAT&&r.intent()!=Intent.GATHER&&r.intent()!=Intent.MAINTAIN)finish(r,"UNSUPPORTED",0,0);
+            else if(r.intent()!=Intent.EAT&&r.intent()!=Intent.GATHER&&r.intent()!=Intent.MAINTAIN
+                    &&!(r.intent()==Intent.EXPLORE&&directorEnabled()))finish(r,"UNSUPPORTED",0,0);
         }catch(IOException|RuntimeException ex){enabled=false;status="ERROR";}
     }
     Request eligible(boolean settled,boolean night,double food,double health,boolean shortage){
@@ -109,6 +110,7 @@ final class GoalInbox {
         return switch(s.request().intent()){
             case EAT -> shortage&&food>8&&food<=12?s.request():null;
             case GATHER,MAINTAIN -> !shortage&&food>=16?s.request():null;
+            case EXPLORE -> directorEnabled()&&!shortage&&food>=16?s.request():null;
             default -> null;
         };
     }
@@ -124,3 +126,4 @@ final class GoalInbox {
         state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta,woodDelta)));
     }
 }
+
