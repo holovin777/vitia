@@ -33,6 +33,11 @@ final class PaperObserver {
             put(facts,"inventory.free6",bag.usedSlots()<=21,now);
             put(facts,"inventory.iron",bag.count(Material.IRON_INGOT)>0,now);
             put(facts,"inventory.stick",bag.count(Material.STICK)>0,now);
+            put(facts,"inventory.iron3",bag.count(Material.IRON_INGOT)>=3,now);
+            put(facts,"inventory.stick2",bag.count(Material.STICK)>=2,now);
+            put(facts,"inventory.pick_room",bag.plainCapacity(Material.IRON_PICKAXE)>0,now);
+            put(facts,"inventory.iron_pickaxe",bag.has(Material.IRON_PICKAXE),now);
+            // Workbench access remains UNKNOWN until a verified physical probe exists.
             put(facts,"inventory.crafting_table",bag.count(Material.CRAFTING_TABLE)>0,now);
         }
         var model=new WorldModel(character,++revision,facts);

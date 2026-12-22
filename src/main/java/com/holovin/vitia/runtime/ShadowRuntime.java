@@ -42,7 +42,9 @@ public final class ShadowRuntime {
                         var intent=IntelligenceIntent.read(intentFile,now);
                         if(intent.isPresent()&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
-                            var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),List.of()),now,Set.of(),OBSERVABLE,128);
+                            var observable=new HashSet<>(OBSERVABLE);observable.addAll(InventorySkills.observable());
+                            // Hypothetical recipe evaluation only; no bridge permission is granted.
+                            var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),InventorySkills.catalog()),now,Set.of(InventorySkills.CRAFT_PICK),observable,128);
                             a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
                         }
                     }catch(IOException e){a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
