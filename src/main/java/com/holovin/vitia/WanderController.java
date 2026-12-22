@@ -2847,6 +2847,7 @@ final class WanderController {
             }
         }
         if(mine!=null&&threat==null&&mine.returnCommitted(shelterSite,current)){
+            if(planner.intelligenceOnly())endDirectedMining(planner);
             if(!underground?mine.resumeSurfaceReturn(entity,this,shelterSite):mine.exitForFood(entity,this,shelterSite)){
                 decision="committed verified mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
@@ -3042,6 +3043,12 @@ final class WanderController {
         }
         if(planner.intelligenceOnly()){
             state=decision="waiting for Intelligence";
+            if(miningRequest!=null){
+                if(!homeEmergency&&!curfew&&!nightWindow&&!swimming&&!climbing&&!marine.active()&&clock-lastDangerAt>=80&&settled&&shelter!=null){
+                    directedMining(entity,shelter,needs,backpack,planner,woodwork,island);return;
+                }
+                endDirectedMining(planner);
+            }
             if(underground){
                 planner.blocked(Reason.MINE_EXIT);
                 mine.exitForFood(entity,this,shelter);
@@ -4037,6 +4044,31 @@ final class WanderController {
             +"\nReserve provisioning: "+storage.reserveAccessState()+" | Bread recipe reachable: "+breadReady;
     }
     private GoalInbox.Request localRequest;
+    private GoalInbox.Request miningRequest;
+    private int miningBaseline;
+    private static final long DIRECTED_MINE_WORK_MS=174_000;
+
+    private void endDirectedMining(LifePlanner planner){
+        if(miningRequest==null)return;
+        if(mine!=null)planner.completeMine(miningRequest,Math.min(256,Math.max(0,mine.directedMined()-miningBaseline)));
+        miningRequest=null;scanCell=null;
+    }
+    private void directedMining(Mannequin body,Location site,SurvivalNeeds needs,Backpack bag,LifePlanner planner,Woodwork wood,IslandBuilder island){
+        planner.blocked(Reason.REQUEST_ACTIVE);
+        boolean committed=site!=null&&mine!=null&&(mine.inMine(site,body.getLocation())||mine.transitPending(site,body.getLocation()));
+        boolean stop=mine==null||site==null||!planner.authorized(miningRequest)||needs.health()<16||needs.food()<12
+                ||System.currentTimeMillis()-miningRequest.issued()>=DIRECTED_MINE_WORK_MS||mine.directedMined()-miningBaseline>=16;
+        long before=bag.revision();
+        if(!stop){
+            boolean work=(committed||mine.readyDeparture(site,body.getLocation(),bag,needs))
+                ?mine.tick(body,this,bag,site,needs,island,wood)
+                :mine.prepareExpedition(body,this,bag,site,needs,island,wood);
+            if(work){decision="Intelligence: mining expedition";planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return;}
+        }
+        endDirectedMining(planner);
+        if(committed)mine.exitForFood(body,this,site);
+        decision="Intelligence: mining shift ended";
+    }
     private static final String SURVEY_RETURN="returning from verified survey";
 
     boolean localWorkCell(Location p){
@@ -4192,7 +4224,8 @@ final class WanderController {
             }
             var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(needs.food(),needs.health(),
                 bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration,foodAccess))
-                    .future(mineWork,buildWork,crafting.enabled(),craftWork);
+                    .future(mineWork,buildWork,crafting.enabled(),craftWork)
+                    .mining(mine!=null&&mine.directedOpportunity(site,here,bag,needs)?Reason.READY:Reason.NO_MINE_WORK);
             var request=planner.physicalOrder(sample,needs.food(),needs.health());
             if(request==null||!planner.authorized(request))return;
             if(request.intent()==GoalInbox.Intent.EXPLORE){
@@ -4200,6 +4233,10 @@ final class WanderController {
                     planner.explorationResult(request,false);clearDirectorSurvey(false);return;
                 }
                 surveyMove(body,planner,request);return;
+            }
+            if(request.intent()==GoalInbox.Intent.MINE){
+                miningRequest=request;miningBaseline=mine.directedMined();
+                directedMining(body,site,needs,bag,planner,wood,workshopIsland);return;
             }
             localRequest=request;
         }

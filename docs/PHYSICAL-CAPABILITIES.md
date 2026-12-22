@@ -90,3 +90,8 @@ Before deployment, verify a private staging world with reachable and blocked
 trees, full and unowned chests, ripe plots, a changed return edge, dusk and
 threat preemption. Automated checks cover policy, mailbox and graph behavior.
 They do not simulate Paper physics, world edits or the production terrain.
+
+
+### Mining contract (Core 1.2.230)
+
+When a verified mine and safe preparation window exist, MINE is offered in Intelligence-only mode. A 180-second lease bounds work; schema 3 result carries actual mined-block delta (no reward for walking). Existing safety and return routes remain authoritative.

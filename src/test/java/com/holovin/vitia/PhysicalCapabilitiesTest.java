@@ -185,4 +185,11 @@ class PhysicalCapabilitiesTest {
         assertTrue(PhysicalCapabilities.completed(GoalInbox.Intent.MAINTAIN,0,true,0,0));
         assertFalse(PhysicalCapabilities.completed(GoalInbox.Intent.EXPLORE,1,true,1,1));
     }
+
+    @Test void miningRequiresExplicitVerifiedOffer(){
+        var sample=new PhysicalCapabilities(NEEDS_CONTRACT).future(true,false,false,false);
+        assertFalse(sample.offers().contains(GoalInbox.Intent.MINE));
+        assertTrue(sample.mining(READY).offers().contains(GoalInbox.Intent.MINE));
+        assertFalse(sample.mining(NO_MINE_WORK).offers().contains(GoalInbox.Intent.MINE));
+    }
 }

@@ -5,7 +5,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** Coordinate-free evidence. Only the four v1 intents can cross the action boundary. */
+/** Coordinate-free evidence. Only explicit, verified work offers cross the action boundary. */
 final class PhysicalCapabilities {
     enum Kind { EAT, GATHER, MAINTAIN, EXPLORE, MINING, BUILDING, FARMING, STORAGE, CRAFTING, TRANSPORT }
     enum Reason {
@@ -54,11 +54,13 @@ final class PhysicalCapabilities {
         reasons.put(Kind.CRAFTING,!craftingEnabled?Reason.DISABLED:recipe?Reason.NEEDS_CONTRACT:Reason.NO_RECIPE);
         return this;
     }
+    PhysicalCapabilities mining(Reason reason){reasons.put(Kind.MINING,reason);return this;}
     Reason reason(Kind kind){return reasons.get(kind);}
     Set<GoalInbox.Intent> offers(){
         var available=EnumSet.noneOf(GoalInbox.Intent.class);
         for(var intent:Set.of(GoalInbox.Intent.EAT,GoalInbox.Intent.GATHER,GoalInbox.Intent.MAINTAIN,GoalInbox.Intent.EXPLORE))
             if(reason(Kind.valueOf(intent.name()))==Reason.READY)available.add(intent);
+        if(reason(Kind.MINING)==Reason.READY)available.add(GoalInbox.Intent.MINE);
         return Set.copyOf(available);
     }
     String summary(){

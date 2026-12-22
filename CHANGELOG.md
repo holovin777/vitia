@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.230 — Intelligence mining contract
+
+- Offer bounded MINE expeditions only under explicit Intelligence orders. Measure actual mined blocks; retain safety and verified return behavior. Requires Intelligence 1.2.7 for measured feedback.
+
 ## v1.2.229 — Reserve Provisioning and Pantry Access
 
 - In Intelligence-only mode, offer EAT for a low carried reserve even with a full hunger bar. Check owned pantry transfers, reachable ripe crops and an existing table for bread. Permit bounded, daytime inspection/repair of a blocked owned food chest only under an active EAT order; report no gain until real nutrition enters the backpack. Preserve legacy hints and immediate survival guards.
