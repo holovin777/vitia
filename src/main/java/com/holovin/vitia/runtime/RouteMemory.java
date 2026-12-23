@@ -4,6 +4,19 @@ import java.util.*;
 /** Per-world route failure memory. Expiry permits re-observation, never proves safety. */
 public final class RouteMemory {
     private record Failure(int count,long retryAt){}
+    public record Entry(RoutePlanner.Edge edge,int count,long retryAt){
+        public Entry {Objects.requireNonNull(edge);if(count<1||count>7||retryAt<0)throw new IllegalArgumentException("failure entry");}
+    }
+    public synchronized List<Entry> snapshot(){
+        return failures.entrySet().stream().map(e->new Entry(e.getKey(),e.getValue().count(),e.getValue().retryAt())).toList();
+    }
+    public static RouteMemory restore(int capacity,Collection<Entry> entries){
+        var memory=new RouteMemory(capacity);
+        if(entries.size()>capacity)throw new IllegalArgumentException("capacity exceeded");
+        for(var e:entries)if(memory.failures.putIfAbsent(key(e.edge()),new Failure(e.count(),e.retryAt()))!=null)
+            throw new IllegalArgumentException("duplicate edge");
+        return memory;
+    }
     private final Map<RoutePlanner.Edge,Failure> failures=new HashMap<>();
     private final int capacity;
     public RouteMemory(int capacity){
