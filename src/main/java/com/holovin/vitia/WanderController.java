@@ -2668,6 +2668,17 @@ final class WanderController {
         return Set.copyOf(facts);
     }
 
+    private com.holovin.vitia.runtime.BridgeContract.Snapshot latestShadowSnapshot;
+    String inspectNavigationCommand(Mannequin body,com.holovin.vitia.runtime.NavigationCommand command,
+                                    GoalInbox inbox){
+        long now=System.currentTimeMillis();
+        var snapshot=latestShadowSnapshot;
+        var intent=inbox.navigationIntent(now);
+        if(snapshot==null||intent.isEmpty())return "NO_CONTEXT";
+        var admission=command.admit(snapshot,intent.get(),now,java.util.Set.of(),motion!=null||paused||storage.movingStock());
+        // Shadow permission is deliberately empty. Never execute from this path.
+        return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
+    }
     private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
@@ -2691,9 +2702,12 @@ final class WanderController {
                     }
                 }
             }
-            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity)));
+            if(shadowPublisher!=null){
+                latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));
+                shadowPublisher.publish(latestShadowSnapshot);
+            }
         }catch(RuntimeException e){
-            shadowPublisher=null;
+            shadowPublisher=null;latestShadowSnapshot=null;
             java.util.logging.Logger.getLogger("Vitia").warning("Shadow observer disabled: "+e.getClass().getSimpleName());
         }
     }
