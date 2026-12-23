@@ -109,4 +109,19 @@ public final class BridgeCodec {
             end(in);return r;
         }catch(IllegalArgumentException e){throw new IOException("invalid feedback",e);}
     }
+    public static BridgeTransport.Frame encode(CraftFeedback r)throws IOException{
+        if(r.protocol()!=BridgeContract.VERSION)throw new IOException("unsupported craft feedback protocol");
+        return frame(BridgeTransport.Kind.CRAFT_FEEDBACK,out->{
+            out.writeInt(r.protocol());uuid(out,r.session());uuid(out,r.id());text(out,r.character());
+            out.writeLong(r.revision());out.writeLong(r.observedAt());text(out,r.result().name());
+        });
+    }
+    public static CraftFeedback craftFeedback(BridgeTransport.Frame f)throws IOException{
+        try(var in=input(f,BridgeTransport.Kind.CRAFT_FEEDBACK)){
+            int protocol=in.readInt();
+            if(protocol!=BridgeContract.VERSION)throw new IOException("unsupported craft feedback protocol");
+            var r=new CraftFeedback(protocol,uuid(in),uuid(in),text(in),in.readLong(),in.readLong(),enumeration(in,BreadExecution.Result.class));
+            end(in);return r;
+        }catch(IllegalArgumentException ex){throw new IOException("invalid craft feedback",ex);}
+    }
 }
