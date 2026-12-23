@@ -31,6 +31,9 @@ final class PaperObserver {
             put(facts,"body.food.ready",needs.food()>=16,now);
             put(facts,"inventory.food.reserve30",bag.foodReserve()>=30,now);
             put(facts,"inventory.free6",bag.usedSlots()<=21,now);
+            put(facts,"inventory.wheat3",bag.count(Material.WHEAT)>=3,now);
+            put(facts,"inventory.bread_room",bag.plainCapacity(Material.BREAD)>0,now);
+            put(facts,"inventory.bread",bag.count(Material.BREAD)>0,now);
             put(facts,"inventory.iron",bag.count(Material.IRON_INGOT)>0,now);
             put(facts,"inventory.stick",bag.count(Material.STICK)>0,now);
             put(facts,"inventory.iron3",bag.count(Material.IRON_INGOT)>=3,now);
