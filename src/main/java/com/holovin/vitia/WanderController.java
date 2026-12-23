@@ -4484,6 +4484,42 @@ final class WanderController {
         }
         return null;
     }
+    // Dormant adapter: caller must reserve a scoped command before invoking.
+    com.holovin.vitia.runtime.BreadExecution.Port breadPhysicalPort(Mannequin body,Backpack bag,
+            SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+        return new com.holovin.vitia.runtime.BreadExecution.Port(){
+            public com.holovin.vitia.runtime.BreadExecution.Stock stock(){
+                return new com.holovin.vitia.runtime.BreadExecution.Stock(bag.count(Material.WHEAT),
+                    bag.count(Material.BREAD),bag.count(Material.CRAFTING_TABLE));
+            }
+            public boolean safe(String skill){
+                if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
+                    ||paused||needs==null||island==null||gear==null||shelterSite==null
+                    ||motion!=null||externalCommand!=null||externalTerminal!=null||localRequest!=null
+                    ||miningRequest!=null||directorRequest!=null||storage.movingStock()
+                    ||marine.atSea()||swimming||climbing||forestReturning||forestTrip||expectedPillarLanding!=null)return false;
+                var here=body.getLocation();
+                if(!here.getWorld().equals(shelterSite.getWorld())||!localWorkCell(here)||!canStand(here)
+                    ||touchesWater(here)||nightActive||here.getWorld().hasStorm()||here.getWorld().getTime()>=8500)return false;
+                if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)||pirateLedger.secrets.refugeOwns(here,WanderController.this)))return false;
+                boolean sheltered=island.secureInterior(here);
+                if(gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null
+                    ||bag.count(Material.WHEAT)<3||bag.plainCapacity(Material.BREAD)<=0)return false;
+                return com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill)
+                    ?emergencyBreadTable(body,bag)!=null
+                    :com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)
+                        &&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
+            }
+            public boolean craftOne(String skill){
+                if(!safe(skill))return false;
+                if(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill))return emergencyBread(body,bag);
+                boolean crafted=bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1));
+                if(crafted){body.swingMainHand();setWorkState("crafted bread at verified workbench");}
+                return crafted;
+            }
+        };
+    }
     private boolean emergencyBread(Mannequin body,Backpack bag){
         Block table=emergencyBreadTable(body,bag);
         if(table==null||!bag.consumePlain(Material.CRAFTING_TABLE,1))return false;
