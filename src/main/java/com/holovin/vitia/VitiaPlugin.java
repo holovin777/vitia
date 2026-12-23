@@ -325,6 +325,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private com.holovin.vitia.runtime.NavigationFeedback rejectedNavigation;
     private com.holovin.vitia.runtime.NavigationFeedbackPublisher rejectionPublisher;
     private long rejectionRetry;
+    private final java.util.Map<java.util.UUID,Long> navigationSeen=new java.util.HashMap<>();
     private boolean flushNavigationRejection(){
         if(rejectedNavigation==null)return true;
         if(rejectionPublisher==null){
@@ -345,6 +346,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(navigationIngress==null||!retiredNavigation.isEmpty())return;
         var command=navigationIngress.poll();
         if(command==null)return;
+        long receivedAt=System.currentTimeMillis();
+        navigationSeen.entrySet().removeIf(e->e.getValue()<=receivedAt);
+        // Expired commands cannot move; do not generate conflicting receipts for old duplicates.
+        if(navigationSeen.containsKey(command.id()))return;
+        if(command.deadline()<=receivedAt||command.deadline()-receivedAt>3000)return;
+        if(navigationSeen.size()>=4096)return;
+        navigationSeen.put(command.id(),command.deadline());
         navigationInspected++;
         navigationInspection=isActive()&&wander!=null&&intelligenceGoals!=null
                 ?(Boolean.getBoolean("vitia.navigation.execute")
