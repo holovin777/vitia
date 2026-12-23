@@ -2573,6 +2573,34 @@ final class WanderController {
         }
     }
 
+    // Admission remains fail-closed while the published snapshot has no navigation permission.
+    private String beginExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
+            IslandBuilder island,GearBrain gear,GoalInbox inbox,
+            com.holovin.vitia.runtime.NavigationCommand command){
+        if(!org.bukkit.Bukkit.isPrimaryThread())return "WRONG_THREAD";
+        if(externalCommand!=null||externalTerminal!=null||motion!=null)return "BUSY";
+        if(navigationSafetyRequired(body,needs,bag,island,gear))return "SAFETY";
+        long now=System.currentTimeMillis();
+        var snapshot=latestShadowSnapshot;
+        var intent=inbox==null?java.util.Optional.<com.holovin.vitia.runtime.IntelligenceIntent>empty():inbox.navigationIntent(now);
+        if(snapshot==null||intent.isEmpty())return "NO_CONTEXT";
+        var admission=command.admit(snapshot,intent.get(),now,java.util.Set.of(),false);
+        if(admission!=com.holovin.vitia.runtime.NavigationCommand.Admission.ACCEPT)return admission.name();
+        if(resolveNavigationStep(body,command).isEmpty())return "GEOMETRY_UNAVAILABLE";
+        var port=navigationPhysicalPort(body);
+        navigationExecution.tick(now,false,true,port);
+        externalCommand=command;externalPhysicalPort=port;
+        var result=navigationExecution.begin(command,snapshot,intent.get(),now,false,port);
+        if(result.isPresent()){
+            externalTerminal=result.get();externalCommand=null;externalPhysicalPort=null;
+            return "TERMINAL";
+        }
+        if(navigationExecution.owner()!=com.holovin.vitia.runtime.MovementOwnership.Owner.EXTERNAL){
+            externalCommand=null;externalPhysicalPort=null;return "NOT_ACQUIRED";
+        }
+        return "STARTED";
+    }
+
     // Staged loop: no dispatcher call site until feedback and survival ordering are wired.
     private void serviceExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
                                            IslandBuilder island,GearBrain gear,GoalInbox inbox){
