@@ -1,0 +1,43 @@
+package com.holovin.vitia.runtime;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.util.Objects;
+
+/** Single runtime writer. Never replays a pending command, even after restart. */
+public final class NavigationDispatch {
+    public enum Status {IDLE,FORBIDDEN,RESERVED,SENT_UNCONFIRMED,DELIVERY_UNKNOWN,WAITING,RECONCILE,RESOLVED}
+    private final NavigationJournal journal;
+    private final NavigationFeedbackMailbox mailbox;
+    private final Path socket;
+    public NavigationDispatch(NavigationJournal journal,NavigationFeedbackMailbox mailbox,Path socket){
+        this.journal=Objects.requireNonNull(journal);this.mailbox=Objects.requireNonNull(mailbox);this.socket=Objects.requireNonNull(socket);
+    }
+    public Status poll(String character,long now)throws SQLException,IOException{
+        var pending=journal.pending(character);
+        if(pending.isEmpty())return Status.IDLE;
+        var command=pending.get();
+        var receipt=mailbox.read(command);
+        if(receipt.isPresent()&&journal.resolve(receipt.get(),now)){
+            mailbox.acknowledge(command,receipt.get());
+            return Status.RESOLVED;
+        }
+        return now>=command.deadline()?Status.RECONCILE:Status.WAITING;
+    }
+    public Status dispatch(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,
+                           SpatialMissionPlanner.Decision plan,long now)throws SQLException,IOException{
+        var status=poll(snapshot.world().character(),now);
+        if(status!=Status.IDLE)return status;
+        if(!snapshot.permitted().contains(NavigationCommand.SKILL))return Status.FORBIDDEN;
+        var proposed=NavigationCommand.propose(snapshot,intent,plan,now);
+        if(proposed.isEmpty())return Status.IDLE;
+        var command=proposed.get();
+        if(command.admit(snapshot,intent,now,java.util.Set.of(),false)!=NavigationCommand.Admission.ACCEPT)return Status.FORBIDDEN;
+        if(!journal.reserve(command,now))return Status.WAITING;
+        return switch(NavigationIpcClient.send(socket,command,1000)){
+            case SENT_UNCONFIRMED -> Status.SENT_UNCONFIRMED;
+            case DELIVERY_UNKNOWN -> Status.DELIVERY_UNKNOWN;
+            case EXPIRED,UNAVAILABLE -> Status.RECONCILE;
+        };
+    }
+}
