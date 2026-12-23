@@ -100,7 +100,10 @@ jobs:
           cp "target/vitia-$VERSION-runtime.jar" "dist/vitia-core-runtime-$VERSION.jar"
           mkdir -p dist/runtime-lib
           cp target/runtime-lib/*.jar dist/runtime-lib/
-          java -jar "dist/vitia-core-runtime-$VERSION.jar" </dev/null
+          for lib in dist/runtime-lib/*.jar; do
+            [[ "$(basename "$lib")" =~ ^(sqlite-jdbc|slf4j-api|slf4j-nop)-[0-9][a-zA-Z0-9.-]*\.jar$ ]]
+          done
+          java --enable-native-access=ALL-UNNAMED -cp "dist/vitia-core-runtime-$VERSION.jar:dist/runtime-lib/*" com.holovin.vitia.runtime.ShadowRuntime </dev/null
           jar tf "dist/vitia-core-runtime-$VERSION.jar" > target/runtime-entries.txt
           grep -Fx 'com/holovin/vitia/runtime/ShadowRuntime.class' target/runtime-entries.txt
           if grep -E '^com/holovin/vitia/.*\.class$' target/runtime-entries.txt | grep -v '^com/holovin/vitia/runtime/'; then

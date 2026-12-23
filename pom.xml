@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.holovin</groupId>
     <artifactId>vitia</artifactId>
-    <version>1.2.235</version>
+    <version>1.2.236</version>
     <name>Vitia</name>
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
@@ -17,6 +17,7 @@
         </repository>
     </repositories>
     <dependencies>
+        <dependency><groupId>org.slf4j</groupId><artifactId>slf4j-nop</artifactId><version>2.0.17</version><scope>test</scope></dependency>
         <dependency><groupId>org.xerial</groupId><artifactId>sqlite-jdbc</artifactId><version>3.49.1.0</version><scope>test</scope></dependency>
         <dependency>
             <groupId>io.papermc.paper</groupId>
@@ -71,7 +72,7 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.8.1</version>
                 <executions><execution><id>runtime-libraries</id><phase>package</phase><goals><goal>copy-dependencies</goal></goals>
-                    <configuration><includeGroupIds>org.xerial,org.slf4j</includeGroupIds><includeScope>test</includeScope><outputDirectory>${project.build.directory}/runtime-lib</outputDirectory></configuration>
+                    <configuration><includeGroupIds>org.xerial,org.slf4j</includeGroupIds><includeArtifactIds>sqlite-jdbc,slf4j-api,slf4j-nop</includeArtifactIds><includeScope>test</includeScope><outputDirectory>${project.build.directory}/runtime-lib</outputDirectory></configuration>
                 </execution></executions>
             </plugin>
         </plugins>
