@@ -83,5 +83,15 @@ public final class RouteStore implements AutoCloseable {
             db.commit();return true;
         }catch(SQLException|RuntimeException ex){db.rollback();throw ex;}finally{db.setAutoCommit(true);}
     }
+    /** Only fresh reversible observations may release a deferred edge. */
+    public synchronized boolean revalidate(RouteRevalidation.Evidence evidence,long now)throws SQLException{
+        if(!evidence.fresh(now))return false;
+        scope(evidence.character(),evidence.world());
+        var edge=evidence.edge().from().compareTo(evidence.edge().to())<=0?evidence.edge():evidence.edge().reverse();
+        try(var p=db.prepareStatement("DELETE FROM route_failure WHERE character=? AND world=? AND a=? AND b=? AND retry_at<=?")){
+            p.setString(1,evidence.character());p.setString(2,evidence.world());p.setString(3,edge.from());p.setString(4,edge.to());
+            p.setLong(5,evidence.observedAt());return p.executeUpdate()==1;
+        }
+    }
     public synchronized void close()throws SQLException{db.close();}
 }
