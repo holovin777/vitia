@@ -13,6 +13,14 @@ public final class MissionObstacle {
                              List<EngineeringComposer.Plan> hypotheses){
         public Assessment {hypotheses=List.copyOf(hypotheses);}
     }
+    public static Optional<Binding> readBinding(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,long now){
+        if(!intent.fresh(now)||intent.goal()!=IntelligenceIntent.Goal.EXPLORE)return Optional.empty();
+        String prefix="mission.edge."+intent.goal().name()+"."+intent.cursor()+"."+intent.issued()+".";
+        var directions=Arrays.stream(ObstacleDiagnostics.Direction.values())
+            .filter(d->snapshot.world().truth(prefix+d.name().toLowerCase(Locale.ROOT),now)==WorldModel.Truth.PRESENT).toList();
+        if(directions.size()!=1)return Optional.empty();
+        return Optional.of(new Binding(snapshot.session(),snapshot.world().character(),snapshot.world().revision(),intent.cursor(),intent.issued(),intent.goal(),directions.getFirst()));
+    }
     public static Assessment assess(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,
                                     Optional<Binding> binding,long now,EngineeringRanker.Policy policy){
         if(snapshot.protocol()!=BridgeContract.VERSION||now<snapshot.sampledAt()||now-snapshot.sampledAt()>=3000
