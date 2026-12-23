@@ -75,6 +75,18 @@ jobs:
         run: bash scripts/tests/test-verify-maven.sh
       - name: Check deployment script syntax
         run: bash -n scripts/deploy-production.sh && bash -n scripts/deploy-brain.sh
+      - name: Validate standalone Core deployment scripts
+        run: |
+          set -euo pipefail
+          for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/deploy-core-main.sh scripts/install-core-deploy-timer.sh; do
+            bash -n "$script"
+          done
+          for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/install-core-deploy-timer.sh; do
+            if bash "$script" unexpected-argument; then
+              echo "Invalid invocation unexpectedly accepted: $script" >&2
+              exit 1
+            fi
+          done
       - name: Test first brain delivery
         run: python3 scripts/tests/test-deploy-brain.py
       - name: Prepare verified artifact
