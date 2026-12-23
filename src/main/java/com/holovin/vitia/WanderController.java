@@ -2573,6 +2573,18 @@ final class WanderController {
         }
     }
 
+    // Retired controllers retain their receipt until the asynchronous writer confirms it.
+    boolean retireNavigation(){
+        if(externalCommand!=null&&externalPhysicalPort!=null){
+            var result=navigationExecution.tick(System.currentTimeMillis(),true,false,externalPhysicalPort);
+            if(result.isPresent()){
+                externalTerminal=result.get();externalCommand=null;externalPhysicalPort=null;
+            }
+        }
+        publishExternalTerminal();
+        return externalCommand==null&&externalTerminal==null;
+    }
+
     // Tick-thread lifecycle hook. No permission is granted by scheduling it.
     boolean serviceNavigationTick(Mannequin body,SurvivalNeeds needs,Backpack bag,
                                   IslandBuilder island,GearBrain gear,GoalInbox inbox){
@@ -2598,7 +2610,16 @@ final class WanderController {
         var port=navigationPhysicalPort(body);
         navigationExecution.tick(now,false,true,port);
         externalCommand=command;externalPhysicalPort=port;
-        var result=navigationExecution.begin(command,snapshot,intent.get(),now,false,port);
+        java.util.Optional<com.holovin.vitia.runtime.NavigationFeedback> result;
+        try{result=navigationExecution.begin(command,snapshot,intent.get(),now,false,port);}
+        catch(RuntimeException failure){
+            if(navigationExecution.owner()==com.holovin.vitia.runtime.MovementOwnership.Owner.EXTERNAL){
+                result=navigationExecution.tick(System.currentTimeMillis(),true,false,port);
+                if(result.isEmpty())return "RECOVERY_PENDING";
+            }else{
+                externalCommand=null;externalPhysicalPort=null;return "EXECUTION_ERROR";
+            }
+        }
         if(result.isPresent()){
             externalTerminal=result.get();externalCommand=null;externalPhysicalPort=null;
             return "TERMINAL";
