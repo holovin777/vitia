@@ -4417,10 +4417,15 @@ final class WanderController {
                 ||System.currentTimeMillis()-miningRequest.issued()>=DIRECTED_MINE_WORK_MS||mine.directedMined()-miningBaseline>=16;
         long before=bag.revision();
         if(!stop){
-            boolean work=(committed||mine.readyDeparture(site,body.getLocation(),bag,needs))
-                ?mine.tick(body,this,bag,site,needs,island,wood)
+            boolean departing=committed||mine.readyDeparture(site,body.getLocation(),bag,needs);
+            boolean work=departing?mine.tick(body,this,bag,site,needs,island,wood)
                 :mine.prepareExpedition(body,this,bag,site,needs,island,wood);
-            if(work){decision="Intelligence: mining expedition";planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return;}
+            if(work){
+                decision=departing?"Intelligence: mining expedition":"Intelligence: preparing mining loadout";
+                // Inventory changes during preparation are not mined resources.
+                if(departing)planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);
+                return;
+            }
         }
         endDirectedMining(planner);
         if(committed)mine.exitForFood(body,this,site);
