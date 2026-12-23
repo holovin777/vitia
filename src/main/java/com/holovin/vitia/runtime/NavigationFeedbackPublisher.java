@@ -15,7 +15,7 @@ public final class NavigationFeedbackPublisher {
         if(task!=null)return false;
         pending=feedback;
         task=CompletableFuture.supplyAsync(()->{
-            try{return new NavigationFeedbackMailbox(directory).publish(feedback);}
+            try{return new NavigationFeedbackMailbox(directory).publishConfirmed(feedback);}
             catch(java.io.IOException|RuntimeException e){return false;}
         });
         return true;
