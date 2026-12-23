@@ -6,6 +6,19 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 class CraftJournalTest {
     @TempDir Path dir;
+    @Test void resolvesOnlyMatchingReceipt()throws Exception{
+        var session=UUID.randomUUID();
+        var c=new ActionExecutor.Command(UUID.randomUUID(),"vitia",1,InventorySkills.CRAFT_BREAD,2000);
+        try(var j=new CraftJournal(dir.resolve("receipt.db"))){
+            assertTrue(j.reserve(new BridgeContract.Request(1,session,c),100));
+            assertFalse(j.resolve(new CraftFeedback(1,UUID.randomUUID(),c.id(),"vitia",1,200,BreadExecution.Result.VERIFIED),201));
+            assertFalse(j.resolve(new CraftFeedback(1,session,c.id(),"vitia",1,200,BreadExecution.Result.VERIFIED),199));
+            var receipt=new CraftFeedback(1,session,c.id(),"vitia",1,200,BreadExecution.Result.VERIFIED);
+            assertTrue(j.resolve(receipt,201));
+            assertFalse(j.resolve(receipt,202));
+            assertFalse(j.reserve(new BridgeContract.Request(1,session,c),203));
+        }
+    }
     @Test void survivesRestartAndNeverReplaysOldRequest()throws Exception{
         var path=dir.resolve("craft.db");
         var session=UUID.randomUUID();
