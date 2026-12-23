@@ -24,10 +24,14 @@ public final class NavigationDispatch {
         }
         return now>=command.deadline()?Status.RECONCILE:Status.WAITING;
     }
-    public Status dispatch(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,
-                           SpatialMissionPlanner.Decision plan,long now)throws SQLException,IOException{
+    public Status reconcile(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
         var status=poll(snapshot.world().character(),now);
         if(status==Status.RECONCILE&&journal.reconcileSession(snapshot,now))return Status.RESOLVED;
+        return status;
+    }
+    public Status dispatch(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,
+                           SpatialMissionPlanner.Decision plan,long now)throws SQLException,IOException{
+        var status=reconcile(snapshot,now);
         if(status!=Status.IDLE)return status;
         // Optional operator-controlled dispatch gate; existing receipts are still reconciled above.
         String gate=System.getProperty("vitia.navigation.dispatch.gate","");
