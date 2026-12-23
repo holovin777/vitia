@@ -2875,6 +2875,9 @@ final class WanderController {
                     &&localRequest==null&&miningRequest==null&&directorRequest==null
                     &&surveyReturn.isEmpty()&&!idleReturn&&!harvestReturn;
                 var facts=new java.util.HashMap<>(observed.world().observations());
+                facts.put("workbench.portable_site",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    emergencyBreadTable(entity,backpack)!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
+                    observed.sampledAt(),3000));
                 facts.put("navigation.external.idle",new com.holovin.vitia.runtime.WorldModel.Observation(
                     externalCommand==null&&externalTerminal==null&&motion==null
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,

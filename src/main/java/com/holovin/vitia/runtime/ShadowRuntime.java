@@ -26,7 +26,7 @@ public final class ShadowRuntime {
         if((target.equals("body.food.ready")||target.equals("inventory.food.reserve30"))
                 &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){
             var food=ProblemSolver.solve(world,new SkillLibrary(world.character(),InventorySkills.catalog()),now,
-                Set.of("inventory.bread"),Set.of(InventorySkills.CRAFT_BREAD),InventorySkills.observable(),128);
+                Set.of("inventory.bread"),Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD),InventorySkills.observable(),128);
             return new Assessment("FOOD_"+food.status().name(),Set.of("inventory.bread"),
                 food.steps().stream().map(ActionPlanner.Action::id).toList(),food.observe());
         }

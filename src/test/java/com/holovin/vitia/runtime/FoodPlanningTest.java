@@ -8,6 +8,7 @@ class FoodPlanningTest {
         for(String key:List.of("inventory.wheat3","inventory.bread_room"))
             facts.put(key,new WorldModel.Observation(WorldModel.Truth.PRESENT,100,3000));
         facts.put("inventory.bread",new WorldModel.Observation(WorldModel.Truth.ABSENT,100,3000));
+        facts.put("workbench.portable_site",new WorldModel.Observation(WorldModel.Truth.ABSENT,100,3000));
         facts.put("workbench.access",new WorldModel.Observation(table,100,3000));
         return ProblemSolver.solve(new WorldModel("vitia",1,facts),
             new SkillLibrary("vitia",InventorySkills.catalog()),101,Set.of("inventory.bread"),
