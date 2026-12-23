@@ -1161,17 +1161,25 @@ final class StorageBrain {
         }
         return null;
     }
+    private int upkeepProbeCursor;
     Upkeep probeUpkeep(Mannequin body,WanderController nav,Backpack bag,Location home){
         long now=System.currentTimeMillis();
         if(movingStock()||now<nextTransfer||bag.usedSlots()<22&&bag.foodReserve()>=CARRY_FOOD)return null;
+        var slots=new java.util.ArrayList<>(ownedSlots(home));
+        if(slots.isEmpty())return null;
         int checked=0;
-        for(Location p:ownedSlots(home)){
+        int start=Math.floorMod(upkeepProbeCursor,slots.size());
+        for(int i=0;i<slots.size();i++){
+            int index=(start+i)%slots.size();
+            Location p=slots.get(index);
+            upkeepProbeCursor=(index+1)%slots.size();
             if(routeDeferred(p,now)||!nav.localWorkCell(p))continue;
             Chest c=chestAt(p);
             if(!owned(c)||upkeepTransfer(bag,c.getBlockInventory())==null)continue;
-            if(++checked>4)break;
+            checked++;
             Location stand=supplyStand(body,nav,home,p);
             if(stand!=null&&nav.localWorkCell(stand))return new Upkeep(p,stand);
+            if(checked>=4)break;
         }
         return null;
     }
