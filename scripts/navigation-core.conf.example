@@ -1,0 +1,3 @@
+[Service]
+ExecStart=
+ExecStart=/usr/bin/java --enable-native-access=ALL-UNNAMED -Dvitia.navigation.dispatch.gate=/var/lib/vitia-core/ipc/dispatch.enabled -Xms16m -Xmx96m -cp /opt/vitia-core/current/vitia-core-runtime.jar:/opt/vitia-core/current/runtime-lib/* com.holovin.vitia.runtime.ShadowRuntime --watch /var/lib/vitia-core/snapshot.bin --state /var/lib/vitia-core/state.db --intent /opt/minecraft/server/plugins/Vitia/intelligence/goal.tsv --routes /var/lib/vitia-core/routes.db --navigation-journal /var/lib/vitia-core/navigation.db --socket /var/lib/vitia-core/ipc/navigation.sock --feedback /var/lib/vitia-core/feedback
