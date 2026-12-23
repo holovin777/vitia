@@ -30,13 +30,16 @@ public final class ShadowRuntime {
     }
     private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile,RouteStore routes,NavigationDispatch dispatch) throws IOException,java.sql.SQLException {
         String previous=null;
+        long nextHeartbeat=0;
         while(!Thread.currentThread().isInterrupted()){
             String status;
+            String health="WAITING";
             try(var in=java.nio.file.Files.newInputStream(path)){
                 var snapshot=BridgeCodec.snapshot(BridgeTransport.read(in));
                 if(in.read()!=-1)throw new IOException("trailing frame data");
                 long now=System.currentTimeMillis();
                 var a=assess(snapshot,now);
+                health=a.status().equals("STALE_OR_INCOMPATIBLE")?"STALE":a.status().equals("BODY_UNAVAILABLE")?"BODY_UNAVAILABLE":"FRESH";
                 String routeLearning=routes==null?"DISABLED":"WAITING";
                 String routeAdvice="DISABLED";
                 int landmarksUpdated=0;
@@ -86,7 +89,12 @@ public final class ShadowRuntime {
                 }
                 status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning+" routeAdvice="+routeAdvice+" landmarksUpdated="+landmarksUpdated+" spatialMission="+spatialMission+" navigation="+navigation;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
-            catch(IOException e){status="shadow status=INVALID_SNAPSHOT";}
+            catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
+            long heartbeatNow=System.currentTimeMillis();
+            if(heartbeatNow>=nextHeartbeat){
+                System.out.println("shadow heartbeat="+heartbeatNow+" sensor="+health);
+                nextHeartbeat=heartbeatNow+10000;
+            }
             if(!status.equals(previous)){System.out.println(status);previous=status;}
             try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         }
