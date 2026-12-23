@@ -35,6 +35,7 @@ final class PaperObserver {
             put(facts,"inventory.stick",bag.count(Material.STICK)>0,now);
             put(facts,"inventory.iron3",bag.count(Material.IRON_INGOT)>=3,now);
             put(facts,"inventory.stick2",bag.count(Material.STICK)>=2,now);
+            put(facts,"inventory.recipe_room3",bag.usedSlots()<=24,now);
             put(facts,"inventory.pick_room",bag.plainCapacity(Material.IRON_PICKAXE)>0,now);
             put(facts,"inventory.iron_pickaxe",bag.has(Material.IRON_PICKAXE),now);
             facts.put("workbench.access",new WorldModel.Observation(workbench,now,VALID_MS));
