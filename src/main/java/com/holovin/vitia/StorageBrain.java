@@ -429,9 +429,11 @@ final class StorageBrain {
     String economyDescription(){return " | Economy: "+economyState+" | Tools recovered: "+toolsRecovered+" | Surplus tools discarded: "+toolsDiscarded+" | Wooden tools submitted as fuel: "+woodFuelSubmitted;}
     private boolean reservedSupply(Material m){return m==Material.FISHING_ROD||MarineTravel.isBoat(m)||m.name().endsWith("_BED")||projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
     // Positive evidence only: unloaded or unregistered storage is not proof of absence.
-    java.util.Set<String> shadowRecipeStock(Location home,Mannequin body,WanderController nav){
+    java.util.Set<String> shadowRecipeStock(Location home,Mannequin body,WanderController nav,Backpack bag){
         if(home==null)return java.util.Set.of();
         int iron=0,sticks=0,checked=0,nearIron=0,nearSticks=0;
+        boolean room=false;
+        var carried=bag.snapshot();
         for(Location p:ownedSlots(home)){
             if(checked++>=16)break;
             Chest c=chestAt(p);if(!owned(c))continue;
@@ -446,6 +448,15 @@ final class StorageBrain {
                     if(hit==null||c.getBlock().equals(hit.getHitBlock())){
                         nearIron+=amount(c.getBlockInventory(),Material.IRON_INGOT);
                         nearSticks+=amount(c.getBlockInventory(),Material.STICK);
+                        if(bag.usedSlots()==25&&!movingStock()){
+                            for(ItemStack item:carried){
+                                Material m=item.getType();
+                                if(StockAccessPolicy.roomMaterial(m.name())&&!reservedSupply(m)
+                                        &&exactRoom(c.getBlockInventory(),item)>=item.getAmount()){
+                                    room=true;break;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -455,6 +466,7 @@ final class StorageBrain {
         if(sticks>=2)facts.add("storage.stick2");
         if(nearIron>=3)facts.add("storage.iron3.near");
         if(nearSticks>=2)facts.add("storage.stick2.near");
+        if(room)facts.add("storage.room_recipe_one_stack");
         return java.util.Set.copyOf(facts);
     }
     int stock(Location home,Material m){
