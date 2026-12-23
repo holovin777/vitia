@@ -21,11 +21,16 @@ public final class RouteStore implements AutoCloseable {
                 s.execute("CREATE TABLE route_failure(character TEXT NOT NULL, world TEXT NOT NULL, a TEXT NOT NULL,b TEXT NOT NULL, count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 7), retry_at INTEGER NOT NULL CHECK(retry_at>=0), PRIMARY KEY(character,world,a,b))");
                 s.execute("PRAGMA application_id=1447646292");s.execute("PRAGMA user_version=1");
                 db.commit();db.setAutoCommit(true);
-             }else if((version!=1&&version!=2)||id!=1447646292)throw new SQLException("wrong route database identity or version");
+             }else if((version!=1&&version!=2&&version!=3)||id!=1447646292)throw new SQLException("wrong route database identity or version");
             if(version<2){
                 db.setAutoCommit(false);
                 s.execute("CREATE TABLE route_event(session TEXT NOT NULL, character TEXT NOT NULL, world TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, cursor INTEGER NOT NULL, issued INTEGER NOT NULL, observed INTEGER NOT NULL, direction TEXT NOT NULL, PRIMARY KEY(session,character,world,a,b,cursor,issued,observed,direction))");
                 s.execute("PRAGMA user_version=2");db.commit();db.setAutoCommit(true);
+            }
+            if(version<3){
+                db.setAutoCommit(false);
+                s.execute("CREATE TABLE route_topology(character TEXT NOT NULL,world TEXT NOT NULL,a TEXT NOT NULL,b TEXT NOT NULL,observed INTEGER NOT NULL CHECK(observed>=0),PRIMARY KEY(character,world,a,b))");
+                s.execute("PRAGMA user_version=3");db.commit();db.setAutoCommit(true);
             }
         }catch(SQLException e){db.close();throw e;}
     }
@@ -92,6 +97,32 @@ public final class RouteStore implements AutoCloseable {
             p.setString(1,evidence.character());p.setString(2,evidence.world());p.setString(3,edge.from());p.setString(4,edge.to());
             p.setLong(5,evidence.observedAt());return p.executeUpdate()==1;
         }
+    }
+    public synchronized void saveTopology(String character,String world,VerifiedRouteGraph graph)throws SQLException{
+        scope(character,world);var entries=graph.snapshot();
+        db.setAutoCommit(false);
+        try{
+            try(var p=db.prepareStatement("DELETE FROM route_topology WHERE character=? AND world=?")){
+                p.setString(1,character);p.setString(2,world);p.executeUpdate();
+            }
+            try(var p=db.prepareStatement("INSERT INTO route_topology VALUES(?,?,?,?,?)")){
+                for(var e:entries){
+                    p.setString(1,character);p.setString(2,world);p.setString(3,e.edge().from());p.setString(4,e.edge().to());p.setLong(5,e.observedAt());p.addBatch();
+                }
+                p.executeBatch();
+            }
+            db.commit();
+        }catch(SQLException|RuntimeException e){db.rollback();throw e;}finally{db.setAutoCommit(true);}
+    }
+    public synchronized VerifiedRouteGraph loadTopology(String character,String world,int capacity)throws SQLException{
+        scope(character,world);
+        if(capacity<1||capacity>10000)throw new IllegalArgumentException("capacity");
+        var entries=new ArrayList<VerifiedRouteGraph.Entry>();
+        try(var p=db.prepareStatement("SELECT a,b,observed FROM route_topology WHERE character=? AND world=? LIMIT ?")){
+            p.setString(1,character);p.setString(2,world);p.setInt(3,capacity+1);
+            try(var r=p.executeQuery()){while(r.next())entries.add(new VerifiedRouteGraph.Entry(new RoutePlanner.Edge(r.getString(1),r.getString(2)),r.getLong(3)));}
+        }
+        return VerifiedRouteGraph.restore(character,world,capacity,entries);
     }
     public synchronized void close()throws SQLException{db.close();}
 }
