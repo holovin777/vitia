@@ -6,10 +6,15 @@ public final class InventorySkills {
     private InventorySkills(){}
     public static final String CRAFT_PICK="craft.iron_pickaxe";
     public static final String TAKE_IRON="storage.take_iron3", TAKE_STICKS="storage.take_stick2";
+    public static final String CRAFT_BREAD="craft.bread";
     public static final String STOW="storage.stow_surplus";
-    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW);}
+    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD);}
     public static List<ActionPlanner.Action> catalog(){
-        return List.of(new ActionPlanner.Action(CRAFT_PICK,
+        return List.of(new ActionPlanner.Action(CRAFT_BREAD,
+            Set.of("inventory.wheat3","inventory.bread_room","workbench.access"),
+            Set.of("inventory.bread","work.crafting.completed"),
+            Set.of("inventory.wheat3","inventory.bread_room"),1),
+            new ActionPlanner.Action(CRAFT_PICK,
             Set.of("inventory.iron3","inventory.stick2","inventory.pick_room","workbench.access"),
             Set.of("inventory.iron_pickaxe","work.crafting.completed"),
             Set.of("inventory.iron3","inventory.stick2","inventory.pick_room"),3),
@@ -20,6 +25,6 @@ public final class InventorySkills {
             new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room"),Set.of("storage.room_recipe_one_stack"),2));
     }
     public static Set<String> observable(){
-        return Set.of("inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
+        return Set.of("inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
     }
 }
