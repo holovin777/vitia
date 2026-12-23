@@ -22,6 +22,9 @@ public final class ObstacleDiagnostics {
         var result=new StringJoiner(";");
         for(var direction:Direction.values()){
             var obstacle=read(world,direction,now);
+            if(obstacle.causes().contains(ObstacleModel.Cause.PROTECTED)){
+                result.add(direction.name()+":POLICY_EXCLUDED:NO_AUTHORIZED_ROUTE");continue;
+            }
             // Generic observations are not direction-bound permissions. Do not reuse them here.
             var decision=EngineeringRanker.choose(obstacle,Set.of(),new EngineeringRanker.Policy(2,5,1,3));
             String candidate=decision.alternatives().isEmpty()?"none":decision.alternatives().getFirst().candidate().strategy().name();
