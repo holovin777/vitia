@@ -429,6 +429,19 @@ final class StorageBrain {
     String economyDescription(){return " | Economy: "+economyState+" | Tools recovered: "+toolsRecovered+" | Surplus tools discarded: "+toolsDiscarded+" | Wooden tools submitted as fuel: "+woodFuelSubmitted;}
     private boolean reservedSupply(Material m){return m==Material.FISHING_ROD||MarineTravel.isBoat(m)||m.name().endsWith("_BED")||projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
     // Positive evidence only: unloaded or unregistered storage is not proof of absence.
+    // Read-only: publish only a currently usable owned chest interaction stand.
+    Location shadowStorageStand(Location home,Mannequin body,WanderController nav){
+        if(home==null||body==null||!body.isValid()||body.isDead()||!body.getWorld().equals(home.getWorld()))return null;
+        Location here=body.getLocation();int checked=0;
+        for(Location p:ownedSlots(home)){
+            if(checked++>=16)break;
+            if(!p.getWorld().equals(here.getWorld())||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||here.distanceSquared(p)>9)continue;
+            Chest c=chestAt(p);
+            if(owned(c)&&nav.repairStandSafe(here,c.getBlock())&&visible(body,c.getBlock()))return here;
+        }
+        return null;
+    }
+
     java.util.Set<String> shadowRecipeStock(Location home,Mannequin body,WanderController nav,Backpack bag){
         if(home==null)return java.util.Set.of();
         int iron=0,sticks=0,checked=0,nearIron=0,nearSticks=0;
