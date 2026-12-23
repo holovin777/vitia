@@ -428,6 +428,21 @@ final class StorageBrain {
     }
     String economyDescription(){return " | Economy: "+economyState+" | Tools recovered: "+toolsRecovered+" | Surplus tools discarded: "+toolsDiscarded+" | Wooden tools submitted as fuel: "+woodFuelSubmitted;}
     private boolean reservedSupply(Material m){return m==Material.FISHING_ROD||MarineTravel.isBoat(m)||m.name().endsWith("_BED")||projectReserve.getOrDefault(m,0L)>System.currentTimeMillis();}
+    // Positive evidence only: unloaded or unregistered storage is not proof of absence.
+    java.util.Set<String> shadowRecipeStock(Location home){
+        if(home==null)return java.util.Set.of();
+        int iron=0,sticks=0,checked=0;
+        for(Location p:ownedSlots(home)){
+            if(checked++>=16)break;
+            Chest c=chestAt(p);if(!owned(c))continue;
+            iron+=amount(c.getBlockInventory(),Material.IRON_INGOT);
+            sticks+=amount(c.getBlockInventory(),Material.STICK);
+        }
+        var facts=new java.util.HashSet<String>();
+        if(iron>=3)facts.add("storage.iron3");
+        if(sticks>=2)facts.add("storage.stick2");
+        return java.util.Set.copyOf(facts);
+    }
     int stock(Location home,Material m){
         if(home==null)return 0;
         int n=0;for(Location p:ownedSlots(home)){Chest c=chestAt(p);if(owned(c))n+=amount(c.getBlockInventory(),m);}
