@@ -24,7 +24,7 @@ install -m 0644 "$artifact/$jar" "$stage/vitia-core-runtime.jar"
 for lib in "$artifact"/runtime-lib/*.jar; do
   name=${lib##*/}
   [[ $name =~ ^(sqlite-jdbc|slf4j-api|slf4j-nop)-[0-9][a-zA-Z0-9.-]*\.jar$ ]]
-  grep -Fq "  runtime-lib/$name" "$artifact/runtime-lib.sha256"
+  [[ $(grep -Ec "^[a-f0-9]{64}  runtime-lib/${name//./\\.}$" "$artifact/runtime-lib.sha256") -eq 1 ]]
   install -m 0644 "$lib" "$stage/runtime-lib/$name"
 done
 chmod 0755 "$stage"
@@ -36,13 +36,14 @@ switch_release(){
 }
 # Only the standalone service is touched. Existing SQLite state is preserved.
 systemctl stop vitia-core.service
-switch_release "$target"
-if systemctl start vitia-core.service && sleep 8 && systemctl is-active --quiet vitia-core.service; then
+if switch_release "$target" && systemctl start vitia-core.service && sleep 8 && systemctl is-active --quiet vitia-core.service && [[ $(systemctl show -p NRestarts --value vitia-core.service) == 0 ]]; then
   echo "Core runtime switched to $commit; Minecraft unchanged."
 else
   systemctl stop vitia-core.service || true
+  rm -f "$base/.current-next"
   switch_release "$old"
   systemctl start vitia-core.service
+  systemctl is-active --quiet vitia-core.service
   echo "Core runtime rolled back; inspect journal." >&2
   exit 1
 fi
