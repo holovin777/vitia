@@ -752,10 +752,20 @@ final class MineBrain {
     int torchSupplyTarget(){return shaft==null?4:requiredTorches();}
     private int requiredTorches(){return deep()?16:DEEP_TORCHES;}
     int directedMined(){return mined;}
+    PhysicalCapabilities.Reason directedReason(Location home,Location here,Backpack bag,SurvivalNeeds needs){
+        var ready=PhysicalCapabilities.Reason.READY;
+        if(!wantsPreparation(home))return PhysicalCapabilities.Reason.NO_MINE_WORK;
+        if(!here.getWorld().equals(home.getWorld())||inMine(home,here))return PhysicalCapabilities.Reason.OUTSIDE_LOCAL_AREA;
+        if(needs.health()<16)return PhysicalCapabilities.Reason.LOW_HEALTH;
+        if(needs.food()<16)return PhysicalCapabilities.Reason.FOOD_WINDOW;
+        if(!travelStock)return PhysicalCapabilities.Reason.LOW_RESERVE;
+        if(!enoughDay(home.getWorld()))return PhysicalCapabilities.Reason.NIGHT;
+        long now=System.currentTimeMillis();
+        if(now<nextRetry||now<nextPack)return PhysicalCapabilities.Reason.RECOVERY;
+        return ready;
+    }
     boolean directedOpportunity(Location home,Location here,Backpack bag,SurvivalNeeds needs){
-        return wantsPreparation(home)&&travelStock&&here.getWorld().equals(home.getWorld())
-            &&!inMine(home,here)&&needs.health()>=16&&needs.food()>=16&&enoughDay(home.getWorld())
-            &&System.currentTimeMillis()>=nextRetry&&System.currentTimeMillis()>=nextPack;
+        return directedReason(home,here,bag,needs)==PhysicalCapabilities.Reason.READY;
     }
     boolean wantsPreparation(Location home){return readable&&home!=null&&shaft!=null&&shaft.matches(home)&&deep()&&deepWork()&&!returning&&!dangerDeferred()&&!surveyRest.cooling(System.currentTimeMillis());}
     int foodTarget(Location home){return wantsPreparation(home)?PREFERRED_FOOD:0;}
