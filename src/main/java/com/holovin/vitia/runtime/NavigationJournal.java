@@ -50,5 +50,19 @@ public final class NavigationJournal implements AutoCloseable {
             p.setString(1,feedback.outcome().name());p.setString(2,feedback.id().toString());return p.executeUpdate()==1;
         }
     }
+    /** A fresh replacement Paper session cannot execute an expired old-session command.
+     * Record uncertainty rather than inventing a physical result. */
+    public synchronized boolean reconcileSession(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
+        if(snapshot.protocol()!=BridgeContract.VERSION||now<snapshot.sampledAt()
+                ||now-snapshot.sampledAt()>=3000)return false;
+        var pending=pending(snapshot.world().character());
+        if(pending.isEmpty())return false;
+        var command=pending.get();
+        if(command.session().equals(snapshot.session())||now<command.deadline()
+                ||snapshot.sampledAt()<command.deadline())return false;
+        try(var p=db.prepareStatement("UPDATE navigation SET outcome='SESSION_LOST_UNKNOWN' WHERE id=? AND outcome IS NULL")){
+            p.setString(1,command.id().toString());return p.executeUpdate()==1;
+        }
+    }
     @Override public synchronized void close()throws SQLException{db.close();}
 }
