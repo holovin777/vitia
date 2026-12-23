@@ -22,15 +22,20 @@ public final class ShadowRuntime {
         String target=world.truth("body.health.ready",now)!=WorldModel.Truth.PRESENT?"body.health.ready":
             world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT?"body.food.ready":
             world.truth("inventory.food.reserve30",now)!=WorldModel.Truth.PRESENT?"inventory.food.reserve30":"inventory.free6";
+        // A verified one-stack deposit can create recipe space, not six free slots.
+        boolean recovery=target.equals("inventory.free6")&&world.truth(target,now)==WorldModel.Truth.ABSENT
+            &&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.ABSENT;
+        if(recovery)target="inventory.recipe_room3";
         var goal=Set.of(target);
         // No physical skill catalog is assumed until the adapter exposes verified capabilities.
-        var skills=new SkillLibrary(world.character(),List.of());
-        var decision=ProblemSolver.solve(world,skills,now,goal,Set.of(),OBSERVABLE,128);
+        var skills=new SkillLibrary(world.character(),recovery?InventorySkills.catalog():List.of());
+        var decision=ProblemSolver.solve(world,skills,now,goal,recovery?Set.of(InventorySkills.STOW):Set.of(),recovery?InventorySkills.observable():OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
     }
     private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile,RouteStore routes,NavigationDispatch dispatch) throws IOException,java.sql.SQLException {
         String previous=null;
-        long nextHeartbeat=0;
+        long nextHeartbeat=0, nextStatus=0;
+        String previousHealth=null;
         while(!Thread.currentThread().isInterrupted()){
             String status;
             String health="WAITING";
@@ -87,7 +92,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning+" routeAdvice="+routeAdvice+" landmarksUpdated="+landmarksUpdated+" spatialMission="+spatialMission+" navigation="+navigation;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning+" routeAdvice="+routeAdvice+" landmarksUpdated="+landmarksUpdated+" spatialMission="+spatialMission+" navigation="+navigation;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
             long heartbeatNow=System.currentTimeMillis();
@@ -95,7 +100,9 @@ public final class ShadowRuntime {
                 System.out.println("shadow heartbeat="+heartbeatNow+" sensor="+health);
                 nextHeartbeat=heartbeatNow+10000;
             }
-            if(!status.equals(previous)){System.out.println(status);previous=status;}
+            if(!health.equals(previousHealth)||(!status.equals(previous)&&heartbeatNow>=nextStatus)){
+                System.out.println(status);previous=status;previousHealth=health;nextStatus=heartbeatNow+10000;
+            }
             try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         }
     }
