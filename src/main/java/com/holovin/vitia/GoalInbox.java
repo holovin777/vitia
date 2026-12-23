@@ -139,6 +139,14 @@ final class GoalInbox {
             default -> null;
         };
     }
+    java.util.Optional<com.holovin.vitia.runtime.IntelligenceIntent> navigationIntent(long now){
+        State s=state.get();
+        if(!directorEnabled()||s==null||s.feedback()!=null||!s.request().fresh(now))return java.util.Optional.empty();
+        var r=s.request();
+        try{return java.util.Optional.of(new com.holovin.vitia.runtime.IntelligenceIntent(r.cursor(),r.issued(),
+                com.holovin.vitia.runtime.IntelligenceIntent.Goal.valueOf(r.intent().name())));}
+        catch(IllegalArgumentException e){return java.util.Optional.empty();}
+    }
     boolean isPending(Request r){
         State s=state.get();
         return enabled&&s!=null&&s.feedback()==null&&s.request().equals(r)&&r.fresh(System.currentTimeMillis());
