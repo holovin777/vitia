@@ -24,6 +24,19 @@ class ShadowRuntimeTest {
         var a=ShadowRuntime.assess(snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT)),101);
         assertEquals("NEED_OBSERVATION",a.status());assertEquals(Set.of("body.health.ready"),a.observe());
     }
+    @Test void hungerPlansBreadBeforeOrdinaryWork(){
+        var facts=new HashMap<String,WorldModel.Truth>();
+        for(String key:List.of("body.alive","body.health.ready","inventory.wheat3","inventory.bread_room","workbench.access"))
+            facts.put(key,WorldModel.Truth.PRESENT);
+        facts.put("body.food.ready",WorldModel.Truth.ABSENT);
+        facts.put("inventory.bread",WorldModel.Truth.ABSENT);
+        var a=ShadowRuntime.assess(snapshot(facts),101);
+        assertEquals("FOOD_READY",a.status());
+        assertEquals(Set.of("inventory.bread"),a.goal());
+        assertEquals(List.of(InventorySkills.CRAFT_BREAD),a.hypotheticalSteps());
+        facts.put("workbench.access",WorldModel.Truth.ABSENT);
+        assertEquals("FOOD_BLOCKED",ShadowRuntime.assess(snapshot(facts),101).status());
+    }
     @Test void proposesPartialRecoveryWithoutClaimingSixSlots(){
         var facts=new HashMap<String,WorldModel.Truth>();
         for(String key:List.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","storage.room_recipe_one_stack"))
