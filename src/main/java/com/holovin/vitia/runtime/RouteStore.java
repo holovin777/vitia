@@ -21,7 +21,12 @@ public final class RouteStore implements AutoCloseable {
                 s.execute("CREATE TABLE route_failure(character TEXT NOT NULL, world TEXT NOT NULL, a TEXT NOT NULL,b TEXT NOT NULL, count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 7), retry_at INTEGER NOT NULL CHECK(retry_at>=0), PRIMARY KEY(character,world,a,b))");
                 s.execute("PRAGMA application_id=1447646292");s.execute("PRAGMA user_version=1");
                 db.commit();db.setAutoCommit(true);
-            }else if(version!=1||id!=1447646292)throw new SQLException("wrong route database identity or version");
+             }else if((version!=1&&version!=2)||id!=1447646292)throw new SQLException("wrong route database identity or version");
+            if(version<2){
+                db.setAutoCommit(false);
+                s.execute("CREATE TABLE route_event(session TEXT NOT NULL, character TEXT NOT NULL, world TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, cursor INTEGER NOT NULL, issued INTEGER NOT NULL, observed INTEGER NOT NULL, direction TEXT NOT NULL, PRIMARY KEY(session,character,world,a,b,cursor,issued,observed,direction))");
+                s.execute("PRAGMA user_version=2");db.commit();db.setAutoCommit(true);
+            }
         }catch(SQLException e){db.close();throw e;}
     }
     private static void scope(String character,String world){
@@ -52,6 +57,31 @@ public final class RouteStore implements AutoCloseable {
             try(var r=p.executeQuery()){while(r.next())entries.add(new RouteMemory.Entry(new RoutePlanner.Edge(r.getString(1),r.getString(2)),r.getInt(3),r.getLong(4)));}
         }
         return RouteMemory.restore(capacity,entries);
+    }
+    /** Single writer; deduplication and failure update commit together. */
+    public synchronized boolean record(RouteFailureIngestion.Evidence e,long now,int capacity)throws SQLException{
+        if(!e.event().fresh(now))return false;
+        scope(e.character(),e.world());
+        var edge=e.edge().from().compareTo(e.edge().to())<=0?e.edge():e.edge().reverse();
+        db.setAutoCommit(false);
+        try{
+            try(var p=db.prepareStatement("DELETE FROM route_event WHERE observed<=?")){
+                p.setLong(1,now-5000);p.executeUpdate();
+            }
+            try(var p=db.prepareStatement("INSERT OR IGNORE INTO route_event VALUES(?,?,?,?,?,?,?,?,?)")){
+                p.setString(1,e.session().toString());p.setString(2,e.character());p.setString(3,e.world());
+                p.setString(4,edge.from());p.setString(5,edge.to());p.setLong(6,e.event().cursor());p.setLong(7,e.event().issued());
+                p.setLong(8,e.event().observedAt());p.setString(9,e.event().direction());
+                if(p.executeUpdate()==0){db.commit();return false;}
+            }
+            var memory=load(e.character(),e.world(),capacity);
+            memory.failed(edge,e.event().observedAt());
+            var entry=memory.snapshot().stream().filter(x->x.edge().equals(edge)).findFirst().orElseThrow();
+            try(var p=db.prepareStatement("INSERT INTO route_failure VALUES(?,?,?,?,?,?) ON CONFLICT(character,world,a,b) DO UPDATE SET count=excluded.count,retry_at=excluded.retry_at")){
+                p.setString(1,e.character());p.setString(2,e.world());p.setString(3,edge.from());p.setString(4,edge.to());p.setInt(5,entry.count());p.setLong(6,entry.retryAt());p.executeUpdate();
+            }
+            db.commit();return true;
+        }catch(SQLException|RuntimeException ex){db.rollback();throw ex;}finally{db.setAutoCommit(true);}
     }
     public synchronized void close()throws SQLException{db.close();}
 }
