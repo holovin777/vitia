@@ -3371,7 +3371,7 @@ final class WanderController {
                 planner.observe(LifePlanner.Goal.REST,true,0);return;
             }
         }
-        if(settled){int target=Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5);farming.foodTarget(target);foraging.foodTarget(target);}
+        if(settled){int target=Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5);if(mine!=null&&mine.wantsPreparation(shelter))target=Math.max(target,SupplyPolicy.TRAVEL_NUTRITION);farming.foodTarget(target);foraging.foodTarget(target);}
         storage.reserveExpedition(settled&&backpack.foodReserve()>=StorageBrain.CARRY_FOOD&&mine!=null&&mine.wantsPreparation(shelter));
         // Food reserve gets a dedicated early turn, before optional projects.
         if((!planner.intelligenceOnly()||needs.food()<=8)&&settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
@@ -4547,6 +4547,7 @@ final class WanderController {
     private void physicalWork(Mannequin body,Location site,SurvivalNeeds needs,Backpack bag,LifePlanner planner,
                               Woodwork wood,FarmingBrain farm,ForagingBrain forage,WorldMemory memory,CraftingBrain crafting,CookingBrain cooking){
         Location here=body.getLocation();Cell from=Cell.of(here);
+        int provisionTarget=mine!=null&&mine.wantsPreparation(site)?Math.max(StorageBrain.CARRY_FOOD,SupplyPolicy.TRAVEL_NUTRITION):StorageBrain.CARRY_FOOD;
         if(directorRequest!=null){
             planner.blocked(Reason.REQUEST_ACTIVE);
             if(!planner.explorationPending(directorRequest)||frontier(here,site,needs,bag)!=Reason.READY)
@@ -4584,7 +4585,7 @@ final class WanderController {
                 mineWork=mine!=null&&mine.wantsPreparation(site);
                 buildWork=workshopIsland.directedBuildOpportunity(bag);
                 craftWork=crafting.directedOpportunity(this,bag);
-                if(PhysicalCapabilities.provisioning(needs.food(),needs.health(),bag.foodReserve())){
+                if(PhysicalCapabilities.provisioning(needs.food(),needs.health(),bag.foodReserve(),provisionTarget)){
                     foodJob=storage.probeReserveFood(body,this,bag,site);
                     breadReady=farm.probeBread(site,here,this,bag);
                     // A low carried reserve is a reason to check ripe crops,
@@ -4606,7 +4607,7 @@ final class WanderController {
                 }
             }
             var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(needs.food(),needs.health(),
-                bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration,foodAccess))
+                bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration,foodAccess),provisionTarget)
                     .future(mineWork,buildWork,crafting.enabled(),craftWork)
                     .mining(mine==null?Reason.NO_MINE_WORK:mine.directedReason(site,here,bag,needs))
                     .work(needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:buildWork?Reason.READY:Reason.NO_BUILD_WORK,
@@ -4657,7 +4658,7 @@ final class WanderController {
         var order=localRequest;
         double food=needs.food();int reserve=bag.foodReserve();
         boolean eating=order.intent()==GoalInbox.Intent.EAT;
-        if(needs.health()<14||(eating?!PhysicalCapabilities.provisioning(food,needs.health(),reserve):
+        if(needs.health()<14||(eating?!PhysicalCapabilities.provisioning(food,needs.health(),reserve,provisionTarget):
                 food<16||reserve<30&&(order.intent()==GoalInbox.Intent.GATHER||order.intent()==GoalInbox.Intent.BUILD||order.intent()==GoalInbox.Intent.CRAFT))){
             if(order.intent().work())planner.completeWork(order,0);else planner.completeOrder(order,false,0,0,0);clearPhysicalOrder();return;
         }
