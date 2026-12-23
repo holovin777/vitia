@@ -33,6 +33,8 @@ public final class CraftDispatch {
         var request=new BridgeContract.Request(BridgeContract.VERSION,snapshot.session(),command);
         if(BridgeContract.admit(request,snapshot,now,3000,skills,Set.of(),false)!=BridgeContract.Admission.ACCEPT)return "FORBIDDEN";
         if(!journal.reserve(request,now))return "WAITING";
-        return NavigationIpcClient.send(socket,request,1000).name();
+        var result=NavigationIpcClient.send(socket,request,1000);
+        journal.resolveUnsent(request,result);
+        return result.name();
     }
 }
