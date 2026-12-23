@@ -322,7 +322,26 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
     private String navigationInspection="WAITING";
     private long navigationInspected;
+    private com.holovin.vitia.runtime.NavigationFeedback rejectedNavigation;
+    private com.holovin.vitia.runtime.NavigationFeedbackPublisher rejectionPublisher;
+    private long rejectionRetry;
+    private boolean flushNavigationRejection(){
+        if(rejectedNavigation==null)return true;
+        if(rejectionPublisher==null){
+            String directory=System.getProperty("vitia.navigation.feedback.directory","");
+            if(directory.isBlank())return false;
+            rejectionPublisher=new com.holovin.vitia.runtime.NavigationFeedbackPublisher(java.nio.file.Path.of(directory));
+        }
+        switch(rejectionPublisher.status()){
+            case IDLE -> {if(System.currentTimeMillis()>=rejectionRetry)rejectionPublisher.submit(rejectedNavigation);}
+            case WRITING -> {}
+            case PUBLISHED -> {if(rejectionPublisher.clear(rejectedNavigation))rejectedNavigation=null;}
+            case FAILED -> {rejectionPublisher.clear(rejectedNavigation);rejectionRetry=System.currentTimeMillis()+5000;}
+        }
+        return rejectedNavigation==null;
+    }
     private void inspectNavigationIngress(){
+        if(!flushNavigationRejection())return;
         if(navigationIngress==null||!retiredNavigation.isEmpty())return;
         var command=navigationIngress.poll();
         if(command==null)return;
@@ -331,6 +350,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 ?(Boolean.getBoolean("vitia.navigation.execute")
                     ?wander.beginExternalNavigation(vitia,needs,backpack,island,gear,intelligenceGoals,command)
                     :wander.inspectNavigationCommand(vitia,command,intelligenceGoals)):"BODY_UNAVAILABLE";
+        // Only definite pre-execution refusals qualify. Uncertain execution retains its reservation.
+        if(Boolean.getBoolean("vitia.navigation.execute")&&java.util.Set.of(
+                "DISABLED","BUSY","SAFETY","NO_CONTEXT","STALE","WRONG_SCOPE","WRONG_INTENT",
+                "FORBIDDEN","UNVERIFIED","GEOMETRY_UNAVAILABLE","BODY_UNAVAILABLE").contains(navigationInspection)){
+            long now=System.currentTimeMillis();
+            if(now>=command.issued()){
+                rejectedNavigation=com.holovin.vitia.runtime.NavigationFeedback.terminal(command,now,
+                    com.holovin.vitia.runtime.NavigationFeedback.Outcome.REJECTED);
+                flushNavigationRejection();
+            }
+        }
         if(navigationInspected==1||navigationInspected%100==0)
             getLogger().info("Navigation shadow inspection: "+navigationInspection+" count="+navigationInspected);
     }
