@@ -95,4 +95,18 @@ public final class BridgeCodec {
             end(in);return c;
         }catch(IllegalArgumentException e){throw new IOException("invalid navigation command",e);}
     }
+    public static BridgeTransport.Frame encode(NavigationFeedback r)throws IOException{
+        if(r.protocol()!=BridgeContract.VERSION)throw new IOException("unsupported feedback protocol");
+        return frame(BridgeTransport.Kind.NAVIGATION_FEEDBACK,out->{
+            out.writeInt(r.protocol());uuid(out,r.session());uuid(out,r.id());text(out,r.character());
+            out.writeLong(r.revision());out.writeLong(r.observedAt());text(out,r.outcome().name());
+        });
+    }
+    public static NavigationFeedback navigationFeedback(BridgeTransport.Frame f)throws IOException{
+        try(var in=input(f,BridgeTransport.Kind.NAVIGATION_FEEDBACK)){
+            int protocol=in.readInt();if(protocol!=BridgeContract.VERSION)throw new IOException("unsupported feedback protocol");
+            var r=new NavigationFeedback(protocol,uuid(in),uuid(in),text(in),in.readLong(),in.readLong(),enumeration(in,NavigationFeedback.Outcome.class));
+            end(in);return r;
+        }catch(IllegalArgumentException e){throw new IOException("invalid feedback",e);}
+    }
 }
