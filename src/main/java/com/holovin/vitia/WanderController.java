@@ -2546,6 +2546,16 @@ final class WanderController {
         var facts=new HashSet<String>();
         if(body==null||!body.isValid()||body.isDead())return facts;
         var here=body.getLocation();var w=here.getWorld();var from=Cell.of(here);
+        var identityForPlace=shadowIdentity==null?null:shadowIdentity.getNow(null);
+        // Only publish an existing, loaded, safe workshop stand; no travel or chunk loading.
+        if(identityForPlace!=null&&shelterSite!=null&&workshopIsland!=null&&workshopIsland.complete()
+                &&w.equals(shelterSite.getWorld())
+                &&w.isChunkLoaded(shelterSite.getBlockX()>>4,shelterSite.getBlockZ()>>4)
+                &&w.isChunkLoaded((shelterSite.getBlockX()+1)>>4,shelterSite.getBlockZ()>>4)
+                &&installedWorkbench()&&canStand(shelterSite)&&w.getWorldBorder().isInside(shelterSite)){
+            var stand=Cell.of(shelterSite);
+            facts.add("private.place.WORKSHOP."+identityForPlace.world(w.getUID())+"."+identityForPlace.cell(w.getUID(),stand.x(),stand.y(),stand.z()));
+        }
         int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
         String[] names={"north","east","south","west"};
         for(int i=0;i<4;i++){
