@@ -16,7 +16,7 @@ final class PaperObserver {
         if(character==null||character.isBlank())throw new IllegalArgumentException("character");
         this.character=character;
     }
-    BridgeContract.Snapshot sample(Mannequin body,Backpack bag,SurvivalNeeds needs,WorldModel.Truth workbench) {
+    BridgeContract.Snapshot sample(Mannequin body,Backpack bag,SurvivalNeeds needs,WorldModel.Truth workbench,Set<String> stock) {
         if(!Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
         long now=System.currentTimeMillis();
         var facts=new HashMap<String,WorldModel.Observation>();
@@ -38,6 +38,7 @@ final class PaperObserver {
             put(facts,"inventory.pick_room",bag.plainCapacity(Material.IRON_PICKAXE)>0,now);
             put(facts,"inventory.iron_pickaxe",bag.has(Material.IRON_PICKAXE),now);
             facts.put("workbench.access",new WorldModel.Observation(workbench,now,VALID_MS));
+            for(String key:List.of("storage.iron3","storage.stick2"))facts.put(key,new WorldModel.Observation(stock.contains(key)?WorldModel.Truth.PRESENT:WorldModel.Truth.UNKNOWN,now,VALID_MS));
             put(facts,"inventory.crafting_table",bag.count(Material.CRAFTING_TABLE)>0,now);
         }
         var model=new WorldModel(character,++revision,facts);
