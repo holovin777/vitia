@@ -2571,7 +2571,14 @@ final class WanderController {
             var sample=new com.holovin.vitia.runtime.ObstacleModel.Sample(true,false,lava,water,door,solid,supported,0,reversible,now);
             var assessment=com.holovin.vitia.runtime.ObstacleModel.assess(sample,now,3000);
             for(var cause:assessment.causes())facts.add(prefix+cause.name());
-            if(assessment.clear())facts.add(prefix+"CLEAR");
+            if(assessment.clear()){
+                facts.add(prefix+"CLEAR");
+                var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+                if(identity!=null&&reversible){
+                    var edge=identity.edge(w.getUID(),from.x(),from.y(),from.z(),to.x(),to.y(),to.z());
+                    facts.add("private.route.clear."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
+                }
+            }
         }
         if(shadowBlockedEdge!=null){
             long now=System.currentTimeMillis();
