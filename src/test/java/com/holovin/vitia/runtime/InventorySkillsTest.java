@@ -7,6 +7,8 @@ class InventorySkillsTest {
         var facts=new HashMap<String,WorldModel.Observation>();
         for(String key:List.of("inventory.iron3","inventory.stick2","inventory.pick_room"))
             facts.put(key,new WorldModel.Observation(WorldModel.Truth.PRESENT,100,3000));
+        // Verify that the pickaxe is absent; otherwise observing the inventory is a valid first step.
+        facts.put("inventory.iron_pickaxe",new WorldModel.Observation(WorldModel.Truth.ABSENT,100,3000));
         var world=new WorldModel("vitia",1,facts);
         var skills=new SkillLibrary("vitia",InventorySkills.catalog());
         var allowed=Set.of(InventorySkills.CRAFT_PICK);
