@@ -2543,6 +2543,28 @@ final class WanderController {
     private String shadowPrivateEdge;
     private com.holovin.vitia.runtime.BlockedEdgeEvent shadowBlockedEdge;
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
+    private enum ExternalStep {REJECTED,STARTED,ARRIVED}
+    // Called only at a future exclusive movement handover point, after survival policy.
+    private ExternalStep executeNavigationStep(Mannequin body,
+            com.holovin.vitia.runtime.MovementOwnership ownership,
+            com.holovin.vitia.runtime.NavigationCommand command){
+        if(!org.bukkit.Bukkit.isPrimaryThread())return ExternalStep.REJECTED;
+        if(ownership.owner()!=com.holovin.vitia.runtime.MovementOwnership.Owner.EXTERNAL
+                ||ownership.active().filter(command::equals).isEmpty())return ExternalStep.REJECTED;
+        if(motion!=null||moveCooldown>0||marine.atSea()||storage.movingStock())return ExternalStep.REJECTED;
+        var target=resolveNavigationStep(body,command);
+        if(target.isEmpty()||body.getHealth()<16)return ExternalStep.REJECTED;
+        var here=body.getLocation();var w=here.getWorld();
+        if(w.hasStorm()||w.getTime()>=8500)return ExternalStep.REJECTED;
+        var from=Cell.of(here);var to=target.orElseThrow();
+        // Keep this first execution path dry and free of door/gate side effects.
+        if(!canStand(here)||!canStand(to.at(w))||isHomeDoorCell(here)||isHomeDoorCell(to.at(w))
+                ||managedGardenGate(here.getBlock())||managedGardenGate(to.at(w).getBlock()))return ExternalStep.REJECTED;
+        if(!move(body,from,to,"external navigation step"))return ExternalStep.REJECTED;
+        if(motion!=null)return ExternalStep.STARTED;
+        return body.getWorld().equals(w)&&centered(body.getLocation(),to)?ExternalStep.ARRIVED:ExternalStep.REJECTED;
+    }
+
     // Read-only adapter: resolve a private command against current physical geometry.
     // Movement ownership remains with the existing controller until explicit handover.
     private Optional<Cell> resolveNavigationStep(Mannequin body,com.holovin.vitia.runtime.NavigationCommand command){
