@@ -28,7 +28,7 @@ public final class ShadowRuntime {
         var decision=ProblemSolver.solve(world,skills,now,goal,Set.of(),OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
     }
-    private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile) throws IOException,java.sql.SQLException {
+    private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile,RouteStore routes) throws IOException,java.sql.SQLException {
         String previous=null;
         while(!Thread.currentThread().isInterrupted()){
             String status;
@@ -37,6 +37,14 @@ public final class ShadowRuntime {
                 if(in.read()!=-1)throw new IOException("trailing frame data");
                 long now=System.currentTimeMillis();
                 var a=assess(snapshot,now);
+                String routeLearning=routes==null?"DISABLED":"WAITING";
+                if(routes!=null){
+                    try{
+                        routeLearning=RouteLearning.consume(snapshot,now,routes).name();
+                    }catch(java.sql.SQLException|IllegalStateException|IllegalArgumentException e){
+                        routeLearning="UNAVAILABLE";
+                    }
+                }
                 String missionObstacle="UNBOUND";
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
@@ -56,7 +64,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now);
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";}
             if(!status.equals(previous)){System.out.println(status);previous=status;}
@@ -65,13 +73,18 @@ public final class ShadowRuntime {
     }
     public static void main(String[] args) throws IOException,java.sql.SQLException {
         if(args.length==2&&args[0].equals("--watch")){
-            watch(java.nio.file.Path.of(args[1]),null,null);return;
+            watch(java.nio.file.Path.of(args[1]),null,null,null);return;
         }
         if(args.length==4&&args[0].equals("--watch")&&args[2].equals("--state")){
-            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,null);}return;
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,null,null);}return;
         }
         if(args.length==6&&args[0].equals("--watch")&&args[2].equals("--state")&&args[4].equals("--intent")){
-            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,java.nio.file.Path.of(args[5]));}return;
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,java.nio.file.Path.of(args[5]),null);}return;
+        }
+        if(args.length==8&&args[0].equals("--watch")&&args[2].equals("--state")&&args[4].equals("--intent")&&args[6].equals("--routes")){
+            var snapshot=java.nio.file.Path.of(args[1]);var statePath=java.nio.file.Path.of(args[3]);var intent=java.nio.file.Path.of(args[5]);var routePath=java.nio.file.Path.of(args[7]);
+            if(routePath.toAbsolutePath().normalize().equals(statePath.toAbsolutePath().normalize()))throw new IllegalArgumentException("separate route database required");
+            try(var state=new RuntimeState(statePath);var routes=new RouteStore(routePath)){watch(snapshot,state,intent,routes);}return;
         }
         if(args.length!=0)throw new IllegalArgumentException("usage: [--watch snapshot-file]");
         var in=new BufferedInputStream(System.in);
