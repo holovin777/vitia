@@ -4468,10 +4468,40 @@ final class WanderController {
                 &&!here.getWorld().isThundering()&&StockAccessPolicy.workTime(here.getWorld().getTime());
     }
 
+    // A portable table is a survival prerequisite, not ordinary construction.
+    private Block emergencyBreadTable(Mannequin body,Backpack bag){
+        if(bag.count(Material.WHEAT)<3||!bag.has(Material.CRAFTING_TABLE)
+                ||bag.plainCapacity(Material.BREAD)<=0||!canStand(body.getLocation()))return null;
+        Cell from=Cell.of(body.getLocation());World world=body.getWorld();
+        for(int[] d:DIRECTIONS){
+            Block block=from.at(world).add(d[0],0,d[1]).getBlock();
+            if(block.getType().isAir()&&fieldTableSafe(block,body)
+                    &&solidFooting(block.getRelative(0,-1,0))
+                    &&landscapeVisible(body.getEyeLocation(),block,true))return block;
+        }
+        return null;
+    }
+    private boolean emergencyBread(Mannequin body,Backpack bag){
+        Block table=emergencyBreadTable(body,bag);
+        if(table==null||!bag.consumePlain(Material.CRAFTING_TABLE,1))return false;
+        table.setType(Material.CRAFTING_TABLE,false);
+        boolean crafted=false;
+        try{
+            crafted=bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD,1));
+        }finally{
+            // Recover only our own unchanged temporary block, and never duplicate it.
+            if(table.getType()==Material.CRAFTING_TABLE&&bag.addAll(List.of(new ItemStack(Material.CRAFTING_TABLE))))
+                table.setType(Material.AIR,false);
+        }
+        if(crafted){body.swingMainHand();setWorkState("crafted emergency bread at portable table");}
+        return crafted;
+    }
+
     private boolean provisionFood(Mannequin body,Location site,Backpack bag,FarmingBrain farm){
         if(foodJob!=null&&!foodJob.recovery())return storage.refillReserve(body,this,bag,foodJob);
         if(farm.probeBread(site,body.getLocation(),this,bag))
             return farm.provisionBread(body,this,bag,site);
+        if(emergencyBread(body,bag))return true;
         if(cropReady){
             // A wheat cut may increase ingredients, not nutrition. Continue
             // under the same authorization toward an actual bread/food gain.
@@ -4607,7 +4637,7 @@ final class WanderController {
                 craftWork=crafting.directedOpportunity(this,bag);
                 if(PhysicalCapabilities.provisioning(needs.food(),needs.health(),bag.foodReserve(),provisionTarget)){
                     foodJob=storage.probeReserveFood(body,this,bag,site);
-                    breadReady=farm.probeBread(site,here,this,bag);
+                    breadReady=farm.probeBread(site,here,this,bag)||emergencyBreadTable(body,bag)!=null;
                     // A low carried reserve is a reason to check ripe crops,
                     // not a reason to hide them from the external mind.
                     cropReady=farm.probeHarvest(site,here,this,bag);
