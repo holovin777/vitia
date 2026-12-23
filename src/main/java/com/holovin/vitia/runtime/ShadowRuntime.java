@@ -23,8 +23,10 @@ public final class ShadowRuntime {
             world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT?"body.food.ready":
             world.truth("inventory.food.reserve30",now)!=WorldModel.Truth.PRESENT?"inventory.food.reserve30":"inventory.free6";
         // A verified one-stack deposit can create recipe space, not six free slots.
-        boolean recovery=target.equals("inventory.free6")&&world.truth(target,now)==WorldModel.Truth.ABSENT
-            &&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.ABSENT;
+        boolean inventoryPressure=target.equals("inventory.free6")&&world.truth(target,now)==WorldModel.Truth.ABSENT;
+        if(inventoryPressure&&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.PRESENT)
+            return new Assessment("CAPACITY_LIMITED",Set.of(target),List.of(),Set.of());
+        boolean recovery=inventoryPressure;
         if(recovery)target="inventory.recipe_room3";
         var goal=Set.of(target);
         // No physical skill catalog is assumed until the adapter exposes verified capabilities.
@@ -92,7 +94,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning+" routeAdvice="+routeAdvice+" landmarksUpdated="+landmarksUpdated+" spatialMission="+spatialMission+" navigation="+navigation;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
             long heartbeatNow=System.currentTimeMillis();

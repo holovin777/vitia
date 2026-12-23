@@ -29,10 +29,10 @@ for lib in "$artifact"/runtime-lib/*.jar; do
   install -m 0644 "$lib" "$stage/runtime-lib/$name"
 done
 chmod 0755 "$stage"
-java -cp "$stage/vitia-core-runtime.jar:$stage/runtime-lib/*" com.holovin.vitia.runtime.ShadowRuntime </dev/null
+java --enable-native-access=ALL-UNNAMED -cp "$stage/vitia-core-runtime.jar:$stage/runtime-lib/*" com.holovin.vitia.runtime.ShadowRuntime </dev/null
 # Check the currently deployed shadow database with both versions before switching.
 for bundle in "$base/$old" "$stage"; do
-  runuser -u minecraft -- java -cp "$bundle/vitia-core-runtime.jar:$bundle/runtime-lib/*" com.holovin.vitia.runtime.RuntimeSchemaCheck /var/lib/vitia-core/state.db
+  runuser -u minecraft -- java --enable-native-access=ALL-UNNAMED -cp "$bundle/vitia-core-runtime.jar:$bundle/runtime-lib/*" com.holovin.vitia.runtime.RuntimeSchemaCheck /var/lib/vitia-core/state.db /var/lib/vitia-core/routes.db /var/lib/vitia-core/navigation.db
 done
 mv -T "$stage" "$base/$target"
 switch_release(){

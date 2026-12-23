@@ -34,6 +34,9 @@ class ShadowRuntimeTest {
         assertEquals("READY",a.status());
         assertEquals(Set.of("inventory.recipe_room3"),a.goal());
         assertEquals(List.of(InventorySkills.STOW),a.hypotheticalSteps());
+        facts.put("inventory.recipe_room3",WorldModel.Truth.PRESENT);
+        assertEquals("CAPACITY_LIMITED",ShadowRuntime.assess(snapshot(facts),101).status());
+        facts.put("inventory.recipe_room3",WorldModel.Truth.ABSENT);
         facts.put("storage.room_recipe_one_stack",WorldModel.Truth.ABSENT);
         assertEquals("BLOCKED",ShadowRuntime.assess(snapshot(facts),101).status());
     }
