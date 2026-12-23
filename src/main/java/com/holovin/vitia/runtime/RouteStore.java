@@ -21,7 +21,7 @@ public final class RouteStore implements AutoCloseable {
                 s.execute("CREATE TABLE route_failure(character TEXT NOT NULL, world TEXT NOT NULL, a TEXT NOT NULL,b TEXT NOT NULL, count INTEGER NOT NULL CHECK(count BETWEEN 1 AND 7), retry_at INTEGER NOT NULL CHECK(retry_at>=0), PRIMARY KEY(character,world,a,b))");
                 s.execute("PRAGMA application_id=1447646292");s.execute("PRAGMA user_version=1");
                 db.commit();db.setAutoCommit(true);
-             }else if((version!=1&&version!=2&&version!=3)||id!=1447646292)throw new SQLException("wrong route database identity or version");
+             }else if((version!=1&&version!=2&&version!=3&&version!=4)||id!=1447646292)throw new SQLException("wrong route database identity or version");
             if(version<2){
                 db.setAutoCommit(false);
                 s.execute("CREATE TABLE route_event(session TEXT NOT NULL, character TEXT NOT NULL, world TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, cursor INTEGER NOT NULL, issued INTEGER NOT NULL, observed INTEGER NOT NULL, direction TEXT NOT NULL, PRIMARY KEY(session,character,world,a,b,cursor,issued,observed,direction))");
@@ -31,6 +31,11 @@ public final class RouteStore implements AutoCloseable {
                 db.setAutoCommit(false);
                 s.execute("CREATE TABLE route_topology(character TEXT NOT NULL,world TEXT NOT NULL,a TEXT NOT NULL,b TEXT NOT NULL,observed INTEGER NOT NULL CHECK(observed>=0),PRIMARY KEY(character,world,a,b))");
                 s.execute("PRAGMA user_version=3");db.commit();db.setAutoCommit(true);
+            }
+            if(version<4){
+                db.setAutoCommit(false);
+                s.execute("CREATE TABLE route_landmark(character TEXT NOT NULL,world TEXT NOT NULL,place TEXT NOT NULL,cell TEXT NOT NULL,observed INTEGER NOT NULL,PRIMARY KEY(character,world,place))");
+                s.execute("PRAGMA user_version=4");db.commit();db.setAutoCommit(true);
             }
         }catch(SQLException e){db.close();throw e;}
     }
@@ -142,6 +147,18 @@ public final class RouteStore implements AutoCloseable {
             try(var r=p.executeQuery()){while(r.next())entries.add(new VerifiedRouteGraph.Entry(new RoutePlanner.Edge(r.getString(1),r.getString(2)),r.getLong(3)));}
         }
         return VerifiedRouteGraph.restore(character,world,capacity,entries);
+    }
+    public synchronized boolean rememberLandmark(LandmarkMemory.Entry e)throws SQLException{
+        try(var p=db.prepareStatement("INSERT INTO route_landmark VALUES(?,?,?,?,?) ON CONFLICT(character,world,place) DO UPDATE SET cell=excluded.cell,observed=excluded.observed WHERE excluded.observed>route_landmark.observed")){
+            p.setString(1,e.character());p.setString(2,e.world());p.setString(3,e.place().name());p.setString(4,e.cell());p.setLong(5,e.observedAt());return p.executeUpdate()>0;
+        }
+    }
+    public synchronized Optional<LandmarkMemory.Entry> landmark(String character,String world,SpatialGoalBinding.Place place)throws SQLException{
+        scope(character,world);
+        try(var p=db.prepareStatement("SELECT cell,observed FROM route_landmark WHERE character=? AND world=? AND place=?")){
+            p.setString(1,character);p.setString(2,world);p.setString(3,place.name());
+            try(var r=p.executeQuery()){return r.next()?Optional.of(new LandmarkMemory.Entry(character,world,place,r.getString(1),r.getLong(2))):Optional.empty();}
+        }
     }
     public synchronized void close()throws SQLException{db.close();}
 }
