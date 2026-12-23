@@ -22,6 +22,14 @@ public final class ShadowRuntime {
         String target=world.truth("body.health.ready",now)!=WorldModel.Truth.PRESENT?"body.health.ready":
             world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT?"body.food.ready":
             world.truth("inventory.food.reserve30",now)!=WorldModel.Truth.PRESENT?"inventory.food.reserve30":"inventory.free6";
+        // Food acquisition is an intermediate goal, not proof of restored hunger.
+        if((target.equals("body.food.ready")||target.equals("inventory.food.reserve30"))
+                &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){
+            var food=ProblemSolver.solve(world,new SkillLibrary(world.character(),InventorySkills.catalog()),now,
+                Set.of("inventory.bread"),Set.of(InventorySkills.CRAFT_BREAD),InventorySkills.observable(),128);
+            return new Assessment("FOOD_"+food.status().name(),Set.of("inventory.bread"),
+                food.steps().stream().map(ActionPlanner.Action::id).toList(),food.observe());
+        }
         // A verified one-stack deposit can create recipe space, not six free slots.
         boolean inventoryPressure=target.equals("inventory.free6")&&world.truth(target,now)==WorldModel.Truth.ABSENT;
         if(inventoryPressure&&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.PRESENT)
@@ -70,7 +78,7 @@ public final class ShadowRuntime {
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
                         if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
-                        if(intent.isPresent()&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
+                        if(intent.isPresent()&&!a.status().startsWith("FOOD_")&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
                             if(routes!=null){
                                 try{
