@@ -1020,8 +1020,13 @@ final class MineBrain {
         long now=System.currentTimeMillis();
         if(home==null||!deep()||!deepWork()||returning||dangerDeferred()||inMine(home,body.getLocation())||entryCommitUntil>now||expeditionPacked||now<nextPack||surveyRest.cooling(now))return false;
         if(!travelStock){packUntil=0;packState="replenishing settlement food before packing";return false;}
-        if(!enoughDay(home.getWorld())&&now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
-        if(needs.health()<16||needs.food()<12)return false;
+        if(!enoughDay(home.getWorld())){
+            packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;
+            if(now>=nextLateCount){lateDeparturesPrevented++;nextLateCount=now+60000;}
+            // Night preparation has its own secure-home path.
+            return false;
+        }
+        if(needs.health()<16||needs.food()<12){packUntil=0;bestPackingDeficit=Integer.MAX_VALUE;return false;}
         if(packed(bag,needs)){
             if(topUpSupport(body,nav,bag,home,now))return true;
             if(prepareOutpostKit(body,nav,bag,home,woodwork))return true;
