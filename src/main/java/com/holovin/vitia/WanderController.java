@@ -2602,6 +2602,8 @@ final class WanderController {
             IslandBuilder island,GearBrain gear,GoalInbox inbox,
             com.holovin.vitia.runtime.NavigationCommand command){
         if(!org.bukkit.Bukkit.isPrimaryThread())return "WRONG_THREAD";
+        if(!Boolean.getBoolean("vitia.navigation.execute"))return "DISABLED";
+        if(localRequest!=null||miningRequest!=null||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return "BUSY";
         if(externalCommand!=null||externalTerminal!=null||motion!=null)return "BUSY";
         if(navigationSafetyRequired(body,needs,bag,island,gear))return "SAFETY";
         long now=System.currentTimeMillis();
@@ -2842,7 +2844,7 @@ final class WanderController {
         // Shadow permission is deliberately empty. Never execute from this path.
         return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
     }
-    private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs) {
+    private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
         nextShadowSample=now+1000;
@@ -2867,6 +2869,16 @@ final class WanderController {
             }
             if(shadowPublisher!=null){
                 latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));
+                var observed=latestShadowSnapshot;
+                boolean enabled=Boolean.getBoolean("vitia.navigation.execute");
+                boolean idle=motion==null&&externalCommand==null&&externalTerminal==null
+                    &&localRequest==null&&miningRequest==null&&directorRequest==null
+                    &&surveyReturn.isEmpty()&&!idleReturn&&!harvestReturn;
+                var permitted=com.holovin.vitia.runtime.NavigationPermission.evaluate(enabled,
+                    enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
+                    idle,observed,System.currentTimeMillis());
+                latestShadowSnapshot=new com.holovin.vitia.runtime.BridgeContract.Snapshot(
+                    observed.protocol(),observed.session(),observed.world(),permitted,observed.sampledAt());
                 shadowPublisher.publish(latestShadowSnapshot);
             }
         }catch(RuntimeException e){
@@ -2877,7 +2889,7 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
-        sampleShadow(entity,backpack,needs);
+        sampleShadow(entity,backpack,needs,island,gear);
         planner.beginTick();
         try{
             tickBody(entity,perception,needs,woodwork,backpack,island,saveSite,foraging,farming,cooking,livestock,renewal,memory,planner,gear,crafting);
