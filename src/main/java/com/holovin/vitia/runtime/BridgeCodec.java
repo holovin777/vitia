@@ -78,4 +78,21 @@ public final class BridgeCodec {
             var r=new ActionExecutor.Receipt(uuid(in),text(in),enumeration(in,SkillLibrary.Outcome.class));end(in);return r;
         }
     }
+    public static BridgeTransport.Frame encode(NavigationCommand c)throws IOException{
+        if(c.protocol()!=BridgeContract.VERSION)throw new IOException("unsupported navigation protocol");
+        return frame(BridgeTransport.Kind.NAVIGATION_REQUEST,out->{
+            out.writeInt(c.protocol());uuid(out,c.id());uuid(out,c.session());text(out,c.character());
+            out.writeLong(c.revision());out.writeLong(c.cursor());out.writeLong(c.issued());text(out,c.goal().name());
+            text(out,c.world());text(out,c.from());text(out,c.to());out.writeLong(c.deadline());
+        });
+    }
+    public static NavigationCommand navigation(BridgeTransport.Frame f)throws IOException{
+        try(var in=input(f,BridgeTransport.Kind.NAVIGATION_REQUEST)){
+            int protocol=in.readInt();
+            if(protocol!=BridgeContract.VERSION)throw new IOException("unsupported navigation protocol");
+            var c=new NavigationCommand(protocol,uuid(in),uuid(in),text(in),in.readLong(),in.readLong(),in.readLong(),
+                    enumeration(in,IntelligenceIntent.Goal.class),text(in),text(in),text(in),in.readLong());
+            end(in);return c;
+        }catch(IllegalArgumentException e){throw new IOException("invalid navigation command",e);}
+    }
 }
