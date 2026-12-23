@@ -78,7 +78,7 @@ jobs:
       - name: Validate standalone Core deployment scripts
         run: |
           set -euo pipefail
-          for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/deploy-core-main.sh scripts/install-core-deploy-timer.sh; do
+          for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/deploy-core-main.sh scripts/install-core-deploy-timer.sh scripts/recover-core-shadow.sh scripts/recover-core-boot.sh scripts/check-core-host.sh scripts/backup-core-state.sh scripts/start-core-shadow.sh; do
             bash -n "$script"
           done
           for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/install-core-deploy-timer.sh; do
