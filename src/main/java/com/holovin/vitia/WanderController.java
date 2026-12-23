@@ -2538,6 +2538,7 @@ final class WanderController {
     private ShadowSnapshotPublisher shadowPublisher;
     private long nextShadowSample;
     private boolean shadowConfigured;
+    private com.holovin.vitia.runtime.BlockedEdgeEvent shadowBlockedEdge;
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
     private Set<String> shadowObstacles(Mannequin body){
         var facts=new HashSet<String>();
@@ -2569,6 +2570,11 @@ final class WanderController {
             var assessment=com.holovin.vitia.runtime.ObstacleModel.assess(sample,now,3000);
             for(var cause:assessment.causes())facts.add(prefix+cause.name());
             if(assessment.clear())facts.add(prefix+"CLEAR");
+        }
+        if(shadowBlockedEdge!=null){
+            long now=System.currentTimeMillis();
+            if(shadowBlockedEdge.fresh(now))facts.add(shadowBlockedEdge.fact());
+            else shadowBlockedEdge=null;
         }
         // Bind only an active survey's actual next same-height edge, never an arbitrary neighbor.
         if(directorRequest!=null&&directorPlanner!=null&&directorPlanner.explorationPending(directorRequest)
@@ -4227,6 +4233,19 @@ final class WanderController {
                 if(!widerSearch.finished())return Reason.SEARCHING;
                 widerSearch=null;directorTarget=directorPath.peekLast();
                 if(directorTarget==null){nextDirectorPlan=clock+100;return Reason.NO_REVERSIBLE_FRONTIER;}
+            }
+        }
+        if(shadowPublisher!=null&&directorRequest!=null&&directorPlanner!=null
+                &&directorPlanner.explorationPending(directorRequest)&&!directorPath.isEmpty()
+                &&from.equals(directorExpected)&&!surveyEdge(w,from,directorPath.peekFirst(),site)){
+            var next=directorPath.peekFirst();
+            if(next.y()==from.y()){
+                String direction=next.x()==from.x()+1&&next.z()==from.z()?"east":
+                    next.x()==from.x()-1&&next.z()==from.z()?"west":
+                    next.z()==from.z()+1&&next.x()==from.x()?"south":
+                    next.z()==from.z()-1&&next.x()==from.x()?"north":null;
+                if(direction!=null)shadowBlockedEdge=new com.holovin.vitia.runtime.BlockedEdgeEvent(
+                    directorRequest.cursor(),directorRequest.issued(),direction,System.currentTimeMillis());
             }
         }
         if(directorTarget==null||directorPath.isEmpty()||!w.isChunkLoaded(directorTarget.x()>>4,directorTarget.z()>>4)
