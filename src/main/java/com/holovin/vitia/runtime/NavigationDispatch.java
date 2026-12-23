@@ -27,6 +27,7 @@ public final class NavigationDispatch {
     public Status dispatch(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,
                            SpatialMissionPlanner.Decision plan,long now)throws SQLException,IOException{
         var status=poll(snapshot.world().character(),now);
+        if(status==Status.RECONCILE&&journal.reconcileSession(snapshot,now))return Status.RESOLVED;
         if(status!=Status.IDLE)return status;
         if(!snapshot.permitted().contains(NavigationCommand.SKILL))return Status.FORBIDDEN;
         var proposed=NavigationCommand.propose(snapshot,intent,plan,now);
