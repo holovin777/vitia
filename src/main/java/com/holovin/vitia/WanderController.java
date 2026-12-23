@@ -2545,6 +2545,45 @@ final class WanderController {
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
     private enum ExternalStep {REJECTED,STARTED,ARRIVED}
     // Called only at a future exclusive movement handover point, after survival policy.
+    // Dormant physical adapter. Only the tick-thread execution transaction may use it.
+    private com.holovin.vitia.runtime.NavigationExecution.PhysicalPort navigationPhysicalPort(Mannequin body){
+        if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+        return new com.holovin.vitia.runtime.NavigationExecution.PhysicalPort(){
+            private boolean ownsMotion;
+            @Override public com.holovin.vitia.runtime.NavigationExecution.Start start(
+                    com.holovin.vitia.runtime.MovementOwnership ownership,
+                    com.holovin.vitia.runtime.NavigationCommand command){
+                if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+                if(paused||motion!=null)return com.holovin.vitia.runtime.NavigationExecution.Start.REJECTED;
+                var result=executeNavigationStep(body,ownership,command);
+                ownsMotion=motion!=null&&"external navigation step".equals(motion.action());
+                return com.holovin.vitia.runtime.NavigationExecution.Start.valueOf(result.name());
+            }
+            @Override public boolean moving(){
+                if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+                return motion!=null;
+            }
+            @Override public void stop(){
+                if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+                if(ownsMotion&&motion!=null&&"external navigation step".equals(motion.action())){
+                    if(body.isValid()&&!body.isDead())abortMotion(body,motion,false);
+                    else motion=null;
+                }
+                ownsMotion=false;
+            }
+            @Override public com.holovin.vitia.runtime.NavigationExecution.Position position(){
+                if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
+                if(body==null||!body.isValid()||body.isDead()||motion!=null)return null;
+                var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+                if(identity==null)return null;
+                var here=body.getLocation();var w=here.getWorld();var cell=Cell.of(here);
+                if(!centered(here,cell)||!localWorkCell(here)||!canStand(here))return null;
+                return new com.holovin.vitia.runtime.NavigationExecution.Position(identity.world(w.getUID()),
+                        identity.cell(w.getUID(),cell.x(),cell.y(),cell.z()));
+            }
+        };
+    }
+
     private ExternalStep executeNavigationStep(Mannequin body,
             com.holovin.vitia.runtime.MovementOwnership ownership,
             com.holovin.vitia.runtime.NavigationCommand command){
