@@ -24,7 +24,10 @@ final class PhysicalCapabilities {
         }
     }
     static boolean provisioning(double food,double health,int reserve){
-        return health>=14&&food>8&&reserve<StorageBrain.CARRY_FOOD;
+        return provisioning(food,health,reserve,StorageBrain.CARRY_FOOD);
+    }
+    static boolean provisioning(double food,double health,int reserve,int target){
+        return health>=14&&food>8&&reserve<target;
     }
     private boolean standalone,groundsOrCrops;
     private final EnumMap<Kind,Reason> reasons=new EnumMap<>(Kind.class);
@@ -32,11 +35,14 @@ final class PhysicalCapabilities {
         for(var kind:Kind.values())reasons.put(kind,blocked);
     }
     static PhysicalCapabilities evaluate(Evidence e){
+        return evaluate(e,StorageBrain.CARRY_FOOD);
+    }
+    static PhysicalCapabilities evaluate(Evidence e,int foodTarget){
         var result=new PhysicalCapabilities(Reason.NEEDS_CONTRACT);
         Reason bodyGate=e.health()<14?Reason.LOW_HEALTH:e.food()<16?Reason.FOOD_WINDOW:Reason.READY;
         Reason gate=bodyGate!=Reason.READY?bodyGate:e.reserve()<30?Reason.LOW_RESERVE:Reason.READY;
         var r=result.reasons;
-        r.put(Kind.EAT,e.health()<14?Reason.LOW_HEALTH:!provisioning(e.food(),e.health(),e.reserve())?Reason.FOOD_WINDOW:e.foodAccess());
+        r.put(Kind.EAT,e.health()<14?Reason.LOW_HEALTH:!provisioning(e.food(),e.health(),e.reserve(),foodTarget)?Reason.FOOD_WINDOW:e.foodAccess());
         r.put(Kind.GATHER,gate!=Reason.READY?gate:e.slots()>=26?Reason.INVENTORY_FULL:
             e.timber()?Reason.READY:Reason.NO_REACHABLE_TREE);
         r.put(Kind.FARMING,bodyGate!=Reason.READY?bodyGate:e.slots()>=25?Reason.INVENTORY_FULL:
