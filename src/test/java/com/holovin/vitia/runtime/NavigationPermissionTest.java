@@ -11,4 +11,23 @@ class NavigationPermissionTest {
             new WorldModel("vitia",1,Map.of()),Set.of(),1000);
         assertTrue(NavigationPermission.evaluate(true,true,true,snapshot,1000).isEmpty());
     }
+    private BridgeContract.Snapshot ready(boolean storm,boolean route){
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String fact:List.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","world.daylight"))
+            facts.put(fact,new WorldModel.Observation(WorldModel.Truth.PRESENT,1000,3000));
+        facts.put("world.storm",new WorldModel.Observation(storm?WorldModel.Truth.PRESENT:WorldModel.Truth.ABSENT,1000,3000));
+        if(route)facts.put("private.route.clear."+"a".repeat(64)+"."+"b".repeat(64)+"."+"c".repeat(64)+".1000",
+            new WorldModel.Observation(WorldModel.Truth.PRESENT,1000,3000));
+        return new BridgeContract.Snapshot(BridgeContract.VERSION,UUID.randomUUID(),new WorldModel("vitia",1,facts),Set.of(),1000);
+    }
+    @Test void onlyFreshSafeIdleEnabledBridgeGrantsNavigation(){
+        var s=ready(false,true);
+        assertEquals(Set.of(NavigationCommand.SKILL),NavigationPermission.evaluate(true,true,true,s,1001));
+        assertTrue(NavigationPermission.evaluate(false,true,true,s,1001).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,false,true,s,1001).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,false,s,1001).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,s,4000).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,ready(true,true),1001).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,ready(false,false),1001).isEmpty());
+    }
 }
