@@ -312,8 +312,31 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private int socialAccepted,socialDeclined,socialDiscarded,socialMessages;
     private String socialDecision="waiting for nearby dropped items";
 
+    private com.holovin.vitia.runtime.NavigationIpcServer navigationIngress;
+    private void startNavigationIngress(){
+        String socket=System.getProperty("vitia.navigation.socket","");
+        if(socket.isBlank())return;
+        try{
+            navigationIngress=new com.holovin.vitia.runtime.NavigationIpcServer(java.nio.file.Path.of(socket));
+            getLogger().info("Navigation ingress enabled in receive-only mode.");
+        }catch(java.io.IOException|RuntimeException e){
+            getLogger().warning("Navigation ingress unavailable: "+e.getClass().getSimpleName());
+        }
+    }
+    private void stopNavigationIngress(){
+        var ingress=navigationIngress;navigationIngress=null;
+        if(ingress==null)return;
+        // Shutdown can wait for an incomplete client; keep it outside the Paper thread.
+        var logger=getLogger();
+        var worker=new Thread(()->{
+            try{ingress.close();}catch(java.io.IOException e){logger.warning("Navigation ingress close failed");}
+        },"vitia-navigation-shutdown");
+        worker.setDaemon(true);worker.start();
+    }
+
     @Override
     public void onEnable() {
+        startNavigationIngress();
         gear.loadEnemies(new java.io.File(getDataFolder(),"enemies.yml"),getLogger());
         backpack = new Backpack(getDataFolder().toPath().resolve("inventory.yml"), getLogger());
         woodwork = new Woodwork(getDataFolder().toPath().resolve("woodwork.yml"),getLogger());
@@ -458,6 +481,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        stopNavigationIngress();
         if(brain!=null)brain.close();
         if(war!=null)war.flush();
         nameTags.close();
