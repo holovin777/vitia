@@ -9,6 +9,7 @@ import java.util.concurrent.*;
 public final class NavigationIpcServer implements AutoCloseable {
     private final ServerSocketChannel server;
     private final ArrayBlockingQueue<NavigationCommand> queue=new ArrayBlockingQueue<>(1);
+    private final ArrayBlockingQueue<BridgeContract.Request> craftQueue=new ArrayBlockingQueue<>(1);
     private final ScheduledExecutorService deadlines=Executors.newSingleThreadScheduledExecutor(r->{
         var t=new Thread(r,"vitia-navigation-deadline");t.setDaemon(true);return t;
     });
@@ -27,8 +28,19 @@ public final class NavigationIpcServer implements AutoCloseable {
             try(var client=server.accept()){
                 var timeout=deadlines.schedule(()->{try{client.close();}catch(IOException ignored){}},2,TimeUnit.SECONDS);
                 try{
-                    var command=BridgeCodec.navigation(BridgeTransport.read(Channels.newInputStream(client)));
-                    if(!closed&&command.deadline()>System.currentTimeMillis())queue.offer(command);
+                    var frame=BridgeTransport.read(Channels.newInputStream(client));
+                    long now=System.currentTimeMillis();
+                    if(frame.kind()==BridgeTransport.Kind.NAVIGATION_REQUEST){
+                        var command=BridgeCodec.navigation(frame);
+                        if(!closed&&command.deadline()>now)queue.offer(command);
+                    }else if(frame.kind()==BridgeTransport.Kind.REQUEST){
+                        var request=BridgeCodec.request(frame);
+                        var command=request.command();
+                        if(!closed&&request.protocol()==BridgeContract.VERSION&&command.deadline()>now
+                            &&command.deadline()-now<=3000
+                            &&(InventorySkills.CRAFT_BREAD.equals(command.skill())||InventorySkills.PORTABLE_BREAD.equals(command.skill())))
+                            craftQueue.offer(request);
+                    }
                 }catch(IOException|IllegalArgumentException ignored){
                     // Malformed or timed-out client cannot reach the tick thread.
                 }finally{timeout.cancel(false);}
@@ -38,12 +50,13 @@ public final class NavigationIpcServer implements AutoCloseable {
     }
     /** Nonblocking; caller must perform authoritative admission and live safety checks. */
     public NavigationCommand poll(){return closed?null:queue.poll();}
+    public BridgeContract.Request pollCraft(){return closed?null:craftQueue.poll();}
     @Override public void close()throws IOException{
         closed=true;
         try{server.close();}finally{
             // Keep deadline executor alive until an accepted client has been closed.
             try{worker.join(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();}
-            finally{deadlines.shutdown();queue.clear();}
+            finally{deadlines.shutdown();queue.clear();craftQueue.clear();}
         }
         // Never unlink a socket path that may have been replaced by another process.
     }
