@@ -35,6 +35,9 @@ class ShadowRuntimeTest {
         assertEquals(Set.of("inventory.bread"),a.goal());
         assertEquals(List.of(InventorySkills.CRAFT_BREAD),a.hypotheticalSteps());
         facts.put("workbench.access",WorldModel.Truth.ABSENT);
+        facts.put("workbench.portable_site",WorldModel.Truth.PRESENT);
+        assertEquals(List.of(InventorySkills.PORTABLE_BREAD),ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps());
+        facts.put("workbench.portable_site",WorldModel.Truth.ABSENT);
         assertEquals("FOOD_BLOCKED",ShadowRuntime.assess(snapshot(facts),101).status());
     }
     @Test void proposesPartialRecoveryWithoutClaimingSixSlots(){
