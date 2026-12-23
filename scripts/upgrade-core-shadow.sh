@@ -9,6 +9,7 @@ base=/opt/vitia-core
 install -d -o root -g root -m 0755 "$base/releases"
 exec 9>/run/lock/vitia-core-upgrade.lock
 flock -n 9
+[[ ! -e "$base/upgrade.pending" ]] || { echo "Recover interrupted upgrade first" >&2; exit 1; }
 [[ -L "$base/current" ]] || { echo "Initial versioned installation required" >&2; exit 1; }
 old=$(readlink "$base/current")
 [[ $old =~ ^releases/[a-f0-9]{40}$ && -d "$base/$old" ]]
@@ -35,8 +36,15 @@ switch_release(){
   mv -Tf "$base/.current-next" "$base/current"
 }
 # Only the standalone service is touched. Existing SQLite state is preserved.
+printf '%s\n' "$old" > "$base/.upgrade-pending-next"
+chmod 0600 "$base/.upgrade-pending-next"
+mv -Tf "$base/.upgrade-pending-next" "$base/upgrade.pending"
+sync -f "$base"
 systemctl stop vitia-core.service
 if switch_release "$target" && systemctl start vitia-core.service && sleep 8 && systemctl is-active --quiet vitia-core.service && [[ $(systemctl show -p NRestarts --value vitia-core.service) == 0 ]]; then
+  sync -f "$base"
+  rm "$base/upgrade.pending"
+  sync -f "$base"
   echo "Core runtime switched to $commit; Minecraft unchanged."
 else
   systemctl stop vitia-core.service || true
@@ -44,6 +52,9 @@ else
   switch_release "$old"
   systemctl start vitia-core.service
   systemctl is-active --quiet vitia-core.service
+  sync -f "$base"
+  rm "$base/upgrade.pending"
+  sync -f "$base"
   echo "Core runtime rolled back; inspect journal." >&2
   exit 1
 fi
