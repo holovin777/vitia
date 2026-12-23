@@ -1,4 +1,5 @@
 package com.holovin.vitia;
+import java.util.Optional;
 
 import com.holovin.vitia.PhysicalCapabilities.Reason;
 import org.bukkit.FluidCollisionMode;
@@ -2542,6 +2543,25 @@ final class WanderController {
     private String shadowPrivateEdge;
     private com.holovin.vitia.runtime.BlockedEdgeEvent shadowBlockedEdge;
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
+    // Read-only adapter: resolve a private command against current physical geometry.
+    // Movement ownership remains with the existing controller until explicit handover.
+    private Optional<Cell> resolveNavigationStep(Mannequin body,com.holovin.vitia.runtime.NavigationCommand command){
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||shelterSite==null)return Optional.empty();
+        var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+        if(identity==null||System.currentTimeMillis()>=command.deadline())return Optional.empty();
+        var here=body.getLocation();var w=here.getWorld();var from=Cell.of(here);
+        if(!w.equals(shelterSite.getWorld())||!centered(here,from)||!localWorkCell(here)
+                ||!identity.world(w.getUID()).equals(command.world())
+                ||!identity.cell(w.getUID(),from.x(),from.y(),from.z()).equals(command.from()))return Optional.empty();
+        int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
+        for(int[] offset:offsets){
+            var to=new Cell(from.x()+offset[0],from.y(),from.z()+offset[1]);
+            if(!identity.cell(w.getUID(),to.x(),to.y(),to.z()).equals(command.to()))continue;
+            if(localWorkCell(to.at(w))&&surveyEdge(w,from,to,shelterSite)&&surveyEdge(w,to,from,shelterSite))return Optional.of(to);
+        }
+        return Optional.empty();
+    }
+
     private Set<String> shadowObstacles(Mannequin body){
         var facts=new HashSet<String>();
         if(body==null||!body.isValid()||body.isDead())return facts;
