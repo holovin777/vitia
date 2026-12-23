@@ -4603,7 +4603,7 @@ final class WanderController {
             var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(needs.food(),needs.health(),
                 bag.foodReserve(),bag.usedSlots(),timberJob!=null,cropReady,stockJob!=null,gradeReady,exploration,foodAccess))
                     .future(mineWork,buildWork,crafting.enabled(),craftWork)
-                    .mining(mine!=null&&mine.directedOpportunity(site,here,bag,needs)?Reason.READY:Reason.NO_MINE_WORK)
+                    .mining(mine==null?Reason.NO_MINE_WORK:mine.directedReason(site,here,bag,needs))
                     .work(needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:buildWork?Reason.READY:Reason.NO_BUILD_WORK,
                           needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:craftWork?Reason.READY:Reason.NO_RECIPE,true);
             var request=planner.physicalOrder(sample,needs.food(),needs.health());
