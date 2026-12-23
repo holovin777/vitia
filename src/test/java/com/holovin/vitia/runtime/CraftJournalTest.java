@@ -1,0 +1,26 @@
+package com.holovin.vitia.runtime;
+import java.util.*;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+class CraftJournalTest {
+    @TempDir Path dir;
+    @Test void survivesRestartAndNeverReplaysOldRequest()throws Exception{
+        var path=dir.resolve("craft.db");
+        var session=UUID.randomUUID();
+        var c=new ActionExecutor.Command(UUID.randomUUID(),"vitia",1,InventorySkills.CRAFT_BREAD,2000);
+        var request=new BridgeContract.Request(1,session,c);
+        try(var j=new CraftJournal(path)){assertTrue(j.reserve(request,100));}
+        try(var j=new CraftJournal(path)){
+            assertEquals(request,j.pending("vitia").orElseThrow());
+            var next=new BridgeContract.Request(1,session,new ActionExecutor.Command(UUID.randomUUID(),"vitia",2,InventorySkills.CRAFT_BREAD,4000));
+            assertFalse(j.reserve(next,2100));
+            var world=new WorldModel("vitia",2,Map.of());
+            assertFalse(j.reconcileSession(new BridgeContract.Snapshot(1,session,world,Set.of(),2100),2101));
+            assertTrue(j.reconcileSession(new BridgeContract.Snapshot(1,UUID.randomUUID(),world,Set.of(),2100),2101));
+            assertTrue(j.pending("vitia").isEmpty());
+            assertFalse(j.reserve(request,2101));
+        }
+    }
+}
