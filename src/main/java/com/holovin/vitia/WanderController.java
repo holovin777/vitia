@@ -2550,6 +2550,29 @@ final class WanderController {
     private com.holovin.vitia.runtime.NavigationCommand externalCommand;
     private com.holovin.vitia.runtime.NavigationFeedback externalTerminal;
 
+    private com.holovin.vitia.runtime.NavigationFeedbackPublisher externalFeedbackPublisher;
+    private long externalFeedbackRetry;
+    private void publishExternalTerminal(){
+        if(externalTerminal==null)return;
+        long now=System.currentTimeMillis();
+        if(externalFeedbackPublisher==null){
+            String directory=System.getProperty("vitia.navigation.feedback.directory","");
+            if(directory.isBlank())return;
+            externalFeedbackPublisher=new com.holovin.vitia.runtime.NavigationFeedbackPublisher(java.nio.file.Path.of(directory));
+        }
+        switch(externalFeedbackPublisher.status()){
+            case IDLE -> {if(now>=externalFeedbackRetry)externalFeedbackPublisher.submit(externalTerminal);}
+            case WRITING -> {}
+            case PUBLISHED -> {
+                if(externalFeedbackPublisher.clear(externalTerminal))externalTerminal=null;
+            }
+            case FAILED -> {
+                externalFeedbackPublisher.clear(externalTerminal);
+                externalFeedbackRetry=now+5000;
+            }
+        }
+    }
+
     // Staged loop: no dispatcher call site until feedback and survival ordering are wired.
     private void serviceExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
                                            IslandBuilder island,GearBrain gear,GoalInbox inbox){
