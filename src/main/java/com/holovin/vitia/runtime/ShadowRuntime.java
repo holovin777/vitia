@@ -50,11 +50,18 @@ public final class ShadowRuntime {
                     }
                 }
                 String missionObstacle="UNBOUND";
+                String spatialMission="DISABLED";
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
                         if(intent.isPresent()&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
+                            if(routes!=null){
+                                try{
+                                    var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
+                                    spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
+                                }catch(java.sql.SQLException|IllegalArgumentException|IllegalStateException e){spatialMission="UNAVAILABLE";}
+                            }
                             var binding=MissionObstacle.readBinding(snapshot,i,now);
                             var mission=MissionObstacle.assess(snapshot,i,binding,now,new EngineeringRanker.Policy(2,5,1,3));
                             missionObstacle=mission.status()+":"+mission.direction().map(Enum::name).orElse("-")+":"+mission.hypotheses().size();
@@ -68,7 +75,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning+" routeAdvice="+routeAdvice+" landmarksUpdated="+landmarksUpdated;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+routeLearning+" routeAdvice="+routeAdvice+" landmarksUpdated="+landmarksUpdated+" spatialMission="+spatialMission;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";}
             if(!status.equals(previous)){System.out.println(status);previous=status;}
