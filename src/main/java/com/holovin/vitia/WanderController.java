@@ -2573,8 +2573,16 @@ final class WanderController {
         }
     }
 
+    // Tick-thread lifecycle hook. No permission is granted by scheduling it.
+    boolean serviceNavigationTick(Mannequin body,SurvivalNeeds needs,Backpack bag,
+                                  IslandBuilder island,GearBrain gear,GoalInbox inbox){
+        serviceExternalNavigation(body,needs,bag,island,gear,inbox);
+        publishExternalTerminal();
+        return externalCommand!=null;
+    }
+
     // Admission remains fail-closed while the published snapshot has no navigation permission.
-    private String beginExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
+    String beginExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
             IslandBuilder island,GearBrain gear,GoalInbox inbox,
             com.holovin.vitia.runtime.NavigationCommand command){
         if(!org.bukkit.Bukkit.isPrimaryThread())return "WRONG_THREAD";

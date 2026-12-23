@@ -321,7 +321,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(command==null)return;
         navigationInspected++;
         navigationInspection=isActive()&&wander!=null&&intelligenceGoals!=null
-                ?wander.inspectNavigationCommand(vitia,command,intelligenceGoals):"BODY_UNAVAILABLE";
+                ?(Boolean.getBoolean("vitia.navigation.execute")
+                    ?wander.beginExternalNavigation(vitia,needs,backpack,island,gear,intelligenceGoals,command)
+                    :wander.inspectNavigationCommand(vitia,command,intelligenceGoals)):"BODY_UNAVAILABLE";
         if(navigationInspected==1||navigationInspected%100==0)
             getLogger().info("Navigation shadow inspection: "+navigationInspection+" count="+navigationInspected);
     }
@@ -391,7 +393,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            inspectNavigationIngress();
             settleIntelligenceImpact();
             if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) {
                 beginRespawn();
@@ -405,7 +406,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
                 refreshMineCorridor();
-                wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
+                if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
+                    inspectNavigationIngress();
+                    if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals))
+                        wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
+                }
                 if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
                     syncEquipment();equipmentRevision=backpack.revision();
                 }
@@ -413,7 +418,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
         }, 2L, 2L);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if(isActive()&&wander!=null)wander.advanceMotion(vitia);
+            if(isActive()&&wander!=null){
+                wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals);
+                wander.advanceMotion(vitia);
+                wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals);
+            }
         },1L,1L);
         getServer().getScheduler().runTaskTimer(this, () -> {
             if (isActive()) {
