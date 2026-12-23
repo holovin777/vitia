@@ -3,6 +3,18 @@ import java.util.*;
 
 /** Historical topology is a hypothesis; only fresh observations enter verified routing. */
 public final class VerifiedRouteGraph {
+    public record Entry(RoutePlanner.Edge edge,long observedAt){
+        public Entry{Objects.requireNonNull(edge);if(observedAt<0||edge.from().equals(edge.to()))throw new IllegalArgumentException("entry");}
+    }
+    public synchronized List<Entry> snapshot(){
+        return observed.entrySet().stream().map(e->new Entry(e.getKey(),e.getValue())).toList();
+    }
+    public static VerifiedRouteGraph restore(String character,String world,int capacity,Collection<Entry> entries){
+        var graph=new VerifiedRouteGraph(character,world,capacity);
+        if(entries.size()>capacity)throw new IllegalArgumentException("capacity");
+        for(var e:entries)if(graph.observed.putIfAbsent(key(e.edge()),e.observedAt())!=null)throw new IllegalArgumentException("duplicate edge");
+        return graph;
+    }
     private final String character,world;
     private final int capacity;
     private final Map<RoutePlanner.Edge,Long> observed=new HashMap<>();
