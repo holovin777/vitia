@@ -58,10 +58,12 @@ public final class NavigationJournal implements AutoCloseable {
         var pending=pending(snapshot.world().character());
         if(pending.isEmpty())return false;
         var command=pending.get();
-        if(command.session().equals(snapshot.session())||now<command.deadline()
-                ||snapshot.sampledAt()<command.deadline())return false;
-        try(var p=db.prepareStatement("UPDATE navigation SET outcome='SESSION_LOST_UNKNOWN' WHERE id=? AND outcome IS NULL")){
-            p.setString(1,command.id().toString());return p.executeUpdate()==1;
+        if(now<command.deadline()||snapshot.sampledAt()<command.deadline())return false;
+        boolean same=command.session().equals(snapshot.session());
+        if(same&&(snapshot.world().revision()<=command.revision()||snapshot.world().truth("navigation.external.idle",now)!=WorldModel.Truth.PRESENT))return false;
+        try(var p=db.prepareStatement("UPDATE navigation SET outcome=? WHERE id=? AND outcome IS NULL")){
+            p.setString(1,same?"DELIVERY_UNKNOWN":"SESSION_LOST_UNKNOWN");
+            p.setString(2,command.id().toString());return p.executeUpdate()==1;
         }
     }
     @Override public synchronized void close()throws SQLException{db.close();}

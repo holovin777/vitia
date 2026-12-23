@@ -2874,6 +2874,14 @@ final class WanderController {
                 boolean idle=motion==null&&externalCommand==null&&externalTerminal==null
                     &&localRequest==null&&miningRequest==null&&directorRequest==null
                     &&surveyReturn.isEmpty()&&!idleReturn&&!harvestReturn;
+                var facts=new java.util.HashMap<>(observed.world().observations());
+                facts.put("navigation.external.idle",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    externalCommand==null&&externalTerminal==null&&motion==null
+                    ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
+                    observed.sampledAt(),3000));
+                observed=new com.holovin.vitia.runtime.BridgeContract.Snapshot(observed.protocol(),observed.session(),
+                    new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
+                    observed.permitted(),observed.sampledAt());
                 var permitted=com.holovin.vitia.runtime.NavigationPermission.evaluate(enabled,
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
