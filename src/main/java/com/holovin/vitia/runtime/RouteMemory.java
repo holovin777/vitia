@@ -29,15 +29,10 @@ public final class RouteMemory {
     public synchronized void failed(RoutePlanner.Edge edge,long now){
         if(now<0)throw new IllegalArgumentException("time");
         var k=key(edge);var old=failures.get(k);
-        if(old==null&&failures.size()>=capacity){
-            var expired=failures.entrySet().stream().filter(e->e.getValue().retryAt()<=now)
-                .min(Comparator.comparingLong(e->e.getValue().retryAt()));
-            if(expired.isEmpty())throw new IllegalStateException("route memory saturated");
-            failures.remove(expired.get().getKey());
-        }
+        if(old==null&&failures.size()>=capacity)throw new IllegalStateException("route memory saturated");
         int count=old==null?1:Math.min(7,old.count()+1);
         long delay=Math.min(300000L,5000L<<(count-1));
-        failures.put(k,new Failure(count,Math.addExact(now,delay)));
+        failures.put(k,new Failure(count,Math.max(old==null?0:old.retryAt(),Math.addExact(now,delay))));
     }
     public synchronized Set<RoutePlanner.Edge> deferred(long now){
         var result=new HashSet<RoutePlanner.Edge>();
