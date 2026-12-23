@@ -12,8 +12,15 @@ public final class NavigationIpcClient {
     private NavigationIpcClient(){}
     public enum Result {SENT_UNCONFIRMED,EXPIRED,UNAVAILABLE,DELIVERY_UNKNOWN}
     public static Result send(Path socket,NavigationCommand command,int timeoutMillis){
+        return sendFrame(socket,command.deadline(),timeoutMillis,()->BridgeCodec.encode(command));
+    }
+    public static Result send(Path socket,BridgeContract.Request request,int timeoutMillis){
+        return sendFrame(socket,request.command().deadline(),timeoutMillis,()->BridgeCodec.encode(request));
+    }
+    private interface Encoder { BridgeTransport.Frame encode() throws IOException; }
+    private static Result sendFrame(Path socket,long deadline,int timeoutMillis,Encoder encoder){
         if(timeoutMillis<1||timeoutMillis>2000)throw new IllegalArgumentException("timeout");
-        long remaining=command.deadline()-System.currentTimeMillis();
+        long remaining=deadline-System.currentTimeMillis();
         if(remaining<=0)return Result.EXPIRED;
         long end=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(Math.min(remaining,timeoutMillis));
         boolean attemptedWrite=false;
@@ -23,7 +30,7 @@ public final class NavigationIpcClient {
                     ||!Files.getPosixFilePermissions(parent,LinkOption.NOFOLLOW_LINKS).equals(PosixFilePermissions.fromString("rwx------"))
                     ||Files.isSymbolicLink(path))return Result.UNAVAILABLE;
             var bytes=new ByteArrayOutputStream();
-            BridgeTransport.write(bytes,BridgeCodec.encode(command));
+            BridgeTransport.write(bytes,encoder.encode());
             var buffer=ByteBuffer.wrap(bytes.toByteArray());
             try(var channel=SocketChannel.open(StandardProtocolFamily.UNIX);var selector=Selector.open()){
                 channel.configureBlocking(false);
@@ -31,7 +38,7 @@ public final class NavigationIpcClient {
                 var key=channel.register(selector,connected?SelectionKey.OP_WRITE:SelectionKey.OP_CONNECT);
                 while(buffer.hasRemaining()){
                     long nanos=end-System.nanoTime();
-                    if(nanos<=0||System.currentTimeMillis()>=command.deadline())
+                    if(nanos<=0||System.currentTimeMillis()>=deadline)
                         return attemptedWrite?Result.DELIVERY_UNKNOWN:Result.EXPIRED;
                     if(!connected){
                         connected=channel.finishConnect();

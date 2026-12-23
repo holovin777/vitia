@@ -2834,6 +2834,20 @@ final class WanderController {
     }
 
     private com.holovin.vitia.runtime.BridgeContract.Snapshot latestShadowSnapshot;
+    private final com.holovin.vitia.runtime.CraftTickExecutor craftExecutor=new com.holovin.vitia.runtime.CraftTickExecutor();
+    com.holovin.vitia.runtime.CraftFeedback executeCraft(Mannequin body,Backpack bag,SurvivalNeeds needs,
+            IslandBuilder island,GearBrain gear,com.holovin.vitia.runtime.BridgeContract.Request request){
+        var live=latestShadowSnapshot;
+        long now=System.currentTimeMillis();
+        if(live==null||!Boolean.getBoolean("vitia.craft.execute"))return null;
+        var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
+        for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
+        var outcome=craftExecutor.execute(request,live,now,3000,skills,false,breadPhysicalPort(body,bag,needs,island,gear));
+        if(outcome.admission()!=com.holovin.vitia.runtime.BridgeContract.Admission.ACCEPT)return null;
+        var c=request.command();
+        return new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,outcome.execution());
+    }
+
     String inspectNavigationCommand(Mannequin body,com.holovin.vitia.runtime.NavigationCommand command,
                                     GoalInbox inbox){
         long now=System.currentTimeMillis();
@@ -2888,8 +2902,14 @@ final class WanderController {
                 var permitted=com.holovin.vitia.runtime.NavigationPermission.evaluate(enabled,
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
+                var allowed=new java.util.HashSet<>(permitted);
+                if(Boolean.getBoolean("vitia.craft.execute")&&idle){
+                    var port=breadPhysicalPort(entity,backpack,needs,island,gear);
+                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD))
+                        if(port.safe(skill))allowed.add(skill);
+                }
                 latestShadowSnapshot=new com.holovin.vitia.runtime.BridgeContract.Snapshot(
-                    observed.protocol(),observed.session(),observed.world(),permitted,observed.sampledAt());
+                    observed.protocol(),observed.session(),observed.world(),allowed,observed.sampledAt());
                 shadowPublisher.publish(latestShadowSnapshot);
             }
         }catch(RuntimeException e){

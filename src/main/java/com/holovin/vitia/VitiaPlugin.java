@@ -341,6 +341,30 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         return rejectedNavigation==null;
     }
+    private com.holovin.vitia.runtime.CraftFeedback craftReceipt;
+    private com.holovin.vitia.runtime.CraftFeedbackPublisher craftPublisher;
+    private long craftRetry;
+    private boolean inspectCraftIngress(){
+        if(craftReceipt!=null){
+            switch(craftPublisher.status()){
+                case IDLE -> {if(System.currentTimeMillis()>=craftRetry)craftPublisher.submit(craftReceipt);}
+                case WRITING -> {}
+                case PUBLISHED -> {if(craftPublisher.clear(craftReceipt))craftReceipt=null;}
+                case FAILED -> {craftPublisher.clear(craftReceipt);craftRetry=System.currentTimeMillis()+5000;}
+            }
+            if(craftReceipt!=null)return false;
+        }
+        if(navigationIngress==null||!Boolean.getBoolean("vitia.craft.execute"))return false;
+        String directory=System.getProperty("vitia.craft.feedback.directory","");
+        if(directory.isBlank())return false;
+        if(craftPublisher==null)craftPublisher=new com.holovin.vitia.runtime.CraftFeedbackPublisher(java.nio.file.Path.of(directory));
+        var request=navigationIngress.pollCraft();
+        if(request==null)return false;
+        craftReceipt=wander.executeCraft(vitia,backpack,needs,island,gear,request);
+        if(craftReceipt==null)return false;
+        craftPublisher.submit(craftReceipt);
+        return true;
+    }
     private void inspectNavigationIngress(){
         if(!flushNavigationRejection())return;
         if(navigationIngress==null||!retiredNavigation.isEmpty())return;
@@ -453,8 +477,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 needs.syncHealth(vitia.getHealth());
                 refreshMineCorridor();
                 if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
-                    inspectNavigationIngress();
-                    if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals))
+                    boolean crafted=inspectCraftIngress();
+                    if(!crafted)inspectNavigationIngress();
+                    if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals))
                         wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
                 }
                 if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
