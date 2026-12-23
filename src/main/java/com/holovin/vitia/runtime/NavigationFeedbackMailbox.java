@@ -25,15 +25,24 @@ public final class NavigationFeedbackMailbox {
             catch(FileAlreadyExistsException e){return false;}
         }finally{Files.deleteIfExists(temp);}
     }
+    /** Confirm identical existing receipt without overwriting conflicting evidence. */
+    public boolean publishConfirmed(NavigationFeedback feedback)throws IOException{
+        if(publish(feedback))return true;
+        return readReceipt(path(feedback.session(),feedback.id())).filter(feedback::equals).isPresent();
+    }
     public Optional<NavigationFeedback> read(NavigationCommand command)throws IOException{
-        Path target=path(command.session(),command.id());
+        var receipt=readReceipt(path(command.session(),command.id()));
+        if(receipt.isPresent()&&!receipt.get().matches(command))throw new IOException("invalid feedback correlation");
+        return receipt;
+    }
+    private Optional<NavigationFeedback> readReceipt(Path target)throws IOException{
         if(!Files.exists(target,LinkOption.NOFOLLOW_LINKS))return Optional.empty();
         if(!Files.isRegularFile(target,LinkOption.NOFOLLOW_LINKS)
                 ||!Files.getPosixFilePermissions(target,LinkOption.NOFOLLOW_LINKS).equals(PosixFilePermissions.fromString("rw-------")))
             throw new IOException("invalid feedback file");
         try(var in=Files.newInputStream(target,LinkOption.NOFOLLOW_LINKS)){
             var feedback=BridgeCodec.navigationFeedback(BridgeTransport.read(in));
-            if(in.read()!=-1||!feedback.matches(command))throw new IOException("invalid feedback correlation");
+            if(in.read()!=-1)throw new IOException("invalid feedback correlation");
             return Optional.of(feedback);
         }
     }
