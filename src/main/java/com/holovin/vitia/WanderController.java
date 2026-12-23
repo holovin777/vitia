@@ -2538,6 +2538,8 @@ final class WanderController {
     private ShadowSnapshotPublisher shadowPublisher;
     private long nextShadowSample;
     private boolean shadowConfigured;
+    private java.util.concurrent.CompletableFuture<com.holovin.vitia.runtime.PrivateCellIdentity> shadowIdentity;
+    private String shadowPrivateEdge;
     private com.holovin.vitia.runtime.BlockedEdgeEvent shadowBlockedEdge;
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
     private Set<String> shadowObstacles(Mannequin body){
@@ -2573,8 +2575,10 @@ final class WanderController {
         }
         if(shadowBlockedEdge!=null){
             long now=System.currentTimeMillis();
-            if(shadowBlockedEdge.fresh(now))facts.add(shadowBlockedEdge.fact());
-            else shadowBlockedEdge=null;
+            if(shadowBlockedEdge.fresh(now)){
+                facts.add(shadowBlockedEdge.fact());
+                if(shadowPrivateEdge!=null)facts.add(shadowPrivateEdge);
+            }else{shadowBlockedEdge=null;shadowPrivateEdge=null;}
         }
         // Bind only an active survey's actual next same-height edge, never an arbitrary neighbor.
         if(directorRequest!=null&&directorPlanner!=null&&directorPlanner.explorationPending(directorRequest)
@@ -2603,6 +2607,16 @@ final class WanderController {
                 if(path!=null&&!path.isBlank()){
                     shadowObserver=new PaperObserver("vitia");
                     shadowPublisher=new ShadowSnapshotPublisher(java.nio.file.Path.of(path));
+                    String keyDirectory=System.getProperty("vitia.shadow.identity.directory");
+                    if(keyDirectory!=null&&!keyDirectory.isBlank()){
+                        shadowIdentity=java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                            try{return com.holovin.vitia.runtime.PrivateIdentityKey.loadOrCreate(java.nio.file.Path.of(keyDirectory));}
+                            catch(java.io.IOException|RuntimeException e){
+                                java.util.logging.Logger.getLogger("Vitia").warning("Private route identity unavailable");
+                                return null;
+                            }
+                        });
+                    }
                 }
             }
             if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity)));
@@ -4244,8 +4258,16 @@ final class WanderController {
                     next.x()==from.x()-1&&next.z()==from.z()?"west":
                     next.z()==from.z()+1&&next.x()==from.x()?"south":
                     next.z()==from.z()-1&&next.x()==from.x()?"north":null;
-                if(direction!=null)shadowBlockedEdge=new com.holovin.vitia.runtime.BlockedEdgeEvent(
-                    directorRequest.cursor(),directorRequest.issued(),direction,System.currentTimeMillis());
+                if(direction!=null){
+                    shadowBlockedEdge=new com.holovin.vitia.runtime.BlockedEdgeEvent(
+                        directorRequest.cursor(),directorRequest.issued(),direction,System.currentTimeMillis());
+                    shadowPrivateEdge=null;
+                    var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+                    if(identity!=null){
+                        var edge=identity.edge(w.getUID(),from.x(),from.y(),from.z(),next.x(),next.y(),next.z());
+                        shadowPrivateEdge="private."+shadowBlockedEdge.fact()+"."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to();
+                    }
+                }
             }
         }
         if(directorTarget==null||directorPath.isEmpty()||!w.isChunkLoaded(directorTarget.x()>>4,directorTarget.z()>>4)
