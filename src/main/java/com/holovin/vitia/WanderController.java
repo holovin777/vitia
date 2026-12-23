@@ -2556,6 +2556,19 @@ final class WanderController {
             var stand=Cell.of(shelterSite);
             facts.add("private.place.WORKSHOP."+identityForPlace.world(w.getUID())+"."+identityForPlace.cell(w.getUID(),stand.x(),stand.y(),stand.z()));
         }
+        if(identityForPlace!=null&&shelterSite!=null&&w.equals(shelterSite.getWorld())){
+            var stockStand=storage.shadowStorageStand(shelterSite,body,this);
+            if(stockStand!=null&&centered(stockStand,Cell.of(stockStand))){
+                var stand=Cell.of(stockStand);
+                facts.add("private.place.STORAGE."+identityForPlace.world(w.getUID())+"."+identityForPlace.cell(w.getUID(),stand.x(),stand.y(),stand.z()));
+            }
+            var entry=mine==null?null:mine.entrance(shelterSite);
+            // Verify the actual mouth only while standing there; no remote route search.
+            if(entry!=null&&w.equals(entry.getWorld())&&from.equals(Cell.of(entry))&&centered(here,from)
+                    &&w.isChunkLoaded(entry.getBlockX()>>4,entry.getBlockZ()>>4)&&mine.workingMineApproach(shelterSite,here,this)){
+                facts.add("private.place.MINE_ENTRANCE."+identityForPlace.world(w.getUID())+"."+identityForPlace.cell(w.getUID(),from.x(),from.y(),from.z()));
+            }
+        }
         int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
         String[] names={"north","east","south","west"};
         for(int i=0;i<4;i++){
