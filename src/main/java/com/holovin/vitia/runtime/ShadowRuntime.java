@@ -60,7 +60,7 @@ public final class ShadowRuntime {
                     }
                 }
                 String missionObstacle="UNBOUND";
-                String spatialMission="DISABLED";
+                String spatialMission=routes==null||intentFile==null?"DISABLED":"WAITING_FOR_INTENT";
                 String navigation="DISABLED";
                 if(dispatch!=null){
                     try{navigation=dispatch.reconcile(snapshot,now).name();}
@@ -69,6 +69,7 @@ public final class ShadowRuntime {
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
+                        if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
                         if(intent.isPresent()&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
                             if(routes!=null){
@@ -89,7 +90,7 @@ public final class ShadowRuntime {
                             var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),InventorySkills.catalog()),now,InventorySkills.shadowSkills(),observable,128);
                             a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
                         }
-                    }catch(IOException e){a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
+                    }catch(IOException e){spatialMission="INVALID_INTENT";a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
                 }
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
