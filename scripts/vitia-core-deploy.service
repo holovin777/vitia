@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetch verified Vitia Core shadow runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/vitia-core/deploy-core-main.sh
+TimeoutStartSec=300
+UMask=0077
