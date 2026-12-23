@@ -2843,7 +2843,7 @@ final class WanderController {
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         var outcome=craftExecutor.execute(request,live,now,3000,skills,false,breadPhysicalPort(body,bag,needs,island,gear));
-        if(outcome.admission()!=com.holovin.vitia.runtime.BridgeContract.Admission.ACCEPT)return null;
+        if(outcome.execution()==null)return null;
         var c=request.command();
         return new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,outcome.execution());
     }

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.240 — Opt-in autonomous craft
+
+- Wire bounded bread execution through Core, IPC and Paper with durable feedback. Resolve provably unsent commands and correlated admission refusals without replaying uncertain delivery. Live verification remains required.
+
 ## v1.2.230 — Intelligence mining contract
 
 - Offer bounded MINE expeditions only under explicit Intelligence orders. Measure actual mined blocks; retain safety and verified return behavior. Requires Intelligence 1.2.7 for measured feedback.

@@ -11,8 +11,18 @@ public final class CraftTickExecutor {
                            long now, long maxAge, Map<String,ActionPlanner.Action> skills,
                            boolean busy, BreadExecution.Port port) {
         seen.values().removeIf(deadline -> deadline <= now);
+        if (seen.containsKey(request.command().id())) return new Outcome(BridgeContract.Admission.DUPLICATE, null);
         var admission = BridgeContract.admit(request, live, now, maxAge, skills, seen.keySet(), busy);
-        if (admission != BridgeContract.Admission.ACCEPT) return new Outcome(admission, null);
+        if (admission != BridgeContract.Admission.ACCEPT) {
+            var c = request.command();
+            if (request.protocol() == BridgeContract.VERSION && request.session().equals(live.session())
+                    && c.character().equals(live.world().character()) && c.deadline() > now
+                    && c.deadline() - now <= 3000 && seen.size() < 4096) {
+                seen.put(c.id(), c.deadline());
+                return new Outcome(admission, BreadExecution.Result.REFUSED);
+            }
+            return new Outcome(admission, null);
+        }
         var command = request.command();
         if (command.deadline() - now > 3000 || seen.size() >= 4096)
             return new Outcome(BridgeContract.Admission.BUSY, null);

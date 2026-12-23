@@ -53,6 +53,14 @@ public final class CraftJournal implements AutoCloseable {
             return p.executeUpdate()==1;
         }
     }
+    /** Only use for transport outcomes that prove no write was attempted. */
+    public synchronized boolean resolveUnsent(BridgeContract.Request request, NavigationIpcClient.Result result)throws SQLException,IOException{
+        if(result!=NavigationIpcClient.Result.UNAVAILABLE&&result!=NavigationIpcClient.Result.EXPIRED)return false;
+        if(!pending(request.command().character()).filter(request::equals).isPresent())return false;
+        try(var p=db.prepareStatement("UPDATE craft SET outcome='NOT_SENT' WHERE id=? AND outcome IS NULL")){
+            p.setString(1,request.command().id().toString());return p.executeUpdate()==1;
+        }
+    }
     /** Only a fresh replacement session proves the old request can no longer execute. */
     public synchronized boolean reconcileSession(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
         if(snapshot.protocol()!=BridgeContract.VERSION||now<snapshot.sampledAt()||now-snapshot.sampledAt()>=3000)return false;
