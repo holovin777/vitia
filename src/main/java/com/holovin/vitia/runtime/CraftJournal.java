@@ -45,6 +45,14 @@ public final class CraftJournal implements AutoCloseable {
             }
         }
     }
+    public synchronized boolean resolve(CraftFeedback feedback,long now)throws SQLException,IOException{
+        var request=pending(feedback.character());
+        if(request.isEmpty()||!feedback.matches(request.get())||feedback.observedAt()>now)return false;
+        try(var p=db.prepareStatement("UPDATE craft SET outcome=? WHERE id=? AND outcome IS NULL")){
+            p.setString(1,feedback.result().name());p.setString(2,feedback.id().toString());
+            return p.executeUpdate()==1;
+        }
+    }
     /** Only a fresh replacement session proves the old request can no longer execute. */
     public synchronized boolean reconcileSession(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
         if(snapshot.protocol()!=BridgeContract.VERSION||now<snapshot.sampledAt()||now-snapshot.sampledAt()>=3000)return false;
