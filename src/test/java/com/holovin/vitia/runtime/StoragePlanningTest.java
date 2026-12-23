@@ -14,7 +14,7 @@ class StoragePlanningTest {
         return new WorldModel("vitia",1,facts);
     }
     private ProblemSolver.Decision plan(WorldModel w){
-        return ProblemSolver.solve(w,new SkillLibrary("vitia",InventorySkills.catalog()),101,Set.of("work.crafting.completed"),InventorySkills.shadowSkills(),InventorySkills.observable(),128);
+        return ProblemSolver.solve(w,new SkillLibrary("vitia",InventorySkills.catalog()),101,Set.of("inventory.iron_pickaxe"),InventorySkills.shadowSkills(),InventorySkills.observable(),128);
     }
     @Test void retrievesBothIngredientsBeforeCrafting(){
         var d=plan(world(true));
