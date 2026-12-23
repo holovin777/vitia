@@ -29,6 +29,10 @@ public final class NavigationDispatch {
         var status=poll(snapshot.world().character(),now);
         if(status==Status.RECONCILE&&journal.reconcileSession(snapshot,now))return Status.RESOLVED;
         if(status!=Status.IDLE)return status;
+        // Optional operator-controlled dispatch gate; existing receipts are still reconciled above.
+        String gate=System.getProperty("vitia.navigation.dispatch.gate","");
+        if(!gate.isBlank()&&!java.nio.file.Files.isRegularFile(Path.of(gate),java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            return Status.FORBIDDEN;
         if(!snapshot.permitted().contains(NavigationCommand.SKILL))return Status.FORBIDDEN;
         var proposed=NavigationCommand.propose(snapshot,intent,plan,now);
         if(proposed.isEmpty())return Status.IDLE;
