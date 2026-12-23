@@ -6,7 +6,8 @@ public final class InventorySkills {
     private InventorySkills(){}
     public static final String CRAFT_PICK="craft.iron_pickaxe";
     public static final String TAKE_IRON="storage.take_iron3", TAKE_STICKS="storage.take_stick2";
-    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS);}
+    public static final String STOW="storage.stow_surplus";
+    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW);}
     public static List<ActionPlanner.Action> catalog(){
         return List.of(new ActionPlanner.Action(CRAFT_PICK,
             Set.of("inventory.iron3","inventory.stick2","inventory.pick_room","workbench.access"),
@@ -15,9 +16,10 @@ public final class InventorySkills {
             new ActionPlanner.Action(TAKE_IRON,Set.of("storage.iron3.near","inventory.recipe_room3"),
                 Set.of("inventory.iron3"),Set.of("storage.iron3.near","storage.iron3"),2),
             new ActionPlanner.Action(TAKE_STICKS,Set.of("storage.stick2.near","inventory.recipe_room3"),
-                Set.of("inventory.stick2"),Set.of("storage.stick2.near","storage.stick2"),2));
+                Set.of("inventory.stick2"),Set.of("storage.stick2.near","storage.stick2"),2),
+            new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room"),Set.of("storage.room_recipe_one_stack"),2));
     }
     public static Set<String> observable(){
-        return Set.of("inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3");
+        return Set.of("inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
     }
 }
