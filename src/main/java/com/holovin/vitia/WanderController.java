@@ -2545,6 +2545,28 @@ final class WanderController {
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
     private enum ExternalStep {REJECTED,STARTED,ARRIVED}
     // Called only at a future exclusive movement handover point, after survival policy.
+    private final com.holovin.vitia.runtime.NavigationExecution navigationExecution=new com.holovin.vitia.runtime.NavigationExecution();
+    private com.holovin.vitia.runtime.NavigationExecution.PhysicalPort externalPhysicalPort;
+    private com.holovin.vitia.runtime.NavigationCommand externalCommand;
+    private com.holovin.vitia.runtime.NavigationFeedback externalTerminal;
+
+    // Staged loop: no dispatcher call site until feedback and survival ordering are wired.
+    private void serviceExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
+                                           IslandBuilder island,GearBrain gear,GoalInbox inbox){
+        if(externalPhysicalPort==null||externalCommand==null)return;
+        long now=System.currentTimeMillis();
+        boolean safety=navigationSafetyRequired(body,needs,bag,island,gear);
+        boolean current=inbox!=null&&inbox.navigationIntent(now).filter(i->
+                i.cursor()==externalCommand.cursor()&&i.issued()==externalCommand.issued()
+                &&i.goal()==externalCommand.goal()).isPresent();
+        var result=navigationExecution.tick(now,safety,current,externalPhysicalPort);
+        if(result.isPresent()){
+            externalTerminal=result.get();
+            externalCommand=null;
+            externalPhysicalPort=null;
+        }
+    }
+
     // Conservative preemption predicate for the future external movement loop.
     // Does not replace the ordinary survival controller or grant permission.
     private boolean navigationSafetyRequired(Mannequin body,SurvivalNeeds needs,Backpack bag,
