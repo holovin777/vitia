@@ -30,6 +30,10 @@ for lib in "$artifact"/runtime-lib/*.jar; do
 done
 chmod 0755 "$stage"
 java -cp "$stage/vitia-core-runtime.jar:$stage/runtime-lib/*" com.holovin.vitia.runtime.ShadowRuntime </dev/null
+# Check the currently deployed shadow database with both versions before switching.
+for bundle in "$base/$old" "$stage"; do
+  runuser -u minecraft -- java -cp "$bundle/vitia-core-runtime.jar:$bundle/runtime-lib/*" com.holovin.vitia.runtime.RuntimeSchemaCheck /var/lib/vitia-core/state.db
+done
 mv -T "$stage" "$base/$target"
 switch_release(){
   ln -s "$1" "$base/.current-next"
