@@ -313,10 +313,17 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private String socialDecision="waiting for nearby dropped items";
 
     private com.holovin.vitia.runtime.NavigationIpcServer navigationIngress;
+    private final java.util.List<WanderController> retiredNavigation=new java.util.ArrayList<>();
+    private void drainRetiredNavigation(){
+        retiredNavigation.removeIf(controller->{
+            try{return controller.retireNavigation();}
+            catch(RuntimeException failure){return false;}
+        });
+    }
     private String navigationInspection="WAITING";
     private long navigationInspected;
     private void inspectNavigationIngress(){
-        if(navigationIngress==null)return;
+        if(navigationIngress==null||!retiredNavigation.isEmpty())return;
         var command=navigationIngress.poll();
         if(command==null)return;
         navigationInspected++;
@@ -393,6 +400,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
+            drainRetiredNavigation();
             settleIntelligenceImpact();
             if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) {
                 beginRespawn();
@@ -526,6 +534,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
 
     private void removeVitia() {
+        if(wander!=null){
+            try{if(!wander.retireNavigation())retiredNavigation.add(wander);}
+            catch(RuntimeException failure){retiredNavigation.add(wander);}
+        }
         if(wander!=null&&vitia!=null)wander.stopMarine(vitia);
         if (vitia != null && vitia.isValid()) vitia.remove();
         releaseChunk();
