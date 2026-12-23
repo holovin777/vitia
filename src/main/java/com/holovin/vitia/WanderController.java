@@ -2538,6 +2538,41 @@ final class WanderController {
     private ShadowSnapshotPublisher shadowPublisher;
     private long nextShadowSample;
     private boolean shadowConfigured;
+    // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
+    private Set<String> shadowObstacles(Mannequin body){
+        var facts=new HashSet<String>();
+        if(body==null||!body.isValid()||body.isDead())return facts;
+        var here=body.getLocation();var w=here.getWorld();var from=Cell.of(here);
+        int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
+        String[] names={"north","east","south","west"};
+        for(int i=0;i<4;i++){
+            var to=new Cell(from.x()+offsets[i][0],from.y(),from.z()+offsets[i][1]);
+            var p=to.at(w);String prefix="obstacle."+names[i]+".";
+            if(!w.isChunkLoaded(from.x()>>4,from.z()>>4)||!w.isChunkLoaded(to.x()>>4,to.z()>>4)
+                    ||to.y()<=w.getMinHeight()||to.y()+1>=w.getMaxHeight()){
+                facts.add(prefix+"UNKNOWN");continue;
+            }
+            if(!localWorkCell(here)||!localWorkCell(p)||!w.getWorldBorder().isInside(p)){
+                facts.add(prefix+"PROTECTED");continue;
+            }
+            var feet=w.getBlockAt(to.x(),to.y(),to.z());
+            var head=w.getBlockAt(to.x(),to.y()+1,to.z());
+            var floor=w.getBlockAt(to.x(),to.y()-1,to.z());
+            boolean lava=feet.getType()==Material.LAVA||head.getType()==Material.LAVA||floor.getType()==Material.LAVA;
+            boolean water=waterCell(feet)||waterCell(head)||waterCell(floor);
+            boolean door=(feet.getBlockData() instanceof Door d&&!d.isOpen())||(head.getBlockData() instanceof Door h&&!h.isOpen());
+            boolean solid=(!feet.isPassable()&&!(feet.getBlockData() instanceof Door))||(!head.isPassable()&&!(head.getBlockData() instanceof Door));
+            boolean supported=solidFooting(floor);
+            boolean reversible=centered(here,from)&&canStand(here)&&canStand(p)&&surveyEdge(w,from,to,shelterSite)&&surveyEdge(w,to,from,shelterSite);
+            long now=System.currentTimeMillis();
+            var sample=new com.holovin.vitia.runtime.ObstacleModel.Sample(true,false,lava,water,door,solid,supported,0,reversible,now);
+            var assessment=com.holovin.vitia.runtime.ObstacleModel.assess(sample,now,3000);
+            for(var cause:assessment.causes())facts.add(prefix+cause.name());
+            if(assessment.clear())facts.add(prefix+"CLEAR");
+        }
+        return Set.copyOf(facts);
+    }
+
     private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
@@ -2551,7 +2586,7 @@ final class WanderController {
                     shadowPublisher=new ShadowSnapshotPublisher(java.nio.file.Path.of(path));
                 }
             }
-            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack)));
+            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity)));
         }catch(RuntimeException e){
             shadowPublisher=null;
             java.util.logging.Logger.getLogger("Vitia").warning("Shadow observer disabled: "+e.getClass().getSimpleName());
