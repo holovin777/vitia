@@ -2545,6 +2545,24 @@ final class WanderController {
     // Read-only, bounded cardinal probes. Relative labels never expose coordinates.
     private enum ExternalStep {REJECTED,STARTED,ARRIVED}
     // Called only at a future exclusive movement handover point, after survival policy.
+    // Conservative preemption predicate for the future external movement loop.
+    // Does not replace the ordinary survival controller or grant permission.
+    private boolean navigationSafetyRequired(Mannequin body,SurvivalNeeds needs,Backpack bag,
+                                             IslandBuilder island,GearBrain gear){
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
+                ||needs==null||bag==null||island==null||gear==null||paused)return true;
+        var here=body.getLocation();var world=here.getWorld();
+        if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here)
+                ||body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30
+                ||world.hasStorm()||world.getTime()>=8500||nightActive||duskDue(here,needs)
+                ||marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
+                ||expectedPillarLanding!=null||forestReturning||forestTrip)return true;
+        if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
+                ||pirateLedger.secrets.refugeOwns(here,this)))return true;
+        boolean sheltered=island.secureInterior(here);
+        return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null;
+    }
+
     // Dormant physical adapter. Only the tick-thread execution transaction may use it.
     private com.holovin.vitia.runtime.NavigationExecution.PhysicalPort navigationPhysicalPort(Mannequin body){
         if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
