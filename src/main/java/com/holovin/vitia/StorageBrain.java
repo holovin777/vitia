@@ -818,6 +818,13 @@ final class StorageBrain {
                 &&SupplyPolicy.expeditionStowRank(a.getType().name(),bag.usedSlots(),5,
                 a.getAmount(),exactRoom(inv,a),reservedSupply(a.getType()))==4)
             return new Transfer(a.getType(),a.getAmount(),false,225,a);
+        // Preserve planting and compost reserves, but free complete surplus seed stacks.
+        if(System.currentTimeMillis()>=compostReserveUntil&&!reservedSupply(Material.WHEAT_SEEDS)){
+            int seeds=bag.count(Material.WHEAT_SEEDS);
+            for(ItemStack a:items)if(a.getType()==Material.WHEAT_SEEDS
+                    &&seeds-a.getAmount()>=24&&exactRoom(inv,a)>=a.getAmount())
+                return new Transfer(Material.WHEAT_SEEDS,a.getAmount(),false,225,a);
+        }
         // Bundles are stored intact, including their contents; never discarded.
         for(ItemStack a:items)if(a.getType().name().endsWith("BUNDLE")&&!reservedSupply(a.getType())&&exactRoom(inv,a)>=a.getAmount())
             return new Transfer(a.getType(),a.getAmount(),false,225,a);
