@@ -63,7 +63,7 @@ public final class ShadowRuntime {
                 String spatialMission="DISABLED";
                 String navigation="DISABLED";
                 if(dispatch!=null){
-                    try{navigation=dispatch.poll(snapshot.world().character(),now).name();}
+                    try{navigation=dispatch.reconcile(snapshot,now).name();}
                     catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
                 }
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
