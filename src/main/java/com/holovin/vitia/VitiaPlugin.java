@@ -313,6 +313,18 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private String socialDecision="waiting for nearby dropped items";
 
     private com.holovin.vitia.runtime.NavigationIpcServer navigationIngress;
+    private String navigationInspection="WAITING";
+    private long navigationInspected;
+    private void inspectNavigationIngress(){
+        if(navigationIngress==null)return;
+        var command=navigationIngress.poll();
+        if(command==null)return;
+        navigationInspected++;
+        navigationInspection=isActive()&&wander!=null&&intelligenceGoals!=null
+                ?wander.inspectNavigationCommand(vitia,command,intelligenceGoals):"BODY_UNAVAILABLE";
+        if(navigationInspected==1||navigationInspected%100==0)
+            getLogger().info("Navigation shadow inspection: "+navigationInspection+" count="+navigationInspected);
+    }
     private void startNavigationIngress(){
         String socket=System.getProperty("vitia.navigation.socket","");
         if(socket.isBlank())return;
@@ -379,6 +391,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
         getServer().getScheduler().runTaskTimer(this, () -> {
+            inspectNavigationIngress();
             settleIntelligenceImpact();
             if (vitia != null && (vitia.isDead() || vitia.getHealth() <= 0)) {
                 beginRespawn();
