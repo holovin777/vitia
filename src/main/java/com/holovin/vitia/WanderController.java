@@ -2551,7 +2551,7 @@ final class WanderController {
                     shadowPublisher=new ShadowSnapshotPublisher(java.nio.file.Path.of(path));
                 }
             }
-            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity)));
+            if(shadowPublisher!=null)shadowPublisher.publish(shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite)));
         }catch(RuntimeException e){
             shadowPublisher=null;
             java.util.logging.Logger.getLogger("Vitia").warning("Shadow observer disabled: "+e.getClass().getSimpleName());
