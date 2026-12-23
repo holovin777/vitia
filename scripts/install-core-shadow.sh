@@ -39,6 +39,9 @@ java -cp "$stage/vitia-core-runtime.jar:$stage/runtime-lib/*" com.holovin.vitia.
 mv -T "$stage" "$base/releases/$commit"
 ln -s "releases/$commit" "$base/current"
 install -o root -g root -m 0644 "$(dirname "$0")/vitia-core.service" /etc/systemd/system/vitia-core.service
+install -d -o root -g root -m 0755 /usr/local/lib/vitia-core
+install -o root -g root -m 0755 "$(dirname "$0")/recover-core-boot.sh" /usr/local/lib/vitia-core/recover-core-boot.sh
+install -o root -g root -m 0644 "$(dirname "$0")/vitia-core-recovery.service" /etc/systemd/system/vitia-core-recovery.service
 systemctl daemon-reload
 echo "Installed versioned shadow runtime. Not started. Minecraft unchanged."
 echo "Start explicitly: systemctl enable --now vitia-core.service"

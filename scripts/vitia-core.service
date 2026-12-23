@@ -1,6 +1,7 @@
 [Unit]
 Description=Vitia Core Runtime (read-only shadow mode)
-After=local-fs.target
+Requires=vitia-core-recovery.service
+After=local-fs.target vitia-core-recovery.service
 
 [Service]
 Type=simple
