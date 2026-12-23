@@ -1,0 +1,38 @@
+package com.holovin.vitia.runtime;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.util.*;
+
+/** Reserve before sending; never replay an uncertain command. */
+public final class CraftDispatch {
+    private final CraftJournal journal;
+    private final CraftFeedbackMailbox mailbox;
+    private final Path socket;
+    public CraftDispatch(CraftJournal journal,CraftFeedbackMailbox mailbox,Path socket){
+        this.journal=journal;this.mailbox=mailbox;this.socket=socket;
+    }
+    public String reconcile(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
+        var pending=journal.pending(snapshot.world().character());
+        if(pending.isEmpty())return "IDLE";
+        var request=pending.get();
+        var receipt=mailbox.read(request);
+        if(receipt.isPresent()&&journal.resolve(receipt.get(),now)){
+            mailbox.acknowledge(request,receipt.get());return receipt.get().result().name();
+        }
+        if(journal.reconcileSession(snapshot,now))return "SESSION_LOST_UNKNOWN";
+        return now>=request.command().deadline()?"RECONCILE":"WAITING";
+    }
+    public String dispatch(BridgeContract.Snapshot snapshot,ShadowRuntime.Assessment plan,long now)throws SQLException,IOException{
+        if(!reconcile(snapshot,now).equals("IDLE"))return "WAITING";
+        if(!plan.status().equals("FOOD_READY")||plan.hypotheticalSteps().isEmpty())return "IDLE";
+        String skill=plan.hypotheticalSteps().getFirst();
+        var skills=new HashMap<String,ActionPlanner.Action>();
+        for(var a:InventorySkills.catalog())if(Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD).contains(a.id()))skills.put(a.id(),a);
+        var command=new ActionExecutor.Command(UUID.randomUUID(),snapshot.world().character(),snapshot.world().revision(),skill,now+3000);
+        var request=new BridgeContract.Request(BridgeContract.VERSION,snapshot.session(),command);
+        if(BridgeContract.admit(request,snapshot,now,3000,skills,Set.of(),false)!=BridgeContract.Admission.ACCEPT)return "FORBIDDEN";
+        if(!journal.reserve(request,now))return "WAITING";
+        return NavigationIpcClient.send(socket,request,1000).name();
+    }
+}

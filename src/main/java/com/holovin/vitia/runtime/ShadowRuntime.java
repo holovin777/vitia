@@ -42,7 +42,7 @@ public final class ShadowRuntime {
         var decision=ProblemSolver.solve(world,skills,now,goal,recovery?Set.of(InventorySkills.STOW):Set.of(),recovery?InventorySkills.observable():OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
     }
-    private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile,RouteStore routes,NavigationDispatch dispatch) throws IOException,java.sql.SQLException {
+    private static void watch(java.nio.file.Path path,RuntimeState state,java.nio.file.Path intentFile,RouteStore routes,NavigationDispatch dispatch,CraftDispatch craft) throws IOException,java.sql.SQLException {
         String previous=null;
         long nextHeartbeat=0, nextStatus=0;
         String previousHealth=null;
@@ -70,9 +70,18 @@ public final class ShadowRuntime {
                 String missionObstacle="UNBOUND";
                 String spatialMission=routes==null||intentFile==null?"DISABLED":"WAITING_FOR_INTENT";
                 String navigation="DISABLED";
+                String crafting="DISABLED";
+                if(craft!=null){
+                    try{crafting=craft.reconcile(snapshot,now);}
+                    catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                }
                 if(dispatch!=null){
                     try{navigation=dispatch.reconcile(snapshot,now).name();}
                     catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
+                }
+                if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))){
+                    try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
+                    catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
                 }
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
@@ -84,7 +93,7 @@ public final class ShadowRuntime {
                                 try{
                                     var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
                                     spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
-                                    if(dispatch!=null&&navigation.equals("IDLE")){
+                                    if(dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
                                         try{navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();}
                                         catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
                                     }
@@ -103,7 +112,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
             long heartbeatNow=System.currentTimeMillis();
@@ -119,25 +128,35 @@ public final class ShadowRuntime {
     }
     public static void main(String[] args) throws IOException,java.sql.SQLException {
         if(args.length==2&&args[0].equals("--watch")){
-            watch(java.nio.file.Path.of(args[1]),null,null,null,null);return;
+            watch(java.nio.file.Path.of(args[1]),null,null,null,null,null);return;
         }
         if(args.length==4&&args[0].equals("--watch")&&args[2].equals("--state")){
-            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,null,null,null);}return;
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,null,null,null,null);}return;
         }
         if(args.length==6&&args[0].equals("--watch")&&args[2].equals("--state")&&args[4].equals("--intent")){
-            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,java.nio.file.Path.of(args[5]),null,null);}return;
+            try(var state=new RuntimeState(java.nio.file.Path.of(args[3]))){watch(java.nio.file.Path.of(args[1]),state,java.nio.file.Path.of(args[5]),null,null,null);}return;
         }
         if(args.length==8&&args[0].equals("--watch")&&args[2].equals("--state")&&args[4].equals("--intent")&&args[6].equals("--routes")){
             var snapshot=java.nio.file.Path.of(args[1]);var statePath=java.nio.file.Path.of(args[3]);var intent=java.nio.file.Path.of(args[5]);var routePath=java.nio.file.Path.of(args[7]);
             if(routePath.toAbsolutePath().normalize().equals(statePath.toAbsolutePath().normalize()))throw new IllegalArgumentException("separate route database required");
-            try(var state=new RuntimeState(statePath);var routes=new RouteStore(routePath)){watch(snapshot,state,intent,routes,null);}return;
+            try(var state=new RuntimeState(statePath);var routes=new RouteStore(routePath)){watch(snapshot,state,intent,routes,null,null);}return;
         }
         if(args.length==14&&args[0].equals("--watch")&&args[2].equals("--state")&&args[4].equals("--intent")&&args[6].equals("--routes")&&args[8].equals("--navigation-journal")&&args[10].equals("--socket")&&args[12].equals("--feedback")){
             var snapshot=java.nio.file.Path.of(args[1]);var statePath=java.nio.file.Path.of(args[3]);var intent=java.nio.file.Path.of(args[5]);var routePath=java.nio.file.Path.of(args[7]);var journalPath=java.nio.file.Path.of(args[9]);
             if(java.util.stream.Stream.of(statePath,routePath,journalPath).map(p->p.toAbsolutePath().normalize()).distinct().count()!=3)throw new IllegalArgumentException("separate databases required");
             try(var state=new RuntimeState(statePath);var routes=new RouteStore(routePath);var journal=new NavigationJournal(journalPath)){
                 var dispatch=new NavigationDispatch(journal,new NavigationFeedbackMailbox(java.nio.file.Path.of(args[13])),java.nio.file.Path.of(args[11]));
-                watch(snapshot,state,intent,routes,dispatch);
+                String craftDb=System.getProperty("vitia.craft.journal","");
+                String craftDir=System.getProperty("vitia.craft.feedback.directory","");
+                if(craftDb.isBlank()&&craftDir.isBlank())watch(snapshot,state,intent,routes,dispatch,null);
+                else {
+                    if(craftDb.isBlank()||craftDir.isBlank())throw new IllegalArgumentException("both craft paths required");
+                    var cp=java.nio.file.Path.of(craftDb);
+                    if(java.util.stream.Stream.of(statePath,routePath,journalPath,cp).map(p->p.toAbsolutePath().normalize()).distinct().count()!=4)throw new IllegalArgumentException("separate craft database required");
+                    try(var cj=new CraftJournal(cp)){
+                        watch(snapshot,state,intent,routes,dispatch,new CraftDispatch(cj,new CraftFeedbackMailbox(java.nio.file.Path.of(craftDir)),java.nio.file.Path.of(args[11])));
+                    }
+                }
             }return;
         }
         if(args.length!=0)throw new IllegalArgumentException("usage: [--watch snapshot-file]");
