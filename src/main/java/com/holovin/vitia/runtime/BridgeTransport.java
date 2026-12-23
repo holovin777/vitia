@@ -11,7 +11,7 @@ public final class BridgeTransport {
     public static final int MAX_PAYLOAD=65536;
     private static final int MAGIC=0x56495449;
     private BridgeTransport() {}
-    public enum Kind { SNAPSHOT, REQUEST, RECEIPT, ERROR }
+    public enum Kind { SNAPSHOT, REQUEST, RECEIPT, ERROR, NAVIGATION_REQUEST }
     public record Frame(Kind kind, byte[] payload) {
         public Frame {
             Objects.requireNonNull(kind); Objects.requireNonNull(payload);
