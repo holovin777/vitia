@@ -2570,6 +2570,19 @@ final class WanderController {
             for(var cause:assessment.causes())facts.add(prefix+cause.name());
             if(assessment.clear())facts.add(prefix+"CLEAR");
         }
+        // Bind only an active survey's actual next same-height edge, never an arbitrary neighbor.
+        if(directorRequest!=null&&directorPlanner!=null&&directorPlanner.explorationPending(directorRequest)
+                &&directorRequest.intent()==GoalInbox.Intent.EXPLORE&&from.equals(directorExpected)
+                &&centered(here,from)&&!directorPath.isEmpty()){
+            var next=directorPath.peekFirst();
+            for(int i=0;i<4;i++){
+                if(next.y()!=from.y()||next.x()!=from.x()+offsets[i][0]||next.z()!=from.z()+offsets[i][1])continue;
+                String prefix="obstacle."+names[i]+".";
+                if(facts.stream().anyMatch(f->f.startsWith(prefix))&&!facts.contains(prefix+"CLEAR")&&!facts.contains(prefix+"UNKNOWN")){
+                    facts.add("mission.edge.EXPLORE."+directorRequest.cursor()+"."+directorRequest.issued()+"."+names[i]);
+                }
+            }
+        }
         return Set.copyOf(facts);
     }
 
