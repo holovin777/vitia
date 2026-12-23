@@ -51,7 +51,11 @@ public final class ShadowRuntime {
                 }
                 String missionObstacle="UNBOUND";
                 String spatialMission="DISABLED";
-                String navigation=dispatch==null?"DISABLED":dispatch.poll(snapshot.world().character(),now).name();
+                String navigation="DISABLED";
+                if(dispatch!=null){
+                    try{navigation=dispatch.poll(snapshot.world().character(),now).name();}
+                    catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
+                }
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
@@ -61,7 +65,10 @@ public final class ShadowRuntime {
                                 try{
                                     var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
                                     spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
-                                    if(dispatch!=null&&navigation.equals("IDLE"))navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();
+                                    if(dispatch!=null&&navigation.equals("IDLE")){
+                                        try{navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();}
+                                        catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
+                                    }
                                 }catch(java.sql.SQLException|IllegalArgumentException|IllegalStateException e){spatialMission="UNAVAILABLE";}
                             }
                             var binding=MissionObstacle.readBinding(snapshot,i,now);
