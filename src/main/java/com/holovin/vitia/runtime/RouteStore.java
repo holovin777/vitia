@@ -98,6 +98,25 @@ public final class RouteStore implements AutoCloseable {
             p.setLong(5,evidence.observedAt());return p.executeUpdate()==1;
         }
     }
+    /** Incremental bounded topology learning; avoids rewriting the full graph per sample. */
+    public synchronized boolean observeTopology(RouteRevalidation.Evidence e,long now)throws SQLException{
+        if(!e.fresh(now))return false;
+        scope(e.character(),e.world());
+        var edge=e.edge().from().compareTo(e.edge().to())<=0?e.edge():e.edge().reverse();
+        db.setAutoCommit(false);
+        try{
+            int changed;
+            try(var p=db.prepareStatement("INSERT INTO route_topology VALUES(?,?,?,?,?) ON CONFLICT(character,world,a,b) DO UPDATE SET observed=excluded.observed WHERE excluded.observed>route_topology.observed")){
+                p.setString(1,e.character());p.setString(2,e.world());p.setString(3,edge.from());p.setString(4,edge.to());p.setLong(5,e.observedAt());changed=p.executeUpdate();
+            }
+            if(changed>0){
+                try(var p=db.prepareStatement("DELETE FROM route_topology WHERE character=? AND world=? AND (a,b) IN (SELECT a,b FROM route_topology WHERE character=? AND world=? ORDER BY observed DESC,a,b LIMIT -1 OFFSET 10000)")){
+                    p.setString(1,e.character());p.setString(2,e.world());p.setString(3,e.character());p.setString(4,e.world());p.executeUpdate();
+                }
+            }
+            db.commit();return changed>0;
+        }catch(SQLException|RuntimeException ex){db.rollback();throw ex;}finally{db.setAutoCommit(true);}
+    }
     public synchronized void saveTopology(String character,String world,VerifiedRouteGraph graph)throws SQLException{
         scope(character,world);var entries=graph.snapshot();
         db.setAutoCommit(false);
