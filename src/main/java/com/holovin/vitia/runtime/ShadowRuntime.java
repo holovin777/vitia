@@ -126,6 +126,13 @@ public final class ShadowRuntime {
                                 try{
                                     var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
                                     spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
+                                    if(craft!=null&&crafting.equals("IDLE")&&navigation.equals("IDLE")
+                                            &&i.goal()==IntelligenceIntent.Goal.MINE&&spatial.steps().isEmpty()
+                                            &&snapshot.permitted().contains(InventorySkills.EXCAVATE)
+                                            &&snapshot.world().truth("mining.target.access",now)!=WorldModel.Truth.PRESENT){
+                                        try{crafting=craft.dispatch(snapshot,new Assessment("READY",Set.of("work.excavation.completed"),List.of(InventorySkills.EXCAVATE),Set.of()),System.currentTimeMillis());}
+                                        catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                                    }
                                     if(dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
                                         try{navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();}
                                         catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
