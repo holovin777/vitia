@@ -30,6 +30,10 @@ public final class CraftTickExecutor {
         if (command.deadline() - now > 3000 || seen.size() >= 4096)
             return new Outcome(BridgeContract.Admission.BUSY, null);
         seen.put(command.id(), command.deadline());
-        return new Outcome(admission, InventorySkills.STOW.equals(command.skill())?storage.get():BreadExecution.execute(command.skill(), port));
+        try {
+            return new Outcome(admission, InventorySkills.STOW.equals(command.skill())?storage.get():BreadExecution.execute(command.skill(), port));
+        } catch (RuntimeException failure) {
+            return new Outcome(admission, BreadExecution.Result.UNCERTAIN);
+        }
     }
 }

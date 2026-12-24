@@ -68,6 +68,7 @@ public final class ShadowRuntime {
                     }
                 }
                 String missionObstacle="UNBOUND";
+                String prerequisites="[]";
                 String spatialMission=routes==null||intentFile==null?"DISABLED":"WAITING_FOR_INTENT";
                 String navigation="DISABLED";
                 String crafting="DISABLED";
@@ -89,6 +90,19 @@ public final class ShadowRuntime {
                         if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
                         if(intent.isPresent()&&!a.status().startsWith("FOOD_")&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
+                            var binding=MissionObstacle.readBinding(snapshot,i,now);
+                            var mission=MissionObstacle.assess(snapshot,i,binding,now,new EngineeringRanker.Policy(2,5,1,3));
+                            missionObstacle=mission.status()+":"+mission.direction().map(Enum::name).orElse("-")+":"+mission.hypotheses().size();
+                            var observable=new HashSet<>(OBSERVABLE);observable.addAll(InventorySkills.observable());
+                            // Hypothetical recipe evaluation only; no bridge permission is granted.
+                            var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),InventorySkills.catalog()),now,InventorySkills.shadowSkills(),observable,128);
+                            a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
+                            if(decision.status()==ProblemSolver.Status.BLOCKED||decision.status()==ProblemSolver.Status.NEED_OBSERVATION)
+                                prerequisites=PrerequisiteDiagnostics.explain(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog()).toString();
+                            if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))&&i.goal()==IntelligenceIntent.Goal.STORE){
+                                try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
+                                catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                            }
                             if(routes!=null){
                                 try{
                                     var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
@@ -99,24 +113,13 @@ public final class ShadowRuntime {
                                     }
                                 }catch(java.sql.SQLException|IllegalArgumentException|IllegalStateException e){spatialMission="UNAVAILABLE";}
                             }
-                            var binding=MissionObstacle.readBinding(snapshot,i,now);
-                            var mission=MissionObstacle.assess(snapshot,i,binding,now,new EngineeringRanker.Policy(2,5,1,3));
-                            missionObstacle=mission.status()+":"+mission.direction().map(Enum::name).orElse("-")+":"+mission.hypotheses().size();
-                            var observable=new HashSet<>(OBSERVABLE);observable.addAll(InventorySkills.observable());
-                            // Hypothetical recipe evaluation only; no bridge permission is granted.
-                            var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),InventorySkills.catalog()),now,InventorySkills.shadowSkills(),observable,128);
-                            a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
-                            if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))&&i.goal()==IntelligenceIntent.Goal.STORE){
-                                try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
-                                catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
-                            }
                         }
                     }catch(IOException e){spatialMission="INVALID_INTENT";a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
                 }
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" prerequisites="+prerequisites+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
             long heartbeatNow=System.currentTimeMillis();
