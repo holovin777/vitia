@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
+    private final boolean coreExclusive = Boolean.getBoolean("vitia.core.exclusive");
     private Mannequin vitia;
     private final NameTagVisibility nameTags = new NameTagVisibility();
     private WanderController wander;
@@ -439,9 +440,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
-        if(Boolean.getBoolean("vitia.intelligenceOnly")){
+        if(coreExclusive||Boolean.getBoolean("vitia.intelligenceOnly")){
             planner.useIntelligenceOnly();
             getLogger().info("Intelligence-only mode enabled. Legacy Brain disabled.");
+            if(coreExclusive)getLogger().info("Core exclusive mode: legacy decision loop disabled.");
         }else{
             brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
             planner.attachBrain(brain);
@@ -487,7 +489,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
                     boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();
-                    if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals))
+                    if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)&&!coreExclusive)
                         wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
                 }
                 if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
@@ -521,18 +523,18 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                         ||state.startsWith("hunting ")||state.startsWith("defending ")||state.startsWith("fighting ");
                 // Feed from real carried food before starvation damage if
                 // critically hungry. This timer is independent of every job.
-                boolean fed=needs.food()<=6&&feedSurvival();
+                boolean fed=!coreExclusive&&needs.food()<=6&&feedSurvival();
                 needs.tick(wander.consumeTravelEffort(),working);
-                if(!fed&&needs.shouldEat())feedSurvival();
+                if(!coreExclusive&&!fed&&needs.shouldEat())feedSurvival();
                 if (needs.health() < vitia.getHealth() && needs.food()<=0){lastDamage="STARVATION";lastPlayerDamager=null;}
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
                 gear.inviteHostileTargets(vitia);
-                if(!wander.isPaused()){
+                if(!coreExclusive&&!wander.isPaused()){
                     collectGifts();
                     discardSocialSurplus();
                 }
-                if(!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
+                if(!coreExclusive&&!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
         }, 20L, 20L);
         getServer().getScheduler().runTaskLater(this, this::restoreLife, 20L);
