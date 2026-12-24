@@ -17,4 +17,14 @@ class AutonomousSubgoalsTest {
     @Test void rejectsStalePrerequisite(){
         assertTrue(AutonomousSubgoals.find(world,10,Set.of("pick"),catalog,Set.of("take")).isEmpty());
     }
+    @Test void selectsSupportedAlternative(){
+        var candidates=List.of(new AutonomousSubgoals.Candidate("iron",List.of("take")),
+            new AutonomousSubgoals.Candidate("room",List.of(InventorySkills.STOW)));
+        var selected=AutonomousSubgoals.executable(candidates,Set.of("take",InventorySkills.STOW)).orElseThrow();
+        assertEquals(Set.of("room"),selected.goal());
+        assertEquals(List.of(InventorySkills.STOW),selected.hypotheticalSteps());
+    }
+    @Test void refusesUnpermittedOrEmptySteps(){
+        assertTrue(AutonomousSubgoals.executable(List.of(new AutonomousSubgoals.Candidate("room",List.of(InventorySkills.STOW)),new AutonomousSubgoals.Candidate("empty",List.of())),Set.of()).isEmpty());
+    }
 }

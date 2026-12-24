@@ -70,6 +70,7 @@ public final class ShadowRuntime {
                 String missionObstacle="UNBOUND";
                 String prerequisites="[]";
                 String subgoals="[]";
+                String activeSubgoal="NONE";
                 String spatialMission=routes==null||intentFile==null?"DISABLED":"WAITING_FOR_INTENT";
                 String navigation="DISABLED";
                 String crafting="DISABLED";
@@ -101,7 +102,16 @@ public final class ShadowRuntime {
                             if(decision.status()==ProblemSolver.Status.BLOCKED||decision.status()==ProblemSolver.Status.NEED_OBSERVATION)
                                 {
                                 prerequisites=PrerequisiteDiagnostics.explain(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog()).toString();
-                                subgoals=AutonomousSubgoals.find(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog(),snapshot.permitted()).toString();
+                                var candidates=AutonomousSubgoals.find(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog(),snapshot.permitted());
+                                subgoals=candidates.toString();
+                                if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))){
+                                    var selected=AutonomousSubgoals.executable(candidates,snapshot.permitted());
+                                    if(selected.isPresent()){
+                                        activeSubgoal=selected.get().goal().toString();
+                                        try{crafting=craft.dispatch(snapshot,selected.get(),System.currentTimeMillis());}
+                                        catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                                    }
+                                }
                             }
                             if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))&&i.goal()==IntelligenceIntent.Goal.STORE){
                                 try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
@@ -123,7 +133,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" prerequisites="+prerequisites+" subgoals="+subgoals+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" prerequisites="+prerequisites+" activeSubgoal="+activeSubgoal+" subgoals="+subgoals+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
             long heartbeatNow=System.currentTimeMillis();
