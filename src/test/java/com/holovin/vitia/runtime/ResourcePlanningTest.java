@@ -59,4 +59,11 @@ class ResourcePlanningTest {
         assertEquals(ProblemSolver.Status.READY,plan.status());
         assertEquals(List.of(InventorySkills.REFUGE_CUT),plan.steps().stream().map(ActionPlanner.Action::id).toList());
     }
+    @Test void buildCanSealRefuge(){
+        var w=world("refuge.seal.reachable");
+        var plan=ProblemSolver.solve(w,new SkillLibrary("vitia",InventorySkills.catalog()),101,
+            IntentPlanner.goal(IntelligenceIntent.Goal.BUILD),Set.of(InventorySkills.REFUGE_SEAL),Set.of(),128);
+        assertEquals(ProblemSolver.Status.READY,plan.status());
+        assertEquals(List.of(InventorySkills.REFUGE_SEAL),plan.steps().stream().map(ActionPlanner.Action::id).toList());
+    }
 }
