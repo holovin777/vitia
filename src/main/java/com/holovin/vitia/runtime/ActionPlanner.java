@@ -21,6 +21,16 @@ public final class ActionPlanner {
         if (budget < 1 || budget > 10000) throw new IllegalArgumentException("budget");
         initial = Set.copyOf(initial); goal = Set.copyOf(goal); actions = List.copyOf(actions);
         if (initial.containsAll(goal)) return new Result(Status.SATISFIED, List.of());
+        // Delete-relaxed reachability is an upper bound: if even this cannot
+        // establish the goal, no executable sequence can establish it.
+        var reachable = new HashSet<>(initial);
+        boolean grew;
+        do {
+            grew = false;
+            for (var action : actions)
+                if (reachable.containsAll(action.requires())) grew |= reachable.addAll(action.adds());
+        } while (grew);
+        if (!reachable.containsAll(goal)) return new Result(Status.UNREACHABLE, List.of());
         var queue = new PriorityQueue<Node>(Comparator.comparingLong(Node::cost).thenComparingLong(Node::sequence));
         var best = new HashMap<Set<String>, Long>();
         queue.add(new Node(initial, List.of(), 0, 0)); best.put(initial, 0L);

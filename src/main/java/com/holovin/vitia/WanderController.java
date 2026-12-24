@@ -2833,13 +2833,46 @@ final class WanderController {
         return Set.copyOf(facts);
     }
 
+    private final com.holovin.vitia.runtime.CoreTaskExecutor coreTask=new com.holovin.vitia.runtime.CoreTaskExecutor();
+    private Woodwork.TimberJob coreTimberTarget;
+    boolean coreTaskBusy(){return coreTask.busy();}
+    void cancelCoreTask(){coreTask.cancel().ifPresent(this::reportCoreTask);}
+    private void reportCoreTask(com.holovin.vitia.runtime.CoreTaskExecutor.Progress progress){
+        if(progress.state()!=com.holovin.vitia.runtime.CoreTaskExecutor.State.RUNNING)
+            java.util.logging.Logger.getLogger("Vitia").info("Core task terminal: "+progress);
+    }
+    boolean serviceCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(!coreTask.busy())return false;
+        var live=latestShadowSnapshot;
+        if(live==null){cancelCoreTask();return true;}
+        coreTask.tick(live.session(),System.currentTimeMillis(),Boolean.getBoolean("vitia.task.execute")
+            &&coreStorageSafe(body,bag,needs,island,gear)).ifPresent(this::reportCoreTask);
+        return true;
+    }
+    boolean beginCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,
+            Woodwork woodwork,com.holovin.vitia.runtime.BridgeContract.Request request){
+        var live=latestShadowSnapshot;
+        var target=coreTimberTarget;
+        if(live==null||target==null||!Boolean.getBoolean("vitia.task.execute")
+                ||!com.holovin.vitia.runtime.InventorySkills.TIMBER.equals(request.command().skill())
+                ||!coreStorageSafe(body,bag,needs,island,gear)||!body.getWorld().equals(target.stand().getWorld())
+                ||body.getLocation().distanceSquared(target.stand())>.12)return false;
+        var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
+        for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
+        var port=woodwork.coreTimberPort(body,this,bag,target,()->coreStorageSafe(body,bag,needs,island,gear)
+                &&body.getWorld().equals(target.stand().getWorld())&&body.getLocation().distanceSquared(target.stand())<=.12);
+        var admission=coreTask.start(request,live,System.currentTimeMillis(),3000,skills,false,port);
+        java.util.logging.Logger.getLogger("Vitia").info("Core task admission: "+request.command().id()+" "+admission);
+        return admission==com.holovin.vitia.runtime.BridgeContract.Admission.ACCEPT;
+    }
+
     private com.holovin.vitia.runtime.BridgeContract.Snapshot latestShadowSnapshot;
     private final com.holovin.vitia.runtime.CraftTickExecutor craftExecutor=new com.holovin.vitia.runtime.CraftTickExecutor();
     com.holovin.vitia.runtime.CraftFeedback executeCraft(Mannequin body,Backpack bag,SurvivalNeeds needs,
             IslandBuilder island,GearBrain gear,com.holovin.vitia.runtime.BridgeContract.Request request){
         var live=latestShadowSnapshot;
         long now=System.currentTimeMillis();
-        if(live==null||!Boolean.getBoolean("vitia.craft.execute"))return null;
+        if(live==null||coreTask.busy()||!Boolean.getBoolean("vitia.craft.execute"))return null;
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         var outcome=craftExecutor.execute(request,live,now,3000,skills,false,breadPhysicalPort(body,bag,needs,island,gear),()->{
@@ -2872,7 +2905,7 @@ final class WanderController {
         // Shadow permission is deliberately empty. Never execute from this path.
         return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
     }
-    private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear) {
+    private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
         nextShadowSample=now+1000;
@@ -2899,7 +2932,7 @@ final class WanderController {
                 latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));
                 var observed=latestShadowSnapshot;
                 boolean enabled=Boolean.getBoolean("vitia.navigation.execute");
-                boolean idle=motion==null&&externalCommand==null&&externalTerminal==null
+                boolean idle=!coreTask.busy()&&motion==null&&externalCommand==null&&externalTerminal==null
                     &&localRequest==null&&miningRequest==null&&directorRequest==null
                     &&surveyReturn.isEmpty()&&!idleReturn&&!harvestReturn;
                 var facts=new java.util.HashMap<>(observed.world().observations());
@@ -2910,6 +2943,15 @@ final class WanderController {
                     externalCommand==null&&externalTerminal==null&&motion==null
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
+                coreTimberTarget=null;
+                if(Boolean.getBoolean("vitia.task.execute")&&idle&&backpack.usedSlots()<26
+                        &&coreStorageSafe(entity,backpack,needs,island,gear)){
+                    var candidate=woodwork.probeTimber(entity,this,memory);
+                    if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
+                }
+                facts.put("timber.target.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    coreTimberTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
+                    observed.sampledAt(),3000));
                 observed=new com.holovin.vitia.runtime.BridgeContract.Snapshot(observed.protocol(),observed.session(),
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
@@ -2917,6 +2959,7 @@ final class WanderController {
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
                 var allowed=new java.util.HashSet<>(permitted);
+                if(coreTimberTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.TIMBER);
                 if(Boolean.getBoolean("vitia.craft.execute")&&idle){
                     var port=breadPhysicalPort(entity,backpack,needs,island,gear);
                     for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
@@ -2937,7 +2980,7 @@ final class WanderController {
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
         planner.observeWorldTime(entity.getWorld().getTime());
-        sampleShadow(entity,backpack,needs,island,gear);
+        sampleShadow(entity,backpack,needs,island,gear,woodwork,memory);
         planner.beginTick();
         try{
             tickBody(entity,perception,needs,woodwork,backpack,island,saveSite,foraging,farming,cooking,livestock,renewal,memory,planner,gear,crafting);

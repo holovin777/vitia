@@ -476,8 +476,12 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
                 refreshMineCorridor();
-                if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
-                    boolean crafted=inspectCraftIngress();
+                if(wander.serviceCoreTask(vitia,backpack,needs,island,gear)){
+                    // The task owns this body tick; legacy decisions must not run.
+                }else if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
+                    var task=navigationIngress==null?null:navigationIngress.pollTask();
+                    boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
+                    boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();
                     if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals))
                         wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
@@ -489,7 +493,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             }
         }, 2L, 2L);
         getServer().getScheduler().runTaskTimer(this, () -> {
-            if(isActive()&&wander!=null){
+            if(isActive()&&wander!=null&&!wander.coreTaskBusy()){
                 wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals);
                 wander.advanceMotion(vitia);
                 wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals);
@@ -574,6 +578,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if(wander!=null)wander.cancelCoreTask();
         stopNavigationIngress();
         if(brain!=null)brain.close();
         if(war!=null)war.flush();
@@ -678,6 +683,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
 
     private void beginRespawn() {
+        if(wander!=null)wander.cancelCoreTask();
         if (vitia == null || savedLife == null) return;
         // Only a confirmed dead body reaches this method; admin removal is not death.
         settleIntelligenceImpact();
