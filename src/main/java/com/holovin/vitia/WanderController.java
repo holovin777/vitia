@@ -2915,7 +2915,7 @@ final class WanderController {
                 var allowed=new java.util.HashSet<>(permitted);
                 if(Boolean.getBoolean("vitia.craft.execute")&&idle){
                     var port=breadPhysicalPort(entity,backpack,needs,island,gear);
-                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD))
+                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
                         if(port.safe(skill))allowed.add(skill);
                 }
                 if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
@@ -4538,12 +4538,29 @@ final class WanderController {
                 if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)||pirateLedger.secrets.refugeOwns(here,WanderController.this)))return false;
                 boolean sheltered=island.secureInterior(here);
                 if(gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null
-                    ||bag.count(Material.WHEAT)<3||bag.plainCapacity(Material.BREAD)<=0)return false;
+                    )return false;
+                if(com.holovin.vitia.runtime.InventorySkills.PLANKS.equals(skill))return bag.count(Material.OAK_LOG)>=1&&bag.plainCapacity(Material.OAK_PLANKS)>=4;
+                if(com.holovin.vitia.runtime.InventorySkills.STICKS.equals(skill))return bag.count(Material.OAK_PLANKS)>=2&&bag.plainCapacity(Material.STICK)>=4;
+                if(bag.count(Material.WHEAT)<3||bag.plainCapacity(Material.BREAD)<=0)return false;
                 return com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill)
                     ?emergencyBreadTable(body,bag)!=null
                     :com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)
                         &&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
             }
+            public com.holovin.vitia.runtime.BreadExecution.Result resource(String skill){
+                boolean planks=com.holovin.vitia.runtime.InventorySkills.PLANKS.equals(skill);
+                Material input=planks?Material.OAK_LOG:Material.OAK_PLANKS;
+                Material output=planks?Material.OAK_PLANKS:Material.STICK;
+                int count=planks?1:2;
+                return com.holovin.vitia.runtime.ResourceCraft.execute(count,new com.holovin.vitia.runtime.ResourceCraft.Port(){
+                    public boolean safe(){return (planks||com.holovin.vitia.runtime.InventorySkills.STICKS.equals(skill))&&breadSafe();}
+                    private boolean breadSafe(){return safeResourceCraft(skill);}
+                    public int input(){return bag.count(input);}
+                    public int output(){return bag.count(output);}
+                    public boolean craft(){return bag.craft(Map.of(input,count),new ItemStack(output,4));}
+                });
+            }
+            private boolean safeResourceCraft(String skill){return safe(skill);}
             public boolean craftOne(String skill){
                 if(!safe(skill))return false;
                 if(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill))return emergencyBread(body,bag);

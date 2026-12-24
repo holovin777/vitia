@@ -11,11 +11,13 @@ public final class BreadExecution {
     public enum Result { VERIFIED, REFUSED, UNCERTAIN }
     public interface Port {
         Stock stock();
+        default Result resource(String skill){return Result.REFUSED;}
         boolean safe(String skill);
         boolean craftOne(String skill);
     }
     public static Result execute(String skill,Port port){
         Objects.requireNonNull(port);
+        if(InventorySkills.PLANKS.equals(skill)||InventorySkills.STICKS.equals(skill))return port.resource(skill);
         if(!InventorySkills.CRAFT_BREAD.equals(skill)&&!InventorySkills.PORTABLE_BREAD.equals(skill))
             return Result.REFUSED;
         if(!port.safe(skill))return Result.REFUSED;

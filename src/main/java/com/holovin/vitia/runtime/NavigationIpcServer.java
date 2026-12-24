@@ -38,7 +38,7 @@ public final class NavigationIpcServer implements AutoCloseable {
                         var command=request.command();
                         if(!closed&&request.protocol()==BridgeContract.VERSION&&command.deadline()>now
                             &&command.deadline()-now<=3000
-                            &&(InventorySkills.CRAFT_BREAD.equals(command.skill())||InventorySkills.PORTABLE_BREAD.equals(command.skill())||InventorySkills.STOW.equals(command.skill())))
+                            &&InventorySkills.executableCraftSkills().contains(command.skill()))
                             craftQueue.offer(request);
                     }
                 }catch(IOException|IllegalArgumentException ignored){
