@@ -51,4 +51,24 @@ class CraftJournalTest {
             assertEquals(new SkillLibrary.Evidence(0,0,0),j.learnedSkills("other").evidence(InventorySkills.CRAFT_BREAD));
         }
     }
+
+    @Test void expiredTaskReleasesJournalWithoutFalseSuccess()throws Exception{
+        var session=UUID.randomUUID();
+        var c=new ActionExecutor.Command(
+            UUID.randomUUID(),"vitia",1,InventorySkills.REST,2000);
+        var request=new BridgeContract.Request(1,session,c);
+        try(var j=new CraftJournal(dir.resolve("expired.db"))){
+            assertTrue(j.reserve(request,100));
+            assertFalse(j.resolve(new CraftFeedback(
+                1,session,c.id(),"vitia",1,2001,
+                BreadExecution.Result.VERIFIED),2002));
+            var receipt=new CraftFeedback(
+                1,session,c.id(),"vitia",1,2001,
+                BreadExecution.Result.UNCERTAIN);
+            assertFalse(j.resolve(receipt,2000));
+            assertTrue(j.resolve(receipt,2002));
+            assertTrue(j.pending("vitia").isEmpty());
+            assertFalse(j.resolve(receipt,2003));
+        }
+    }
 }

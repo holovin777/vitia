@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
+    private final boolean coreExclusive = Boolean.getBoolean("vitia.core.exclusive");
     private Mannequin vitia;
     private final NameTagVisibility nameTags = new NameTagVisibility();
     private WanderController wander;
@@ -439,9 +440,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
-        if(Boolean.getBoolean("vitia.intelligenceOnly")){
+        if(coreExclusive||Boolean.getBoolean("vitia.intelligenceOnly")){
             planner.useIntelligenceOnly();
             getLogger().info("Intelligence-only mode enabled. Legacy Brain disabled.");
+            if(coreExclusive)getLogger().info("Core exclusive mode: legacy decision loop disabled.");
         }else{
             brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
             planner.attachBrain(brain);
@@ -478,6 +480,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             if (isActive() && wander != null) {
                 needs.syncHealth(vitia.getHealth());
                 refreshMineCorridor();
+                // Observation must continue even when a Core command owns the body.
+                wander.sampleShadow(vitia,backpack,needs,island,gear,woodwork,memory);
                 if(wander.serviceCoreTask(vitia,backpack,needs,island,gear)){
                     // The task owns this body tick; legacy decisions must not run.
                 }else if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
@@ -485,7 +489,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
                     boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();
-                    if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals))
+                    if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)&&!coreExclusive)
                         wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
                 }
                 if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
@@ -519,18 +523,18 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                         ||state.startsWith("hunting ")||state.startsWith("defending ")||state.startsWith("fighting ");
                 // Feed from real carried food before starvation damage if
                 // critically hungry. This timer is independent of every job.
-                boolean fed=needs.food()<=6&&feedSurvival();
+                boolean fed=!coreExclusive&&needs.food()<=6&&feedSurvival();
                 needs.tick(wander.consumeTravelEffort(),working);
-                if(!fed&&needs.shouldEat())feedSurvival();
+                if(!coreExclusive&&!fed&&needs.shouldEat())feedSurvival();
                 if (needs.health() < vitia.getHealth() && needs.food()<=0){lastDamage="STARVATION";lastPlayerDamager=null;}
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
                 gear.inviteHostileTargets(vitia);
-                if(!wander.isPaused()){
+                if(!coreExclusive&&!wander.isPaused()){
                     collectGifts();
                     discardSocialSurplus();
                 }
-                if(!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
+                if(!coreExclusive&&!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
         }, 20L, 20L);
         getServer().getScheduler().runTaskLater(this, this::restoreLife, 20L);
@@ -774,7 +778,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if(detour)respawnDetours++;
                 if(outpost&&pirates!=null)pirates.respawned();
                 respawnDecision=outpost?"respawned at expedition camp":detour?"respawned on safe nearby ground":"respawned at arrival";
-                if(respawnAttacker!=null)gear.recoverAfterPlayerDeath();
+                if(!coreExclusive&&respawnAttacker!=null)gear.recoverAfterPlayerDeath();
                 respawnAttacker=null;
                 saveLife();
             }
@@ -1248,7 +1252,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             event.setDroppedExp(0);
             return;
         }
-        if (isActive()) {
+        if (!coreExclusive && isActive()) {
             livestock.collectDeath(event, backpack);
             gear.collectDeath(event, backpack);
             foraging.collectDeath(event, backpack);
@@ -1309,7 +1313,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
     public void onVitiaGuard(org.bukkit.event.entity.EntityDamageByEntityEvent event){
-        if(!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
+        if(coreExclusive||!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
         if(event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK)return;
         if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker){
             int reactiveBefore=gear.reactiveShieldBlocks();
@@ -1366,6 +1370,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGiftDrop(PlayerDropItemEvent event) {
+        if(coreExclusive)return;
         Player player=event.getPlayer();
         if(!canGive(player)||!near(player,5.0)||droppedGifts.size()>=64)return;
         // An ordinary thrown item, not an instruction or forced gift.
@@ -1433,6 +1438,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onNearbyChat(AsyncPlayerChatEvent event){
+        if(coreExclusive)return;
         String message=event.getMessage().toLowerCase(Locale.ROOT);
         if(!message.contains("vitia")&&!message.contains("вітя")&&!message.contains("вітія"))return;
         UUID id=event.getPlayer().getUniqueId();
