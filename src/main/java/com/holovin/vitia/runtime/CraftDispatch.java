@@ -31,9 +31,9 @@ public final class CraftDispatch {
         if(!Set.of("FOOD_READY","READY","INTENT_READY").contains(plan.status())||plan.hypotheticalSteps().isEmpty())return "IDLE";
         String skill=plan.hypotheticalSteps().getFirst();
         var skills=new HashMap<String,ActionPlanner.Action>();
-        for(var a:InventorySkills.catalog())if(Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.STOW).contains(a.id()))skills.put(a.id(),a);
+        for(var a:InventorySkills.catalog())if(InventorySkills.executableSkills().contains(a.id()))skills.put(a.id(),a);
         if(!skills.containsKey(skill))return "IDLE";
-        var command=new ActionExecutor.Command(UUID.randomUUID(),snapshot.world().character(),snapshot.world().revision(),skill,now+3000);
+        var command=new ActionExecutor.Command(UUID.randomUUID(),snapshot.world().character(),snapshot.world().revision(),skill,now+InventorySkills.executionWindow(skill));
         var request=new BridgeContract.Request(BridgeContract.VERSION,snapshot.session(),command);
         if(BridgeContract.admit(request,snapshot,now,3000,skills,Set.of(),false)!=BridgeContract.Admission.ACCEPT)return "FORBIDDEN";
         if(!journal.reserve(request,now))return "WAITING";

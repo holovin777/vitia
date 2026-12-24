@@ -37,6 +37,10 @@ final class PaperObserver {
             put(facts,"inventory.iron",bag.count(Material.IRON_INGOT)>0,now);
             put(facts,"inventory.stick",bag.count(Material.STICK)>0,now);
             put(facts,"inventory.iron3",bag.count(Material.IRON_INGOT)>=3,now);
+            put(facts,"inventory.oak_log",bag.count(Material.OAK_LOG)>=1,now);
+            put(facts,"inventory.oak_planks2",bag.count(Material.OAK_PLANKS)>=2,now);
+            put(facts,"inventory.oak_planks_room",bag.plainCapacity(Material.OAK_PLANKS)>=4,now);
+            put(facts,"inventory.sticks_room",bag.plainCapacity(Material.STICK)>=4,now);
             put(facts,"inventory.stick2",bag.count(Material.STICK)>=2,now);
             put(facts,"inventory.recipe_room3",bag.usedSlots()<=24,now);
             put(facts,"inventory.pick_room",bag.plainCapacity(Material.IRON_PICKAXE)>0,now);

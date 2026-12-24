@@ -12,10 +12,10 @@ public final class AutonomousSubgoals {
     public static Optional<ShadowRuntime.Assessment> executable(List<Candidate> candidates,Set<String> permitted) {
         return candidates.stream().filter(c->!c.steps().isEmpty())
             .filter(c->permitted.contains(c.steps().getFirst()))
-            .filter(c->Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.STOW).contains(c.steps().getFirst()))
+            .filter(c->InventorySkills.executableSkills().contains(c.steps().getFirst()))
             .findFirst().map(c->new ShadowRuntime.Assessment("INTENT_READY",Set.of(c.fact()),c.steps(),Set.of()));
     }
-    private static final Set<String> PHYSICAL=Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.STOW);
+    private static final Set<String> PHYSICAL=InventorySkills.executableSkills();
     /** Search alternate first steps when the cheapest symbolic plan cannot be dispatched. */
     static List<Candidate> alternatives(WorldModel world,long now,String fact,
             List<ActionPlanner.Action> actions) {

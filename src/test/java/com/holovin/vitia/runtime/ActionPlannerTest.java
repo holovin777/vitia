@@ -17,6 +17,12 @@ class ActionPlannerTest {
     @Test void refusesMissingPrerequisites() {
         assertEquals(Status.UNREACHABLE,plan(Set.of(),Set.of("ore"),List.of(action("mine","pick","ore",1)),100).status());
     }
+    @Test void provesImpossibleGoalBeforeExploringUnrelatedActions() {
+        var actions = new ArrayList<Action>();
+        for (int i = 0; i < 20; i++) actions.add(action("side"+i,"home","side"+i,1));
+        actions.add(action("bread","table","bread",1));
+        assertEquals(Status.UNREACHABLE,plan(Set.of("home"),Set.of("bread"),actions,8).status());
+    }
     @Test void choosesCheaperRoute() {
         var actions=List.of(action("expensive","home","goal",9),action("first","home","middle",1),action("second","middle","goal",1));
         assertEquals(2,plan(Set.of("home"),Set.of("goal"),actions,100).steps().size());

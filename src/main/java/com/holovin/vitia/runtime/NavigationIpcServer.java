@@ -10,6 +10,7 @@ public final class NavigationIpcServer implements AutoCloseable {
     private final ServerSocketChannel server;
     private final ArrayBlockingQueue<NavigationCommand> queue=new ArrayBlockingQueue<>(1);
     private final ArrayBlockingQueue<BridgeContract.Request> craftQueue=new ArrayBlockingQueue<>(1);
+    private final ArrayBlockingQueue<BridgeContract.Request> taskQueue=new ArrayBlockingQueue<>(1);
     private final ScheduledExecutorService deadlines=Executors.newSingleThreadScheduledExecutor(r->{
         var t=new Thread(r,"vitia-navigation-deadline");t.setDaemon(true);return t;
     });
@@ -37,9 +38,13 @@ public final class NavigationIpcServer implements AutoCloseable {
                         var request=BridgeCodec.request(frame);
                         var command=request.command();
                         if(!closed&&request.protocol()==BridgeContract.VERSION&&command.deadline()>now
-                            &&command.deadline()-now<=3000
-                            &&(InventorySkills.CRAFT_BREAD.equals(command.skill())||InventorySkills.PORTABLE_BREAD.equals(command.skill())||InventorySkills.STOW.equals(command.skill())))
-                            craftQueue.offer(request);
+                             ){
+                            long remaining=command.deadline()-now;
+                            if(remaining<=3000&&InventorySkills.executableCraftSkills().contains(command.skill()))
+                                craftQueue.offer(request);
+                            else if(remaining<=300000&&InventorySkills.executableTaskSkills().contains(command.skill()))
+                                taskQueue.offer(request);
+                        }
                     }
                 }catch(IOException|IllegalArgumentException ignored){
                     // Malformed or timed-out client cannot reach the tick thread.
@@ -51,12 +56,13 @@ public final class NavigationIpcServer implements AutoCloseable {
     /** Nonblocking; caller must perform authoritative admission and live safety checks. */
     public NavigationCommand poll(){return closed?null:queue.poll();}
     public BridgeContract.Request pollCraft(){return closed?null:craftQueue.poll();}
+    public BridgeContract.Request pollTask(){return closed?null:taskQueue.poll();}
     @Override public void close()throws IOException{
         closed=true;
         try{server.close();}finally{
             // Keep deadline executor alive until an accepted client has been closed.
             try{worker.join(2500);}catch(InterruptedException e){Thread.currentThread().interrupt();}
-            finally{deadlines.shutdown();queue.clear();craftQueue.clear();}
+            finally{deadlines.shutdown();queue.clear();craftQueue.clear();taskQueue.clear();}
         }
         // Never unlink a socket path that may have been replaced by another process.
     }
