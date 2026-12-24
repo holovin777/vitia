@@ -14,7 +14,7 @@ public final class SpatialMissionPlanner {
         var binding=SpatialGoalBinding.bind(snapshot,intent,now);
         switch(binding.status()){
             case STALE:return empty(Status.STALE);
-            case NOT_SPATIAL:return empty(Status.NOT_SPATIAL);
+            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE)return empty(Status.NOT_SPATIAL);break;
             case AMBIGUOUS:return empty(Status.AMBIGUOUS);
             default:break;
         }
@@ -23,6 +23,20 @@ public final class SpatialMissionPlanner {
         if(clear.isEmpty())return empty(Status.ORIGIN_UNKNOWN);
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
+        if(intent.goal()==IntelligenceIntent.Goal.EXPLORE){
+            var graph=store.loadTopology(snapshot.world().character(),world,10000);
+            var memory=store.load(snapshot.world().character(),world,20000);
+            var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
+            blocked.addAll(memory.needsRevalidation(now));
+            var known=graph.snapshot();
+            // Prefer cells with fewer recorded connections, then older evidence.
+            return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
+                .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).count())
+                    .thenComparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).mapToLong(VerifiedRouteGraph.Entry::observedAt).max().orElse(0))
+                    .thenComparing(e->e.edge().to()))
+                .map(e->new Decision(Status.ROUTE_HYPOTHESIS,List.of(e.edge().to()),false))
+                .orElseGet(()->empty(Status.UNREACHABLE));
+        }
         String target;boolean remembered=binding.target().isEmpty();
         if(remembered){
             var entry=store.landmark(snapshot.world().character(),world,SpatialGoalBinding.place(intent.goal()).orElseThrow());
