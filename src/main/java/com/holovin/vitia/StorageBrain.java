@@ -442,6 +442,67 @@ final class StorageBrain {
         return null;
     }
 
+    /** Tick-thread adapter. Only plain, explicitly surplus materials are eligible. */
+    com.holovin.vitia.runtime.StorageExecution.Result executeCoreStorage(Location home, Mannequin body,
+            WanderController nav, Backpack bag, Map<String,Integer> reserve) {
+        var refused=com.holovin.vitia.runtime.StorageExecution.Result.REFUSED;
+        if(!org.bukkit.Bukkit.isPrimaryThread()||home==null||body==null||movingStock())return refused;
+        for(Location p:ownedSlots(home)) {
+            Chest c=chestAt(p);
+            if(!owned(c)||!coreStorageReach(body,nav,p))continue;
+            Inventory inv=c.getBlockInventory();
+            var eligible=new java.util.HashMap<String,Integer>();
+            for(var entry:reserve.entrySet()) {
+                Material m=Material.getMaterial(entry.getKey());
+                if(m!=null&&StockAccessPolicy.roomMaterial(m.name())&&!reservedSupply(m))
+                    eligible.put(m.name(),entry.getValue());
+            }
+            var result=com.holovin.vitia.runtime.StorageExecution.execute(new com.holovin.vitia.runtime.StorageExecution.Port(){
+                public boolean safe(){return !movingStock()&&coreStorageReach(body,nav,p)&&owned(chestAt(p));}
+                public com.holovin.vitia.runtime.StorageExecution.Stock stock(){
+                    return new com.holovin.vitia.runtime.StorageExecution.Stock(corePlainStock(bag.snapshot()),corePlainStock(java.util.Arrays.asList(inv.getStorageContents())));
+                }
+                public int capacity(String item){
+                    Material m=Material.valueOf(item);int best=0;
+                    for(ItemStack slot:inv.getStorageContents())if(empty(slot)||plain(slot,m))
+                        best=Math.max(best,new ItemStack(m).getMaxStackSize()-(empty(slot)?0:slot.getAmount()));
+                    return best;
+                }
+                public boolean transfer(String item,int count){
+                    if(!safe())return false;
+                    Material m=Material.valueOf(item);
+                    if(reservedSupply(m))return false;
+                    for(int i=0;i<inv.getSize();i++){
+                        ItemStack old=inv.getItem(i);
+                        if(!empty(old)&&!plain(old,m))continue;
+                        int existing=empty(old)?0:old.getAmount();
+                        if(count>new ItemStack(m).getMaxStackSize()-existing)continue;
+                        if(!bag.consumePlain(m,count))return false;
+                        inv.setItem(i,new ItemStack(m,existing+count));
+                        return true;
+                    }
+                    return false;
+                }
+            },eligible);
+            if(result!=refused){nextProbe=0;nextPantryScan=0;return result;}
+        }
+        return refused;
+    }
+    private static Map<String,Integer> corePlainStock(java.util.List<ItemStack> items){
+        var result=new java.util.HashMap<String,Integer>();
+        for(ItemStack item:items)if(!empty(item)&&!item.hasItemMeta())result.merge(item.getType().name(),item.getAmount(),Integer::sum);
+        return result;
+    }
+    private static boolean coreStorageReach(Mannequin body,WanderController nav,Location p){
+        if(!body.isValid()||body.isDead()||!body.getWorld().equals(p.getWorld())||body.getLocation().distanceSquared(p)>16)return false;
+        Block block=p.getBlock();
+        if(!nav.repairStandSafe(body.getLocation(),block))return false;
+        var eye=body.getEyeLocation();var delta=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        var hit=body.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit!=null&&block.equals(hit.getHitBlock());
+    }
+
     java.util.Set<String> shadowRecipeStock(Location home,Mannequin body,WanderController nav,Backpack bag){
         if(home==null)return java.util.Set.of();
         int iron=0,sticks=0,checked=0,nearIron=0,nearSticks=0;

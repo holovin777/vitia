@@ -10,6 +10,9 @@ public final class CraftTickExecutor {
     public Outcome execute(BridgeContract.Request request, BridgeContract.Snapshot live,
                            long now, long maxAge, Map<String,ActionPlanner.Action> skills,
                            boolean busy, BreadExecution.Port port) {
+        return execute(request,live,now,maxAge,skills,busy,port,()->BreadExecution.Result.REFUSED);
+    }
+    public Outcome execute(BridgeContract.Request request, BridgeContract.Snapshot live, long now,long maxAge,Map<String,ActionPlanner.Action> skills,boolean busy,BreadExecution.Port port,java.util.function.Supplier<BreadExecution.Result> storage) {
         seen.values().removeIf(deadline -> deadline <= now);
         if (seen.containsKey(request.command().id())) return new Outcome(BridgeContract.Admission.DUPLICATE, null);
         var admission = BridgeContract.admit(request, live, now, maxAge, skills, seen.keySet(), busy);
@@ -27,6 +30,6 @@ public final class CraftTickExecutor {
         if (command.deadline() - now > 3000 || seen.size() >= 4096)
             return new Outcome(BridgeContract.Admission.BUSY, null);
         seen.put(command.id(), command.deadline());
-        return new Outcome(admission, BreadExecution.execute(command.skill(), port));
+        return new Outcome(admission, InventorySkills.STOW.equals(command.skill())?storage.get():BreadExecution.execute(command.skill(), port));
     }
 }

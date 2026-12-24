@@ -27,7 +27,7 @@ public final class InventorySkills {
                 Set.of("inventory.iron3"),Set.of("storage.iron3.near","storage.iron3"),2),
             new ActionPlanner.Action(TAKE_STICKS,Set.of("storage.stick2.near","inventory.recipe_room3"),
                 Set.of("inventory.stick2"),Set.of("storage.stick2.near","storage.stick2"),2),
-            new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room"),Set.of("storage.room_recipe_one_stack"),2));
+            new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room","work.storage.transferred"),Set.of("storage.room_recipe_one_stack"),2));
     }
     public static Set<String> observable(){
         return Set.of("workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");

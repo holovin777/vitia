@@ -27,4 +27,22 @@ class StoragePlanningTest {
     @Test void remoteStockIsNotImmediateAccess(){
         assertEquals(ProblemSolver.Status.BLOCKED,plan(world(false)).status());
     }
+    @Test void storeIntentPlansVerifiedReachableSurplusStack(){
+        var w=WorldModel.empty("vitia").update(1,Map.of(
+            "storage.room_recipe_one_stack",new WorldModel.Observation(WorldModel.Truth.PRESENT,100,3000)));
+        var intent=new IntelligenceIntent(1,100,IntelligenceIntent.Goal.STORE);
+        var d=IntentPlanner.plan(intent,w,new SkillLibrary("vitia",InventorySkills.catalog()),101,
+            InventorySkills.shadowSkills(),InventorySkills.observable(),128);
+        assertEquals(ProblemSolver.Status.READY,d.status());
+        assertEquals(List.of(InventorySkills.STOW),d.steps().stream().map(ActionPlanner.Action::id).toList());
+        assertNotEquals(WorldModel.Truth.PRESENT,w.truth("work.storage.transferred",101));
+    }
+    @Test void storeIntentRequiresObservedAccess(){
+        var w=WorldModel.empty("vitia");
+        var d=IntentPlanner.plan(new IntelligenceIntent(1,100,IntelligenceIntent.Goal.STORE),w,
+            new SkillLibrary("vitia",InventorySkills.catalog()),101,InventorySkills.shadowSkills(),InventorySkills.observable(),128);
+        assertEquals(ProblemSolver.Status.NEED_OBSERVATION,d.status());
+        assertTrue(d.observe().contains("storage.room_recipe_one_stack"));
+        assertTrue(d.steps().isEmpty());
+    }
 }
