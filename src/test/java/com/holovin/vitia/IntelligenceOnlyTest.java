@@ -39,6 +39,19 @@ class IntelligenceOnlyTest {
         return planner.physicalOrder(sample,food,health);
     }
 
+    @Test void reportsWorldPhaseWithoutLegacyRanking(){
+        planner.observeWorldTime(22347);
+        assertTrue(planner.describe().contains(" | night"));
+        planner.observeWorldTime(23000);
+        assertTrue(planner.describe().contains(" | day"));
+    }
+
+    @Test void refugeDiagnosticsDoNotClaimDaytime(){
+        assertEquals("refuge hold",WanderController.reportedNightState("daytime",22347,true,true));
+        assertEquals("night safety pending",WanderController.reportedNightState("daytime",22347,true,false));
+        assertEquals("daytime",WanderController.reportedNightState("daytime",1000,false,false));
+    }
+
     @Test void noLegacyFallbackEvenWithoutMailbox(){
         assertFalse(new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger()).intelligenceOnly());
         assertThrows(IllegalStateException.class,()->planner.attachBrain(null));

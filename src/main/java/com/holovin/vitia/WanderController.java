@@ -2932,6 +2932,7 @@ final class WanderController {
 
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
+        planner.observeWorldTime(entity.getWorld().getTime());
         sampleShadow(entity,backpack,needs,island,gear);
         planner.beginTick();
         try{
@@ -7900,7 +7901,12 @@ final class WanderController {
                 +(weather?"; storm or rain":"")+(vulnerable?"; vulnerable":"");
         return duskWindow(time)&&time>=start;
     }
-    String nightDescription(){return "Night safety: "+nightState+" | Emergency food trip: "+nightFoodTrip
+    static String reportedNightState(String state,long time,boolean committed,boolean refugeHolding){
+        if(refugeHolding)return "refuge hold";
+        if("daytime".equals(state)&&(committed||time>=12000&&time<23000))return "night safety pending";
+        return state;
+    }
+    String nightDescription(){return "Night safety: "+reportedNightState(nightState,observedDayTime,nightActive,pirateLedger!=null&&pirateLedger.secrets.refugeHolding())+" | Emergency food trip: "+nightFoodTrip
             +" | Dusk return tick: "+duskReturnTick+" | Dusk risk: "+duskReason
             +" | World time observed: "+observedDayTime+" | World time unchanged seconds: "+(dayTimeChangedAt==0?0:Math.max(0,System.currentTimeMillis()-dayTimeChangedAt)/1000)+" | Dawn releases: "+dawnReleases+" | Night commitment: "+nightActive+" | Recent danger ticks: "+Math.max(0,80-(clock-lastDangerAt))+" | Night work: "+nightWorkState+" | Night crafts: "+nightCrafts+" | Night storage: "+nightStorageActions+" | Night room lights: "+nightRoomLights+" | Night mine actions: "+nightMineActions+" | Mine approach engineering: "+accessEngineeringState+" | Approach plans/cuts/fills/arrivals: "+accessPlans+"/"+accessCuts+"/"+accessFills+"/"+accessVerified+" | Mine preparation: "+minePreparationState+" | Mine route paved: "+mineRoutePaved+" | Mine route lights: "+mineRouteLights+" | Stationary forest returns: "+forestStationaryReturns;}
     private boolean nightRoutine(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,
