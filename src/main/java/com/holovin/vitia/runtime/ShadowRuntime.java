@@ -97,12 +97,17 @@ public final class ShadowRuntime {
                             missionObstacle=mission.status()+":"+mission.direction().map(Enum::name).orElse("-")+":"+mission.hypotheses().size();
                             var observable=new HashSet<>(OBSERVABLE);observable.addAll(InventorySkills.observable());
                             // Hypothetical recipe evaluation only; no bridge permission is granted.
-                            var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),InventorySkills.catalog()),now,InventorySkills.shadowSkills(),observable,128);
+                            var learned=new SkillLibrary(snapshot.world().character(),InventorySkills.catalog());
+                            if(craft!=null){
+                                try{learned=craft.learnedSkills(snapshot.world().character());}
+                                catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                            }
+                            var decision=IntentPlanner.plan(i,snapshot.world(),learned,now,InventorySkills.shadowSkills(),observable,128);
                             a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
                             if(decision.status()==ProblemSolver.Status.BLOCKED||decision.status()==ProblemSolver.Status.NEED_OBSERVATION)
                                 {
                                 prerequisites=PrerequisiteDiagnostics.explain(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog()).toString();
-                                var candidates=AutonomousSubgoals.find(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog(),snapshot.permitted());
+                                var candidates=AutonomousSubgoals.find(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog(),snapshot.permitted(),learned);
                                 subgoals=candidates.toString();
                                 if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))){
                                     var selected=AutonomousSubgoals.executable(candidates,snapshot.permitted());

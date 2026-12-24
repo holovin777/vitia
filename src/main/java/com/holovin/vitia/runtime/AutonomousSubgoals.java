@@ -37,7 +37,11 @@ public final class AutonomousSubgoals {
     }
     public static List<Candidate> find(WorldModel world,long now,Set<String> parent,
             List<ActionPlanner.Action> catalog,Set<String> permitted) {
-        var skills=new SkillLibrary(world.character(),catalog);
+        return find(world,now,parent,catalog,permitted,new SkillLibrary(world.character(),catalog));
+    }
+    public static List<Candidate> find(WorldModel world,long now,Set<String> parent,
+            List<ActionPlanner.Action> catalog,Set<String> permitted,SkillLibrary skills) {
+        if(!world.character().equals(skills.character()))throw new IllegalArgumentException("character mismatch");
         var facts=new TreeSet<String>();
         for(var gap:PrerequisiteDiagnostics.explain(world,now,parent,catalog))facts.addAll(gap.missing());
         facts.removeAll(parent);
@@ -50,7 +54,7 @@ public final class AutonomousSubgoals {
         var permittedActions=skills.actions(permitted);
         for(String fact:facts)for(var candidate:alternatives(world,now,fact,permittedActions))
             if(!candidates.contains(candidate))candidates.add(candidate);
-        candidates.sort(Comparator.comparingInt((Candidate c)->c.steps().size()).thenComparing(Candidate::fact).thenComparing(c->String.join(" ",c.steps())));
+        candidates.sort(Comparator.comparingDouble((Candidate c)->c.steps().size()+c.steps().stream().mapToDouble(id->1.0-skills.evidence(id).reliability()+Math.min(3,skills.evidence(id).unavailable())*0.25).sum()).thenComparing(Candidate::fact).thenComparing(c->String.join(" ",c.steps())));
         return List.copyOf(candidates);
     }
 }
