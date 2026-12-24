@@ -18,6 +18,8 @@ public final class ShadowRuntime {
         var world=snapshot.world();
         if(world.truth("body.alive",now)!=WorldModel.Truth.PRESENT)
             return new Assessment("BODY_UNAVAILABLE",Set.of(),List.of(),Set.of("body.alive"));
+        if(snapshot.permitted().contains(InventorySkills.DEFEND)&&world.truth("defense.melee.reachable",now)==WorldModel.Truth.PRESENT)
+            return new Assessment("READY",Set.of("defense.strike.completed"),List.of(InventorySkills.DEFEND),Set.of());
         if(world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT)
             return new Assessment("FOOD_READY",Set.of("body.food.improved"),List.of(InventorySkills.EAT_BREAD),Set.of());
