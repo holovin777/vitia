@@ -3126,7 +3126,7 @@ final class WanderController {
         // Shadow permission is deliberately empty. Never execute from this path.
         return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
     }
-    private void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
+    void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
         nextShadowSample=now+1000;
@@ -3254,7 +3254,6 @@ final class WanderController {
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
         planner.observeWorldTime(entity.getWorld().getTime());
-        sampleShadow(entity,backpack,needs,island,gear,woodwork,memory);
         planner.beginTick();
         try{
             tickBody(entity,perception,needs,woodwork,backpack,island,saveSite,foraging,farming,cooking,livestock,renewal,memory,planner,gear,crafting);
