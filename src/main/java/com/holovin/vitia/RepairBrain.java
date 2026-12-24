@@ -216,6 +216,42 @@ final class RepairBrain {
         if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
         return w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true)==null;
     }
+    record CorePlacement(Block block, Material material) {}
+    boolean corePlacementSafe(Mannequin body,WanderController nav,Backpack bag,Location home,CorePlacement target){
+        if(target==null||home==null||!org.bukkit.Bukkit.isPrimaryThread()||!body.isValid()||body.isDead())return false;
+        Block b=target.block();Point p=Point.of(b);Material original=pending.get(p),mat=target.material();
+        if(original==null||!inArea(p,home)||!loaded(body.getWorld(),p)||!b.getType().isAir()
+            ||mat!=original||!mat.isOccluding()||mat.hasGravity()||bag.count(mat)<1
+            ||nav.preserveRoomOpening(b)||!supportedPlacement(b,mat,nav)||!visible(body.getEyeLocation(),b))return false;
+        BoundingBox box=new BoundingBox(p.x(),p.y(),p.z(),p.x()+1,p.y()+1,p.z()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        return body.getNearbyEntities(5,5,5).stream().noneMatch(e->e.getBoundingBox().overlaps(box));
+    }
+    CorePlacement probeCorePlacement(Mannequin body,WanderController nav,Backpack bag,Location home){
+        if(home==null)return null;
+        World w=body.getWorld();
+        for(var entry:pending.entrySet()){
+            Point p=entry.getKey();if(!loaded(w,p)||!inArea(p,home)||p.at(w).distanceSquared(body.getEyeLocation())>9)continue;
+            var target=new CorePlacement(w.getBlockAt(p.x(),p.y(),p.z()),entry.getValue());
+            if(corePlacementSafe(body,nav,bag,home,target))return target;
+        }
+        return null;
+    }
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port corePlacementPort(Mannequin body,WanderController nav,Backpack bag,Location home,CorePlacement target){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return corePlacementSafe(body,nav,bag,home,target);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                Material mat=target.material();Block b=target.block();int before=bag.count(mat);
+                if(!bag.consumePlain(mat,1))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                b.setType(mat,true);body.swingMainHand();
+                if(b.getType()!=mat||bag.count(mat)!=before-1)return com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+                Point p=Point.of(b);pending.remove(p);retry.remove(p);job=null;dirty=true;repaired++;
+                return com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED;
+            }
+            public void interrupt(){}
+        };
+    }
     private void defer(Point p,long now){
         retry.entrySet().removeIf(e->e.getValue()<=now);
         if(retry.size()>=LIMIT)retry.remove(retry.keySet().iterator().next());

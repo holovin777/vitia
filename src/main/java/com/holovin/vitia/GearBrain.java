@@ -714,6 +714,39 @@ final class GearBrain {
         return true;
     }
 
+    Monster coreDefenseTarget(Mannequin body,Backpack bag,SurvivalNeeds needs){
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||bag==null||needs==null)return null;
+        if(creeperThreat(body,false)!=null||recentAttempt(body)!=null||recentAttacker(body) instanceof Player)return null;
+        if(needs.health()<8||sword(bag)==null)return null;
+        if(body.getWorld().getFullTime()<nextDefenseTick)return null;
+        Monster foe=null;double best=6.25;int nearby=0;
+        for(var e:body.getNearbyEntities(5,4,5)){
+            if(!(e instanceof Monster m)||!dangerous(body,m)||!body.hasLineOfSight(m))continue;
+            nearby++;
+            if(m instanceof Creeper)return null;
+            double distance=body.getLocation().distanceSquared(m.getLocation());
+            if(combatEligible(body,m)&&distance<best){best=distance;foe=m;}
+        }
+        return nearby==1?foe:null;
+    }
+
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreDefensePort(Mannequin body,Backpack bag,SurvivalNeeds needs,Monster foe){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return foe!=null&&foe.equals(coreDefenseTarget(body,bag,needs));}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                double before=foe.getHealth();
+                var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
+                if(delta.lengthSquared()>.001){var look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
+                nextDefenseTick=body.getWorld().getFullTime()+24;
+                attacking=foe.getUniqueId();
+                try{body.swingMainHand();foe.damage(attackDamage(bag),body);combatStrikes++;counterattacks++;}finally{attacking=null;}
+                return foe.isDead()||foe.getHealth()<before?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+            }
+            public void interrupt(){}
+        };
+    }
+
     /** Defensive melee fallback. Unarmed retaliation requires a real mob attacker. */
     boolean defend(Mannequin body,WanderController nav,Backpack bag,SurvivalNeeds needs){
         LivingEntity attacker=recentAttacker(body);

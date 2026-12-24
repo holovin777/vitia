@@ -4,6 +4,16 @@ import java.util.*;
 /** Recipe model only: never authorizes or performs inventory mutation. */
 public final class InventorySkills {
     private InventorySkills(){}
+    public static final String DEFEND="survival.defend_melee";
+    public static final String REST="survival.rest_refuge";
+    public static final String REFUGE_OPEN="build.open_refuge";
+    public static final String REFUGE_SEAL="build.seal_refuge";
+    public static final String REFUGE_CUT="build.excavate_refuge";
+    public static final String REFUGE_SITE="build.register_refuge";
+    public static final String PLACE="build.place_recorded";
+    public static final String PLANT="farm.plant_wheat";
+    public static final String HARVEST="farm.harvest_wheat";
+    public static final String EAT_BREAD="survival.eat_bread";
     public static final String CRAFT_PICK="craft.iron_pickaxe";
     public static final String TAKE_IRON="storage.take_iron3", TAKE_STICKS="storage.take_stick2";
     public static final String PORTABLE_BREAD="craft.bread.portable";
@@ -14,11 +24,21 @@ public final class InventorySkills {
     public static final String TIMBER="resource.timber";
     public static long executionWindow(String skill){return executableTaskSkills().contains(skill)?300000:3000;}
     public static Set<String> executableSkills(){var all=new HashSet<>(executableCraftSkills());all.addAll(executableTaskSkills());return Set.copyOf(all);}
-    public static Set<String> executableTaskSkills(){return Set.of(TIMBER,MINE,EXCAVATE);}
-    public static Set<String> executableCraftSkills(){return Set.of(CRAFT_PICK,CRAFT_BREAD,PORTABLE_BREAD,STOW,PLANKS,STICKS,TAKE_IRON,TAKE_STICKS);}
-    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS,TIMBER,EXCAVATE);}
+    public static Set<String> executableTaskSkills(){return Set.of(TIMBER,MINE,EXCAVATE,HARVEST,PLANT,PLACE,REFUGE_SITE,REFUGE_CUT,REFUGE_SEAL,REFUGE_OPEN,REST,DEFEND);}
+    public static Set<String> executableCraftSkills(){return Set.of(EAT_BREAD,CRAFT_PICK,CRAFT_BREAD,PORTABLE_BREAD,STOW,PLANKS,STICKS,TAKE_IRON,TAKE_STICKS);}
+    public static Set<String> shadowSkills(){return Set.of(DEFEND,REST,REFUGE_OPEN,REFUGE_SEAL,REFUGE_CUT,REFUGE_SITE,PLACE,PLANT,HARVEST,EAT_BREAD,CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS,TIMBER,EXCAVATE);}
     public static List<ActionPlanner.Action> catalog(){
         return List.of(
+            new ActionPlanner.Action(DEFEND,Set.of("defense.melee.reachable"),Set.of("defense.strike.completed"),Set.of("defense.melee.reachable"),1),
+            new ActionPlanner.Action(REST,Set.of("refuge.rest.reachable"),Set.of("body.rest.interval"),Set.of(),1),
+            new ActionPlanner.Action(REFUGE_OPEN,Set.of("refuge.open.reachable"),Set.of("refuge.exit.progress"),Set.of("refuge.open.reachable"),1),
+            new ActionPlanner.Action(REFUGE_SEAL,Set.of("refuge.seal.reachable"),Set.of("work.build.completed"),Set.of("refuge.seal.reachable"),1),
+            new ActionPlanner.Action(REFUGE_CUT,Set.of("refuge.cut.reachable"),Set.of("work.build.completed"),Set.of("refuge.cut.reachable"),1),
+            new ActionPlanner.Action(REFUGE_SITE,Set.of("refuge.site.reachable"),Set.of("work.build.completed","refuge.site.registered"),Set.of("refuge.site.reachable"),4),
+            new ActionPlanner.Action(PLACE,Set.of("build.placement.reachable"),Set.of("work.build.completed"),Set.of("build.placement.reachable"),2),
+            new ActionPlanner.Action(PLANT,Set.of("farm.plant.reachable"),Set.of("work.maintenance.completed"),Set.of("farm.plant.reachable"),3),
+            new ActionPlanner.Action(HARVEST,Set.of("farm.wheat.reachable"),Set.of("work.maintenance.completed"),Set.of("farm.wheat.reachable"),2),
+            new ActionPlanner.Action(EAT_BREAD,Set.of("body.alive","inventory.bread"),Set.of("body.food.improved"),Set.of(),1),
             new ActionPlanner.Action(TIMBER,Set.of("timber.target.reachable"),Set.of("work.timber.gained"),Set.of("timber.target.reachable"),4),
             new ActionPlanner.Action(EXCAVATE,Set.of("inventory.iron_pickaxe","mining.wall.access"),Set.of("work.excavation.completed"),Set.of("mining.wall.access"),5),
             new ActionPlanner.Action(MINE,Set.of("inventory.iron_pickaxe","mining.target.access"),Set.of("work.mining.gained"),Set.of("mining.target.access"),4),
@@ -43,6 +63,6 @@ public final class InventorySkills {
             new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room","work.storage.transferred"),Set.of("storage.room_recipe_one_stack"),2));
     }
     public static Set<String> observable(){
-        return Set.of("mining.wall.access","timber.target.reachable","mining.target.access","inventory.oak_log","inventory.oak_planks_room","inventory.oak_planks2","inventory.sticks_room","workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
+        return Set.of("refuge.rest.reachable","refuge.open.reachable","refuge.seal.reachable","refuge.cut.reachable","refuge.site.reachable","build.placement.reachable","farm.plant.reachable","farm.wheat.reachable","mining.wall.access","timber.target.reachable","mining.target.access","inventory.oak_log","inventory.oak_planks_room","inventory.oak_planks2","inventory.sticks_room","workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
     }
 }

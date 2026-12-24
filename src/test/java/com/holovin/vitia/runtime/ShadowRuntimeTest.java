@@ -8,6 +8,18 @@ class ShadowRuntimeTest {
         facts.forEach((k,v)->observations.put(k,new WorldModel.Observation(v,100,3000)));
         return new BridgeContract.Snapshot(1,UUID.randomUUID(),new WorldModel("vitia",1,observations),Set.of("craft"),100);
     }
+    @Test void defenseRequiresPermissionAndPreemptsRest(){
+        var base=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"defense.melee.reachable",WorldModel.Truth.PRESENT,"refuge.rest.reachable",WorldModel.Truth.PRESENT));
+        assertFalse(ShadowRuntime.assess(base,101).hypotheticalSteps().contains(InventorySkills.DEFEND));
+        var allowed=new BridgeContract.Snapshot(base.protocol(),base.session(),base.world(),Set.of(InventorySkills.DEFEND,InventorySkills.REST),base.sampledAt());
+        assertEquals(List.of(InventorySkills.DEFEND),ShadowRuntime.assess(allowed,101).hypotheticalSteps());
+    }
+    @Test void restRequiresObservedShelterAndPermission(){
+        var base=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"refuge.rest.reachable",WorldModel.Truth.PRESENT));
+        assertFalse(ShadowRuntime.assess(base,101).hypotheticalSteps().contains(InventorySkills.REST));
+        var allowed=new BridgeContract.Snapshot(base.protocol(),base.session(),base.world(),Set.of(InventorySkills.REST),base.sampledAt());
+        assertEquals(List.of(InventorySkills.REST),ShadowRuntime.assess(allowed,101).hypotheticalSteps());
+    }
     @Test void rejectsStaleAndFutureSnapshots(){
         var s=snapshot(Map.of());
         assertEquals("STALE_OR_INCOMPATIBLE",ShadowRuntime.assess(s,3100).status());
@@ -39,6 +51,12 @@ class ShadowRuntimeTest {
         assertEquals(List.of(InventorySkills.PORTABLE_BREAD),ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps());
         facts.put("workbench.portable_site",WorldModel.Truth.ABSENT);
         assertEquals("FOOD_BLOCKED",ShadowRuntime.assess(snapshot(facts),101).status());
+    }
+    @Test void hungryBodyUsesCarriedBreadBeforeOtherWork(){
+        var a=ShadowRuntime.assess(snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"body.food.ready",WorldModel.Truth.ABSENT,"inventory.bread",WorldModel.Truth.PRESENT)),101);
+        assertEquals("FOOD_READY",a.status());
+        assertEquals(List.of(InventorySkills.EAT_BREAD),a.hypotheticalSteps());
+        assertEquals(Set.of("body.food.improved"),a.goal());
     }
     @Test void proposesPartialRecoveryWithoutClaimingSixSlots(){
         var facts=new HashMap<String,WorldModel.Truth>();
