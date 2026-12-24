@@ -778,7 +778,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if(detour)respawnDetours++;
                 if(outpost&&pirates!=null)pirates.respawned();
                 respawnDecision=outpost?"respawned at expedition camp":detour?"respawned on safe nearby ground":"respawned at arrival";
-                if(respawnAttacker!=null)gear.recoverAfterPlayerDeath();
+                if(!coreExclusive&&respawnAttacker!=null)gear.recoverAfterPlayerDeath();
                 respawnAttacker=null;
                 saveLife();
             }
@@ -1252,7 +1252,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             event.setDroppedExp(0);
             return;
         }
-        if (isActive()) {
+        if (!coreExclusive && isActive()) {
             livestock.collectDeath(event, backpack);
             gear.collectDeath(event, backpack);
             foraging.collectDeath(event, backpack);
@@ -1313,7 +1313,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
     public void onVitiaGuard(org.bukkit.event.entity.EntityDamageByEntityEvent event){
-        if(!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
+        if(coreExclusive||!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
         if(event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK)return;
         if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker){
             int reactiveBefore=gear.reactiveShieldBlocks();
@@ -1370,6 +1370,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onGiftDrop(PlayerDropItemEvent event) {
+        if(coreExclusive)return;
         Player player=event.getPlayer();
         if(!canGive(player)||!near(player,5.0)||droppedGifts.size()>=64)return;
         // An ordinary thrown item, not an instruction or forced gift.
@@ -1437,6 +1438,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onNearbyChat(AsyncPlayerChatEvent event){
+        if(coreExclusive)return;
         String message=event.getMessage().toLowerCase(Locale.ROOT);
         if(!message.contains("vitia")&&!message.contains("вітя")&&!message.contains("вітія"))return;
         UUID id=event.getPlayer().getUniqueId();
