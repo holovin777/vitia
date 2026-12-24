@@ -3059,7 +3059,7 @@ final class WanderController {
                 if(coreTimberTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.TIMBER);
                 if(Boolean.getBoolean("vitia.craft.execute")&&idle){
                     var port=breadPhysicalPort(entity,backpack,needs,island,gear);
-                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK,com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
+                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD,com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK,com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
                         if(port.safe(skill))allowed.add(skill);
                 }
                 if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
@@ -4671,6 +4671,7 @@ final class WanderController {
                     bag.count(Material.BREAD),bag.count(Material.CRAFTING_TABLE));
             }
             public boolean safe(String skill){
+                if(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD.equals(skill))return org.bukkit.Bukkit.isPrimaryThread()&&body!=null&&body.isValid()&&!body.isDead()&&!paused&&needs!=null&&needs.food()<16&&bag.count(Material.BREAD)>0&&!coreTask.busy()&&motion==null&&externalCommand==null&&externalTerminal==null;
                 if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
                     ||paused||needs==null||island==null||gear==null||shelterSite==null
                     ||motion!=null||externalCommand!=null||externalTerminal!=null||localRequest!=null
@@ -4693,6 +4694,14 @@ final class WanderController {
                         &&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
             }
             public com.holovin.vitia.runtime.BreadExecution.Result resource(String skill){
+                if(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD.equals(skill)){
+                    if(!safe(skill))return com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+                    int before=bag.count(Material.BREAD); double hunger=needs.food();
+                    if(!bag.consumePlain(Material.BREAD,1))return com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+                    needs.eat(5);
+                    return bag.count(Material.BREAD)==before-1&&needs.food()==Math.min(20,hunger+5)
+                        ?com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED:com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
+                }
                 if(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK.equals(skill)){
                     return com.holovin.vitia.runtime.ResourceCraft.pick(new com.holovin.vitia.runtime.ResourceCraft.PickPort(){
                         public boolean safe(){return safeResourceCraft(skill);}
