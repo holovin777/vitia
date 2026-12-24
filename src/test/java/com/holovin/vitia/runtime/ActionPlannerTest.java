@@ -23,6 +23,22 @@ class ActionPlannerTest {
         actions.add(action("bread","table","bread",1));
         assertEquals(Status.UNREACHABLE,plan(Set.of("home"),Set.of("bread"),actions,8).status());
     }
+    @Test void ignoresUnrelatedActionsForReachableGoal() {
+        var actions = new ArrayList<Action>();
+        for (int i = 0; i < 30; i++) actions.add(action("side"+i,"home","side"+i,1));
+        actions.add(action("store","access","stored",2));
+        var result = plan(Set.of("home","access"),Set.of("stored"),actions,8);
+        assertEquals(Status.FOUND,result.status());
+        assertEquals(List.of("store"),result.steps().stream().map(Action::id).toList());
+    }
+    @Test void retainsAlternativeProducersAndRestorationOfConsumedGoal() {
+        var actions = List.of(action("unavailable","missing","tool",1),
+            new Action("craft",Set.of("iron"),Set.of("tool"),Set.of("iron"),2),
+            action("restore","tool","iron",1));
+        var result = plan(Set.of("iron"),Set.of("tool","iron"),actions,8);
+        assertEquals(Status.FOUND,result.status());
+        assertEquals(List.of("craft","restore"),result.steps().stream().map(Action::id).toList());
+    }
     @Test void choosesCheaperRoute() {
         var actions=List.of(action("expensive","home","goal",9),action("first","home","middle",1),action("second","middle","goal",1));
         assertEquals(2,plan(Set.of("home"),Set.of("goal"),actions,100).steps().size());

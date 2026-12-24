@@ -806,6 +806,46 @@ final class SecretBases {
             public void interrupt(){}
         };
     }
+    record CoreRefugeOpen(Base base, Location cell, Material expected) {}
+    CoreRefugeOpen probeCoreRefugeOpen(Mannequin body,WanderController nav,Backpack bag){
+        if(!readable||active!=null)return null;
+        World w=body.getWorld();
+        for(Base b:bases){
+            if(!b.refuge()||b.expanded()||!b.entry().world().equals(w.getUID())||!siteAreaLoaded(b,w))continue;
+            for(Location p:List.of(b.roomEntry(w).add(0,1,0),b.roomEntry(w))){
+                if(!plugAt(p))continue;
+                var t=new CoreRefugeOpen(b,p,p.getBlock().getType());
+                if(coreRefugeOpenSafe(body,nav,bag,t))return t;
+            }
+        }
+        return null;
+    }
+    boolean coreRefugeOpenSafe(Mannequin body,WanderController nav,Backpack bag,CoreRefugeOpen t){
+        if(t==null||!org.bukkit.Bukkit.isPrimaryThread()||!readable||active!=null||!body.isValid()||body.isDead()||!bases.contains(t.base()))return false;
+        World w=body.getWorld(); Base b=t.base(); Location p=t.cell();
+        if(!b.entry().world().equals(w.getUID())||!w.equals(p.getWorld())||!siteAreaLoaded(b,w)||!refugeComplete(b,w)||refugeNight(w.getTime())||!privateArea(body.getLocation())||!privateArea(b.entry().at(w)))return false;
+        if(body.getLocation().distanceSquared(b.at(w,1,0,0))>=.3||!(p.equals(b.roomEntry(w))||p.equals(b.roomEntry(w).add(0,1,0))))return false;
+        Block block=p.getBlock();
+        if(block.getType()!=t.expected()||!refugePlug(t.expected())||!nav.privateEditAllowed(block)||!noOccupant(p,body))return false;
+        for(BlockFace face:List.of(BlockFace.UP,BlockFace.DOWN,BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST)){
+            Block n=block.getRelative(face);
+            if(!loaded(n.getLocation())||n.isLiquid()||n.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()||face==BlockFace.UP&&n.getType().hasGravity())return false;
+        }
+        Location eye=body.getEyeLocation(); var delta=p.clone().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()>9||delta.lengthSquared()<.01)return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),org.bukkit.FluidCollisionMode.NEVER,true);
+        return hit!=null&&block.equals(hit.getHitBlock())&&CraftingBrain.bestTool(bag,refugeSoft(t.expected())?"SHOVEL":"PICKAXE")!=null;
+    }
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreRefugeOpenPort(Mannequin body,WanderController nav,Backpack bag,CoreRefugeOpen t){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return coreRefugeOpenSafe(body,nav,bag,t);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe()||!refugeDig(body,nav,bag,t.cell(),false))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                return air(t.cell())?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+            }
+            public void interrupt(){}
+        };
+    }
     boolean refugePriority(Mannequin body,WanderController nav,Backpack bag,Location anchor,boolean home){
         if(active!=null||anchor==null||!readable||!body.getWorld().equals(anchor.getWorld()))return false;
         if(!privateArea(body.getLocation())){privacyWaits++;state="refuge visit deferred while players are nearby";return false;}

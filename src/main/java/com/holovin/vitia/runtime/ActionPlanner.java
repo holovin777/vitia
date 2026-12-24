@@ -21,6 +21,20 @@ public final class ActionPlanner {
         if (budget < 1 || budget > 10000) throw new IllegalArgumentException("budget");
         initial = Set.copyOf(initial); goal = Set.copyOf(goal); actions = List.copyOf(actions);
         if (initial.containsAll(goal)) return new Result(Status.SATISFIED, List.of());
+        // Backward relevance closure: every useful action must establish a goal
+        // or a prerequisite of another useful action. Keep all alternative producers.
+        var relevantFacts = new HashSet<>(goal);
+        var relevantActions = new HashSet<Action>();
+        boolean changedRelevance;
+        do {
+            changedRelevance = false;
+            for (var action : actions) {
+                if (!Collections.disjoint(action.adds(), relevantFacts) && relevantActions.add(action)) {
+                    changedRelevance |= relevantFacts.addAll(action.requires());
+                }
+            }
+        } while (changedRelevance);
+        actions = actions.stream().filter(relevantActions::contains).toList();
         // Delete-relaxed reachability is an upper bound: if even this cannot
         // establish the goal, no executable sequence can establish it.
         var reachable = new HashSet<>(initial);
