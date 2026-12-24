@@ -299,6 +299,32 @@ final class Woodwork {
         }
         return null;
     }
+    /** One explicitly selected log; no autonomous retargeting or construction. */
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreTimberPort(
+            Mannequin body, WanderController nav, Backpack bag, TimberJob job,
+            java.util.function.BooleanSupplier permitted) {
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port() {
+            private final Pos target=Pos.of(job.log());
+            private final int before=bag.count(job.expected());
+            public boolean safe(){
+                return Bukkit.isPrimaryThread() && permitted.getAsBoolean() && body.isValid()
+                    && !body.isDead() && target.loaded() && body.getWorld().getUID().equals(target.world())
+                    && directorLog(target,nav,System.currentTimeMillis())
+                    && target.block().getType()==job.expected() && !occupied(body,target);
+            }
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                boolean worked=gather(body,nav,bag,job);
+                boolean gained=bag.count(job.expected())>before;
+                boolean removed=target.loaded() && target.block().getType().isAir();
+                if(gained || removed) return gained && removed
+                    ? com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED
+                    : com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+                return worked ? com.holovin.vitia.runtime.CoreTaskExecutor.State.RUNNING
+                    : com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+            }
+            public void interrupt(){Woodwork.this.interrupt();}
+        };
+    }
     boolean gather(Mannequin body,WanderController nav,Backpack bag,TimberJob job){
         Pos p=Pos.of(job.log());
         if(bag.usedSlots()>=26||!directorLog(p,nav,System.currentTimeMillis())||p.block().getType()!=job.expected()
