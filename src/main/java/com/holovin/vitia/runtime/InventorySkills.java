@@ -10,6 +10,8 @@ public final class InventorySkills {
     public static final String CRAFT_BREAD="craft.bread";
     public static final String STOW="storage.stow_surplus";
     public static final String MINE="resource.mine", PLANKS="craft.oak_planks", STICKS="craft.sticks";
+    public static final String TIMBER="resource.timber";
+    public static Set<String> executableTaskSkills(){return Set.of(TIMBER);}
     public static Set<String> executableCraftSkills(){return Set.of(CRAFT_BREAD,PORTABLE_BREAD,STOW,PLANKS,STICKS,TAKE_IRON,TAKE_STICKS);}
     public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS);}
     public static List<ActionPlanner.Action> catalog(){
