@@ -3002,13 +3002,13 @@ final class WanderController {
         var live=latestShadowSnapshot;
         if(live==null){cancelCoreTask();return true;}
         coreTask.tick(live.session(),System.currentTimeMillis(),Boolean.getBoolean("vitia.task.execute")
-            &&coreStorageSafe(body,bag,needs,island,gear)).ifPresent(this::reportCoreTask);
+            &&coreTaskRequest!=null&&coreTaskSafe(coreTaskRequest.command().skill(),body,bag,needs,island,gear)).ifPresent(this::reportCoreTask);
         return true;
     }
     boolean beginCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,
             Woodwork woodwork,com.holovin.vitia.runtime.BridgeContract.Request request){
         var live=latestShadowSnapshot;
-        if(live==null||!Boolean.getBoolean("vitia.task.execute")||!coreStorageSafe(body,bag,needs,island,gear))return false;
+        if(live==null||!Boolean.getBoolean("vitia.task.execute")||!coreTaskSafe(request.command().skill(),body,bag,needs,island,gear))return false;
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         com.holovin.vitia.runtime.CoreTaskExecutor.Port port;
@@ -3074,6 +3074,22 @@ final class WanderController {
         return new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,outcome.execution());
     }
 
+    private boolean coreTaskSafe(String skill,Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(skill))
+            return coreRefugeOperationSafe(body,bag,needs,island,gear);
+        return coreStorageSafe(body,bag,needs,island,gear);
+    }
+
+    // Shelter work has its own physical checks; darkness and hunger alone must not veto it.
+    private boolean coreRefugeOperationSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        return org.bukkit.Bukkit.isPrimaryThread()&&body!=null&&body.isValid()&&!body.isDead()
+            &&bag!=null&&needs!=null&&island!=null&&gear!=null&&!paused
+            &&motion==null&&externalCommand==null&&externalTerminal==null&&localRequest==null
+            &&miningRequest==null&&directorRequest==null&&!marine.atSea()&&!storage.movingStock()
+            &&!swimming&&!climbing&&!touchesWater(body.getLocation())&&expectedPillarLanding==null
+            &&gear.creeperThreat(body,false)==null&&gear.threat(body,false)==null;
+    }
+
     private boolean coreStorageSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         return motion==null&&externalCommand==null&&externalTerminal==null&&localRequest==null&&miningRequest==null&&directorRequest==null
             &&!navigationSafetyRequired(body,needs,bag,island,gear);
@@ -3132,7 +3148,7 @@ final class WanderController {
                 coreRefugeTarget=null;
                 coreRefugeCut=null;
                 coreRefugeSeal=null;
-                if(Boolean.getBoolean("vitia.task.execute")&&idle&&pirateLedger!=null)coreRefugeSeal=pirateLedger.secrets.probeCoreRefugeSeal(entity,this,backpack);
+                if(Boolean.getBoolean("vitia.task.execute")&&idle&&pirateLedger!=null&&coreRefugeOperationSafe(entity,backpack,needs,island,gear))coreRefugeSeal=pirateLedger.secrets.probeCoreRefugeSeal(entity,this,backpack);
                 corePlacementTarget=null;
                 coreTimberTarget=null;
                 coreOreTarget=null;
