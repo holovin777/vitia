@@ -108,7 +108,8 @@ final class LifePlanner {
     com.holovin.vitia.api.BrainWorkPlan workPolicy(){return brain==null?com.holovin.vitia.api.BrainWorkPlan.DEFAULT:brain.work();}
     BrainDecisions operational(){return brain==null?BrainDecisions.DEFAULT:brain.decisions();}
     private int restRetry;
-    private String phase="day";
+    private String phase="unknown";
+    void observeWorldTime(long time){phase=time<0?"unknown":time>=12000&&time<23000?"night":"day";}
 
     LifePlanner(Path file,Logger logger){
         this.file=file;this.logger=logger;
@@ -122,11 +123,11 @@ final class LifePlanner {
 
     List<Candidate> rank(double food,double health,int reserve,boolean settled,boolean site,
                          boolean queuedWood,boolean finishingTree,boolean furnace,boolean rawFood,long time,boolean renovation,boolean needRod,boolean needBed,boolean needSeeds,boolean repairPending,boolean rodReady,boolean workshopPending,int storagePriority,int minePriority,boolean needsDoor,boolean expansion,boolean pen,int herdPriority,int estatePriority){
+        observeWorldTime(time);
         if(intelligenceOnly)return ranked=List.of();
         intelligenceHint=null;intelligenceHintGoal=null;
         if(restRetry>0)restRetry--;
         boolean night=time>=12000 && time<23000;
-        phase=night?"night":"day";
         boolean shortage=SurvivalNeeds.wantsFood(reserve);
         boolean urgent=food<=12;
         ArrayList<Candidate> list=new ArrayList<>(10);

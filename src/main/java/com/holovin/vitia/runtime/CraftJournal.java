@@ -71,5 +71,21 @@ public final class CraftJournal implements AutoCloseable {
             p.setString(1,request.get().command().id().toString());return p.executeUpdate()==1;
         }
     }
+    /** Recent durable outcomes, bounded to avoid unbounded work on each planning cycle. */
+    public synchronized SkillLibrary learnedSkills(String character)throws SQLException,IOException{
+        var skills=new SkillLibrary(character,InventorySkills.catalog());
+        try(var p=db.prepareStatement("SELECT frame,outcome FROM craft WHERE character=? AND outcome IN ('VERIFIED','REFUSED') ORDER BY rowid DESC LIMIT 128")){
+            p.setString(1,character);
+            try(var r=p.executeQuery()){
+                while(r.next()){
+                    var in=new ByteArrayInputStream(r.getBytes(1));
+                    var request=BridgeCodec.request(BridgeTransport.read(in));
+                    if(in.available()!=0||!character.equals(request.command().character()))throw new IOException("invalid craft evidence");
+                    skills=skills.record(request.command().skill(),r.getString(2).equals("VERIFIED")?SkillLibrary.Outcome.VERIFIED_SUCCESS:SkillLibrary.Outcome.UNAVAILABLE);
+                }
+            }
+        }
+        return skills;
+    }
     @Override public synchronized void close()throws SQLException{db.close();}
 }

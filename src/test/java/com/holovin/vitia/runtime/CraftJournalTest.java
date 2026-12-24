@@ -36,4 +36,19 @@ class CraftJournalTest {
             assertFalse(j.reserve(request,2101));
         }
     }
+    @Test void learnsDurableCorrelatedOutcomesOnly()throws Exception{
+        var path=dir.resolve("learning.db");
+        var session=UUID.randomUUID();
+        try(var j=new CraftJournal(path)){
+            for(var outcome:List.of(BreadExecution.Result.VERIFIED,BreadExecution.Result.REFUSED,BreadExecution.Result.UNCERTAIN)){
+                var c=new ActionExecutor.Command(UUID.randomUUID(),"vitia",1,InventorySkills.CRAFT_BREAD,2000);
+                assertTrue(j.reserve(new BridgeContract.Request(1,session,c),100));
+                assertTrue(j.resolve(new CraftFeedback(1,session,c.id(),"vitia",1,200,outcome),201));
+            }
+        }
+        try(var j=new CraftJournal(path)){
+            assertEquals(new SkillLibrary.Evidence(1,0,1),j.learnedSkills("vitia").evidence(InventorySkills.CRAFT_BREAD));
+            assertEquals(new SkillLibrary.Evidence(0,0,0),j.learnedSkills("other").evidence(InventorySkills.CRAFT_BREAD));
+        }
+    }
 }

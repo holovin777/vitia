@@ -12,6 +12,9 @@ public final class CraftDispatch {
     public CraftDispatch(CraftJournal journal,CraftFeedbackMailbox mailbox,Path socket){
         this.journal=journal;this.mailbox=mailbox;this.socket=socket;
     }
+    public SkillLibrary learnedSkills(String character)throws SQLException,IOException{
+        return journal.learnedSkills(character);
+    }
     public String reconcile(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
         var pending=journal.pending(snapshot.world().character());
         if(pending.isEmpty())return "IDLE";
