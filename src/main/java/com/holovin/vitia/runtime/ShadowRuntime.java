@@ -89,16 +89,6 @@ public final class ShadowRuntime {
                         if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
                         if(intent.isPresent()&&!a.status().startsWith("FOOD_")&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
-                            if(routes!=null){
-                                try{
-                                    var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
-                                    spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
-                                    if(dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
-                                        try{navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();}
-                                        catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
-                                    }
-                                }catch(java.sql.SQLException|IllegalArgumentException|IllegalStateException e){spatialMission="UNAVAILABLE";}
-                            }
                             var binding=MissionObstacle.readBinding(snapshot,i,now);
                             var mission=MissionObstacle.assess(snapshot,i,binding,now,new EngineeringRanker.Policy(2,5,1,3));
                             missionObstacle=mission.status()+":"+mission.direction().map(Enum::name).orElse("-")+":"+mission.hypotheses().size();
@@ -109,6 +99,16 @@ public final class ShadowRuntime {
                             if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))&&i.goal()==IntelligenceIntent.Goal.STORE){
                                 try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
                                 catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                            }
+                            if(routes!=null){
+                                try{
+                                    var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
+                                    spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
+                                    if(dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
+                                        try{navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();}
+                                        catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
+                                    }
+                                }catch(java.sql.SQLException|IllegalArgumentException|IllegalStateException e){spatialMission="UNAVAILABLE";}
                             }
                         }
                     }catch(IOException e){spatialMission="INVALID_INTENT";a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
