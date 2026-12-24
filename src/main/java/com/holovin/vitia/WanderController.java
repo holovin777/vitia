@@ -2996,7 +2996,9 @@ final class WanderController {
             case REFUSED -> com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
             default -> com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
         };
-        if(now<c.deadline())coreTaskReceipt=new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,result);
+        if(now>=c.deadline())
+            result=com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
+        coreTaskReceipt=new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,result);
         java.util.logging.Logger.getLogger("Vitia").info("Core task terminal: "+progress);
     }
     boolean serviceCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){

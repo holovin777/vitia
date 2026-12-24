@@ -9,6 +9,8 @@ public record CraftFeedback(int protocol,UUID session,UUID id,String character,l
         var c=request.command();
         return protocol==BridgeContract.VERSION&&protocol==request.protocol()&&session.equals(request.session())
             &&id.equals(c.id())&&character.equals(c.character())&&revision==c.revision()
-            &&observedAt<c.deadline()&&observedAt>=Math.max(0,c.deadline()-InventorySkills.executionWindow(c.skill()));
+            &&(observedAt<c.deadline()
+                ||(InventorySkills.executableTaskSkills().contains(c.skill())
+                &&result==BreadExecution.Result.UNCERTAIN))&&observedAt>=Math.max(0,c.deadline()-InventorySkills.executionWindow(c.skill()));
     }
 }
