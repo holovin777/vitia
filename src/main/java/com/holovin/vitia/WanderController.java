@@ -2937,6 +2937,7 @@ final class WanderController {
         };
     }
     private SecretBases.Base coreRefugeTarget;
+    private SecretBases.CoreRefugeCut coreRefugeCut;
     private RepairBrain.CorePlacement corePlacementTarget;
     private Block corePlantTarget;
     private boolean corePlantSafe(Mannequin body, Backpack bag, Block block){
@@ -3010,7 +3011,10 @@ final class WanderController {
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         com.holovin.vitia.runtime.CoreTaskExecutor.Port port;
-        if(com.holovin.vitia.runtime.InventorySkills.REFUGE_SITE.equals(request.command().skill())){
+        if(com.holovin.vitia.runtime.InventorySkills.REFUGE_CUT.equals(request.command().skill())){
+            if(pirateLedger==null||!pirateLedger.secrets.coreRefugeCutSafe(body,this,bag,coreRefugeCut))return false;
+            port=pirateLedger.secrets.coreRefugeCutPort(body,this,bag,coreRefugeCut);
+        }else if(com.holovin.vitia.runtime.InventorySkills.REFUGE_SITE.equals(request.command().skill())){
             if(pirateLedger==null||!pirateLedger.secrets.coreRefugeSiteSafe(body,this,coreRefugeTarget))return false;
             port=pirateLedger.secrets.coreRefugeSitePort(body,this,coreRefugeTarget);
         }else if(com.holovin.vitia.runtime.InventorySkills.PLACE.equals(request.command().skill())){
@@ -3122,6 +3126,7 @@ final class WanderController {
                 coreWheatTarget=null;
                 corePlantTarget=null;
                 coreRefugeTarget=null;
+                coreRefugeCut=null;
                 corePlacementTarget=null;
                 coreTimberTarget=null;
                 coreOreTarget=null;
@@ -3130,13 +3135,18 @@ final class WanderController {
                         &&coreStorageSafe(entity,backpack,needs,island,gear)){
                     coreWheatTarget=probeCoreWheat(entity,backpack);
                     corePlantTarget=probeCorePlant(entity,backpack);
-                    if(pirateLedger!=null)coreRefugeTarget=pirateLedger.secrets.probeCoreRefuge(entity,this);
+                    if(pirateLedger!=null){
+                        coreRefugeCut=pirateLedger.secrets.probeCoreRefugeCut(entity,this,backpack);
+                        if(coreRefugeCut==null)coreRefugeTarget=pirateLedger.secrets.probeCoreRefuge(entity,this);
+                    }
                     if(repair!=null)corePlacementTarget=repair.probeCorePlacement(entity,this,backpack,shelterSite);
                     coreOreTarget=probeCoreOre(entity,backpack);
                     if(coreOreTarget==null)coreWallTarget=probeCoreWall(entity,backpack);
                     var candidate=woodwork.probeTimber(entity,this,memory);
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                 }
+                facts.put("refuge.cut.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    coreRefugeCut!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 facts.put("refuge.site.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
                     coreRefugeTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 facts.put("build.placement.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
@@ -3159,6 +3169,7 @@ final class WanderController {
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
                 var allowed=new java.util.HashSet<>(permitted);
+                if(coreRefugeCut!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.REFUGE_CUT);
                 if(coreRefugeTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.REFUGE_SITE);
                 if(corePlacementTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.PLACE);
                 if(corePlantTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.PLANT);
