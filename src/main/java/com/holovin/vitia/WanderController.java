@@ -2834,6 +2834,71 @@ final class WanderController {
     }
 
     private final com.holovin.vitia.runtime.CoreTaskExecutor coreTask=new com.holovin.vitia.runtime.CoreTaskExecutor();
+    private record CoreOreTarget(Block block, Material expected) {}
+    private CoreOreTarget coreOreTarget, coreWallTarget;
+    private static boolean coreWall(Material m){return m==Material.STONE||m==Material.DEEPSLATE||m==Material.ANDESITE||m==Material.DIORITE||m==Material.GRANITE;}
+    private static boolean coreOre(Material m){
+        return java.util.Set.of(Material.COAL_ORE,Material.DEEPSLATE_COAL_ORE,Material.IRON_ORE,Material.DEEPSLATE_IRON_ORE,
+            Material.COPPER_ORE,Material.DEEPSLATE_COPPER_ORE,Material.GOLD_ORE,Material.DEEPSLATE_GOLD_ORE,
+            Material.REDSTONE_ORE,Material.DEEPSLATE_REDSTONE_ORE,Material.LAPIS_ORE,Material.DEEPSLATE_LAPIS_ORE,
+            Material.DIAMOND_ORE,Material.DEEPSLATE_DIAMOND_ORE,Material.EMERALD_ORE,Material.DEEPSLATE_EMERALD_ORE).contains(m);
+    }
+    private boolean coreOreSafe(Mannequin body,Backpack bag,CoreOreTarget target){
+        Block b=target.block(); World w=b.getWorld(); Location eye=body.getEyeLocation();
+        if(!org.bukkit.Bukkit.isPrimaryThread()||!body.isValid()||body.isDead()||!w.equals(eye.getWorld())
+            ||!w.isChunkLoaded(b.getX()>>4,b.getZ()>>4)||b.getType()!=target.expected()||!(coreOre(b.getType())||coreWall(b.getType()))
+            ||!bag.has(Material.IRON_PICKAXE)||!privateEditAllowed(b)||!mineBudgetAvailable()
+            ||(mine!=null&&mine.protectRoute(b.getLocation()))||b.getY()<body.getLocation().getBlockY())return false;
+        for(BlockFace face:java.util.List.of(BlockFace.UP,BlockFace.DOWN,BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST)){
+            Block n=b.getRelative(face);
+            if(!w.isChunkLoaded(n.getX()>>4,n.getZ()>>4)||n.isLiquid()||n.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()
+                ||face==BlockFace.UP&&n.getType().hasGravity())return false;
+        }
+        var delta=b.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()>9||delta.lengthSquared()<.01)return false;
+        var hit=w.rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit!=null&&b.equals(hit.getHitBlock());
+    }
+    private CoreOreTarget probeCoreOre(Mannequin body,Backpack bag){
+        Location p=body.getLocation(); World w=p.getWorld(); CoreOreTarget best=null; double distance=Double.POSITIVE_INFINITY;
+        for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)for(int y=0;y<=2;y++){
+            int bx=p.getBlockX()+x,bz=p.getBlockZ()+z,by=p.getBlockY()+y;
+            if(by>=w.getMaxHeight()||!w.isChunkLoaded(bx>>4,bz>>4))continue;
+            Block b=w.getBlockAt(bx,by,bz); if(!coreOre(b.getType()))continue;
+            var candidate=new CoreOreTarget(b,b.getType()); double d=p.distanceSquared(b.getLocation().add(.5,.5,.5));
+            if(d<distance&&coreOreSafe(body,bag,candidate)){best=candidate;distance=d;}
+        }
+        return best;
+    }
+    private CoreOreTarget probeCoreWall(Mannequin body,Backpack bag){
+        Location p=body.getLocation(); World w=p.getWorld();
+        if(p.getBlockY()>=w.getSeaLevel()-8)return null;
+        for(BlockFace face:java.util.List.of(BlockFace.NORTH,BlockFace.EAST,BlockFace.SOUTH,BlockFace.WEST)){
+            Block foot=p.getBlock().getRelative(face);
+            if(!w.isChunkLoaded(foot.getX()>>4,foot.getZ()>>4))continue;
+            Block head=foot.getRelative(BlockFace.UP),floor=foot.getRelative(BlockFace.DOWN);
+            if(!floor.getType().isSolid()||floor.getType().hasGravity())continue;
+            if(!(coreWall(foot.getType())||foot.isPassable())||!(coreWall(head.getType())||head.isPassable()))continue;
+            for(Block b:java.util.List.of(head,foot)){
+                if(!coreWall(b.getType()))continue;
+                var target=new CoreOreTarget(b,b.getType());
+                if(coreOreSafe(body,bag,target))return target;
+            }
+        }
+        return null;
+    }
+    private com.holovin.vitia.runtime.CoreTaskExecutor.Port coreOrePort(Mannequin body,Backpack bag,CoreOreTarget target,java.util.function.BooleanSupplier permitted){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return permitted.getAsBoolean()&&coreOreSafe(body,bag,target);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                var b=target.block(); var drops=new ArrayList<>(b.getDrops(bag.tool(Material.IRON_PICKAXE)));
+                if(!safe()||drops.isEmpty()||!bag.useToolAll(Material.IRON_PICKAXE,drops))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                b.setType(Material.AIR,true); countMineEdit(); groundsEdited(b); body.swingMainHand();
+                return b.getType().isAir()?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+            }
+            public void interrupt(){}
+        };
+    }
     private Woodwork.TimberJob coreTimberTarget;
     private com.holovin.vitia.runtime.BridgeContract.Request coreTaskRequest;
     private com.holovin.vitia.runtime.CraftFeedback coreTaskReceipt;
@@ -2864,15 +2929,24 @@ final class WanderController {
     boolean beginCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,
             Woodwork woodwork,com.holovin.vitia.runtime.BridgeContract.Request request){
         var live=latestShadowSnapshot;
-        var target=coreTimberTarget;
-        if(live==null||target==null||!Boolean.getBoolean("vitia.task.execute")
-                ||!com.holovin.vitia.runtime.InventorySkills.TIMBER.equals(request.command().skill())
-                ||!coreStorageSafe(body,bag,needs,island,gear)||!body.getWorld().equals(target.stand().getWorld())
-                ||body.getLocation().distanceSquared(target.stand())>.12)return false;
+        if(live==null||!Boolean.getBoolean("vitia.task.execute")||!coreStorageSafe(body,bag,needs,island,gear))return false;
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
-        var port=woodwork.coreTimberPort(body,this,bag,target,()->coreStorageSafe(body,bag,needs,island,gear)
+        com.holovin.vitia.runtime.CoreTaskExecutor.Port port;
+        if(com.holovin.vitia.runtime.InventorySkills.MINE.equals(request.command().skill())){
+            var target=coreOreTarget;
+            if(target==null)return false;
+            port=coreOrePort(body,bag,target,()->coreStorageSafe(body,bag,needs,island,gear));
+        }else if(com.holovin.vitia.runtime.InventorySkills.EXCAVATE.equals(request.command().skill())){
+            var target=coreWallTarget;
+            if(target==null)return false;
+            port=coreOrePort(body,bag,target,()->coreStorageSafe(body,bag,needs,island,gear));
+        }else if(com.holovin.vitia.runtime.InventorySkills.TIMBER.equals(request.command().skill())){
+            var target=coreTimberTarget;
+            if(target==null||!body.getWorld().equals(target.stand().getWorld())||body.getLocation().distanceSquared(target.stand())>.12)return false;
+            port=woodwork.coreTimberPort(body,this,bag,target,()->coreStorageSafe(body,bag,needs,island,gear)
                 &&body.getWorld().equals(target.stand().getWorld())&&body.getLocation().distanceSquared(target.stand())<=.12);
+        }else return false;
         var admission=coreTask.start(request,live,System.currentTimeMillis(),3000,skills,false,port);
         java.util.logging.Logger.getLogger("Vitia").info("Core task admission: "+request.command().id()+" "+admission);
         if(admission==com.holovin.vitia.runtime.BridgeContract.Admission.ACCEPT)coreTaskRequest=request;
@@ -2957,14 +3031,22 @@ final class WanderController {
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
                 coreTimberTarget=null;
+                coreOreTarget=null;
+                coreWallTarget=null;
                 if(Boolean.getBoolean("vitia.task.execute")&&idle&&backpack.usedSlots()<26
                         &&coreStorageSafe(entity,backpack,needs,island,gear)){
+                    coreOreTarget=probeCoreOre(entity,backpack);
+                    if(coreOreTarget==null)coreWallTarget=probeCoreWall(entity,backpack);
                     var candidate=woodwork.probeTimber(entity,this,memory);
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                 }
                 facts.put("timber.target.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
                     coreTimberTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
+                facts.put("mining.wall.access",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    coreWallTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
+                facts.put("mining.target.access",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    coreOreTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 observed=new com.holovin.vitia.runtime.BridgeContract.Snapshot(observed.protocol(),observed.session(),
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
@@ -2972,10 +3054,12 @@ final class WanderController {
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
                 var allowed=new java.util.HashSet<>(permitted);
+                if(coreWallTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.EXCAVATE);
+                if(coreOreTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.MINE);
                 if(coreTimberTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.TIMBER);
                 if(Boolean.getBoolean("vitia.craft.execute")&&idle){
                     var port=breadPhysicalPort(entity,backpack,needs,island,gear);
-                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
+                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK,com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
                         if(port.safe(skill))allowed.add(skill);
                 }
                 if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
@@ -4599,6 +4683,7 @@ final class WanderController {
                 boolean sheltered=island.secureInterior(here);
                 if(gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null
                     )return false;
+                if(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK.equals(skill))return bag.count(Material.IRON_INGOT)>=3&&bag.count(Material.STICK)>=2&&bag.plainCapacity(Material.IRON_PICKAXE)>0&&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
                 if(com.holovin.vitia.runtime.InventorySkills.PLANKS.equals(skill))return bag.count(Material.OAK_LOG)>=1&&bag.plainCapacity(Material.OAK_PLANKS)>=4;
                 if(com.holovin.vitia.runtime.InventorySkills.STICKS.equals(skill))return bag.count(Material.OAK_PLANKS)>=2&&bag.plainCapacity(Material.STICK)>=4;
                 if(bag.count(Material.WHEAT)<3||bag.plainCapacity(Material.BREAD)<=0)return false;
@@ -4608,6 +4693,13 @@ final class WanderController {
                         &&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
             }
             public com.holovin.vitia.runtime.BreadExecution.Result resource(String skill){
+                if(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK.equals(skill)){
+                    return com.holovin.vitia.runtime.ResourceCraft.pick(new com.holovin.vitia.runtime.ResourceCraft.PickPort(){
+                        public boolean safe(){return safeResourceCraft(skill);}
+                        public com.holovin.vitia.runtime.ResourceCraft.PickStock stock(){return new com.holovin.vitia.runtime.ResourceCraft.PickStock(bag.count(Material.IRON_INGOT),bag.count(Material.STICK),bag.count(Material.IRON_PICKAXE));}
+                        public boolean craft(){return bag.craft(Map.of(Material.IRON_INGOT,3,Material.STICK,2),new ItemStack(Material.IRON_PICKAXE));}
+                    });
+                }
                 boolean planks=com.holovin.vitia.runtime.InventorySkills.PLANKS.equals(skill);
                 Material input=planks?Material.OAK_LOG:Material.OAK_PLANKS;
                 Material output=planks?Material.OAK_PLANKS:Material.STICK;

@@ -14,7 +14,7 @@ public final class SpatialMissionPlanner {
         var binding=SpatialGoalBinding.bind(snapshot,intent,now);
         switch(binding.status()){
             case STALE:return empty(Status.STALE);
-            case NOT_SPATIAL:return empty(Status.NOT_SPATIAL);
+            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE)return empty(Status.NOT_SPATIAL);break;
             case AMBIGUOUS:return empty(Status.AMBIGUOUS);
             default:break;
         }
@@ -23,17 +23,23 @@ public final class SpatialMissionPlanner {
         if(clear.isEmpty())return empty(Status.ORIGIN_UNKNOWN);
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
+        if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
+        boolean prospect=intent.goal()==IntelligenceIntent.Goal.MINE
+                &&snapshot.world().truth("inventory.iron_pickaxe",now)==WorldModel.Truth.PRESENT
+                &&snapshot.world().truth("mining.target.access",now)!=WorldModel.Truth.PRESENT;
+        if(intent.goal()==IntelligenceIntent.Goal.MINE
+                &&snapshot.world().truth("mining.target.access",now)==WorldModel.Truth.PRESENT)return empty(Status.AT_TARGET);
         String target;boolean remembered=binding.target().isEmpty();
         if(remembered){
             var entry=store.landmark(snapshot.world().character(),world,SpatialGoalBinding.place(intent.goal()).orElseThrow());
-            if(entry.isEmpty()||entry.get().observedAt()>now)return empty(Status.TARGET_UNKNOWN);
+            if(entry.isEmpty()||entry.get().observedAt()>now)return prospect?explore(snapshot,now,store,clear,world):empty(Status.TARGET_UNKNOWN);
             target=entry.get().cell();
         }else{
             var t=binding.target().orElseThrow();
             if(!world.equals(t.world()))return empty(Status.TARGET_UNKNOWN);
             target=t.cell();
         }
-        if(origin.equals(target))return new Decision(Status.AT_TARGET,List.of(),remembered);
+        if(origin.equals(target))return prospect?explore(snapshot,now,store,clear,world):new Decision(Status.AT_TARGET,List.of(),remembered);
         var graph=store.loadTopology(snapshot.world().character(),world,10000);
         for(var e:clear)graph.observe(e,now);
         var memory=store.load(snapshot.world().character(),world,20000);
@@ -43,6 +49,21 @@ public final class SpatialMissionPlanner {
             case UNREACHABLE->Status.UNREACHABLE;
             case BUDGET_EXHAUSTED->Status.BUDGET_EXHAUSTED;
         };
+        if(status==Status.UNREACHABLE&&prospect)return explore(snapshot,now,store,clear,world);
         return new Decision(status,route.steps(),remembered);
+    }
+    private static Decision explore(BridgeContract.Snapshot snapshot,long now,RouteStore store,List<RouteRevalidation.Evidence> clear,String world)throws SQLException{
+        var graph=store.loadTopology(snapshot.world().character(),world,10000);
+        var memory=store.load(snapshot.world().character(),world,20000);
+        var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
+        blocked.addAll(memory.needsRevalidation(now));
+        var known=graph.snapshot();
+        // Prefer cells with fewer recorded connections, then older evidence.
+        return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
+            .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).count())
+                .thenComparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).mapToLong(VerifiedRouteGraph.Entry::observedAt).max().orElse(0))
+                .thenComparing(e->e.edge().to()))
+            .map(e->new Decision(Status.ROUTE_HYPOTHESIS,List.of(e.edge().to()),false))
+            .orElseGet(()->empty(Status.UNREACHABLE));
     }
 }
