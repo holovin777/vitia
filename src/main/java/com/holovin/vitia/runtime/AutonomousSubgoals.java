@@ -15,6 +15,26 @@ public final class AutonomousSubgoals {
             .filter(c->Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.STOW).contains(c.steps().getFirst()))
             .findFirst().map(c->new ShadowRuntime.Assessment("INTENT_READY",Set.of(c.fact()),c.steps(),Set.of()));
     }
+    private static final Set<String> PHYSICAL=Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.STOW);
+    /** Search alternate first steps when the cheapest symbolic plan cannot be dispatched. */
+    static List<Candidate> alternatives(WorldModel world,long now,String fact,
+            List<ActionPlanner.Action> actions) {
+        var initial=world.facts(now);
+        var result=new ArrayList<Candidate>();
+        if(initial.contains(fact))return List.of();
+        for(var first:actions) {
+            if(!PHYSICAL.contains(first.id())||!initial.containsAll(first.requires()))continue;
+            var next=new HashSet<>(initial);
+            next.removeAll(first.removes());next.addAll(first.adds());
+            if(next.equals(initial))continue;
+            var tail=ActionPlanner.plan(next,Set.of(fact),actions,128);
+            if(tail.status()!=ActionPlanner.Status.FOUND&&tail.status()!=ActionPlanner.Status.SATISFIED)continue;
+            var steps=new ArrayList<String>();steps.add(first.id());
+            tail.steps().forEach(a->steps.add(a.id()));
+            result.add(new Candidate(fact,steps));
+        }
+        return List.copyOf(result);
+    }
     public static List<Candidate> find(WorldModel world,long now,Set<String> parent,
             List<ActionPlanner.Action> catalog,Set<String> permitted) {
         var skills=new SkillLibrary(world.character(),catalog);
@@ -27,7 +47,10 @@ public final class AutonomousSubgoals {
             if(plan.status()==ProblemSolver.Status.READY)
                 candidates.add(new Candidate(fact,plan.steps().stream().map(ActionPlanner.Action::id).toList()));
         }
-        candidates.sort(Comparator.comparingInt((Candidate c)->c.steps().size()).thenComparing(Candidate::fact));
+        var permittedActions=skills.actions(permitted);
+        for(String fact:facts)for(var candidate:alternatives(world,now,fact,permittedActions))
+            if(!candidates.contains(candidate))candidates.add(candidate);
+        candidates.sort(Comparator.comparingInt((Candidate c)->c.steps().size()).thenComparing(Candidate::fact).thenComparing(c->String.join(" ",c.steps())));
         return List.copyOf(candidates);
     }
 }

@@ -27,4 +27,16 @@ class AutonomousSubgoalsTest {
     @Test void refusesUnpermittedOrEmptySteps(){
         assertTrue(AutonomousSubgoals.executable(List.of(new AutonomousSubgoals.Candidate("room",List.of(InventorySkills.STOW)),new AutonomousSubgoals.Candidate("empty",List.of())),Set.of()).isEmpty());
     }
+    @Test void findsPhysicalAlternativeToCheapestSymbolicPlan(){
+        var actions=List.of(new ActionPlanner.Action("parent",Set.of("room","wood"),Set.of("pick"),Set.of(),1),
+            new ActionPlanner.Action("symbolic",Set.of("chest"),Set.of("room"),Set.of(),1),
+            new ActionPlanner.Action(InventorySkills.STOW,Set.of("chest"),Set.of("room"),Set.of(),5));
+        var permitted=Set.of("symbolic",InventorySkills.STOW);
+        var candidates=AutonomousSubgoals.find(world,1,Set.of("pick"),actions,permitted);
+        assertEquals(List.of(InventorySkills.STOW),AutonomousSubgoals.executable(candidates,permitted).orElseThrow().hypotheticalSteps());
+    }
+    @Test void alternativeRequiresFreshObservedPreconditions(){
+        var actions=List.of(new ActionPlanner.Action(InventorySkills.STOW,Set.of("chest"),Set.of("room"),Set.of(),1));
+        assertTrue(AutonomousSubgoals.alternatives(world,10,"room",actions).isEmpty());
+    }
 }
