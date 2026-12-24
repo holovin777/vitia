@@ -806,6 +806,27 @@ final class SecretBases {
             public void interrupt(){}
         };
     }
+    boolean coreRestSafe(Mannequin body){
+        if(!org.bukkit.Bukkit.isPrimaryThread()||!readable||!body.isValid()||body.isDead())return false;
+        World w=body.getWorld();
+        if(!refugeNight(w.getTime())||!privateArea(body.getLocation()))return false;
+        for(Base b:bases)if(b.refuge()&&!b.expanded()&&b.entry().world().equals(w.getUID())
+                &&siteAreaLoaded(b,w)&&body.getLocation().distanceSquared(b.at(w,1,0,0))<.3
+                &&refugeClosed(b,w))return true;
+        return false;
+    }
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreRestPort(Mannequin body,SurvivalNeeds needs){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            private int ticks;
+            public boolean safe(){return coreRestSafe(body)&&!needs.shouldEat();}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                body.setVelocity(new org.bukkit.util.Vector(0,0,0));
+                return ++ticks>=20?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.RUNNING;
+            }
+            public void interrupt(){}
+        };
+    }
     record CoreRefugeOpen(Base base, Location cell, Material expected) {}
     CoreRefugeOpen probeCoreRefugeOpen(Mannequin body,WanderController nav,Backpack bag){
         if(!readable||active!=null)return null;

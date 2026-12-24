@@ -3013,7 +3013,10 @@ final class WanderController {
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         com.holovin.vitia.runtime.CoreTaskExecutor.Port port;
-        if(com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(request.command().skill())){
+        if(com.holovin.vitia.runtime.InventorySkills.REST.equals(request.command().skill())){
+            if(pirateLedger==null||!pirateLedger.secrets.coreRestSafe(body)||needs.shouldEat())return false;
+            port=pirateLedger.secrets.coreRestPort(body,needs);
+        }else if(com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(request.command().skill())){
             if(pirateLedger==null||!pirateLedger.secrets.coreRefugeOpenSafe(body,this,bag,coreRefugeOpen))return false;
             port=pirateLedger.secrets.coreRefugeOpenPort(body,this,bag,coreRefugeOpen);
         }else if(com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(request.command().skill())){
@@ -3079,7 +3082,7 @@ final class WanderController {
     }
 
     private boolean coreTaskSafe(String skill,Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
-        if(com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(skill))
+        if(com.holovin.vitia.runtime.InventorySkills.REST.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(skill))
             return coreRefugeOperationSafe(body,bag,needs,island,gear);
         return coreStorageSafe(body,bag,needs,island,gear);
     }
@@ -3151,6 +3154,8 @@ final class WanderController {
                 corePlantTarget=null;
                 coreRefugeTarget=null;
                 coreRefugeCut=null;
+                boolean restReady=Boolean.getBoolean("vitia.task.execute")&&idle&&pirateLedger!=null&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)&&!needs.shouldEat()&&pirateLedger.secrets.coreRestSafe(entity);
+                facts.put("refuge.rest.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(restReady?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 coreRefugeOpen=null;
                 if(Boolean.getBoolean("vitia.task.execute")&&idle&&pirateLedger!=null&&coreRefugeOperationSafe(entity,backpack,needs,island,gear))coreRefugeOpen=pirateLedger.secrets.probeCoreRefugeOpen(entity,this,backpack);
                 coreRefugeSeal=null;
@@ -3201,6 +3206,7 @@ final class WanderController {
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
                 var allowed=new java.util.HashSet<>(permitted);
+                if(restReady)allowed.add(com.holovin.vitia.runtime.InventorySkills.REST);
                 if(coreRefugeOpen!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN);
                 if(coreRefugeSeal!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL);
                 if(coreRefugeCut!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.REFUGE_CUT);
