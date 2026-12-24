@@ -38,4 +38,11 @@ class ResourcePlanningTest {
         assertEquals(ProblemSolver.Status.READY,plan.status());
         assertEquals(List.of(InventorySkills.PLANT),plan.steps().stream().map(ActionPlanner.Action::id).toList());
     }
+    @Test void buildCanPlaceRecordedBlock(){
+        var w=world("build.placement.reachable");
+        var plan=ProblemSolver.solve(w,new SkillLibrary("vitia",InventorySkills.catalog()),101,
+            IntentPlanner.goal(IntelligenceIntent.Goal.BUILD),Set.of(InventorySkills.PLACE),Set.of(),128);
+        assertEquals(ProblemSolver.Status.READY,plan.status());
+        assertEquals(List.of(InventorySkills.PLACE),plan.steps().stream().map(ActionPlanner.Action::id).toList());
+    }
 }
