@@ -696,6 +696,38 @@ final class SecretBases {
     boolean refugeOwnsInterior(Location p,WanderController nav){
         return refugeActive()&&occupiedRefugeCell(active,PirateLedger.Cell.of(p))&&refugeOwns(p,nav);
     }
+    // Observation only: do not activate the legacy refuge state machine.
+    Base probeCoreRefuge(Mannequin body,WanderController nav){
+        if(!readable||active!=null||bases.size()>=MAX_BASES||!privateArea(body.getLocation()))return null;
+        Location p=body.getLocation().getBlock().getLocation().add(.5,0,.5);
+        for(int[] d:DIR){
+            Base b=new Base(PirateLedger.Cell.of(p),d[0],d[1],Material.DIRT,Material.DIRT,true,true);
+            if(coreRefugeSiteSafe(body,nav,b))return b;
+        }
+        return null;
+    }
+    boolean coreRefugeSiteSafe(Mannequin body,WanderController nav,Base b){
+        if(b==null||!readable||active!=null||bases.size()>=MAX_BASES||!body.isValid()||body.isDead())return false;
+        World w=body.getWorld();
+        if(!b.entry().world().equals(w.getUID()) )return false;
+        Location p=b.entry().at(w);
+        return loaded(p)&&body.getLocation().distanceSquared(p)<.3&&nav.canStand(p)&&privateArea(p)
+            &&privateArea(body.getLocation())&&siteAreaLoaded(b,w)&&freshRefuge(b,w,nav)
+            &&bases.stream().noneMatch(old->old.entry().equals(b.entry()));
+    }
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreRefugeSitePort(Mannequin body,WanderController nav,Base b){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return coreRefugeSiteSafe(body,nav,b);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                var refused=com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                if(!safe())return refused;
+                bases.add(b);
+                if(!save()){bases.remove(b);return refused;}
+                return com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED;
+            }
+            public void interrupt(){}
+        };
+    }
     boolean refugePriority(Mannequin body,WanderController nav,Backpack bag,Location anchor,boolean home){
         if(active!=null||anchor==null||!readable||!body.getWorld().equals(anchor.getWorld()))return false;
         if(!privateArea(body.getLocation())){privacyWaits++;state="refuge visit deferred while players are nearby";return false;}
