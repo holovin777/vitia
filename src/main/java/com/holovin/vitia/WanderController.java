@@ -2975,7 +2975,7 @@ final class WanderController {
                 if(coreTimberTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.TIMBER);
                 if(Boolean.getBoolean("vitia.craft.execute")&&idle){
                     var port=breadPhysicalPort(entity,backpack,needs,island,gear);
-                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
+                    for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK,com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD,com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS))
                         if(port.safe(skill))allowed.add(skill);
                 }
                 if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
@@ -4599,6 +4599,7 @@ final class WanderController {
                 boolean sheltered=island.secureInterior(here);
                 if(gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null
                     )return false;
+                if(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK.equals(skill))return bag.count(Material.IRON_INGOT)>=3&&bag.count(Material.STICK)>=2&&bag.plainCapacity(Material.IRON_PICKAXE)>0&&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
                 if(com.holovin.vitia.runtime.InventorySkills.PLANKS.equals(skill))return bag.count(Material.OAK_LOG)>=1&&bag.plainCapacity(Material.OAK_PLANKS)>=4;
                 if(com.holovin.vitia.runtime.InventorySkills.STICKS.equals(skill))return bag.count(Material.OAK_PLANKS)>=2&&bag.plainCapacity(Material.STICK)>=4;
                 if(bag.count(Material.WHEAT)<3||bag.plainCapacity(Material.BREAD)<=0)return false;
@@ -4608,6 +4609,13 @@ final class WanderController {
                         &&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
             }
             public com.holovin.vitia.runtime.BreadExecution.Result resource(String skill){
+                if(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK.equals(skill)){
+                    return com.holovin.vitia.runtime.ResourceCraft.pick(new com.holovin.vitia.runtime.ResourceCraft.PickPort(){
+                        public boolean safe(){return safeResourceCraft(skill);}
+                        public com.holovin.vitia.runtime.ResourceCraft.PickStock stock(){return new com.holovin.vitia.runtime.ResourceCraft.PickStock(bag.count(Material.IRON_INGOT),bag.count(Material.STICK),bag.count(Material.IRON_PICKAXE));}
+                        public boolean craft(){return bag.craft(Map.of(Material.IRON_INGOT,3,Material.STICK,2),new ItemStack(Material.IRON_PICKAXE));}
+                    });
+                }
                 boolean planks=com.holovin.vitia.runtime.InventorySkills.PLANKS.equals(skill);
                 Material input=planks?Material.OAK_LOG:Material.OAK_PLANKS;
                 Material output=planks?Material.OAK_PLANKS:Material.STICK;

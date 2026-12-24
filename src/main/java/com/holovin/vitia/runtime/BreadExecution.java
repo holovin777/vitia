@@ -17,7 +17,7 @@ public final class BreadExecution {
     }
     public static Result execute(String skill,Port port){
         Objects.requireNonNull(port);
-        if(InventorySkills.PLANKS.equals(skill)||InventorySkills.STICKS.equals(skill))return port.resource(skill);
+        if(InventorySkills.CRAFT_PICK.equals(skill)||InventorySkills.PLANKS.equals(skill)||InventorySkills.STICKS.equals(skill))return port.resource(skill);
         if(!InventorySkills.CRAFT_BREAD.equals(skill)&&!InventorySkills.PORTABLE_BREAD.equals(skill))
             return Result.REFUSED;
         if(!port.safe(skill))return Result.REFUSED;
