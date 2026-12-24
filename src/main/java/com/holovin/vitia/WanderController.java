@@ -2844,6 +2844,10 @@ final class WanderController {
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         var outcome=craftExecutor.execute(request,live,now,3000,skills,false,breadPhysicalPort(body,bag,needs,island,gear),()->{
             if(!Boolean.getBoolean("vitia.storage.execute")||!coreStorageSafe(body,bag,needs,island,gear))return com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+            if(com.holovin.vitia.runtime.InventorySkills.TAKE_IRON.equals(request.command().skill()))
+                return storage.executeCoreTake(shelterSite,body,this,bag,Material.IRON_INGOT,3);
+            if(com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS.equals(request.command().skill()))
+                return storage.executeCoreTake(shelterSite,body,this,bag,Material.STICK,2);
             var reserve=new java.util.HashMap<String,Integer>();
             for(var item:bag.snapshot())if(item!=null&&StockAccessPolicy.roomMaterial(item.getType().name()))reserve.put(item.getType().name(),0);
             return com.holovin.vitia.runtime.BreadExecution.Result.valueOf(storage.executeCoreStorage(shelterSite,body,this,bag,reserve).name());
@@ -2919,7 +2923,7 @@ final class WanderController {
                         if(port.safe(skill))allowed.add(skill);
                 }
                 if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
-                    &&coreStorageSafe(entity,backpack,needs,island,gear))allowed.add(com.holovin.vitia.runtime.InventorySkills.STOW);
+                    &&coreStorageSafe(entity,backpack,needs,island,gear))allowed.addAll(java.util.Set.of(com.holovin.vitia.runtime.InventorySkills.STOW,com.holovin.vitia.runtime.InventorySkills.TAKE_IRON,com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS));
                 latestShadowSnapshot=new com.holovin.vitia.runtime.BridgeContract.Snapshot(
                     observed.protocol(),observed.session(),observed.world(),allowed,observed.sampledAt());
                 shadowPublisher.publish(latestShadowSnapshot);

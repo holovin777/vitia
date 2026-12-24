@@ -31,7 +31,7 @@ public final class CraftTickExecutor {
             return new Outcome(BridgeContract.Admission.BUSY, null);
         seen.put(command.id(), command.deadline());
         try {
-            return new Outcome(admission, InventorySkills.STOW.equals(command.skill())?storage.get():BreadExecution.execute(command.skill(), port));
+            return new Outcome(admission, java.util.Set.of(InventorySkills.STOW,InventorySkills.TAKE_IRON,InventorySkills.TAKE_STICKS).contains(command.skill())?storage.get():BreadExecution.execute(command.skill(), port));
         } catch (RuntimeException failure) {
             return new Outcome(admission, BreadExecution.Result.UNCERTAIN);
         }

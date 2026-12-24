@@ -488,6 +488,38 @@ final class StorageBrain {
         }
         return refused;
     }
+    com.holovin.vitia.runtime.BreadExecution.Result executeCoreTake(Location home, Mannequin body,
+            WanderController nav, Backpack bag, Material material, int count) {
+        var refused=com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+        if(!org.bukkit.Bukkit.isPrimaryThread()||home==null||body==null||movingStock()
+                ||!((material==Material.IRON_INGOT&&count==3)||(material==Material.STICK&&count==2))
+                ||bag.plainCapacity(material)<count)return refused;
+        for(Location p:ownedSlots(home)) {
+            Chest c=chestAt(p);
+            if(!owned(c)||!coreStorageReach(body,nav,p))continue;
+            Inventory inv=c.getBlockInventory();
+            ItemStack[] before=inv.getStorageContents();
+            int stock=corePlainStock(java.util.Arrays.asList(before)).getOrDefault(material.name(),0);
+            if(stock<count)continue;
+            int carried=bag.count(material);
+            int remaining=count;
+            for(int i=0;i<before.length&&remaining>0;i++){
+                ItemStack slot=before[i];
+                if(!plain(slot,material))continue;
+                int take=Math.min(remaining,slot.getAmount());
+                if(take==slot.getAmount())before[i]=null;
+                else {before[i]=slot.clone();before[i].setAmount(slot.getAmount()-take);}
+                remaining-=take;
+            }
+            if(remaining!=0)return refused;
+            if(!bag.add(new ItemStack(material,count)))return refused;
+            inv.setStorageContents(before);
+            nextProbe=0;nextPantryScan=0;
+            return bag.count(material)==carried+count&&corePlainStock(java.util.Arrays.asList(inv.getStorageContents())).getOrDefault(material.name(),0)==stock-count
+                ?com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED:com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
+        }
+        return refused;
+    }
     private static Map<String,Integer> corePlainStock(java.util.List<ItemStack> items){
         var result=new java.util.HashMap<String,Integer>();
         for(ItemStack item:items)if(!empty(item)&&!item.hasItemMeta())result.merge(item.getType().name(),item.getAmount(),Integer::sum);
@@ -519,9 +551,9 @@ final class StorageBrain {
                 var delta=c.getBlock().getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
                 if(delta.lengthSquared()>=.001&&delta.lengthSquared()<=9){
                     var hit=body.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
-                    if(hit==null||c.getBlock().equals(hit.getHitBlock())){
-                        nearIron+=amount(c.getBlockInventory(),Material.IRON_INGOT);
-                        nearSticks+=amount(c.getBlockInventory(),Material.STICK);
+                    if(hit!=null&&c.getBlock().equals(hit.getHitBlock())){
+                        nearIron=Math.max(nearIron,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("IRON_INGOT",0));
+                        nearSticks=Math.max(nearSticks,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("STICK",0));
                         if(bag.usedSlots()==25&&!movingStock()){
                             for(ItemStack item:carried){
                                 Material m=item.getType();
