@@ -358,6 +358,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         String directory=System.getProperty("vitia.craft.feedback.directory","");
         if(directory.isBlank())return false;
         if(craftPublisher==null)craftPublisher=new com.holovin.vitia.runtime.CraftFeedbackPublisher(java.nio.file.Path.of(directory));
+        var terminal=wander.takeCoreTaskReceipt();
+        if(terminal!=null){craftReceipt=terminal;craftPublisher.submit(craftReceipt);return true;}
         var request=navigationIngress.pollCraft();
         if(request==null)return false;
         craftReceipt=wander.executeCraft(vitia,backpack,needs,island,gear,request);
@@ -479,7 +481,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if(wander.serviceCoreTask(vitia,backpack,needs,island,gear)){
                     // The task owns this body tick; legacy decisions must not run.
                 }else if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
-                    var task=navigationIngress==null?null:navigationIngress.pollTask();
+                    var task=navigationIngress==null||craftReceipt!=null?null:navigationIngress.pollTask();
                     boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
                     boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();

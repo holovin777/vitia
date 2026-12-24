@@ -26,8 +26,8 @@ public final class CraftJournal implements AutoCloseable {
     }
     public synchronized boolean reserve(BridgeContract.Request request,long now)throws SQLException,IOException{
         var c=request.command();
-        if(request.protocol()!=BridgeContract.VERSION||now>=c.deadline()||c.deadline()-now>3000
-            ||!InventorySkills.executableCraftSkills().contains(c.skill()))return false;
+        if(request.protocol()!=BridgeContract.VERSION||now>=c.deadline()||c.deadline()-now>InventorySkills.executionWindow(c.skill())
+            ||!InventorySkills.executableSkills().contains(c.skill()))return false;
         var bytes=new ByteArrayOutputStream();BridgeTransport.write(bytes,BridgeCodec.encode(request));
         try(var p=db.prepareStatement("INSERT INTO craft VALUES(?,?,?,NULL) ON CONFLICT DO NOTHING")){
             p.setString(1,c.id().toString());p.setString(2,c.character());p.setBytes(3,bytes.toByteArray());

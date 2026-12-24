@@ -118,7 +118,7 @@ public final class ShadowRuntime {
                                     }
                                 }
                             }
-                            if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))&&i.goal()==IntelligenceIntent.Goal.STORE){
+                            if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))){
                                 try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
                                 catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
                             }

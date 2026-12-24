@@ -2835,11 +2835,23 @@ final class WanderController {
 
     private final com.holovin.vitia.runtime.CoreTaskExecutor coreTask=new com.holovin.vitia.runtime.CoreTaskExecutor();
     private Woodwork.TimberJob coreTimberTarget;
+    private com.holovin.vitia.runtime.BridgeContract.Request coreTaskRequest;
+    private com.holovin.vitia.runtime.CraftFeedback coreTaskReceipt;
+    com.holovin.vitia.runtime.CraftFeedback takeCoreTaskReceipt(){var receipt=coreTaskReceipt;coreTaskReceipt=null;return receipt;}
     boolean coreTaskBusy(){return coreTask.busy();}
     void cancelCoreTask(){coreTask.cancel().ifPresent(this::reportCoreTask);}
     private void reportCoreTask(com.holovin.vitia.runtime.CoreTaskExecutor.Progress progress){
-        if(progress.state()!=com.holovin.vitia.runtime.CoreTaskExecutor.State.RUNNING)
-            java.util.logging.Logger.getLogger("Vitia").info("Core task terminal: "+progress);
+        if(progress.state()==com.holovin.vitia.runtime.CoreTaskExecutor.State.RUNNING)return;
+        var request=coreTaskRequest;coreTaskRequest=null;
+        if(request==null)return;
+        var c=request.command();long now=System.currentTimeMillis();
+        var result=switch(progress.state()){
+            case VERIFIED -> com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED;
+            case REFUSED -> com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+            default -> com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
+        };
+        if(now<c.deadline())coreTaskReceipt=new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,result);
+        java.util.logging.Logger.getLogger("Vitia").info("Core task terminal: "+progress);
     }
     boolean serviceCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         if(!coreTask.busy())return false;
@@ -2863,6 +2875,7 @@ final class WanderController {
                 &&body.getWorld().equals(target.stand().getWorld())&&body.getLocation().distanceSquared(target.stand())<=.12);
         var admission=coreTask.start(request,live,System.currentTimeMillis(),3000,skills,false,port);
         java.util.logging.Logger.getLogger("Vitia").info("Core task admission: "+request.command().id()+" "+admission);
+        if(admission==com.holovin.vitia.runtime.BridgeContract.Admission.ACCEPT)coreTaskRequest=request;
         return admission==com.holovin.vitia.runtime.BridgeContract.Admission.ACCEPT;
     }
 
