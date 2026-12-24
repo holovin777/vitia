@@ -9,9 +9,14 @@ public final class InventorySkills {
     public static final String PORTABLE_BREAD="craft.bread.portable";
     public static final String CRAFT_BREAD="craft.bread";
     public static final String STOW="storage.stow_surplus";
-    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD);}
+    public static final String MINE="resource.mine", PLANKS="craft.oak_planks", STICKS="craft.sticks";
+    public static Set<String> shadowSkills(){return Set.of(CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS);}
     public static List<ActionPlanner.Action> catalog(){
-        return List.of(new ActionPlanner.Action(PORTABLE_BREAD,
+        return List.of(
+            new ActionPlanner.Action(MINE,Set.of("inventory.iron_pickaxe","mining.target.access"),Set.of("work.mining.gained"),Set.of("mining.target.access"),4),
+            new ActionPlanner.Action(PLANKS,Set.of("inventory.oak_log","inventory.oak_planks_room"),Set.of("inventory.oak_planks2"),Set.of("inventory.oak_log","inventory.oak_planks_room"),1),
+            new ActionPlanner.Action(STICKS,Set.of("inventory.oak_planks2","inventory.sticks_room"),Set.of("inventory.stick2"),Set.of("inventory.oak_planks2","inventory.sticks_room"),1),
+            new ActionPlanner.Action(PORTABLE_BREAD,
             Set.of("inventory.wheat3","inventory.bread_room","workbench.portable_site"),
             Set.of("inventory.bread","work.crafting.completed"),
             Set.of("inventory.wheat3","inventory.bread_room","workbench.portable_site"),2),
@@ -30,6 +35,6 @@ public final class InventorySkills {
             new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room","work.storage.transferred"),Set.of("storage.room_recipe_one_stack"),2));
     }
     public static Set<String> observable(){
-        return Set.of("workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
+        return Set.of("mining.target.access","inventory.oak_log","inventory.oak_planks_room","inventory.oak_planks2","inventory.sticks_room","workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
     }
 }
