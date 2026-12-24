@@ -2936,6 +2936,44 @@ final class WanderController {
             public void interrupt(){}
         };
     }
+    private Block corePlantTarget;
+    private boolean corePlantSafe(Mannequin body, Backpack bag, Block block){
+        if(block==null||!org.bukkit.Bukkit.isPrimaryThread()||!body.isValid()||body.isDead()
+            ||!body.getWorld().equals(block.getWorld())||!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)
+            ||!farmArea(block.getLocation(),shelterSite)||!gardenEditAllowed(block.getLocation())
+            ||!block.getType().isAir()||block.getY()<=block.getWorld().getMinHeight()
+            ||block.getRelative(org.bukkit.block.BlockFace.DOWN).getType()!=Material.FARMLAND
+            ||!gardenEditAllowed(block.getRelative(org.bukkit.block.BlockFace.DOWN).getLocation())
+            ||bag.count(Material.WHEAT_SEEDS)<1)return false;
+        var eye=body.getEyeLocation();var delta=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()>9||delta.lengthSquared()<.0001)return false;
+        var hit=block.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||block.equals(hit.getHitBlock());
+    }
+    private Block probeCorePlant(Mannequin body,Backpack bag){
+        var here=body.getLocation();var world=body.getWorld();
+        for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-1;dy<=1;dy++){
+            int x=here.getBlockX()+dx,y=here.getBlockY()+dy,z=here.getBlockZ()+dz;
+            if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))continue;
+            Block block=world.getBlockAt(x,y,z);if(corePlantSafe(body,bag,block))return block;
+        }
+        return null;
+    }
+    private com.holovin.vitia.runtime.CoreTaskExecutor.Port corePlantPort(Mannequin body,Backpack bag,Block block){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return corePlantSafe(body,bag,block);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                int before=bag.count(Material.WHEAT_SEEDS);
+                if(!bag.consumePlain(Material.WHEAT_SEEDS,1))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                block.setType(Material.WHEAT,false);
+                body.swingMainHand();
+                return bag.count(Material.WHEAT_SEEDS)==before-1&&block.getType()==Material.WHEAT
+                    ?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+            }
+            public void interrupt(){}
+        };
+    }
     private Woodwork.TimberJob coreTimberTarget;
     private com.holovin.vitia.runtime.BridgeContract.Request coreTaskRequest;
     private com.holovin.vitia.runtime.CraftFeedback coreTaskReceipt;
@@ -2973,6 +3011,9 @@ final class WanderController {
         if(com.holovin.vitia.runtime.InventorySkills.HARVEST.equals(request.command().skill())){
             if(!coreWheatSafe(body,bag,coreWheatTarget))return false;
             port=coreWheatPort(body,bag,coreWheatTarget);
+        }else if(com.holovin.vitia.runtime.InventorySkills.PLANT.equals(request.command().skill())){
+            if(!corePlantSafe(body,bag,corePlantTarget))return false;
+            port=corePlantPort(body,bag,corePlantTarget);
         }else if(com.holovin.vitia.runtime.InventorySkills.MINE.equals(request.command().skill())){
             var target=coreOreTarget;
             if(target==null)return false;
@@ -3071,17 +3112,21 @@ final class WanderController {
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
                 coreWheatTarget=null;
+                corePlantTarget=null;
                 coreTimberTarget=null;
                 coreOreTarget=null;
                 coreWallTarget=null;
                 if(Boolean.getBoolean("vitia.task.execute")&&idle&&backpack.usedSlots()<26
                         &&coreStorageSafe(entity,backpack,needs,island,gear)){
                     coreWheatTarget=probeCoreWheat(entity,backpack);
+                    corePlantTarget=probeCorePlant(entity,backpack);
                     coreOreTarget=probeCoreOre(entity,backpack);
                     if(coreOreTarget==null)coreWallTarget=probeCoreWall(entity,backpack);
                     var candidate=woodwork.probeTimber(entity,this,memory);
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                 }
+                facts.put("farm.plant.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    corePlantTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 facts.put("farm.wheat.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
                     coreWheatTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 facts.put("timber.target.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
@@ -3098,6 +3143,7 @@ final class WanderController {
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
                     idle,observed,System.currentTimeMillis());
                 var allowed=new java.util.HashSet<>(permitted);
+                if(corePlantTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.PLANT);
                 if(coreWheatTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.HARVEST);
                 if(coreWallTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.EXCAVATE);
                 if(coreOreTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.MINE);

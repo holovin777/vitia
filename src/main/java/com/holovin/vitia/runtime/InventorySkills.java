@@ -4,6 +4,7 @@ import java.util.*;
 /** Recipe model only: never authorizes or performs inventory mutation. */
 public final class InventorySkills {
     private InventorySkills(){}
+    public static final String PLANT="farm.plant_wheat";
     public static final String HARVEST="farm.harvest_wheat";
     public static final String EAT_BREAD="survival.eat_bread";
     public static final String CRAFT_PICK="craft.iron_pickaxe";
@@ -16,11 +17,12 @@ public final class InventorySkills {
     public static final String TIMBER="resource.timber";
     public static long executionWindow(String skill){return executableTaskSkills().contains(skill)?300000:3000;}
     public static Set<String> executableSkills(){var all=new HashSet<>(executableCraftSkills());all.addAll(executableTaskSkills());return Set.copyOf(all);}
-    public static Set<String> executableTaskSkills(){return Set.of(TIMBER,MINE,EXCAVATE,HARVEST);}
+    public static Set<String> executableTaskSkills(){return Set.of(TIMBER,MINE,EXCAVATE,HARVEST,PLANT);}
     public static Set<String> executableCraftSkills(){return Set.of(EAT_BREAD,CRAFT_PICK,CRAFT_BREAD,PORTABLE_BREAD,STOW,PLANKS,STICKS,TAKE_IRON,TAKE_STICKS);}
-    public static Set<String> shadowSkills(){return Set.of(HARVEST,EAT_BREAD,CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS,TIMBER,EXCAVATE);}
+    public static Set<String> shadowSkills(){return Set.of(PLANT,HARVEST,EAT_BREAD,CRAFT_PICK,TAKE_IRON,TAKE_STICKS,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS,TIMBER,EXCAVATE);}
     public static List<ActionPlanner.Action> catalog(){
         return List.of(
+            new ActionPlanner.Action(PLANT,Set.of("farm.plant.reachable"),Set.of("work.maintenance.completed"),Set.of("farm.plant.reachable"),3),
             new ActionPlanner.Action(HARVEST,Set.of("farm.wheat.reachable"),Set.of("work.maintenance.completed"),Set.of("farm.wheat.reachable"),2),
             new ActionPlanner.Action(EAT_BREAD,Set.of("body.alive","inventory.bread"),Set.of("body.food.improved"),Set.of(),1),
             new ActionPlanner.Action(TIMBER,Set.of("timber.target.reachable"),Set.of("work.timber.gained"),Set.of("timber.target.reachable"),4),
@@ -47,6 +49,6 @@ public final class InventorySkills {
             new ActionPlanner.Action(STOW,Set.of("storage.room_recipe_one_stack"),Set.of("inventory.recipe_room3","inventory.pick_room","work.storage.transferred"),Set.of("storage.room_recipe_one_stack"),2));
     }
     public static Set<String> observable(){
-        return Set.of("farm.wheat.reachable","mining.wall.access","timber.target.reachable","mining.target.access","inventory.oak_log","inventory.oak_planks_room","inventory.oak_planks2","inventory.sticks_room","workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
+        return Set.of("farm.plant.reachable","farm.wheat.reachable","mining.wall.access","timber.target.reachable","mining.target.access","inventory.oak_log","inventory.oak_planks_room","inventory.oak_planks2","inventory.sticks_room","workbench.portable_site","inventory.wheat3","inventory.bread_room","inventory.bread","inventory.iron3","inventory.stick2","inventory.pick_room","inventory.iron_pickaxe","workbench.access","storage.iron3.near","storage.stick2.near","inventory.recipe_room3","storage.room_recipe_one_stack");
     }
 }

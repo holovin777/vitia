@@ -31,4 +31,11 @@ class ResourcePlanningTest {
         assertEquals(ProblemSolver.Status.READY,plan.status());
         assertEquals(List.of(InventorySkills.HARVEST),plan.steps().stream().map(ActionPlanner.Action::id).toList());
     }
+    @Test void maintenanceCanPlantReachableFarmland(){
+        var w=world("farm.plant.reachable");
+        var plan=ProblemSolver.solve(w,new SkillLibrary("vitia",InventorySkills.catalog()),101,
+            IntentPlanner.goal(IntelligenceIntent.Goal.MAINTAIN),Set.of(InventorySkills.PLANT),Set.of(),128);
+        assertEquals(ProblemSolver.Status.READY,plan.status());
+        assertEquals(List.of(InventorySkills.PLANT),plan.steps().stream().map(ActionPlanner.Action::id).toList());
+    }
 }
