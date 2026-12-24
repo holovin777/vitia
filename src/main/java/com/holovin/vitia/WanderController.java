@@ -2842,10 +2842,20 @@ final class WanderController {
         if(live==null||!Boolean.getBoolean("vitia.craft.execute"))return null;
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
-        var outcome=craftExecutor.execute(request,live,now,3000,skills,false,breadPhysicalPort(body,bag,needs,island,gear));
+        var outcome=craftExecutor.execute(request,live,now,3000,skills,false,breadPhysicalPort(body,bag,needs,island,gear),()->{
+            if(!Boolean.getBoolean("vitia.storage.execute")||!coreStorageSafe(body,bag,needs,island,gear))return com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+            var reserve=new java.util.HashMap<String,Integer>();
+            for(var item:bag.snapshot())if(item!=null&&StockAccessPolicy.roomMaterial(item.getType().name()))reserve.put(item.getType().name(),0);
+            return com.holovin.vitia.runtime.BreadExecution.Result.valueOf(storage.executeCoreStorage(shelterSite,body,this,bag,reserve).name());
+        });
         if(outcome.execution()==null)return null;
         var c=request.command();
         return new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,outcome.execution());
+    }
+
+    private boolean coreStorageSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        return motion==null&&externalCommand==null&&externalTerminal==null&&localRequest==null&&miningRequest==null&&directorRequest==null
+            &&!navigationSafetyRequired(body,needs,bag,island,gear);
     }
 
     String inspectNavigationCommand(Mannequin body,com.holovin.vitia.runtime.NavigationCommand command,
@@ -2908,6 +2918,8 @@ final class WanderController {
                     for(var skill:java.util.List.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD,com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD))
                         if(port.safe(skill))allowed.add(skill);
                 }
+                if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
+                    &&coreStorageSafe(entity,backpack,needs,island,gear))allowed.add(com.holovin.vitia.runtime.InventorySkills.STOW);
                 latestShadowSnapshot=new com.holovin.vitia.runtime.BridgeContract.Snapshot(
                     observed.protocol(),observed.session(),observed.world(),allowed,observed.sampledAt());
                 shadowPublisher.publish(latestShadowSnapshot);

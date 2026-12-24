@@ -25,10 +25,10 @@ public final class CraftDispatch {
     }
     public String dispatch(BridgeContract.Snapshot snapshot,ShadowRuntime.Assessment plan,long now)throws SQLException,IOException{
         if(!reconcile(snapshot,now).equals("IDLE"))return "WAITING";
-        if(!plan.status().equals("FOOD_READY")||plan.hypotheticalSteps().isEmpty())return "IDLE";
+        if(!Set.of("FOOD_READY","READY","INTENT_READY").contains(plan.status())||plan.hypotheticalSteps().isEmpty())return "IDLE";
         String skill=plan.hypotheticalSteps().getFirst();
         var skills=new HashMap<String,ActionPlanner.Action>();
-        for(var a:InventorySkills.catalog())if(Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD).contains(a.id()))skills.put(a.id(),a);
+        for(var a:InventorySkills.catalog())if(Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.STOW).contains(a.id()))skills.put(a.id(),a);
         var command=new ActionExecutor.Command(UUID.randomUUID(),snapshot.world().character(),snapshot.world().revision(),skill,now+3000);
         var request=new BridgeContract.Request(BridgeContract.VERSION,snapshot.session(),command);
         if(BridgeContract.admit(request,snapshot,now,3000,skills,Set.of(),false)!=BridgeContract.Admission.ACCEPT)return "FORBIDDEN";

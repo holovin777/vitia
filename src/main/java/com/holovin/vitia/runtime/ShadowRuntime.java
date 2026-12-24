@@ -106,6 +106,10 @@ public final class ShadowRuntime {
                             // Hypothetical recipe evaluation only; no bridge permission is granted.
                             var decision=IntentPlanner.plan(i,snapshot.world(),new SkillLibrary(snapshot.world().character(),InventorySkills.catalog()),now,InventorySkills.shadowSkills(),observable,128);
                             a=new Assessment("INTENT_"+decision.status().name(),IntentPlanner.goal(i.goal()),decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
+                            if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))&&i.goal()==IntelligenceIntent.Goal.STORE){
+                                try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
+                                catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
+                            }
                         }
                     }catch(IOException e){spatialMission="INVALID_INTENT";a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
                 }
