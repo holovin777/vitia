@@ -24,4 +24,11 @@ class ResourcePlanningTest {
         var candidates=AutonomousSubgoals.find(w,101,Set.of("work.mining.gained"),InventorySkills.catalog(),Set.of());
         assertTrue(candidates.isEmpty());
     }
+    @Test void maintenanceCanHarvestReachableWheat(){
+        var w=world("farm.wheat.reachable");
+        var plan=ProblemSolver.solve(w,new SkillLibrary("vitia",InventorySkills.catalog()),101,
+            IntentPlanner.goal(IntelligenceIntent.Goal.MAINTAIN),Set.of(InventorySkills.HARVEST),Set.of(),128);
+        assertEquals(ProblemSolver.Status.READY,plan.status());
+        assertEquals(List.of(InventorySkills.HARVEST),plan.steps().stream().map(ActionPlanner.Action::id).toList());
+    }
 }
