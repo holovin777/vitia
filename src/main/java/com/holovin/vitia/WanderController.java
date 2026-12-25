@@ -2762,6 +2762,7 @@ final class WanderController {
         return Optional.empty();
     }
 
+    private String lastCoreEdgeReasons="";
     private Set<String> shadowObstacles(Mannequin body){
         var facts=new HashSet<String>();
         if(body==null||!body.isValid()||body.isDead())return facts;
@@ -2791,6 +2792,7 @@ final class WanderController {
         }
         int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
         String[] names={"north","east","south","west"};
+        var edgeReasons=new java.util.ArrayList<String>();
         for(int i=0;i<4;i++){
             var to=new Cell(from.x()+offsets[i][0],from.y(),from.z()+offsets[i][1]);
             var p=to.at(w);String prefix="obstacle."+names[i]+".";
@@ -2809,7 +2811,9 @@ final class WanderController {
             boolean door=(feet.getBlockData() instanceof Door d&&!d.isOpen())||(head.getBlockData() instanceof Door h&&!h.isOpen());
             boolean solid=(!feet.isPassable()&&!(feet.getBlockData() instanceof Door))||(!head.isPassable()&&!(head.getBlockData() instanceof Door));
             boolean supported=solidFooting(floor);
-            boolean reversible=centered(here,from)&&coreNavigationEdge(w,from,to);
+            String edgeReason=centered(here,from)?coreNavigationEdgeReason(w,from,to):"ORIGIN_NOT_CENTERED";
+            edgeReasons.add(names[i]+":"+edgeReason);
+            boolean reversible=edgeReason.equals("CLEAR");
             long now=System.currentTimeMillis();
             var sample=new com.holovin.vitia.runtime.ObstacleModel.Sample(true,false,lava,water,door,solid,supported,0,reversible,now);
             var assessment=com.holovin.vitia.runtime.ObstacleModel.assess(sample,now,3000);
@@ -2822,6 +2826,11 @@ final class WanderController {
                     facts.add("private.route.clear."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
                 }
             }
+        }
+        String edgeSummary=String.join(",",edgeReasons);
+        if(!edgeSummary.equals(lastCoreEdgeReasons)){
+            lastCoreEdgeReasons=edgeSummary;
+            java.util.logging.Logger.getLogger("Vitia").info("Core route evidence="+edgeSummary);
         }
         if(shadowBlockedEdge!=null){
             long now=System.currentTimeMillis();
@@ -4859,15 +4868,21 @@ final class WanderController {
             &&w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)&&w.getWorldBorder().isInside(p)
             &&(pirateLedger==null||!pirateLedger.secrets.railExcluded(p));
     }
-    private boolean coreNavigationEdge(World w,Cell from,Cell to){
+    private String coreNavigationEdgeReason(World w,Cell from,Cell to){
         Location a=from.at(w),b=to.at(w);
-        return coreNavigationCell(a)&&coreNavigationCell(b)
-            &&from.y()==to.y()&&Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())==1
-            &&canStand(a)&&canStand(b)&&!touchesWater(a)&&!touchesWater(b)
-            &&a.getBlock().getLightLevel()>=8&&b.getBlock().getLightLevel()>=8
-            &&!isHomeDoorCell(a)&&!isHomeDoorCell(b)
-            &&!managedGardenGate(a.getBlock())&&!managedGardenGate(b.getBlock())
-            &&legal(w,from,to)&&legal(w,to,from)&&progressEdge(w,from,to)&&progressEdge(w,to,from);
+        if(!coreNavigationCell(a)||!coreNavigationCell(b))return "CELL_UNAVAILABLE";
+        if(from.y()!=to.y()||Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1)return "NOT_ADJACENT";
+        if(!canStand(a))return "ORIGIN_STAND";
+        if(!canStand(b))return "TARGET_STAND";
+        if(touchesWater(a)||touchesWater(b))return "WATER";
+        if(a.getBlock().getLightLevel()<8||b.getBlock().getLightLevel()<8)return "LOW_LIGHT";
+        if(isHomeDoorCell(a)||isHomeDoorCell(b)||managedGardenGate(a.getBlock())||managedGardenGate(b.getBlock()))return "DOOR_OR_GATE";
+        if(!legal(w,from,to))return "FORWARD_GEOMETRY";
+        if(!legal(w,to,from))return "RETURN_GEOMETRY";
+        return "CLEAR";
+    }
+    private boolean coreNavigationEdge(World w,Cell from,Cell to){
+        return coreNavigationEdgeReason(w,from,to).equals("CLEAR");
     }
 
     boolean localWorkCell(Location p){
