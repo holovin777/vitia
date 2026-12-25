@@ -36,6 +36,11 @@ public final class ShadowRuntime {
                 &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){
             var food=ProblemSolver.solve(world,new SkillLibrary(world.character(),InventorySkills.catalog()),now,
                 Set.of("inventory.bread"),Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD),InventorySkills.observable(),128);
+            // Harvest is a verified intermediate action, not a promise of three wheat. Replan from the next observation.
+            if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.HARVEST)
+                    &&world.truth("farm.wheat.reachable",now)==WorldModel.Truth.PRESENT
+                    &&world.truth("inventory.wheat3",now)==WorldModel.Truth.ABSENT)
+                return new Assessment("FOOD_HARVEST",Set.of("work.maintenance.completed"),List.of(InventorySkills.HARVEST),Set.of());
             return new Assessment("FOOD_"+food.status().name(),Set.of("inventory.bread"),
                 food.steps().stream().map(ActionPlanner.Action::id).toList(),food.observe());
         }
