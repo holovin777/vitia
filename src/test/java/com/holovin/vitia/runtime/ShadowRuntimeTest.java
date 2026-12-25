@@ -6,7 +6,7 @@ class ShadowRuntimeTest {
     private BridgeContract.Snapshot snapshot(Map<String,WorldModel.Truth> facts){
         var observations=new HashMap<String,WorldModel.Observation>();
         facts.forEach((k,v)->observations.put(k,new WorldModel.Observation(v,100,3000)));
-        return new BridgeContract.Snapshot(1,UUID.randomUUID(),new WorldModel("vitia",1,observations),Set.of("craft"),100);
+        return new BridgeContract.Snapshot(1,UUID.randomUUID(),new WorldModel("vitia",1,observations),Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,InventorySkills.EAT_BREAD),100);
     }
     @Test void defenseRequiresPermissionAndPreemptsRest(){
         var base=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"defense.melee.reachable",WorldModel.Truth.PRESENT,"refuge.rest.reachable",WorldModel.Truth.PRESENT));
@@ -73,5 +73,16 @@ class ShadowRuntimeTest {
         facts.put("inventory.recipe_room3",WorldModel.Truth.ABSENT);
         facts.put("storage.room_recipe_one_stack",WorldModel.Truth.ABSENT);
         assertEquals("BLOCKED",ShadowRuntime.assess(snapshot(facts),101).status());
+    }
+    @Test void hungryAndInjuredBodyCanHarvestReachableWheat(){
+        var base=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,
+            "body.health.ready",WorldModel.Truth.ABSENT,"body.food.ready",WorldModel.Truth.ABSENT,
+            "inventory.bread",WorldModel.Truth.ABSENT,"inventory.wheat3",WorldModel.Truth.ABSENT,
+            "farm.wheat.reachable",WorldModel.Truth.PRESENT));
+        var allowed=new BridgeContract.Snapshot(base.protocol(),base.session(),base.world(),Set.of(InventorySkills.HARVEST),base.sampledAt());
+        var a=ShadowRuntime.assess(allowed,101);
+        assertEquals("FOOD_HARVEST",a.status());
+        assertEquals(List.of(InventorySkills.HARVEST),a.hypotheticalSteps());
+        assertFalse(ShadowRuntime.assess(base,101).hypotheticalSteps().contains(InventorySkills.HARVEST));
     }
 }
