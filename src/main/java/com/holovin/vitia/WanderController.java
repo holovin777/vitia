@@ -2609,6 +2609,8 @@ final class WanderController {
         long now=System.currentTimeMillis();
         var snapshot=latestShadowSnapshot;
         var intent=inbox==null?java.util.Optional.<com.holovin.vitia.runtime.IntelligenceIntent>empty():inbox.navigationIntent(now);
+        if(command.cursor()==com.holovin.vitia.runtime.IntelligenceIntent.SURVIVAL_CURSOR)
+            intent=com.holovin.vitia.runtime.IntelligenceIntent.validateSurvival(command,snapshot,now);
         if(snapshot==null||intent.isEmpty())return "NO_CONTEXT";
         var admission=command.admit(snapshot,intent.get(),now,java.util.Set.of(),false);
         if(admission!=com.holovin.vitia.runtime.NavigationCommand.Admission.ACCEPT)return admission.name();
@@ -2645,6 +2647,8 @@ final class WanderController {
         boolean current=inbox!=null&&inbox.navigationIntent(now).filter(i->
                 i.cursor()==externalCommand.cursor()&&i.issued()==externalCommand.issued()
                 &&i.goal()==externalCommand.goal()).isPresent();
+        if(externalCommand.cursor()==com.holovin.vitia.runtime.IntelligenceIntent.SURVIVAL_CURSOR)
+            current=com.holovin.vitia.runtime.IntelligenceIntent.validateSurvival(externalCommand,latestShadowSnapshot,now).isPresent();
         var result=navigationExecution.tick(now,safety,current,externalPhysicalPort);
         if(result.isPresent()){
             externalTerminal=result.get();
