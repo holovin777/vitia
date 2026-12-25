@@ -14,7 +14,7 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
     }
     public static final long SURVIVAL_CURSOR=Long.MAX_VALUE;
     public static boolean survivalNeeded(BridgeContract.Snapshot snapshot,long now){
-        return snapshot!=null&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000
+        return snapshot!=null&&snapshot.protocol()==BridgeContract.VERSION&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000
             &&snapshot.world().truth("body.alive",now)==WorldModel.Truth.PRESENT
             &&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.ABSENT;
     }
@@ -41,7 +41,18 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
         try(var in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){
             byte[] data=in.readNBytes(513);
             if(data.length>512)throw new IOException("oversize intent");
-            try{var intent=parse(new String(data,StandardCharsets.US_ASCII));return intent.fresh(now)?Optional.of(intent):Optional.empty();}
+            try{
+                String text=new String(data,StandardCharsets.US_ASCII);
+                var fields=text.split("\\t",-1);
+                if(fields.length==5&&fields[0].equals("VITIA-GOAL")&&fields[1].equals("1")){
+                    long cursor=Long.parseLong(fields[2]),issued=Long.parseLong(fields[3]);
+                    if(cursor<1||cursor==SURVIVAL_CURSOR||issued<1)throw new IllegalArgumentException("invalid mailbox sequence");
+                    if(Set.of("OBSERVE\n","RECOVER\n","KEEP_DISTANCE\n","INVESTIGATE\n","REVISIT\n","CONNECT\n").contains(fields[4]))
+                        return Optional.empty();
+                }
+                var intent=parse(text);
+                return intent.fresh(now)?Optional.of(intent):Optional.empty();
+            }
             catch(IllegalArgumentException e){throw new IOException("invalid intent",e);}
         }
     }

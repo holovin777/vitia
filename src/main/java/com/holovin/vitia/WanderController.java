@@ -2672,7 +2672,7 @@ final class WanderController {
         if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
                 ||needs==null||bag==null||island==null||gear==null||paused)return "BODY_UNAVAILABLE_OR_PAUSED";
         var here=body.getLocation();var world=here.getWorld();
-        if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here))return "OUTSIDE_LOCAL_WORK_CELL";
+        if(!coreNavigationCell(here))return "UNSAFE_OR_UNLOADED_CELL";
         if(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))return "BODY_RESERVE";
         if(world.hasStorm())return "STORM";
         if(world.getTime()>=8500||nightActive||duskDue(here,needs))return "NIGHT_OR_DUSK";
@@ -2716,7 +2716,7 @@ final class WanderController {
                 var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
                 if(identity==null)return null;
                 var here=body.getLocation();var w=here.getWorld();var cell=Cell.of(here);
-                if(!centered(here,cell)||!localWorkCell(here)||!canStand(here))return null;
+                if(!centered(here,cell)||!coreNavigationCell(here)||!canStand(here))return null;
                 return new com.holovin.vitia.runtime.NavigationExecution.Position(identity.world(w.getUID()),
                         identity.cell(w.getUID(),cell.x(),cell.y(),cell.z()));
             }
@@ -2731,7 +2731,7 @@ final class WanderController {
                 ||ownership.active().filter(command::equals).isEmpty())return ExternalStep.REJECTED;
         if(motion!=null||moveCooldown>0||marine.atSea()||storage.movingStock())return ExternalStep.REJECTED;
         var target=resolveNavigationStep(body,command);
-        if(target.isEmpty()||body.getHealth()<16)return ExternalStep.REJECTED;
+        if(target.isEmpty()||(command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT&&body.getHealth()<16))return ExternalStep.REJECTED;
         var here=body.getLocation();var w=here.getWorld();
         if(w.hasStorm()||w.getTime()>=8500)return ExternalStep.REJECTED;
         var from=Cell.of(here);var to=target.orElseThrow();
@@ -2746,18 +2746,18 @@ final class WanderController {
     // Read-only adapter: resolve a private command against current physical geometry.
     // Movement ownership remains with the existing controller until explicit handover.
     private Optional<Cell> resolveNavigationStep(Mannequin body,com.holovin.vitia.runtime.NavigationCommand command){
-        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||shelterSite==null)return Optional.empty();
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead())return Optional.empty();
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
         if(identity==null||System.currentTimeMillis()>=command.deadline())return Optional.empty();
         var here=body.getLocation();var w=here.getWorld();var from=Cell.of(here);
-        if(!w.equals(shelterSite.getWorld())||!centered(here,from)||!localWorkCell(here)
+        if(!centered(here,from)||!coreNavigationCell(here)
                 ||!identity.world(w.getUID()).equals(command.world())
                 ||!identity.cell(w.getUID(),from.x(),from.y(),from.z()).equals(command.from()))return Optional.empty();
         int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
         for(int[] offset:offsets){
             var to=new Cell(from.x()+offset[0],from.y(),from.z()+offset[1]);
             if(!identity.cell(w.getUID(),to.x(),to.y(),to.z()).equals(command.to()))continue;
-            if(localWorkCell(to.at(w))&&surveyEdge(w,from,to,shelterSite)&&surveyEdge(w,to,from,shelterSite))return Optional.of(to);
+            if(coreNavigationEdge(w,from,to))return Optional.of(to);
         }
         return Optional.empty();
     }
@@ -2798,7 +2798,7 @@ final class WanderController {
                     ||to.y()<=w.getMinHeight()||to.y()+1>=w.getMaxHeight()){
                 facts.add(prefix+"UNKNOWN");continue;
             }
-            if(!localWorkCell(here)||!localWorkCell(p)||!w.getWorldBorder().isInside(p)){
+            if(!coreNavigationCell(here)||!coreNavigationCell(p)){
                 facts.add(prefix+"PROTECTED");continue;
             }
             var feet=w.getBlockAt(to.x(),to.y(),to.z());
@@ -2809,7 +2809,7 @@ final class WanderController {
             boolean door=(feet.getBlockData() instanceof Door d&&!d.isOpen())||(head.getBlockData() instanceof Door h&&!h.isOpen());
             boolean solid=(!feet.isPassable()&&!(feet.getBlockData() instanceof Door))||(!head.isPassable()&&!(head.getBlockData() instanceof Door));
             boolean supported=solidFooting(floor);
-            boolean reversible=centered(here,from)&&canStand(here)&&canStand(p)&&surveyEdge(w,from,to,shelterSite)&&surveyEdge(w,to,from,shelterSite);
+            boolean reversible=centered(here,from)&&coreNavigationEdge(w,from,to);
             long now=System.currentTimeMillis();
             var sample=new com.holovin.vitia.runtime.ObstacleModel.Sample(true,false,lava,water,door,solid,supported,0,reversible,now);
             var assessment=com.holovin.vitia.runtime.ObstacleModel.assess(sample,now,3000);
@@ -4851,6 +4851,24 @@ final class WanderController {
         decision="Intelligence: mining shift ended";
     }
     private static final String SURVEY_RETURN="returning from verified survey";
+
+    // Core owns territory decisions. Physical movement remains local, loaded and reversible.
+    private boolean coreNavigationCell(Location p){
+        World w=p.getWorld();
+        return w!=null&&p.getBlockY()>w.getMinHeight()&&p.getBlockY()+1<w.getMaxHeight()
+            &&w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)&&w.getWorldBorder().isInside(p)
+            &&(pirateLedger==null||!pirateLedger.secrets.railExcluded(p));
+    }
+    private boolean coreNavigationEdge(World w,Cell from,Cell to){
+        Location a=from.at(w),b=to.at(w);
+        return coreNavigationCell(a)&&coreNavigationCell(b)
+            &&from.y()==to.y()&&Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())==1
+            &&canStand(a)&&canStand(b)&&!touchesWater(a)&&!touchesWater(b)
+            &&a.getBlock().getLightLevel()>=8&&b.getBlock().getLightLevel()>=8
+            &&!isHomeDoorCell(a)&&!isHomeDoorCell(b)
+            &&!managedGardenGate(a.getBlock())&&!managedGardenGate(b.getBlock())
+            &&legal(w,from,to)&&legal(w,to,from)&&progressEdge(w,from,to)&&progressEdge(w,to,from);
+    }
 
     boolean localWorkCell(Location p){
         return shelterSite!=null&&shelterSite.getWorld().equals(p.getWorld())&&inWorkArea(p)
