@@ -107,6 +107,10 @@ public final class ShadowRuntime {
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
+                        if(a.status().startsWith("FOOD_")&&(intent.isEmpty()||intent.get().goal()!=IntelligenceIntent.Goal.EAT)){
+                            var survival=IntelligenceIntent.survival(snapshot,now);
+                            if(survival.isPresent())intent=survival;
+                        }
                         if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
                         if(intent.isPresent()&&intent.get().goal()==IntelligenceIntent.Goal.EAT
                                 &&a.status().startsWith("FOOD_")&&a.hypotheticalSteps().isEmpty()
