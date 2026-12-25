@@ -4,7 +4,7 @@ An autonomous Minecraft companion written in Java for Paper, part of the [VitiaC
 
 Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Core 1.2.230 — Reserve Provisioning and Pantry Access.** [Physical capabilities and diagnostics](docs/PHYSICAL-CAPABILITIES.md) for [Intelligence-only mode](docs/INTELLIGENCE-ONLY.md). Legacy policy remains the default for rollback. The hot-swappable Brain instructions below apply only to legacy mode.
+**Core-only migration (development branch).** Intelligence supplies goals, standalone Core plans actions, and Paper executes physical operations. Legacy Brain activation and publication have been removed. Autonomous survival is not yet verified.
 
 ## Features
 
@@ -99,41 +99,7 @@ MIT licensed.
 Vitia can plan a short straight flat route between a known mine approach and registered public storage, craft and lay real rails from surplus iron, and preserve the route across restart. It excludes hidden sites and protected plots. Cart operation, powered tracks, bridges and inter-island railways remain future work.
 
 
-## Hot-swappable brain policy (APIs 1–4)
 
-Install the 1.2.197 or later core normally once. CI includes a separate `vitia-brain-VERSION.jar` and SHA-256 checksum in its verified Actions artifact. Only install modules built from trusted source: Java modules execute with the server process's privileges during staging; the API is not a security sandbox.
+## Runtime architecture
 
-1. Extract the CI artifact and verify the brain checksum with `sha256sum -c vitia-brain-VERSION.jar.sha256`.
-2. Create `plugins/Vitia/brains/` if needed. Copy the module there (not directly into `plugins/`), staging under a temporary filename before renaming it to `vitia-brain-VERSION.jar`.
-3. From the server console or RCON, run `vitia brain apply VERSION`. Check `vitia brain status` and the server log for the result.
-4. Use `vitia brain rollback` to restore the previous policy without disconnecting players.
-
-The API loads a trusted Java provider once on a worker thread and copies validated numeric offsets into the core. No provider object or class loader is retained in the tick loop. Invalid files or incompatible APIs leave the active policy unchanged. From core 1.2.198, the active and previous policies persist in an atomic selection file. The core restores them asynchronously after restart; invalid or missing modules leave the built-in policy available. Core 1.2.199 adds API 2: optional completion-project ordering, minimum reserves for coastal/rail/deep-mine work, lit-shaft probe interval, and minimum health/food for surface pursuit. API 1 modules still use the original core defaults. API 2 parameters cannot lower core safety requirements, change direct defense, run world edits, or replace mechanics and memory schemas. The module supplies validated data, not live callbacks. Install core 1.2.199 before publishing brain 1.1.0. The existing production core release workflow remains separate.
-
-
-### Independent brain delivery (core 1.2.198+)
-
-The brain version is now independent of the core version and is stored in `src/brain/version.txt` (initially 1.0.0). Build and verify with the normal workflow. To publish only a brain, the owner dispatches Verify Vitia on main with **publish_brain** checked, **brain_version** matching that file, and **publish_production** unchecked. This publishes a non-latest `brain-vVERSION` release; it cannot trigger the existing latest-production-core installer.
-
-For automatic delivery, once the new core is installed, review and copy the following three files from a verified main checkout onto the server. As the server owner:
-
-```bash
-sudo install -m 0755 scripts/deploy-brain.sh /usr/local/sbin/vitia-brain-deploy
-sudo install -m 0644 scripts/vitia-brain-deploy.service /etc/systemd/system/
-sudo install -m 0644 scripts/vitia-brain-deploy.timer /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now vitia-brain-deploy.timer
-sudo systemctl start vitia-brain-deploy.service
-```
-
-The service checks the newest approved brain among the 50 most recent releases, verifies its checksum and archive identity, and atomically delivers a versioned JAR and local request file. It never stops or reloads Minecraft. The core checks local requests every five seconds and records the active and previous selection after validation. The installer records delivery, not activation; inspect `vitia brain status`, the report, and `journalctl -u vitia-brain-deploy.service` separately. Rollback persists and is not automatically undone by the same delivered version. A failed activation can be retried manually with `vitia brain apply VERSION`; keep both selected JARs present and never overwrite a published version. Stop future delivery with `sudo systemctl disable --now vitia-brain-deploy.timer`. Core updates still require the normal approved release process.
-
-### Contextual strategy (API 3, core 1.2.200+)
-
-A trusted provider implements `BrainPolicy.plan(BrainSituation)` and returns a `BrainPlan` of optional goal offsets, validated operational thresholds and a complete project rotation. The core enumerates 432 bounded contexts off-thread (health, hunger, carried reserve, inventory pressure, night, low torches and low timber). A single invalid result rejects the entire candidate. Provider code and loaders are discarded before activation; live ticks only select the matching immutable snapshot. The current context and active strategy appear in the report. API 1 and 2 modules remain supported. Core 1.2.200 must be installed before publishing brain 1.2.0. World mechanics, memory, emergency actions, material checks and server permissions remain in the core. Future module-only strategy code may change independently within this API.
-
-Brain-only strategy releases change `src/brain/version.txt`, not the Maven or plugin version. CI stages the built JAR through the production loader and verifies all 432 contexts and rollback before publishing. Core 1.2.200 is required for API 3 brain versions 1.2.x.
-
-### API 4 domain strategy (core 1.2.207+)
-
-See [Brain API 4](docs/BRAIN.md) for the typed domain plan, safety bounds, state ownership, rollback recovery and report privacy. Brain 1.3.0 requires core 1.2.207 or newer. Do not publish it to an older running core.
+Intelligence → Core → Paper Adapter → Minecraft. Historical Brain releases are not supported by this runtime. Preserve world and memory backups during upgrades.
