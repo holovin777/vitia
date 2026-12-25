@@ -3133,6 +3133,27 @@ final class WanderController {
         // Shadow permission is deliberately empty. Never execute from this path.
         return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
     }
+    void publishCoreAffordances(GoalInbox inbox){
+        if(inbox==null)return;
+        var snapshot=latestShadowSnapshot;
+        long now=System.currentTimeMillis();
+        var offers=java.util.EnumSet.noneOf(GoalInbox.Intent.class);
+        if(snapshot!=null&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000){
+            var allowed=snapshot.permitted();
+            var world=snapshot.world();
+            if(world.truth("body.alive",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT){
+                offers.add(GoalInbox.Intent.OBSERVE);
+                if(world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT
+                    ||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD))offers.add(GoalInbox.Intent.EAT);
+                if(allowed.contains(com.holovin.vitia.runtime.NavigationCommand.SKILL))offers.add(GoalInbox.Intent.EXPLORE);
+                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.HARVEST))offers.add(GoalInbox.Intent.GATHER);
+                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD)
+                    ||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD))offers.add(GoalInbox.Intent.CRAFT);
+                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.STOW))offers.add(GoalInbox.Intent.STORE);
+            }
+        }
+        inbox.capabilities(offers);
+    }
     void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
