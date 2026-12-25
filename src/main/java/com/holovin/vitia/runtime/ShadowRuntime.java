@@ -32,10 +32,10 @@ public final class ShadowRuntime {
             world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT?"body.food.ready":
             world.truth("inventory.food.reserve30",now)!=WorldModel.Truth.PRESENT?"inventory.food.reserve30":"inventory.free6";
         // Food acquisition is an intermediate goal, not proof of restored hunger.
-        if((target.equals("body.food.ready")||target.equals("inventory.food.reserve30"))
+        if((world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT||target.equals("inventory.food.reserve30"))
                 &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){
             var food=ProblemSolver.solve(world,new SkillLibrary(world.character(),InventorySkills.catalog()),now,
-                Set.of("inventory.bread"),Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD),InventorySkills.observable(),128);
+                Set.of("inventory.bread"),snapshot.permitted().stream().filter(skill->skill.equals(InventorySkills.CRAFT_BREAD)||skill.equals(InventorySkills.PORTABLE_BREAD)).collect(java.util.stream.Collectors.toSet()),InventorySkills.observable(),128);
             // Harvest is a verified intermediate action, not a promise of three wheat. Replan from the next observation.
             if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.HARVEST)
                     &&world.truth("farm.wheat.reachable",now)==WorldModel.Truth.PRESENT
