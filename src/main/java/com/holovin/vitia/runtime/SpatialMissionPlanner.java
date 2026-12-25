@@ -14,7 +14,7 @@ public final class SpatialMissionPlanner {
         var binding=SpatialGoalBinding.bind(snapshot,intent,now);
         switch(binding.status()){
             case STALE:return empty(Status.STALE);
-            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE)return empty(Status.NOT_SPATIAL);break;
+            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE&&intent.goal()!=IntelligenceIntent.Goal.EAT)return empty(Status.NOT_SPATIAL);break;
             case AMBIGUOUS:return empty(Status.AMBIGUOUS);
             default:break;
         }
@@ -24,6 +24,13 @@ public final class SpatialMissionPlanner {
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
         if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
+        if(intent.goal()==IntelligenceIntent.Goal.EAT){
+            if(snapshot.world().truth("inventory.bread",now)==WorldModel.Truth.PRESENT
+                    ||snapshot.permitted().contains(InventorySkills.HARVEST)
+                    ||snapshot.permitted().contains(InventorySkills.CRAFT_BREAD)
+                    ||snapshot.permitted().contains(InventorySkills.PORTABLE_BREAD))return empty(Status.AT_TARGET);
+            return explore(snapshot,now,store,clear,world);
+        }
         boolean prospect=intent.goal()==IntelligenceIntent.Goal.MINE
                 &&snapshot.world().truth("inventory.iron_pickaxe",now)==WorldModel.Truth.PRESENT
                 &&snapshot.world().truth("mining.target.access",now)!=WorldModel.Truth.PRESENT;
