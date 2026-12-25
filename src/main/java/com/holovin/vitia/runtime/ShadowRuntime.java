@@ -20,7 +20,7 @@ public final class ShadowRuntime {
             return new Assessment("BODY_UNAVAILABLE",Set.of(),List.of(),Set.of("body.alive"));
         if(snapshot.permitted().contains(InventorySkills.DEFEND)&&world.truth("defense.melee.reachable",now)==WorldModel.Truth.PRESENT)
             return new Assessment("READY",Set.of("defense.strike.completed"),List.of(InventorySkills.DEFEND),Set.of());
-        if(world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
+        if(snapshot.permitted().contains(InventorySkills.EAT_BREAD)&&world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT)
             return new Assessment("FOOD_READY",Set.of("body.food.improved"),List.of(InventorySkills.EAT_BREAD),Set.of());
         if(snapshot.permitted().contains(InventorySkills.REFUGE_OPEN)&&world.truth("refuge.open.reachable",now)==WorldModel.Truth.PRESENT)
@@ -41,6 +41,10 @@ public final class ShadowRuntime {
                     &&world.truth("farm.wheat.reachable",now)==WorldModel.Truth.PRESENT
                     &&world.truth("inventory.wheat3",now)==WorldModel.Truth.ABSENT)
                 return new Assessment("FOOD_HARVEST",Set.of("work.maintenance.completed"),List.of(InventorySkills.HARVEST),Set.of());
+            if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.STOW)
+                    &&world.truth("inventory.bread_room",now)==WorldModel.Truth.ABSENT
+                    &&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT)
+                return new Assessment("FOOD_STORAGE",Set.of("work.storage.transferred"),List.of(InventorySkills.STOW),Set.of());
             return new Assessment("FOOD_"+food.status().name(),Set.of("inventory.bread"),
                 food.steps().stream().map(ActionPlanner.Action::id).toList(),food.observe());
         }
