@@ -2609,6 +2609,8 @@ final class WanderController {
         long now=System.currentTimeMillis();
         var snapshot=latestShadowSnapshot;
         var intent=inbox==null?java.util.Optional.<com.holovin.vitia.runtime.IntelligenceIntent>empty():inbox.navigationIntent(now);
+        if(command.cursor()==com.holovin.vitia.runtime.IntelligenceIntent.SURVIVAL_CURSOR)
+            intent=com.holovin.vitia.runtime.IntelligenceIntent.validateSurvival(command,snapshot,now);
         if(snapshot==null||intent.isEmpty())return "NO_CONTEXT";
         var admission=command.admit(snapshot,intent.get(),now,java.util.Set.of(),false);
         if(admission!=com.holovin.vitia.runtime.NavigationCommand.Admission.ACCEPT)return admission.name();
@@ -2645,6 +2647,8 @@ final class WanderController {
         boolean current=inbox!=null&&inbox.navigationIntent(now).filter(i->
                 i.cursor()==externalCommand.cursor()&&i.issued()==externalCommand.issued()
                 &&i.goal()==externalCommand.goal()).isPresent();
+        if(externalCommand.cursor()==com.holovin.vitia.runtime.IntelligenceIntent.SURVIVAL_CURSOR)
+            current=com.holovin.vitia.runtime.IntelligenceIntent.validateSurvival(externalCommand,latestShadowSnapshot,now).isPresent();
         var result=navigationExecution.tick(now,safety,current,externalPhysicalPort);
         if(result.isPresent()){
             externalTerminal=result.get();
@@ -2661,18 +2665,23 @@ final class WanderController {
     }
     private boolean navigationSafetyRequired(Mannequin body,SurvivalNeeds needs,Backpack bag,
                                              IslandBuilder island,GearBrain gear,boolean foodRecovery){
+        return !navigationSafetyReason(body,needs,bag,island,gear,foodRecovery).equals("CLEAR");
+    }
+    private String navigationSafetyReason(Mannequin body,SurvivalNeeds needs,Backpack bag,
+                                             IslandBuilder island,GearBrain gear,boolean foodRecovery){
         if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
-                ||needs==null||bag==null||island==null||gear==null||paused)return true;
+                ||needs==null||bag==null||island==null||gear==null||paused)return "BODY_UNAVAILABLE_OR_PAUSED";
         var here=body.getLocation();var world=here.getWorld();
-        if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here)
-                ||(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))
-                ||world.hasStorm()||world.getTime()>=8500||nightActive||duskDue(here,needs)
-                ||marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
-                ||expectedPillarLanding!=null||forestReturning||forestTrip)return true;
+        if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here))return "OUTSIDE_LOCAL_WORK_CELL";
+        if(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))return "BODY_RESERVE";
+        if(world.hasStorm())return "STORM";
+        if(world.getTime()>=8500||nightActive||duskDue(here,needs))return "NIGHT_OR_DUSK";
+        if(marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
+                ||expectedPillarLanding!=null||forestReturning||forestTrip)return "PHYSICAL_TRANSITION";
         if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
-                ||pirateLedger.secrets.refugeOwns(here,this)))return true;
+                ||pirateLedger.secrets.refugeOwns(here,this)))return "REFUGE";
         boolean sheltered=island.secureInterior(here);
-        return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null;
+        return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null?"HOSTILE_THREAT":"CLEAR";
     }
 
     // Dormant physical adapter. Only the tick-thread execution transaction may use it.
@@ -3133,6 +3142,28 @@ final class WanderController {
         // Shadow permission is deliberately empty. Never execute from this path.
         return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
     }
+    private String lastCoreNavigationReason="";
+    void publishCoreAffordances(GoalInbox inbox){
+        if(inbox==null)return;
+        var snapshot=latestShadowSnapshot;
+        long now=System.currentTimeMillis();
+        var offers=java.util.EnumSet.noneOf(GoalInbox.Intent.class);
+        if(snapshot!=null&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000){
+            var allowed=snapshot.permitted();
+            var world=snapshot.world();
+            if(world.truth("body.alive",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT){
+                offers.add(GoalInbox.Intent.OBSERVE);
+                if(world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT
+                    ||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD))offers.add(GoalInbox.Intent.EAT);
+                if(allowed.contains(com.holovin.vitia.runtime.NavigationCommand.SKILL))offers.add(GoalInbox.Intent.EXPLORE);
+                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.HARVEST))offers.add(GoalInbox.Intent.GATHER);
+                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD)
+                    ||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD))offers.add(GoalInbox.Intent.CRAFT);
+                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.STOW))offers.add(GoalInbox.Intent.STORE);
+            }
+        }
+        inbox.capabilities(offers);
+    }
     void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
@@ -3225,6 +3256,11 @@ final class WanderController {
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
                 boolean foodRecovery=needs.food()<16||backpack.foodReserve()<30;
+                String navigationReason=!enabled?"DISABLED":!idle?"BUSY":navigationSafetyReason(entity,needs,backpack,island,gear,foodRecovery);
+                if(!navigationReason.equals(lastCoreNavigationReason)){
+                    lastCoreNavigationReason=navigationReason;
+                    java.util.logging.Logger.getLogger("Vitia").info("Core navigation safety="+navigationReason+" foodRecovery="+foodRecovery);
+                }
                 var permitted=com.holovin.vitia.runtime.NavigationPermission.evaluate(enabled,
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear,foodRecovery),
                     idle,observed,System.currentTimeMillis(),foodRecovery);

@@ -12,6 +12,20 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
         if(cursor<1||issued<1)throw new IllegalArgumentException("invalid intent sequence");
         Objects.requireNonNull(goal);
     }
+    public static final long SURVIVAL_CURSOR=Long.MAX_VALUE;
+    public static boolean survivalNeeded(BridgeContract.Snapshot snapshot,long now){
+        return snapshot!=null&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000
+            &&snapshot.world().truth("body.alive",now)==WorldModel.Truth.PRESENT
+            &&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.ABSENT;
+    }
+    public static Optional<IntelligenceIntent> survival(BridgeContract.Snapshot snapshot,long now){
+        return survivalNeeded(snapshot,now)?Optional.of(new IntelligenceIntent(SURVIVAL_CURSOR,now,Goal.EAT)):Optional.empty();
+    }
+    public static Optional<IntelligenceIntent> validateSurvival(NavigationCommand command,BridgeContract.Snapshot snapshot,long now){
+        if(command.cursor()!=SURVIVAL_CURSOR||command.goal()!=Goal.EAT||!survivalNeeded(snapshot,now))return Optional.empty();
+        var intent=new IntelligenceIntent(command.cursor(),command.issued(),command.goal());
+        return intent.fresh(now)?Optional.of(intent):Optional.empty();
+    }
     public static IntelligenceIntent parse(String text){
         var f=text.split("\\t",-1);
         if(f.length!=5||!f[0].equals("VITIA-GOAL")||!f[1].equals("1")||!f[4].endsWith("\n"))
