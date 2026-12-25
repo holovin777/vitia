@@ -27,7 +27,6 @@ final class LifePlanner {
     private boolean readable=true,dirty;
     private Goal active=Goal.EXPLORE;
     private List<Candidate> ranked=List.of();
-    private BrainHost brain;
     private GoalInbox goalInbox;
     private ActionLearning actionLearning;
     void attachActionLearning(ActionLearning learning){actionLearning=learning;}
@@ -86,14 +85,9 @@ final class LifePlanner {
     }
     private boolean intelligenceOnly;
     void useIntelligenceOnly(){
-        if(brain!=null)throw new IllegalStateException("Brain already attached");
         intelligenceOnly=true;
     }
     boolean intelligenceOnly(){return intelligenceOnly;}
-    void attachBrain(BrainHost brain){
-        if(intelligenceOnly)throw new IllegalStateException("Brain disabled");
-        this.brain=brain;
-    }
 
     boolean authorized(GoalInbox.Request request){
         return intelligenceOnly&&directorEnabled()&&goalInbox.isPending(request);
@@ -104,9 +98,9 @@ final class LifePlanner {
     void completeOrder(GoalInbox.Request request,boolean handled,double food,int reserve,int logs){
         goalInbox.finish(request,handled?"HANDLED":"PROBED",handled?food:0,handled?reserve:0,handled?logs:0);
     }
-    void updateSituation(com.holovin.vitia.api.BrainSituation situation){if(brain!=null)brain.select(situation);}
-    com.holovin.vitia.api.BrainWorkPlan workPolicy(){return brain==null?com.holovin.vitia.api.BrainWorkPlan.DEFAULT:brain.work();}
-    BrainDecisions operational(){return brain==null?BrainDecisions.DEFAULT:brain.decisions();}
+    void updateSituation(com.holovin.vitia.api.BrainSituation situation){}
+    com.holovin.vitia.api.BrainWorkPlan workPolicy(){return com.holovin.vitia.api.BrainWorkPlan.DEFAULT;}
+    BrainDecisions operational(){return BrainDecisions.DEFAULT;}
     private int restRetry;
     private String phase="unknown";
     void observeWorldTime(long time){phase=time<0?"unknown":time>=12000&&time<23000?"night":"day";}
@@ -175,9 +169,6 @@ final class LifePlanner {
         if(settled&&site&&minePriority>0)add(list,Goal.MINE,minePriority);
         // Exploration is always a fallback, even when starving.
         // Only optional, low-priority work in a healthy, settled daytime life is tunable.
-        if(brain!=null&&settled&&!night&&!shortage&&food>=16&&health>=14){
-            list.replaceAll(c->new Candidate(c.goal(),brain.adjust(c.goal().name(),c.score())));
-        }
         // In the default mode, keep the legacy bounded near-tie hint.
         // Director mode delegates the choice of ordinary optional work only.
         // Safety, food, repairs, workshop, construction, storage and mining

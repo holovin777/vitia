@@ -54,7 +54,7 @@ class IntelligenceOnlyTest {
 
     @Test void noLegacyFallbackEvenWithoutMailbox(){
         assertFalse(new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger()).intelligenceOnly());
-        assertThrows(IllegalStateException.class,()->planner.attachBrain(null));
+        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("attachBrain")));
         assertNull(localOrder(20,20,80,true,true));
         assertTrue(planner.rank(20,20,80,true,true,true,true,true,true,1000,
                 true,true,true,true,true,true,true,90,90,true,true,true,90,90).isEmpty());

@@ -30,4 +30,19 @@ class NavigationPermissionTest {
         assertTrue(NavigationPermission.evaluate(true,true,true,ready(true,true),1001).isEmpty());
         assertTrue(NavigationPermission.evaluate(true,true,true,ready(false,false),1001).isEmpty());
     }
+    @Test void survivalNavigationDoesNotRequireFoodOrHealthReadiness(){
+        var base=ready(false,true);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String fact:base.world().facts(1001))
+            facts.put(fact,new WorldModel.Observation(WorldModel.Truth.PRESENT,1000,3000));
+        for(String fact:List.of("body.health.ready","body.food.ready","inventory.food.reserve30","world.storm"))
+            facts.put(fact,new WorldModel.Observation(WorldModel.Truth.ABSENT,1000,3000));
+        var hungry=new BridgeContract.Snapshot(base.protocol(),base.session(),new WorldModel("vitia",1,facts),Set.of(),1000);
+        assertTrue(NavigationPermission.evaluate(true,true,true,hungry,1001).isEmpty());
+        assertEquals(Set.of(NavigationCommand.SKILL),NavigationPermission.evaluate(true,true,true,hungry,1001,true));
+        assertTrue(NavigationPermission.evaluate(true,false,true,hungry,1001,true).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,ready(true,true),1001,true).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,ready(false,false),1001,true).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,hungry,4000,true).isEmpty());
+    }
 }

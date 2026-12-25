@@ -1,9 +1,0 @@
-[Unit]
-Description=Deliver approved Vitia brain-only release
-After=network-online.target minecraft.service
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/vitia-brain-deploy
-TimeoutStartSec=240

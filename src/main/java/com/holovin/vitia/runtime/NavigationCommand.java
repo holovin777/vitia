@@ -21,8 +21,9 @@ public record NavigationCommand(int protocol,UUID id,UUID session,String charact
         if(!intent.fresh(now)||cursor!=intent.cursor()||issued!=intent.issued()||goal!=intent.goal())return Admission.WRONG_INTENT;
         if(seen.contains(id))return Admission.DUPLICATE;
         if(busy)return Admission.BUSY;
-        if(!live.permitted().contains(SKILL)||live.world().truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
-                ||live.world().truth("body.food.ready",now)!=WorldModel.Truth.PRESENT)return Admission.FORBIDDEN;
+        if(!live.permitted().contains(SKILL)||live.world().truth("body.alive",now)!=WorldModel.Truth.PRESENT
+                ||(goal!=IntelligenceIntent.Goal.EAT&&(live.world().truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
+                ||live.world().truth("body.food.ready",now)!=WorldModel.Truth.PRESENT)))return Admission.FORBIDDEN;
         return RouteRevalidation.read(live,now).stream().anyMatch(e->world.equals(e.world())&&from.equals(e.edge().from())&&to.equals(e.edge().to()))
                 ?Admission.ACCEPT:Admission.UNVERIFIED;
     }

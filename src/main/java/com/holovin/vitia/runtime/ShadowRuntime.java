@@ -20,7 +20,7 @@ public final class ShadowRuntime {
             return new Assessment("BODY_UNAVAILABLE",Set.of(),List.of(),Set.of("body.alive"));
         if(snapshot.permitted().contains(InventorySkills.DEFEND)&&world.truth("defense.melee.reachable",now)==WorldModel.Truth.PRESENT)
             return new Assessment("READY",Set.of("defense.strike.completed"),List.of(InventorySkills.DEFEND),Set.of());
-        if(world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
+        if(snapshot.permitted().contains(InventorySkills.EAT_BREAD)&&world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT)
             return new Assessment("FOOD_READY",Set.of("body.food.improved"),List.of(InventorySkills.EAT_BREAD),Set.of());
         if(snapshot.permitted().contains(InventorySkills.REFUGE_OPEN)&&world.truth("refuge.open.reachable",now)==WorldModel.Truth.PRESENT)
@@ -32,10 +32,19 @@ public final class ShadowRuntime {
             world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT?"body.food.ready":
             world.truth("inventory.food.reserve30",now)!=WorldModel.Truth.PRESENT?"inventory.food.reserve30":"inventory.free6";
         // Food acquisition is an intermediate goal, not proof of restored hunger.
-        if((target.equals("body.food.ready")||target.equals("inventory.food.reserve30"))
+        if((world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT||target.equals("inventory.food.reserve30"))
                 &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){
             var food=ProblemSolver.solve(world,new SkillLibrary(world.character(),InventorySkills.catalog()),now,
-                Set.of("inventory.bread"),Set.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD),InventorySkills.observable(),128);
+                Set.of("inventory.bread"),snapshot.permitted().stream().filter(skill->skill.equals(InventorySkills.CRAFT_BREAD)||skill.equals(InventorySkills.PORTABLE_BREAD)).collect(java.util.stream.Collectors.toSet()),InventorySkills.observable(),128);
+            // Harvest is a verified intermediate action, not a promise of three wheat. Replan from the next observation.
+            if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.HARVEST)
+                    &&world.truth("farm.wheat.reachable",now)==WorldModel.Truth.PRESENT
+                    &&world.truth("inventory.wheat3",now)==WorldModel.Truth.ABSENT)
+                return new Assessment("FOOD_HARVEST",Set.of("work.maintenance.completed"),List.of(InventorySkills.HARVEST),Set.of());
+            if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.STOW)
+                    &&world.truth("inventory.bread_room",now)==WorldModel.Truth.ABSENT
+                    &&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT)
+                return new Assessment("FOOD_STORAGE",Set.of("work.storage.transferred"),List.of(InventorySkills.STOW),Set.of());
             return new Assessment("FOOD_"+food.status().name(),Set.of("inventory.bread"),
                 food.steps().stream().map(ActionPlanner.Action::id).toList(),food.observe());
         }
@@ -99,6 +108,16 @@ public final class ShadowRuntime {
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
                         if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
+                        if(intent.isPresent()&&intent.get().goal()==IntelligenceIntent.Goal.EAT
+                                &&a.status().startsWith("FOOD_")&&a.hypotheticalSteps().isEmpty()
+                                &&routes!=null&&dispatch!=null&&navigation.equals("IDLE")
+                                &&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
+                            try{
+                                var spatial=SpatialMissionPlanner.plan(snapshot,intent.get(),now,routes);
+                                spatialMission="FOOD_"+spatial.status()+":"+spatial.steps().size();
+                                navigation=dispatch.dispatch(snapshot,intent.get(),spatial,System.currentTimeMillis()).name();
+                            }catch(IOException|java.sql.SQLException|RuntimeException e){spatialMission="FOOD_ROUTE_UNAVAILABLE";}
+                        }
                         if(intent.isPresent()&&!a.status().startsWith("FOOD_")&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
                             var binding=MissionObstacle.readBinding(snapshot,i,now);

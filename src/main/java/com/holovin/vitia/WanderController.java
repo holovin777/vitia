@@ -2605,7 +2605,7 @@ final class WanderController {
         if(!Boolean.getBoolean("vitia.navigation.execute"))return "DISABLED";
         if(localRequest!=null||miningRequest!=null||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return "BUSY";
         if(externalCommand!=null||externalTerminal!=null||motion!=null)return "BUSY";
-        if(navigationSafetyRequired(body,needs,bag,island,gear))return "SAFETY";
+        if(navigationSafetyRequired(body,needs,bag,island,gear,command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT))return "SAFETY";
         long now=System.currentTimeMillis();
         var snapshot=latestShadowSnapshot;
         var intent=inbox==null?java.util.Optional.<com.holovin.vitia.runtime.IntelligenceIntent>empty():inbox.navigationIntent(now);
@@ -2641,7 +2641,7 @@ final class WanderController {
                                            IslandBuilder island,GearBrain gear,GoalInbox inbox){
         if(externalPhysicalPort==null||externalCommand==null)return;
         long now=System.currentTimeMillis();
-        boolean safety=navigationSafetyRequired(body,needs,bag,island,gear);
+        boolean safety=navigationSafetyRequired(body,needs,bag,island,gear,externalCommand.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT);
         boolean current=inbox!=null&&inbox.navigationIntent(now).filter(i->
                 i.cursor()==externalCommand.cursor()&&i.issued()==externalCommand.issued()
                 &&i.goal()==externalCommand.goal()).isPresent();
@@ -2657,11 +2657,15 @@ final class WanderController {
     // Does not replace the ordinary survival controller or grant permission.
     private boolean navigationSafetyRequired(Mannequin body,SurvivalNeeds needs,Backpack bag,
                                              IslandBuilder island,GearBrain gear){
+        return navigationSafetyRequired(body,needs,bag,island,gear,false);
+    }
+    private boolean navigationSafetyRequired(Mannequin body,SurvivalNeeds needs,Backpack bag,
+                                             IslandBuilder island,GearBrain gear,boolean foodRecovery){
         if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
                 ||needs==null||bag==null||island==null||gear==null||paused)return true;
         var here=body.getLocation();var world=here.getWorld();
         if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here)
-                ||body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30
+                ||(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))
                 ||world.hasStorm()||world.getTime()>=8500||nightActive||duskDue(here,needs)
                 ||marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
                 ||expectedPillarLanding!=null||forestReturning||forestTrip)return true;
@@ -3089,6 +3093,7 @@ final class WanderController {
 
     private boolean coreTaskSafe(String skill,Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         if(com.holovin.vitia.runtime.InventorySkills.DEFEND.equals(skill))return coreDefenseOperationSafe(body,bag,needs,island,gear);
+        if(com.holovin.vitia.runtime.InventorySkills.HARVEST.equals(skill))return coreRefugeOperationSafe(body,bag,needs,island,gear);
         if(com.holovin.vitia.runtime.InventorySkills.REST.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(skill))
             return coreRefugeOperationSafe(body,bag,needs,island,gear);
         return coreStorageSafe(body,bag,needs,island,gear);
@@ -3166,7 +3171,7 @@ final class WanderController {
                     externalCommand==null&&externalTerminal==null&&motion==null
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
-                coreWheatTarget=null;
+                coreWheatTarget=Boolean.getBoolean("vitia.task.execute")&&idle&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)?probeCoreWheat(entity,backpack):null;
                 corePlantTarget=null;
                 coreRefugeTarget=null;
                 coreRefugeCut=null;
@@ -3184,7 +3189,6 @@ final class WanderController {
                 coreWallTarget=null;
                 if(Boolean.getBoolean("vitia.task.execute")&&idle&&backpack.usedSlots()<26
                         &&coreStorageSafe(entity,backpack,needs,island,gear)){
-                    coreWheatTarget=probeCoreWheat(entity,backpack);
                     corePlantTarget=probeCorePlant(entity,backpack);
                     if(pirateLedger!=null){
                         coreRefugeCut=pirateLedger.secrets.probeCoreRefugeCut(entity,this,backpack);
@@ -3220,9 +3224,10 @@ final class WanderController {
                 observed=new com.holovin.vitia.runtime.BridgeContract.Snapshot(observed.protocol(),observed.session(),
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
+                boolean foodRecovery=needs.food()<16||backpack.foodReserve()<30;
                 var permitted=com.holovin.vitia.runtime.NavigationPermission.evaluate(enabled,
-                    enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear),
-                    idle,observed,System.currentTimeMillis());
+                    enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear,foodRecovery),
+                    idle,observed,System.currentTimeMillis(),foodRecovery);
                 var allowed=new java.util.HashSet<>(permitted);
                 if(coreDefenseTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.DEFEND);
                 if(restReady)allowed.add(com.holovin.vitia.runtime.InventorySkills.REST);
