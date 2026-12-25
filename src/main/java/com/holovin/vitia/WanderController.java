@@ -2661,18 +2661,23 @@ final class WanderController {
     }
     private boolean navigationSafetyRequired(Mannequin body,SurvivalNeeds needs,Backpack bag,
                                              IslandBuilder island,GearBrain gear,boolean foodRecovery){
+        return !navigationSafetyReason(body,needs,bag,island,gear,foodRecovery).equals("CLEAR");
+    }
+    private String navigationSafetyReason(Mannequin body,SurvivalNeeds needs,Backpack bag,
+                                             IslandBuilder island,GearBrain gear,boolean foodRecovery){
         if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()
-                ||needs==null||bag==null||island==null||gear==null||paused)return true;
+                ||needs==null||bag==null||island==null||gear==null||paused)return "BODY_UNAVAILABLE_OR_PAUSED";
         var here=body.getLocation();var world=here.getWorld();
-        if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here)
-                ||(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))
-                ||world.hasStorm()||world.getTime()>=8500||nightActive||duskDue(here,needs)
-                ||marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
-                ||expectedPillarLanding!=null||forestReturning||forestTrip)return true;
+        if(shelterSite==null||!world.equals(shelterSite.getWorld())||!localWorkCell(here))return "OUTSIDE_LOCAL_WORK_CELL";
+        if(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))return "BODY_RESERVE";
+        if(world.hasStorm())return "STORM";
+        if(world.getTime()>=8500||nightActive||duskDue(here,needs))return "NIGHT_OR_DUSK";
+        if(marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
+                ||expectedPillarLanding!=null||forestReturning||forestTrip)return "PHYSICAL_TRANSITION";
         if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
-                ||pirateLedger.secrets.refugeOwns(here,this)))return true;
+                ||pirateLedger.secrets.refugeOwns(here,this)))return "REFUGE";
         boolean sheltered=island.secureInterior(here);
-        return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null;
+        return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null?"HOSTILE_THREAT":"CLEAR";
     }
 
     // Dormant physical adapter. Only the tick-thread execution transaction may use it.
@@ -3133,6 +3138,7 @@ final class WanderController {
         // Shadow permission is deliberately empty. Never execute from this path.
         return admission.name()+":"+(resolveNavigationStep(body,command).isPresent()?"GEOMETRY_OK":"GEOMETRY_UNAVAILABLE");
     }
+    private String lastCoreNavigationReason="";
     void publishCoreAffordances(GoalInbox inbox){
         if(inbox==null)return;
         var snapshot=latestShadowSnapshot;
@@ -3246,6 +3252,11 @@ final class WanderController {
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
                 boolean foodRecovery=needs.food()<16||backpack.foodReserve()<30;
+                String navigationReason=!enabled?"DISABLED":!idle?"BUSY":navigationSafetyReason(entity,needs,backpack,island,gear,foodRecovery);
+                if(!navigationReason.equals(lastCoreNavigationReason)){
+                    lastCoreNavigationReason=navigationReason;
+                    java.util.logging.Logger.getLogger("Vitia").info("Core navigation safety="+navigationReason+" foodRecovery="+foodRecovery);
+                }
                 var permitted=com.holovin.vitia.runtime.NavigationPermission.evaluate(enabled,
                     enabled&&idle&&!navigationSafetyRequired(entity,needs,backpack,island,gear,foodRecovery),
                     idle,observed,System.currentTimeMillis(),foodRecovery);
