@@ -2738,7 +2738,12 @@ final class WanderController {
         // Keep this first execution path dry and free of door/gate side effects.
         if(!canStand(here)||!canStand(to.at(w))||isHomeDoorCell(here)||isHomeDoorCell(to.at(w))
                 ||managedGardenGate(here.getBlock())||managedGardenGate(to.at(w).getBlock()))return ExternalStep.REJECTED;
-        if(!move(body,from,to,"external navigation step"))return ExternalStep.REJECTED;
+        // The admitted Core step owns movement; do not re-enter legacy behavioral vetoes.
+        if(!coreNavigationEdge(w,from,to)||!centered(here,from))return ExternalStep.REJECTED;
+        Location next=to.at(w);
+        next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
+        motion=new Motion(from,to,here.clone(),next,"external navigation step",6,0);
+        state="external navigation step";moveCooldown=0;
         if(motion!=null)return ExternalStep.STARTED;
         return body.getWorld().equals(w)&&centered(body.getLocation(),to)?ExternalStep.ARRIVED:ExternalStep.REJECTED;
     }
@@ -2762,6 +2767,7 @@ final class WanderController {
         return Optional.empty();
     }
 
+    private String lastCoreEdgeReasons="";
     private Set<String> shadowObstacles(Mannequin body){
         var facts=new HashSet<String>();
         if(body==null||!body.isValid()||body.isDead())return facts;
@@ -2791,6 +2797,7 @@ final class WanderController {
         }
         int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
         String[] names={"north","east","south","west"};
+        var edgeReasons=new java.util.ArrayList<String>();
         for(int i=0;i<4;i++){
             var to=new Cell(from.x()+offsets[i][0],from.y(),from.z()+offsets[i][1]);
             var p=to.at(w);String prefix="obstacle."+names[i]+".";
@@ -2809,7 +2816,9 @@ final class WanderController {
             boolean door=(feet.getBlockData() instanceof Door d&&!d.isOpen())||(head.getBlockData() instanceof Door h&&!h.isOpen());
             boolean solid=(!feet.isPassable()&&!(feet.getBlockData() instanceof Door))||(!head.isPassable()&&!(head.getBlockData() instanceof Door));
             boolean supported=solidFooting(floor);
-            boolean reversible=centered(here,from)&&coreNavigationEdge(w,from,to);
+            String edgeReason=centered(here,from)?coreNavigationEdgeReason(w,from,to):"ORIGIN_NOT_CENTERED";
+            edgeReasons.add(names[i]+":"+edgeReason);
+            boolean reversible=edgeReason.equals("CLEAR");
             long now=System.currentTimeMillis();
             var sample=new com.holovin.vitia.runtime.ObstacleModel.Sample(true,false,lava,water,door,solid,supported,0,reversible,now);
             var assessment=com.holovin.vitia.runtime.ObstacleModel.assess(sample,now,3000);
@@ -2822,6 +2831,11 @@ final class WanderController {
                     facts.add("private.route.clear."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
                 }
             }
+        }
+        String edgeSummary=String.join(",",edgeReasons);
+        if(!edgeSummary.equals(lastCoreEdgeReasons)){
+            lastCoreEdgeReasons=edgeSummary;
+            java.util.logging.Logger.getLogger("Vitia").info("Core route evidence="+edgeSummary);
         }
         if(shadowBlockedEdge!=null){
             long now=System.currentTimeMillis();
@@ -3164,6 +3178,25 @@ final class WanderController {
         }
         inbox.capabilities(offers);
     }
+    // Normalize only a tiny, physically clear displacement inside the current cell.
+    // No doors, block changes, chunk loading or autonomous travel.
+    private void normalizeCorePosition(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(!Boolean.getBoolean("vitia.navigation.execute")||coreTask.busy()||motion!=null
+                ||externalCommand!=null||externalTerminal!=null||localRequest!=null||miningRequest!=null
+                ||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return;
+        if(navigationSafetyRequired(body,needs,bag,island,gear,true))return;
+        Location here=body.getLocation();Cell cell=Cell.of(here);Location next=cell.at(here.getWorld());
+        if(centered(here,cell)||here.distanceSquared(next)>.09||!canStand(here)||!canStand(next)
+                ||touchesWater(here)||touchesWater(next)||isHomeDoorCell(here)||isHomeDoorCell(next)
+                ||managedGardenGate(here.getBlock())||managedGardenGate(next.getBlock()))return;
+        for(int i=1;i<=4;i++){
+            Location p=here.clone().add((next.getX()-here.getX())*i/4.0,(next.getY()-here.getY())*i/4.0,(next.getZ()-here.getZ())*i/4.0);
+            if(!coreNavigationCell(p)||!canStand(p))return;
+        }
+        next.setYaw(here.getYaw());next.setPitch(here.getPitch());
+        if(body.teleport(next))java.util.logging.Logger.getLogger("Vitia").info("Core position normalized");
+    }
+
     void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
@@ -3188,6 +3221,7 @@ final class WanderController {
                 }
             }
             if(shadowPublisher!=null){
+                normalizeCorePosition(entity,backpack,needs,island,gear);
                 latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));
                 var observed=latestShadowSnapshot;
                 boolean enabled=Boolean.getBoolean("vitia.navigation.execute");
@@ -4859,15 +4893,21 @@ final class WanderController {
             &&w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)&&w.getWorldBorder().isInside(p)
             &&(pirateLedger==null||!pirateLedger.secrets.railExcluded(p));
     }
-    private boolean coreNavigationEdge(World w,Cell from,Cell to){
+    private String coreNavigationEdgeReason(World w,Cell from,Cell to){
         Location a=from.at(w),b=to.at(w);
-        return coreNavigationCell(a)&&coreNavigationCell(b)
-            &&from.y()==to.y()&&Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())==1
-            &&canStand(a)&&canStand(b)&&!touchesWater(a)&&!touchesWater(b)
-            &&a.getBlock().getLightLevel()>=8&&b.getBlock().getLightLevel()>=8
-            &&!isHomeDoorCell(a)&&!isHomeDoorCell(b)
-            &&!managedGardenGate(a.getBlock())&&!managedGardenGate(b.getBlock())
-            &&legal(w,from,to)&&legal(w,to,from)&&progressEdge(w,from,to)&&progressEdge(w,to,from);
+        if(!coreNavigationCell(a)||!coreNavigationCell(b))return "CELL_UNAVAILABLE";
+        if(from.y()!=to.y()||Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1)return "NOT_ADJACENT";
+        if(!canStand(a))return "ORIGIN_STAND";
+        if(!canStand(b))return "TARGET_STAND";
+        if(touchesWater(a)||touchesWater(b))return "WATER";
+        if(a.getBlock().getLightLevel()<8||b.getBlock().getLightLevel()<8)return "LOW_LIGHT";
+        if(isHomeDoorCell(a)||isHomeDoorCell(b)||managedGardenGate(a.getBlock())||managedGardenGate(b.getBlock()))return "DOOR_OR_GATE";
+        if(!legal(w,from,to))return "FORWARD_GEOMETRY";
+        if(!legal(w,to,from))return "RETURN_GEOMETRY";
+        return "CLEAR";
+    }
+    private boolean coreNavigationEdge(World w,Cell from,Cell to){
+        return coreNavigationEdgeReason(w,from,to).equals("CLEAR");
     }
 
     boolean localWorkCell(Location p){
@@ -9276,13 +9316,21 @@ final class WanderController {
         if(!here.getWorld().equals(expected.getWorld())||here.distanceSquared(expected)>.04){
             abortMotion(body,m,false);return;
         }
-        if(!canStand(next)||!legal(here.getWorld(),m.from(),m.to())||!body.teleport(next)){
+        if(!canStand(next)||("external navigation step".equals(m.action())
+                ?!coreNavigationEdge(here.getWorld(),m.from(),m.to())
+                :!legal(here.getWorld(),m.from(),m.to()))||!body.teleport(next)){
             noteHomeReject(here.getWorld(),m.from(),m.to(),"interrupted geometry or movement");
             abortMotion(body,m,true);return;
         }
         if(m.elapsed()+1>=m.ticks()){
             motion=null;
-            finishMove(body,m.from(),m.to(),m.action(),true);
+            if("external navigation step".equals(m.action())){
+                // Only physical accounting; Core owns route memory and outcomes.
+                travelEffort+=.0035;
+                idleSince=0;
+                swimming=false;climbing=false;body.setGravity(true);
+                state="external navigation arrived";moveCooldown=0;
+            }else finishMove(body,m.from(),m.to(),m.action(),true);
         }else motion=new Motion(m.from(),m.to(),m.start(),m.end(),m.action(),m.ticks(),m.elapsed()+1);
     }
 
