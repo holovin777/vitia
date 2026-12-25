@@ -108,6 +108,16 @@ public final class ShadowRuntime {
                     try{
                         var intent=IntelligenceIntent.read(intentFile,now);
                         if(intent.isPresent()&&routes!=null)spatialMission="BODY_NOT_READY";
+                        if(intent.isPresent()&&intent.get().goal()==IntelligenceIntent.Goal.EAT
+                                &&a.status().startsWith("FOOD_")&&a.hypotheticalSteps().isEmpty()
+                                &&routes!=null&&dispatch!=null&&navigation.equals("IDLE")
+                                &&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
+                            try{
+                                var spatial=SpatialMissionPlanner.plan(snapshot,intent.get(),now,routes);
+                                spatialMission="FOOD_"+spatial.status()+":"+spatial.steps().size();
+                                navigation=dispatch.dispatch(snapshot,intent.get(),spatial,System.currentTimeMillis()).name();
+                            }catch(IOException|java.sql.SQLException|RuntimeException e){spatialMission="FOOD_ROUTE_UNAVAILABLE";}
+                        }
                         if(intent.isPresent()&&!a.status().startsWith("FOOD_")&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){
                             var i=intent.get();
                             var binding=MissionObstacle.readBinding(snapshot,i,now);
