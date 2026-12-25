@@ -35,7 +35,7 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
-    private final boolean coreExclusive = Boolean.getBoolean("vitia.core.exclusive");
+    private static final boolean coreExclusive = true;
     private Mannequin vitia;
     private final NameTagVisibility nameTags = new NameTagVisibility();
     private WanderController wander;
@@ -169,7 +169,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
         if(planner!=null&&planner.intelligenceOnly()&&wander!=null)out.append(wander.physicalOutcomes()).append('\n');
-        if(brain!=null)out.append(brain.describe()).append('\n');
         if(intelligenceOutbox!=null)out.append("Intelligence sensor enabled: ").append(intelligenceOutbox.enabled())
                 .append(" | Published events this session: ").append(intelligenceOutbox.published())
                 .append(" | Queued measured action pairs: ").append(intelligenceOutbox.actionSamples())
@@ -249,7 +248,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }finally{java.nio.file.Files.deleteIfExists(temp);}
     }
     private LifePlanner planner;
-    private BrainHost brain;
     private SurvivalNeeds needs;
     private Backpack backpack;
     private LifeStore lifeStore;
@@ -440,14 +438,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
-        if(coreExclusive||Boolean.getBoolean("vitia.intelligenceOnly")){
-            planner.useIntelligenceOnly();
-            getLogger().info("Intelligence-only mode enabled. Legacy Brain disabled.");
-            if(coreExclusive)getLogger().info("Core exclusive mode: legacy decision loop disabled.");
-        }else{
-            brain = new BrainHost(getDataFolder().toPath().resolve("brains"));
-            planner.attachBrain(brain);
-        }
+        planner.useIntelligenceOnly();
+        getLogger().info("Core exclusive mode: legacy decision loop disabled.");
         intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
         intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
         planner.attachGoalInbox(intelligenceGoals);
@@ -455,13 +447,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         planner.attachActionLearning(actionLearning);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
-        if(brain!=null){
-            getServer().getScheduler().runTaskTimerAsynchronously(this, brain::poll, 1L, 100L);
-            getServer().getScheduler().runTaskTimer(this, () -> {
-                String result=brain.commitPending();
-                if(result!=null)getLogger().info(result);
-            }, 1L, 1L);
-        }
         getServer().getPluginManager().registerEvents(this, this);
         refreshNameTags();
         getServer().getScheduler().runTaskTimer(this, this::refreshNameTags, 20L, 20L);
@@ -586,7 +571,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     public void onDisable() {
         if(wander!=null)wander.cancelCoreTask();
         stopNavigationIngress();
-        if(brain!=null)brain.close();
         if(war!=null)war.flush();
         nameTags.close();
         gear.saveEnemies();
@@ -874,31 +858,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
         if (args.length == 0 || args.length > 3) return false;
         String action = args[0].toLowerCase(Locale.ROOT);
-        if(action.equals("brain")){
-            if(brain==null){
-                sender.sendMessage("Intelligence-only mode. Legacy Brain disabled.");
-                return true;
-            }
-            if(args.length==2&&args[1].equalsIgnoreCase("status")){
-                sender.sendMessage(brain.describe());return true;
-            }
-            if(args.length==2&&args[1].equalsIgnoreCase("rollback")){
-                if(!brain.beginRollback()){
-                    sender.sendMessage("No previous brain or staging in progress.");return true;
-                }
-                getServer().getScheduler().runTaskAsynchronously(this,brain::stageRollback);
-                sender.sendMessage("Brain rollback staging started; check vitia brain status.");return true;
-            }
-            if(args.length==3&&args[1].equalsIgnoreCase("apply")){
-                String version=args[2];
-                if(!brain.begin(version)){
-                    sender.sendMessage("Invalid version, already active, or staging in progress.");return true;
-                }
-                getServer().getScheduler().runTaskAsynchronously(this,()->brain.stage(version));
-                sender.sendMessage("Brain staging started; check vitia brain status or server log.");return true;
-            }
-            return false;
-        }
         if(action.equals("raidstatus")){
             sender.sendMessage(pirates.describe());if(war!=null)sender.sendMessage(war.describe());return true;
         }
