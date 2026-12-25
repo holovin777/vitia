@@ -9316,13 +9316,21 @@ final class WanderController {
         if(!here.getWorld().equals(expected.getWorld())||here.distanceSquared(expected)>.04){
             abortMotion(body,m,false);return;
         }
-        if(!canStand(next)||!legal(here.getWorld(),m.from(),m.to())||!body.teleport(next)){
+        if(!canStand(next)||("external navigation step".equals(m.action())
+                ?!coreNavigationEdge(here.getWorld(),m.from(),m.to())
+                :!legal(here.getWorld(),m.from(),m.to()))||!body.teleport(next)){
             noteHomeReject(here.getWorld(),m.from(),m.to(),"interrupted geometry or movement");
             abortMotion(body,m,true);return;
         }
         if(m.elapsed()+1>=m.ticks()){
             motion=null;
-            finishMove(body,m.from(),m.to(),m.action(),true);
+            if("external navigation step".equals(m.action())){
+                // Only physical accounting; Core owns route memory and outcomes.
+                travelEffort+=.0035;
+                idleSince=0;
+                swimming=false;climbing=false;body.setGravity(true);
+                state="external navigation arrived";moveCooldown=0;
+            }else finishMove(body,m.from(),m.to(),m.action(),true);
         }else motion=new Motion(m.from(),m.to(),m.start(),m.end(),m.action(),m.ticks(),m.elapsed()+1);
     }
 
