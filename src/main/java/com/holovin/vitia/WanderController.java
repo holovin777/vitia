@@ -2738,7 +2738,12 @@ final class WanderController {
         // Keep this first execution path dry and free of door/gate side effects.
         if(!canStand(here)||!canStand(to.at(w))||isHomeDoorCell(here)||isHomeDoorCell(to.at(w))
                 ||managedGardenGate(here.getBlock())||managedGardenGate(to.at(w).getBlock()))return ExternalStep.REJECTED;
-        if(!move(body,from,to,"external navigation step"))return ExternalStep.REJECTED;
+        // The admitted Core step owns movement; do not re-enter legacy behavioral vetoes.
+        if(!coreNavigationEdge(w,from,to)||!centered(here,from))return ExternalStep.REJECTED;
+        Location next=to.at(w);
+        next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
+        motion=new Motion(from,to,here.clone(),next,"external navigation step",6,0);
+        state="external navigation step";moveCooldown=0;
         if(motion!=null)return ExternalStep.STARTED;
         return body.getWorld().equals(w)&&centered(body.getLocation(),to)?ExternalStep.ARRIVED:ExternalStep.REJECTED;
     }
@@ -3173,6 +3178,25 @@ final class WanderController {
         }
         inbox.capabilities(offers);
     }
+    // Normalize only a tiny, physically clear displacement inside the current cell.
+    // No doors, block changes, chunk loading or autonomous travel.
+    private void normalizeCorePosition(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(!Boolean.getBoolean("vitia.navigation.execute")||coreTask.busy()||motion!=null
+                ||externalCommand!=null||externalTerminal!=null||localRequest!=null||miningRequest!=null
+                ||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return;
+        if(navigationSafetyRequired(body,needs,bag,island,gear,true))return;
+        Location here=body.getLocation();Cell cell=Cell.of(here);Location next=cell.at(here.getWorld());
+        if(centered(here,cell)||here.distanceSquared(next)>.09||!canStand(here)||!canStand(next)
+                ||touchesWater(here)||touchesWater(next)||isHomeDoorCell(here)||isHomeDoorCell(next)
+                ||managedGardenGate(here.getBlock())||managedGardenGate(next.getBlock()))return;
+        for(int i=1;i<=4;i++){
+            Location p=here.clone().add((next.getX()-here.getX())*i/4.0,(next.getY()-here.getY())*i/4.0,(next.getZ()-here.getZ())*i/4.0);
+            if(!coreNavigationCell(p)||!canStand(p))return;
+        }
+        next.setYaw(here.getYaw());next.setPitch(here.getPitch());
+        if(body.teleport(next))java.util.logging.Logger.getLogger("Vitia").info("Core position normalized");
+    }
+
     void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
@@ -3197,6 +3221,7 @@ final class WanderController {
                 }
             }
             if(shadowPublisher!=null){
+                normalizeCorePosition(entity,backpack,needs,island,gear);
                 latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));
                 var observed=latestShadowSnapshot;
                 boolean enabled=Boolean.getBoolean("vitia.navigation.execute");
