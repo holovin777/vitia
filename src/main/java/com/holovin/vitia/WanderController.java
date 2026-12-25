@@ -3089,6 +3089,7 @@ final class WanderController {
 
     private boolean coreTaskSafe(String skill,Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         if(com.holovin.vitia.runtime.InventorySkills.DEFEND.equals(skill))return coreDefenseOperationSafe(body,bag,needs,island,gear);
+        if(com.holovin.vitia.runtime.InventorySkills.HARVEST.equals(skill))return coreRefugeOperationSafe(body,bag,needs,island,gear);
         if(com.holovin.vitia.runtime.InventorySkills.REST.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(skill))
             return coreRefugeOperationSafe(body,bag,needs,island,gear);
         return coreStorageSafe(body,bag,needs,island,gear);
@@ -3166,7 +3167,7 @@ final class WanderController {
                     externalCommand==null&&externalTerminal==null&&motion==null
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
-                coreWheatTarget=null;
+                coreWheatTarget=Boolean.getBoolean("vitia.task.execute")&&idle&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)?probeCoreWheat(entity,backpack):null;
                 corePlantTarget=null;
                 coreRefugeTarget=null;
                 coreRefugeCut=null;
@@ -3184,7 +3185,6 @@ final class WanderController {
                 coreWallTarget=null;
                 if(Boolean.getBoolean("vitia.task.execute")&&idle&&backpack.usedSlots()<26
                         &&coreStorageSafe(entity,backpack,needs,island,gear)){
-                    coreWheatTarget=probeCoreWheat(entity,backpack);
                     corePlantTarget=probeCorePlant(entity,backpack);
                     if(pirateLedger!=null){
                         coreRefugeCut=pirateLedger.secrets.probeCoreRefugeCut(entity,this,backpack);
