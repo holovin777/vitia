@@ -4795,14 +4795,14 @@ final class WanderController {
         for(int d=0;d<4;d++)for(int dy:HEIGHTS){
             Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
             if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld()))||!progressEdge(current.getWorld(),from,to))continue;
-            double score=visitWeight(to,current.getWorld())*(double)workPolicy.explorationVisitWeight()+(d==direction?0:workPolicy.explorationDirectionBias())+ThreadLocalRandom.current().nextDouble();
+            double score=visitWeight(to,current.getWorld())*(double)5+(d==direction?0:1)+ThreadLocalRandom.current().nextDouble();
             if(score<bestScore){bestScore=score;best=to;bestDir=d;}
             break;
         }
         // Prefer discovering local land to another sea crossing. Clear terrain
         // only if all ordinary exits are exhausted or repeatedly visited.
         if((best==null||!unexplored(best,current.getWorld()))&&terrain!=null&&clock>=nextFrontier){
-            nextFrontier=clock+workPolicy.frontierRetryTicks();
+            nextFrontier=clock+40;
             explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::canStand).stream().map(Cell::of).toList());
             if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
                 explorationRoute.removeFirst();return;
