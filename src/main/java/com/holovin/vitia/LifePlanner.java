@@ -94,7 +94,7 @@ final class LifePlanner {
             e.activeTicks=Math.min(LIMIT,e.activeTicks+1);
             active=goal;
         }
-        if(inventoryChanges>0)e.changes=Math.min(LIMIT,e.changes+inventoryChanges);
+        if(inventoryChanges>0)e.changes+=Math.min(LIMIT-e.changes,inventoryChanges);
         dirty=true;
     }
 
