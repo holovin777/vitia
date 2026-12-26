@@ -61,6 +61,7 @@ class IntelligenceOnlyTest {
         assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->retired.contains(m.getName())));
         assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("operational")));
         assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.BrainDecisions"));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.WorkRotation"));
     }
 
     @Test void retiredLocalSchedulersCannotBeCalledOnPaper(){
