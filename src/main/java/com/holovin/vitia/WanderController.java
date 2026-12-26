@@ -3357,9 +3357,6 @@ final class WanderController {
 
     private void tickBody(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
-        planner.updateSituation(com.holovin.vitia.api.BrainSituation.from(needs.health(),needs.food(),
-                backpack.foodReserve(),backpack.usedSlots(),entity.getWorld().getTime(),
-                backpack.count(Material.TORCH),timberCount(backpack)));
         workPolicy=planner.workPolicy();
         if(marine.atSea()){
             clock++;
