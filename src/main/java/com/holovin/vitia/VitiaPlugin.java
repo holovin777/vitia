@@ -168,7 +168,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(reportWriting){sender.sendMessage("A report is already being written.");return;}
         sampleReport();
         StringBuilder out=new StringBuilder("Vitia report v").append(getDescription().getVersion()).append('\n').append(java.time.Instant.now()).append('\n');
-        if(planner!=null&&planner.intelligenceOnly()&&wander!=null)out.append(wander.physicalOutcomes()).append('\n');
+        if(planner!=null&&wander!=null)out.append(wander.physicalOutcomes()).append('\n');
         if(intelligenceOutbox!=null)out.append("Intelligence sensor enabled: ").append(intelligenceOutbox.enabled())
                 .append(" | Published events this session: ").append(intelligenceOutbox.published())
                 .append(" | Queued measured action pairs: ").append(intelligenceOutbox.actionSamples())
@@ -438,13 +438,11 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         pen = new PenBrain(getDataFolder().toPath().resolve("pen.yml"), getLogger());
         estate = new EstateBrain(getDataFolder().toPath().resolve("estate.yml"),getLogger());
         planner = new LifePlanner(getDataFolder().toPath().resolve("experience.yml"), getLogger());
-        planner.useIntelligenceOnly();
         getLogger().info("Core exclusive mode: legacy decision loop disabled.");
         intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
         intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
         planner.attachGoalInbox(intelligenceGoals);
         actionLearning=new ActionLearning(intelligenceOutbox);
-        planner.attachActionLearning(actionLearning);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
         getServer().getPluginManager().registerEvents(this, this);

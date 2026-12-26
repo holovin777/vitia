@@ -1155,7 +1155,7 @@ final class WanderController {
         if(dryStep!=null&&executeDryStep(body,bag,site,planner))return true;
         boolean forced=returnRequired&&homewardFailures>=3;
         if((!forced&&now-dryWatchSince<30000)||now<nextDryRecovery)return false;
-        if(planner.intelligenceOnly()&&!returnRequired&&PhysicalCapabilities.ordinaryDryStand(false,
+        if(!returnRequired&&PhysicalCapabilities.ordinaryDryStand(false,
                 from.y()-site.getBlockY(),(int)neighbors(w,from).stream()
                     .filter(q->canStand(q.at(w))&&legal(w,q,from)).limit(2).count())){
             // Waiting at an ordinary dry stand is not evidence of entrapment.
@@ -3488,16 +3488,6 @@ final class WanderController {
         }
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
         Location threat = creeper!=null?creeper:gear.threat(entity,sheltered||underground);
-        // A remembered enemy can be attacked on sight, not only after a new hit.
-        // Creepers, falling/water and committed underground survival exits win priority.
-        if(!planner.intelligenceOnly()&&creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
-                &&gear.engageEnemy(entity,this,backpack,needs,!underground&&!sheltered
-                        &&DefensePolicy.hasNonNegativeNeeds(needs.health(),needs.food()))){
-            lastDangerAt=clock;dropFocus();cancelSurvey("remembered enemy encounter");cancelTrail();cancelTerrainLink();
-            explorationRoute.clear();homeward.clear();
-            if(!underground)interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
-            decision="fighting remembered enemy";planner.observe(LifePlanner.Goal.SUPPLY,true,0);return;
-        }
         // Tactical defense precedes a non-emergency retreat, but only on the
         // verified return corridor and never against a creeper.
         if(underground&&creeper==null&&threat!=null
@@ -3605,20 +3595,10 @@ final class WanderController {
             dropFocus();cancelSurvey("starter survival refuge");explorationRoute.clear();
             decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
-        if(!planner.intelligenceOnly()&&(island==null||!island.complete())&&!curfew&&current.getWorld().getTime()<10000&&!underground&&!swimming&&!climbing
-                &&pirateLedger!=null&&!marine.active()&&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=14
-                &&pirateLedger.secrets.starterPriority(entity,this,backpack,shelterSite==null?home:shelterSite,crafting,woodwork,cooking)){
-            dropFocus();cancelSurvey("starter concealed reserve");explorationRoute.clear();
-            decision="starter cache before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
-        }
         if(!underground&&!swimming&&!climbing&&marine.active()&&marine.continueOnLand(entity,this,backpack,needs,gear,homeEmergency||curfew||clock-lastDangerAt<80)){
             planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
         }
         if(!underground&&!swimming&&!climbing&&war!=null&&island!=null&&needs.health()>=8&&needs.food()>4&&war.defendHome(entity,this,backpack,gear,island)){
-            planner.observe(LifePlanner.Goal.REPAIR,true,0);return;
-        }
-        if(!planner.intelligenceOnly()&&!homeEmergency&&!underground&&!swimming&&!climbing&&island!=null&&shelterSite!=null&&current.distanceSquared(shelterSite)<=16*16
-                &&needs.health()>=10&&needs.food()>6&&clock-lastDangerAt>=40&&island.fortifyShelter(entity,this,backpack,needs.food()>=10)){
             planner.observe(LifePlanner.Goal.REPAIR,true,0);return;
         }
         if(!homeEmergency&&!curfew&&clock-lastDangerAt>=80&&yieldToGuest(entity,island)){
@@ -3626,8 +3606,7 @@ final class WanderController {
         }
         if(woodwork.onStair(current)){
             long before=backpack.revision();
-            boolean unsafe=planner.intelligenceOnly()||homeEmergency&&!repairSupplyTrip||needs.health()<10||needs.food()<10||backpack.usedSlots()>=26||current.getWorld().getTime()>=12000&&current.getWorld().getTime()<23000;
-            if(unsafe?woodwork.leaveStair(entity,this):woodwork.tick(entity,this,backpack)){
+            if(woodwork.leaveStair(entity,this)){
                 planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
             }
         }
@@ -3669,7 +3648,7 @@ final class WanderController {
             }
         }
         if(mine!=null&&threat==null&&mine.returnCommitted(shelterSite,current)){
-            if(planner.intelligenceOnly())endDirectedMining(planner);
+            endDirectedMining(planner);
             if(!underground?mine.resumeSurfaceReturn(entity,this,shelterSite):mine.exitForFood(entity,this,shelterSite)){
                 decision="committed verified mine return";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
@@ -3678,15 +3657,12 @@ final class WanderController {
         // emergency returns always retain their own survival checks.
         boolean travelStock=storage.travelStock(shelterSite,backpack.foodReserve());
         if(mine!=null)mine.travelStock(travelStock);
-        boolean safeNightMine=!planner.intelligenceOnly()&&curfew&&mine!=null&&mine.nightReady(shelterSite,current,backpack,needs,this)
-                &&(mine.inMine(shelterSite,current)||nightMineShift||clock-lastDangerAt>=80&&System.currentTimeMillis()>=nightMineRetry
-                &&shelterSite!=null&&current.distanceSquared(shelterSite)<=24*24);
         if(mine!=null&&mine.mustExit(shelterSite,current,backpack,needs)&&moveCooldown<=0){
             if(mine.exitForFood(entity,this,shelterSite)){
                 survivalPolicy="leaving mine for food";planner.observe(LifePlanner.Goal.MINE,true,0);return;
             }
         }
-        if(curfew&&!safeNightMine&&mine!=null&&mine.inMine(shelterSite,current)&&mine.leaveAtNight(entity,this,shelterSite)){
+        if(curfew&&mine!=null&&mine.inMine(shelterSite,current)&&mine.leaveAtNight(entity,this,shelterSite)){
             planner.observe(LifePlanner.Goal.MINE,true,0);return;
         }
         // Physical escape is a survival action, not an ordinary daytime job.
@@ -3694,7 +3670,7 @@ final class WanderController {
         boolean mineApproachOwned=mine!=null&&mine.workingMineApproach(shelterSite,current,this);
         boolean dryOutside=!mineApproachOwned&&!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null
                 &&!forestTrip&&!repairSupplyTrip&&clock-lastDangerAt>=40;
-        boolean returnRequired=curfew&&!safeNightMine||homeEmergency||idleReturn||forestReturning;
+        boolean returnRequired=curfew||homeEmergency||idleReturn||forestReturning;
         if(!underground&&!swimming&&!climbing&&!sheltered&&shelterSite!=null&&clock-lastDangerAt>=80
                 &&returnRequired&&returnRescue(entity,backpack,shelterSite,planner))return;
         if(dryOutside){
@@ -3703,7 +3679,7 @@ final class WanderController {
                 return;
             }
         }else resetDryWatch();
-        if(curfew&&!safeNightMine&&island!=null&&!island.inside(current)&&followHomeward(entity)){
+        if(curfew&&island!=null&&!island.inside(current)&&followHomeward(entity)){
             nightState="committed return to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         // A low pocket outside the verified shaft can trap ordinary homeward/explore jobs.
@@ -3715,7 +3691,7 @@ final class WanderController {
             lowGroundRoute.clear();lowGroundSince=0;bestLowGroundMetric=Double.POSITIVE_INFINITY;lowGroundState="safety routine owns movement";
         }
         if(idleReturn){
-            boolean released=planner.intelligenceOnly()&&shelterSite!=null&&idleReturnUntil>0&&clock-lastDangerAt>=80
+            boolean released=shelterSite!=null&&idleReturnUntil>0&&clock-lastDangerAt>=80
                     &&(mine==null||!mine.returnCommitted(shelterSite,current))
                     &&PhysicalCapabilities.releaseIdleReturn(System.currentTimeMillis()>=idleReturnUntil,!homeEmergency&&!curfew&&!underground&&!swimming&&!climbing
                     && !forestReturning,current.distanceSquared(shelterSite)<=12*12,
@@ -3839,7 +3815,7 @@ final class WanderController {
         if(settled){int target=Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5);if(mine!=null&&mine.wantsPreparation(shelter))target=Math.max(target,SupplyPolicy.TRAVEL_NUTRITION);farming.foodTarget(target);foraging.foodTarget(target);}
         storage.reserveExpedition(settled&&backpack.foodReserve()>=StorageBrain.CARRY_FOOD&&mine!=null&&mine.wantsPreparation(shelter));
         // Food reserve gets a dedicated early turn, before optional projects.
-        if((!planner.intelligenceOnly()||needs.food()<=8)&&settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
+        if(needs.food()<=8&&settled&&!homeEmergency&&backpack.foodReserve()<30&&clock-lastDangerAt>=40
                 &&(!curfew||island.secureInterior(current))){
             long before=backpack.revision();
             if(!curfew&&storage.stock(shelter,Material.BREAD)>0&&storage.takeSupply(entity,this,backpack,shelter,Material.BREAD,6)){
@@ -3852,1000 +3828,34 @@ final class WanderController {
                 decision="emergency real food or fishing";planner.observe(LifePlanner.Goal.FOOD,true,backpack.revision()-before);return;
             }
         }
-        // Give carried crafting materials an indoor preparation opportunity
-        // before a new night departure. Never fetch from outside at night.
-        if(!planner.intelligenceOnly()&&curfew&&!homeEmergency&&settled&&island.secureInterior(current)&&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=14
-                &&crafting.protectionProject(entity,this,backpack,true)){
-            nightWorkState="preparing protective equipment";planner.observe(LifePlanner.Goal.WORKSHOP,true,0);return;
-        }
         if(!homeEmergency&&forestReturning&&!underground&&!swimming&&!climbing&&shelter!=null&&clock-lastDangerAt>=80
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite)){
             planner.blocked(Reason.NIGHT);return;
         }
-        if(planner.intelligenceOnly()){
-            state=decision="waiting for Intelligence";
-            if(miningRequest!=null){
-                if(!homeEmergency&&!curfew&&!nightWindow&&!swimming&&!climbing&&!marine.active()&&clock-lastDangerAt>=80&&settled&&shelter!=null){
-                    directedMining(entity,shelter,needs,backpack,planner,woodwork,island);return;
-                }
-                endDirectedMining(planner);
+        state=decision="waiting for Intelligence";
+        if(miningRequest!=null){
+            if(!homeEmergency&&!curfew&&!nightWindow&&!swimming&&!climbing&&!marine.active()&&clock-lastDangerAt>=80&&settled&&shelter!=null){
+                directedMining(entity,shelter,needs,backpack,planner,woodwork,island);return;
             }
-            if(underground){
-                planner.blocked(Reason.MINE_EXIT);
-                mine.exitForFood(entity,this,shelter);
-                return;
-            }
-            if(needs.food()<=8){
-                planner.blocked(Reason.EMERGENCY_FOOD);
-                if(!curfew)foraging.tick(entity,this,backpack,needs);
-                return;
-            }
-            if(!settled||shelter==null){planner.blocked(Reason.NO_SETTLEMENT);return;}
-            if(clock-lastDangerAt<80){planner.blocked(Reason.RECENT_DANGER);return;}
-            if(homeEmergency||swimming||climbing||marine.active())return;
-            if(nightWindow){planner.blocked(Reason.NIGHT);return;}
-            if(forestReturning||idleReturn){planner.blocked(Reason.RETURNING);return;}
-            physicalWork(entity,shelter,needs,backpack,planner,woodwork,farming,foraging,memory,crafting,cooking);
+            endDirectedMining(planner);
+        }
+        if(underground){
+            planner.blocked(Reason.MINE_EXIT);
+            mine.exitForFood(entity,this,shelter);
             return;
         }
-        // Finish a mining shift or its exit before any farm/gear/forest goal
-        // can send a miner back and forth along the same staircase.
-        if(!homeEmergency&&!curfew&&settled&&mine!=null&&(mine.inMine(shelter,current)||mine.transitPending(shelter,current))){
-            long before=backpack.revision();
-            if(mine.tick(entity,this,backpack,shelter,needs,island,woodwork)||mine.inMine(shelter,current)&&mine.exitForFood(entity,this,shelter)){
-                decision="committed mine shift or exit";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
-        if(homeEmergency&&(forestTrip||forestReturning)){forestTrip=false;forestReturning=false;forestRoute.clear();forestState="interrupted by home emergency";forestBlocker="home emergency";}
-        boolean development=settled&&estate!=null&&(estate.needsCache(shelter,backpack)||island.expansionPending(backpack));
-        int foodTarget=settled?Math.max(storage.foodTarget(shelter),needs.dailyFoodBudget()+5):SurvivalNeeds.FOOD_RESERVE;
-        if(settled&&mine!=null)foodTarget=Math.max(foodTarget,mine.foodTarget(shelter));
-        farming.foodTarget(foodTarget);foraging.foodTarget(foodTarget);
-        boolean daylight=!nightActive&&!duskDue(current,needs);
-        int carried=backpack.foodReserve();
-        boolean productiveDay=settled&&daylight&&needs.food()>=16&&needs.health()>=14;
-        boolean localWork=productiveDay&&current.distanceSquared(shelter)<=24*24;
-        if(carried>foodSurveyReserve){foodSurveyBaseline=surveysStarted;foodRestUntil=0;}
-        foodSurveyReserve=carried;
-        boolean foodShort=settled&&(carried<30||needs.food()<12);
-        boolean localReserve=settled&&carried>=30&&needs.food()>=14&&needs.health()>=14;
-        // Ripe crops are an observation, not an obligation when food is stocked.
-        boolean harvestUrgent=foodShort&&farming.hasRipe();
-        boolean wheatNeedsCooking=carried<foodTarget&&backpack.count(Material.WHEAT)>=3;
-        survivalPolicy=foodShort?"rebuilding food reserve":!travelStock?"replenishing food before distant work":"normal";
-        // Essential settlement logistics is independent of mine eligibility.
-        // True survival and mine exit already had priority above; optional
-        // farm, timber, equipment and building must not steal this work shift.
-        if(settled&&daylight&&!curfew&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&!underground&&!swimming&&!climbing&&clock-lastDangerAt>=80
-                &&needs.food()>=16&&needs.health()>=16&&carried>=30
-                &&current.distanceSquared(shelter)<=24*24
-                &&StockAccessPolicy.workTime(current.getWorld().getTime())
-                &&storage.needsStockAccess(shelter,backpack)){
-            long before=backpack.revision();
-            if(storage.ensureStockAccess(entity,this,backpack,shelter,16,6)){
-                dropFocus();cancelSurvey("essential settlement stock access");explorationRoute.clear();
-                decision="essential settlement stock access";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-            }
-        }
-        // Secure the main island and its valuables before optional development.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground&&!marine.active()
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()&&pirateLedger!=null
-                &&pirateLedger.secrets.mainPriority(entity,this,backpack,shelter,crafting.enabled())){
-            dropFocus();cancelSurvey("main island hidden reserve");explorationRoute.clear();
-            decision="prioritizing concealed main island reserve";planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground&&!marine.active()
-                &&clock-lastDangerAt>=80&&pirateLedger!=null&&mine!=null&&estate!=null&&current.distanceSquared(shelter)<=24*24
-                &&!storage.movingStock()&&carried>=30
-                &&pirateLedger.railway.tick(entity,this,backpack,mine.entrance(shelter),estate.storageSlots(shelter),crafting.enabled())){
-            dropFocus();cancelSurvey("public railway project");explorationRoute.clear();
-            decision="public mine and warehouse railway";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
-        }
-        // Finish a bounded carried-seed batch before competing optional goals
-        // reverse the approach. Real hunger, emergency movement and mine exits already won above.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&carried>=40&&current.distanceSquared(shelter)<=18*18
-                &&!storage.movingStock()&&storage.carriedCompostReady(backpack,System.currentTimeMillis())){
-            long before=backpack.revision();
-            if(storage.recycle(entity,this,backpack,shelter)){
-                decision="committed carried seed recycling";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-            }
-        }
-        // Clear capacity before farming, mining or timber goals can repeatedly fail.
-        if(settled&&daylight&&backpack.usedSlots()>=23&&needs.food()>8&&needs.health()>=12
-                &&storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=225){
-            long before=backpack.revision();
-            if(storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack))){
-                dropFocus();cancelSurvey("freeing backpack space");explorationRoute.clear();
-                survivalPolicy="unloading surplus equipment";decision=survivalPolicy;
-                planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-            }
-        }
-        if((foodShort||localReserve&&carried<30)&&daylight&&!idleReturn&&clock>=nextFoodReturn&&current.distanceSquared(shelter)>12*12
-                &&(farming.hasRipe()||farming.harvestSoon()||backpack.count(Material.WHEAT)>=3||storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack))>=210)){
-            nextFoodReturn=clock+300;idleReturn=true;harvestReturn=true;idleReturnUntil=System.currentTimeMillis()+90000;
-            homeward.clear();returnVisits.clear();nextHomeward=0;foodHomeReturns++;
-            dropFocus();cancelSurvey("returning to known food");explorationRoute.clear();
-            if(followHomeward(entity)){survivalPolicy="return to known food";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
-        }
-        if((foodShort||gear.rodReady(backpack))&&daylight&&needs.food()>10&&needs.health()>=14&&!backpack.has(Material.FISHING_ROD)
-                &&clock>=nextRodProbe&&(!farming.hasRipe()||gear.rodReady(backpack))){
-            nextRodProbe=clock+20;rodProbes++;
-            long before=backpack.revision();
-            if(gear.tick(entity,this,backpack,woodwork,settled,needs)){
-                dropFocus();cancelSurvey("renewable fishing supply");explorationRoute.clear();
-                survivalPolicy="preparing fishing supplies";planner.observe(LifePlanner.Goal.SUPPLY,true,backpack.revision()-before);return;
-            }
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&island.fortifyNeedsStone()
-                &&cooking.gatherWorkshopStone(entity,this,backpack)){
-            planner.observe(LifePlanner.Goal.SUPPLY,true,0);return;
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
-                &&clock-lastDangerAt>=80&&war!=null&&pirateLedger!=null&&war.localRaid(entity,this,backpack,gear,pirateLedger,shelter)){
-            planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()
-                &&carried>=30
-                &&marine.prepareOrDepart(entity,this,backpack,needs,gear,crafting.enabled())){
-            dropFocus();cancelSurvey("coastal expedition");explorationRoute.clear();
-            decision="coastal expedition preparation or departure";planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
-        }
-        // Finish the physical approach even if its final edits already made
-        // the route look connected to the planner. Survival still wins.
-        if(mineAccessPlan!=null&&mine!=null&&localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&needs.food()>=16&&needs.health()>=16&&backpack.usedSlots()<25
-                &&current.distanceSquared(shelter)<=24*24&&!current.getWorld().isThundering()&&!duskWindow(current.getWorld().getTime())){
-            Location entry=mine.entrance(shelter);
-            if(entry!=null&&workMineAccess(entity,entry)){
-                decision="finishing engineered mine approach";planner.observe(LifePlanner.Goal.MINE,true,0);return;
-            }
-        }
-        boolean recoverLocal=localWork&&woodwork.localTo(shelter,32)&&(carried>=5||needs.food()>=16);
-        if(daylight&&!homeEmergency&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&needs.food()>12&&!woodwork.committedTimber()&&repeatedWorkMovement()){
-            breakWorkLoop(current,woodwork);
-        }
-        // Food production and pantry deposits run before optional packing,
-        // including a real recipe already waiting in the backpack.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=40){
-            long before=backpack.revision();
-            int supplyPriority=storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack));
-            if((supplyPriority>=210||carried>StorageBrain.CARRY_FOOD&&supplyPriority>=185)
-                    &&storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack))){
-                dropFocus();cancelSurvey("food reserve storage");explorationRoute.clear();survivalPolicy="food reserve storage";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-            }
-            if(carried<foodTarget&&(backpack.count(Material.WHEAT)>=3||farming.hasRipe())&&clock>=nextMorningFarm){
-                if(farming.tick(entity,this,backpack,needs,shelter)){
-                    morningFarmActions++;morningState="food reserve before other projects";dropFocus();cancelSurvey("food reserve first");explorationRoute.clear();
-                    survivalPolicy="food reserve first";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
-                }
-                nextMorningFarm=clock+10;
-            }
-            if(carried<StorageBrain.CARRY_FOOD&&farming.hasRipe()&&current.distanceSquared(shelter)<=18*18
-                    &&farming.gradeAisle(entity,this,backpack,shelter)){
-                dropFocus();cancelSurvey("survival garden access");explorationRoute.clear();survivalPolicy="opening food access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&storage.movingStock()){
-            long before=backpack.revision();if(storage.organize(entity,this,backpack,shelter)){dropFocus();cancelSurvey("finishing stock transfer");explorationRoute.clear();planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;}
-        }
-        // A nearly full backpack and a saturated pantry are real blockers.
-        // Give bounded reclamation a turn before optional resource expeditions.
-        long pressureNow=System.currentTimeMillis();
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()
-                &&pressureNow>=nextPressureHousekeeping){
-            nextPressureHousekeeping=pressureNow+2000;
-            long before=backpack.revision();
-            boolean action=storage.compactBag(backpack);
-            if(!action&&StorageBrain.used(shelter.clone().add(1,0,1))>=25)
-                action=storage.mergeHomeStacks(entity,this,shelter);
-            if(!action&&storage.seedPressure(shelter,backpack))action=storage.recycle(entity,this,backpack,shelter);
-            if(!action&&backpack.usedSlots()>=22)action=storage.recycleTools(entity,this,backpack,shelter)
-                    ||storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
-            if(!action&&estate!=null&&estate.needsReserve(shelter))action=estate.tick(entity,this,backpack,island,woodwork,needs);
-            if(action){
-                nextPressureHousekeeping=pressureNow+400;dropFocus();cancelSurvey("settlement storage pressure");explorationRoute.clear();
-                decision="settlement storage pressure";planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-            }
-        }
-        // Resolve the food-access bottleneck before decorative work.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=40&&carried<foodTarget&&current.distanceSquared(shelter)<=24*24){
-            long before=backpack.revision();
-            if(farming.restoreFoodAccess(entity,this,backpack,shelter)){
-                decision="opening verified access to ripe crops";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
-            }
-        }
-        // In-flight timber return/travel and critical resource objectives
-        // own the daytime shift ahead of optional construction.
-        if(daylight&&!homeEmergency&&!idleReturn&&shelter!=null&&clock-lastDangerAt>=80
-                &&(forestTrip||forestReturning)){
-            if(forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
-        }
-        // Maintain the settlement before starting another optional expedition.
-        // Do not touch unidentified structures or climb an unsafe column.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&carried>=60&&needs.health()>=18&&needs.food()>=16
-                &&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()){
-            long before=backpack.revision();
-            if(cleanupSettlement(entity,backpack,shelter)){
-                dropFocus();cancelSurvey("recovering abandoned settlement supports");explorationRoute.clear();
-                decision="settlement reconstruction";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        // Recover the existing underground infrastructure before choosing
-        // new resource projects; no entry into deep work without normal packing.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24){
-            long before=backpack.revision();
-            if(mine.recoverRememberedEntrance(entity,this,backpack,shelter,needs)){
-                dropFocus();cancelSurvey("recovering remembered mine entrance");explorationRoute.clear();
-                decision="recovering remembered mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
-        // Reopen a known, fully lit staircase before repeating empty supply trips.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&mine!=null
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
-            long before=backpack.revision();
-            if(mine.prepareAccessRepair(entity,this,backpack,shelter,needs,island,woodwork)){
-                dropFocus();cancelSurvey("short mine access maintenance");explorationRoute.clear();
-                decision="short mine access maintenance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
-        // Give renewable work and actually observed surface fuel a chance
-        // before repeated empty forest expeditions or shaft supply probes.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()){
-            if(homeFuelWork(entity,backpack,shelter,renewal,planner))return;
-            if(surfaceFuel(entity,backpack,shelter)){decision=surfaceFuelState;planner.observe(LifePlanner.Goal.SUPPLY,true,0);return;}
-        }
-        // A lit existing mine is also a way to obtain coal for torches.
-        // Keep the normal deep-expedition loadout, but give the existing
-        // bounded resource run a chance before a failed timber commitment.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24
-                &&mine.torchSupplyTarget()>backpack.count(Material.TORCH)
-                &&(timberCount(backpack)>0||backpack.count(Material.COAL)+backpack.count(Material.CHARCOAL)>0||furnacePending())){
-            long before=backpack.revision();
-            if(mine.prepareTorches(entity,this,backpack,island,woodwork)){
-                decision="producing light from recovered materials";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
-            }
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply
-                &&!woodwork.committedTimber()){
-            nextPriorityMineSupply=clock+10;
-            if(mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
-                dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
-                decision="using existing lit shaft for resources";planner.observe(LifePlanner.Goal.MINE,true,0);return;
-            }
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&travelStock
-                &&backpack.usedSlots()<25&&!storage.movingStock()
-                &&current.distanceSquared(shelter)<=24*24
-                &&committedResourceWork(entity,shelter,backpack,needs,woodwork,island,planner))return;
-        // Reclaim useful storage before spending resources on more chests.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
-                &&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()){
-            long before=backpack.revision();if(storage.recycleTools(entity,this,backpack,shelter)){
-                decision="resource economy: surplus tools";dropFocus();cancelSurvey(decision);explorationRoute.clear();
-                planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-            }
-        }
-        // A full warehouse is a concrete blocker, not cosmetic work.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
-                &&current.distanceSquared(shelter)<=24*24&&estate!=null&&estate.needsReserve(shelter)){
-            long before=backpack.revision();if(estate.tick(entity,this,backpack,island,woodwork,needs)){
-                dropFocus();cancelSurvey("urgent indoor storage expansion");explorationRoute.clear();decision="urgent indoor storage expansion";
-                planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
-            }
-        }
-        // Resolve resource bottlenecks before repeatedly attempting blocked projects.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
-            long before=backpack.revision();
-            if(crafting.renewShovel(entity,this,backpack)){
-                decision="renewing worn soil tool";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
-            }
-            if(committedProject<0&&farming.resumeIrrigation(entity,this,backpack,needs,shelter)){
-                decision="finishing irrigation with recovered supplies";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
-            }
-            if(committedProject<0&&mine!=null&&mine.supplyRun(entity,this,backpack,shelter,needs)){
-                decision="short resource supply run";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
-        // A bounded local project gets a chance before a new expedition.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
-                &&completionProject(entity,island,backpack,woodwork,needs,farming,shelter,planner))return;
-        // Equipment with available owned materials precedes a new mine trip.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&needs.food()>=14&&needs.health()>=16&&current.distanceSquared(shelter)<=24*24
-                &&clock>=nextEquipmentProject&&backpack.usedSlots()<25){
-            long before=backpack.revision();
-            if(crafting.protectionProject(entity,this,backpack,false)){
-                decision="preparing protective equipment";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
-            }
-        }
-        // A ready expedition takes precedence over optional household shifts.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=55&&needs.food()>=16&&needs.health()>=16
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
-            long before=backpack.revision();
-            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)
-                    ||mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
-                decision="priority deep expedition preparation";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
-        // Complete valuable equipment and the unfinished warehouse before
-        // speculative timber expeditions and general grounds work.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()){
-            long before=backpack.revision();
-            if(clock>=nextEquipmentProject&&crafting.enabled()&&backpack.usedSlots()<25){
-                if(crafting.equipmentProject(entity,this,backpack)){
-                    dropFocus();cancelSurvey("equipment project");explorationRoute.clear();
-                    decision="using stored equipment supplies";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
-                }
-                nextEquipmentProject=clock+100;
-            }
-            if(clock>=nextWarehouseProject&&estate!=null&&estate.needsCache(shelter,backpack)){
-                if(estate.tick(entity,this,backpack,island,woodwork,needs)){
-                    dropFocus();cancelSurvey("warehouse completion");explorationRoute.clear();
-                    decision="completing warehouse";settlementActions++;planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
-                }
-                nextWarehouseProject=clock+100;
-            }
-            if(clock>=nextRenewalProject&&current.distanceSquared(shelter)<=18*18){
-                if(storage.recycleBones(entity,this,backpack,shelter)||farming.fertilize(entity,this,backpack,shelter)){
-                    decision="using stored fertilizer";planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
-                }
-                if(renewal.tick(entity,this,backpack,shelter,false)){
-                    decision="renewable timber and seeds";planner.observe(LifePlanner.Goal.RENEW,true,backpack.revision()-before);return;
-                }
-                nextRenewalProject=clock+120;
-            }
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()&&backpack.usedSlots()<25){
-            long before=backpack.revision();
-            if(processStoredOre(entity,backpack)){
-                decision="processing stored metal ores";planner.observe(LifePlanner.Goal.COOK,true,backpack.revision()-before);return;
-            }
-        }
-        // Keep a bounded recycling shift alive across individual seed transfers.
-        // Food, defense and in-flight stock transfers above retain priority.
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=18*18&&!storage.movingStock()){
-            long now=System.currentTimeMillis();
-            if(now>=nextRecycleShift){recycleShiftUntil=now+15000;nextRecycleShift=now+120000;}
-            if(now<recycleShiftUntil){
-                long before=backpack.revision();
-                if(storage.recycle(entity,this,backpack,shelter)){
-                    dropFocus();cancelSurvey("seed recycling shift");explorationRoute.clear();decision="seed recycling shift";
-                    planner.observe(LifePlanner.Goal.STORAGE,true,backpack.revision()-before);return;
-                }
-                if(!storage.recycleCooling(now))recycleShiftUntil=0;
-                // A cooldown is not productive work; let another project run.
-            }
-        }
-        if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&clock-lastDangerAt>=80&&mine!=null&&mine.entrance(shelter)!=null
-                &&carried>=30&&current.distanceSquared(shelter)<=24*24&&backpack.usedSlots()<26
-                &&backpack.count(Material.TORCH)<mine.torchSupplyTarget()
-                &&clock>=nextTorchReserveProbe){
-            long before=backpack.revision();int old=backpack.count(Material.TORCH);
-            if(mine.prepareTorches(entity,this,backpack,island,woodwork)){
-                nextTorchReserveProbe=clock+5;economyActions++;if(backpack.count(Material.TORCH)>old)torchBatches++;
-                economyState="restocking mine light before departure";dropFocus();cancelSurvey(economyState);explorationRoute.clear();
-                planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
-            }
-            nextTorchReserveProbe=clock+100;
-        }
-        // Food and immediate safety take precedence; longer island work
-        // requires a stocked backpack and a daylight return margin.
-        long groundsNow=System.currentTimeMillis();
-        boolean outerReady=settled&&carried>=StorageBrain.CARRY_FOOD&&needs.food()>=17&&needs.health()>=16
-                &&(dayTime<8500||dayTime>=23000);
-        currentGroundsRadius=outerReady?GROUNDS_RADIUS:INNER_GROUNDS;
-        boolean groundsAllowed=localReserve&&daylight&&!homeEmergency
-                &&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80
-                &&current.distanceSquared(shelter)<=(outerReady?(GROUNDS_RADIUS+2)*(GROUNDS_RADIUS+2):26*26);
-        if(groundsExcursion&&settled&&(!groundsAllowed||groundsNow>=groundsShiftUntil)){
-            groundsExcursion=false;groundsSurvey=null;interruptLandscape();topsoilTarget=null;
-            if(current.distanceSquared(shelter)>INNER_GROUNDS*INNER_GROUNDS&&!idleReturn&&!forestReturning){
-                idleReturn=true;harvestReturn=true;idleReturnUntil=groundsNow+120000;
-                homeward.clear();returnVisits.clear();nextHomeward=0;
-                if(followHomeward(entity)){decision="returning from island maintenance";planner.observe(LifePlanner.Goal.REST,true,0);return;}
-            }
-        }
-        if(groundsAllowed&&carried>=65&&optionalGroundAllowed()){
-            if(groundsNow>=nextGroundsShift){groundsShiftUntil=groundsNow+60000;nextGroundsShift=groundsNow+150000;groundsShifts++;}
-            if(groundsNow<groundsShiftUntil){
-                long before=backpack.revision();
-                if(groundsSurvey!=null&&groundsNow<groundsSurveyUntil&&current.distanceSquared(groundsSurvey)>.12&&outerReady&&canStand(groundsSurvey)
-                        &&approachSupply(entity,groundsSurvey)){
-                    groundsExcursion=true;housekeepingState="surveying outer island sector";planner.observe(LifePlanner.Goal.LANDSCAPE,true,0);return;
-                }
-                if(groundsSurvey!=null){groundsSurvey=null;nextLandscape=clock;nextTopsoil=clock;nextShoreProbe=clock;}
-                if(localProject(entity,island,backpack,woodwork,needs,farming,shelter,planner))return;
-                boolean work=mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter)
-                        ||landscape(entity,shelter,backpack)||spreadTopsoil(entity,shelter,backpack)
-                        ||reclaimShore(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack)
-                        ||engineering!=null&&engineering.tick(entity,this,backpack,shelter)
-                        ||outerReady&&surveyOuterGrounds(entity,shelter);
-                if(work){
-                    groundsExcursion|=outerReady;housekeepingState="developing island grounds";dropFocus();cancelSurvey(housekeepingState);explorationRoute.clear();
-                    decision=housekeepingState;planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-                }
-            }
-        }
-        // Repair the nearby uncovered entrance before a new deep departure.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&mine!=null
-                &&clock-lastDangerAt>=80&&needs.health()>=16&&needs.food()>=16&&carried>=30){
-            Location entry=mine.entrance(shelter);
-            if(entry!=null&&current.distanceSquared(shelter)<=24*24&&(mine.renovateEntrance(entity,this,backpack,shelter)||mine.prepareEntranceRoof(entity,this,backpack,shelter))){
-                decision="reinforcing mine access before expedition";planner.observe(LifePlanner.Goal.MINE,true,0);return;
-            }
-        }
-        // A deep miner prepares a dedicated loadout before any entry commitment.
-        if(settled&&daylight&&carried>=StorageBrain.CARRY_FOOD&&needs.food()>=16&&needs.health()>=16&&mine!=null&&mine.wantsPreparation(shelter)&&current.distanceSquared(shelter)<=24*24&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&clock-lastDangerAt>=80){
-            long before=backpack.revision();
-            if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
-                dropFocus();cancelSurvey("prepared expedition departing");explorationRoute.clear();decision="departing prepared mine expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-            if(mine.prepareExpedition(entity,this,backpack,shelter,needs,island,woodwork)){
-                dropFocus();cancelSurvey("packing deep expedition");explorationRoute.clear();decision="preparing deep expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-            }
-        }
-        settlementStage=development?"settlement development":"ordinary work";
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&carried>=15
-                &&needs.food()>=14&&needs.health()>=14&&current.distanceSquared(shelter)<=24*24&&clock>=nextSettlementProbe){
-            nextSettlementProbe=clock+5;long before=backpack.revision();
-            boolean action=false;LifePlanner.Goal project=LifePlanner.Goal.EXPAND;
-            if(development&&homeAccessStep(entity,backpack,shelter)){settlementStage="connecting home access";action=true;project=LifePlanner.Goal.LANDSCAPE;}
-            else if(estate!=null&&estate.needsCache(shelter,backpack)){
-                settlementStage="reserve storage first";project=LifePlanner.Goal.ESTATE;
-                action=estate.installCache(entity,this,backpack,island,woodwork,needs);
-            }
-            if(!action&&island.wantsExpansion(backpack)&&!backpack.has(Material.CHEST)){
-                settlementStage="house expansion";project=LifePlanner.Goal.EXPAND;
-                action=island.expand(entity,this,backpack,woodwork);
-            }
-            if(action){
-                settlementActions++;nextSettlementProbe=clock+1;dropFocus();cancelSurvey(settlementStage);explorationRoute.clear();
-                decision=settlementStage;planner.observe(project,true,backpack.revision()-before);return;
-            }
-        }
-        // A stocked resident reserves a bounded daylight shift for its grounds.
-        if(localWork&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localReserve&&carried>=65&&clock-lastDangerAt>=80&&optionalGroundAllowed()){
-            long now=System.currentTimeMillis();
-            if(now>=nextHousekeeping){housekeepingUntil=now+50000;nextHousekeeping=now+150000;pastureShift=!pastureShift;}
-            if(now<housekeepingUntil){
-                long before=backpack.revision();
-                if(pastureShift&&projectAvailable(3)&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter)){housekeepingState="working on persistent pasture project";pastureWorkActions++;}
-                else if(mine!=null&&mine.reclaimEntrance(entity,this,backpack,shelter))housekeepingState="reclaiming abandoned mine entrance";
-                else if(landscape(entity,shelter,backpack))housekeepingState="clearing and grading settlement grounds";
-                else if(spreadTopsoil(entity,shelter,backpack))housekeepingState="preparing dirt for garden or pasture";
-                else housekeepingState="no safe ground work found";
-                if(!housekeepingState.equals("no safe ground work found")){
-                    housekeepingActions++;dropFocus();cancelSurvey(housekeepingState);explorationRoute.clear();decision=housekeepingState;
-                    planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-                }
-            }
-        }
-        // Give the future night workplace a bounded daylight preparation shift.
-        if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&localWork&&carried>=20
-                &&clock-lastDangerAt>=80&&mine!=null&&current.getWorld().getTime()<12500){
-            long now=System.currentTimeMillis();
-            if(now>=nextMinePreparation){minePreparationUntil=now+60000;nextMinePreparation=now+180000;}
-            if(now<minePreparationUntil){
-                long before=backpack.revision();
-                if(mine.renovateEntrance(entity,this,backpack,shelter)||mine.prepareEntranceRoof(entity,this,backpack,shelter)){
-                    decision="covering existing mine entrance";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-                }
-                if(prepareMineCommute(entity,shelter,backpack)){
-                    decision="preparing illuminated mine access";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-                }
-                if(!mine.nightReady(shelter,current,backpack,needs,this)&&mine.priority(shelter,current,backpack,needs)>0
-                        &&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
-                    minePreparationState="daylight mine development";decision=minePreparationState;
-                    planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-                }
-            }
-        }
-        if(!homeEmergency&&daylight&&!forestTrip&&!forestReturning&&settled&&needs.health()>=16&&needs.food()>=15&&carried>=30&&clock-lastDangerAt>=80&&woodwork.constructionActive()){
-            long before=backpack.revision();if(woodwork.tick(entity,this,backpack)){decision="finishing journaled construction access";planner.observe(LifePlanner.Goal.BUILD,true,backpack.revision()-before);return;}
-        }
-        if(!homeEmergency&&daylight&&shelter!=null&&(forestTrip||forestReturning||settled&&!foodShort&&carried>=30
-                &&!(mine!=null&&mine.surveyingEntrance()&&System.currentTimeMillis()<minePreparationUntil))
-                &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
-        if(!settled||!daylight||needs.food()<=14||carried>surveyFoodReserve){
-            wellFedSurveyBaseline=surveysStarted;surveyBreakUntil=0;
-        }
-        surveyFoodReserve=carried;
-        if(productiveDay&&surveyDestination==null&&clock>=surveyBreakUntil&&surveysStarted-wellFedSurveyBaseline>=3){
-            surveyBreakUntil=clock+600;wellFedSurveyBaseline=surveysStarted;surveyBreaks++;
-        }
-        boolean settlementBreak=settled&&daylight&&needs.food()>14&&needs.health()>=14&&clock<surveyBreakUntil;
-        if(!settlementBreak)localNoWorkSince=0;
-        daytimePolicy=settlementBreak?"local work after unproductive survey":productiveDay?"active settlement work":needs.food()<=4?"emergency food":needs.food()<=8?"conserve if no food job":"food first";
-        long harvestNow=System.currentTimeMillis();
-        if(settled&&daylight&&carried<foodTarget&&(farming.hasRipe()||backpack.count(Material.WHEAT)>=3)
-                &&current.distanceSquared(shelter)>18*18&&harvestNow>=nextHarvestReturn&&!idleReturn){
-            // Return in bounded segments to the known garden instead of
-            // repeatedly trying a distant crop with the local path planner.
-            idleReturn=true;harvestReturn=true;idleReturnUntil=harvestNow+90000;nextHarvestReturn=harvestNow+120000;harvestReturns++;
-            homeward.clear();returnVisits.clear();nextHomeward=0;
-            if(followHomeward(entity)){morningState="returning to known ripe crops";planner.observe(LifePlanner.Goal.FARM,true,0);return;}
-        }
-        // A well-fed resident can restore access before repeated timber and food probes.
-        if(settled&&daylight&&needs.food()>=15&&needs.health()>=14&&carried>=10&&backpack.count(Material.WHEAT)<3&&current.distanceSquared(shelter)<=18*18){
-            long before=backpack.revision();
-            if(farming.gradeAisle(entity,this,backpack,shelter)){
-                dropFocus();cancelSurvey("restoring terrace access");explorationRoute.clear();
-                decision="restoring terrace access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        if(settled&&daylight&&clock>=nextMorningFarm
-                &&carried<foodTarget&&(foodShort||backpack.count(Material.WHEAT)>=3||farming.hasRipe()&&(needs.food()<16||backpack.count(Material.WHEAT)>=2||farming.ripeCount()>=2))){
-            long before=backpack.revision();
-            if(farming.tick(entity,this,backpack,needs,shelter)){
-                morningFarmActions++;morningState="harvesting or making bread before other work";
-                dropFocus();cancelSurvey("priority harvest");explorationRoute.clear();idleSince=0;
-                planner.observe(LifePlanner.Goal.FARM,true,backpack.revision()-before);return;
-            }
-            nextMorningFarm=clock+10;morningState="farm probe unavailable; trying other food sources";
-        }
-        // Access to ripe crops is survival work, even before a pantry exists.
-        if(settled&&daylight&&foodShort&&farming.hasRipe()&&needs.food()>0&&needs.health()>=8
-                &&current.distanceSquared(shelter)<=18*18){
-            long before=backpack.revision();
-            if(farming.gradeAisle(entity,this,backpack,shelter)){
-                dropFocus();cancelSurvey("opening access to ripe crops");explorationRoute.clear();
-                survivalPolicy="restoring access to food";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        // Complete resource dependencies before speculative exploration.
-        if(settled&&!foodShort&&daylight&&needs.food()>=15&&needs.health()>=14&&current.distanceSquared(shelter)<=(carried>=30?36*36:18*18)
-                &&clock>=nextEconomyProbe&&backpack.usedSlots()<26){
-            long before=backpack.revision();
-            boolean work=false;
-            if(mine!=null&&mine.entrance(shelter)!=null&&backpack.count(Material.TORCH)<mine.torchSupplyTarget()){
-                int old=backpack.count(Material.TORCH);
-                work=mine.prepareTorches(entity,this,backpack,island,woodwork);
-                if(work){economyState="mine light supply";if(backpack.count(Material.TORCH)>old)torchBatches++;}
-            }
-            if(!work&&IslandBuilder.plankCount(backpack)<16){
-                // Retain a log for charcoal until the torch reserve is ready.
-                for(Material log:Material.values()){
-                    if(!log.name().endsWith("_LOG")||backpack.count(log)<(mine!=null&&backpack.count(Material.TORCH)<mine.torchSupplyTarget()?2:1))continue;
-                    Material boards=Material.matchMaterial(log.name().replace("_LOG","_PLANKS"));
-                    if(boards!=null&&backpack.craft(java.util.Map.of(log,1),new ItemStack(boards,4))){
-                        work=true;economyState="crafting building planks";setWorkState(economyState);break;
-                    }
-                }
-                if(!work){work=woodwork.supplyTimber(entity,this,backpack);if(work)economyState="independent timber supply";}
-            }
-            if(!work&&localWork&&backpack.count(Material.SAND)>=8&&backpack.count(Material.SANDSTONE)<8){
-                work=backpack.craft(java.util.Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1));
-                if(work){sandstoneBatches++;economyState="crafting structural sandstone";setWorkState(economyState);}
-            }
-            if(!work&&localWork&&backpack.count(Material.DIRT)<8&&carried>=65&&optionalGroundAllowed()){
-                work=island.gatherGardenSoil(entity,this,backpack);
-                if(work){economyState="garden soil supply";if(backpack.revision()!=before)soilSupplyActions++;}
-            }
-            if(work){
-                economyActions++;economyUntil=clock+200;dropFocus();cancelSurvey(economyState);explorationRoute.clear();
-                decision=economyState;planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
-            }
-            nextEconomyProbe=clock+30;economyState="resource supply deferred";
-        }
-        // Make inaccessible crops reachable before repeatedly surveying for food.
-        if(localWork&&backpack.count(Material.WHEAT)<3){
-            long before=backpack.revision();
-            if(farming.gradeAisle(entity,this,backpack,shelter)){
-                dropFocus();cancelSurvey("leveling garden access");explorationRoute.clear();
-                decision="leveling garden access";planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        // A functional adapted shelter can still have a missing support under a
-        // real wall. Repair only that bounded defect, not the surrounding crater.
-        if(localWork&&repair!=null&&clock>=nextFoundationInspection){
-            nextFoundationInspection=clock+50;
-            repair.beginHomeInspection();
-            repair.seedSettledFoundation(shelter);
-        }
-        if(localWork&&repair!=null&&repair.hasEssentialWork()&&clock>=nextFoundationWork
-                &&(carried>=5||needs.food()>=18)&&!harvestUrgent&&!wheatNeedsCooking){
-            long before=backpack.revision();
-            boolean fixed=repair.tick(entity,this,backpack,shelter,true);
-            if(!fixed&&repair.needsLocalSupplies(shelter,backpack)){
-                if(backpack.count(Material.SAND)>=4&&backpack.count(Material.SANDSTONE)==0){
-                    // Sandstone is a real 2x2 recipe; no furnace or free blocks.
-                    fixed=backpack.craft(java.util.Map.of(Material.SAND,4),new ItemStack(Material.SANDSTONE,1));
-                    if(fixed)setWorkState("crafted sandstone for foundation");
-                }else if(current.distanceSquared(shelter)<=12*12){
-                    fixed=island.gatherRepairSand(entity,this,backpack);
-                }
-            }
-            if(fixed){
-                dropFocus();cancelSurvey("repairing settlement foundation");explorationRoute.clear();idleSince=0;
-                decision="repairing foundation or preparing materials";foundationWorkActions++;
-                planner.observe(LifePlanner.Goal.REPAIR,true,backpack.revision()-before);return;
-            }
-            nextFoundationWork=clock+50;
-        }
-        if(settled&&daylight&&needs.food()>=15&&needs.health()>=12&&current.distanceSquared(shelter)<=100
-                &&(carried>=5||needs.food()>=18)&&!harvestUrgent){
-            long before=backpack.revision();
-            if(lightGarden(entity,shelter,backpack)||bridgeLocalWater(entity,shelter,backpack)
-                    ||productiveDay&&(paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
-                if(productiveDay)productiveDayActions++;
-                planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        if(localWork&&island.wantsExpansion(backpack)&&!harvestUrgent&&!wheatNeedsCooking
-                &&(IslandBuilder.plankCount(backpack)>0||backpack.count(Material.SANDSTONE)>0)){
-            long before=backpack.revision();
-            if(island.expand(entity,this,backpack,woodwork)){
-                dropFocus();cancelSurvey("expanding living space");explorationRoute.clear();
-                decision="expanding living space";planner.observe(LifePlanner.Goal.EXPAND,true,backpack.revision()-before);return;
-            }
-        }
-        // Real engineering projects can progress even before the full pantry target.
-        if(localWork&&engineering!=null&&!harvestUrgent&&!wheatNeedsCooking){
-            long before=backpack.revision();
-            if(engineering.tick(entity,this,backpack,shelter)){
-                dropFocus();cancelSurvey("settlement engineering");explorationRoute.clear();
-                decision="working on persistent engineering project";
-                planner.observe(LifePlanner.Goal.LANDSCAPE,true,backpack.revision()-before);return;
-            }
-        }
-        // Give the initial stone supply a chance after priority farm work.
-        if(settled&&daylight&&mine!=null&&current.distanceSquared(shelter)<=24*24
-                &&backpack.count(Material.WHEAT)<3&&clock>=nextStarterMine){
-            int priority=mine.priority(shelter,current,backpack,needs);
-            if(priority>=152){
-                long before=backpack.revision();
-                if(mine.tick(entity,this,backpack,shelter,needs,island,woodwork)){
-                    dropFocus();cancelSurvey("starter mining");explorationRoute.clear();
-                    decision="short mining expedition";planner.observe(LifePlanner.Goal.MINE,true,backpack.revision()-before);return;
-                }
-                nextStarterMine=clock+5;
-            }
-        }
-        // Recover invested materials before cosmetic or speculative work.
-        // Leave the urgent food and night routines above this decision.
-        boolean cleanupProbe=woodwork.recoveringStairs()&&!woodwork.cleanupDeferred()&&daylight
-                &&(carried>=12||recoverLocal)&&needs.food()>=14&&needs.health()>=10&&backpack.usedSlots()<26
-                &&clock>=goalRetry.getOrDefault(LifePlanner.Goal.WOOD,0L);
-        if(cleanupProbe){
-            long before=backpack.revision();
-            if(woodwork.tick(entity,this,backpack)){
-                idleSince=0;decision="recovering temporary work materials";
-                if(productiveDay)productiveDayActions++;
-                planner.observe(LifePlanner.Goal.WOOD,true,backpack.revision()-before);return;
-            }
-            goalRetry.put(LifePlanner.Goal.WOOD,clock+50);
-        }
-        int reserve=backpack.foodReserve();
-        boolean rawFood=false;
-        for(org.bukkit.Material m:new org.bukkit.Material[]{org.bukkit.Material.COD,org.bukkit.Material.SALMON,
-                org.bukkit.Material.BEEF,org.bukkit.Material.PORKCHOP,org.bukkit.Material.CHICKEN,org.bukkit.Material.MUTTON})
-            if(backpack.count(m)>0){rawFood=true;break;}
-        int planningReserve=Math.max(0,reserve-(foodTarget-SurvivalNeeds.FOOD_RESERVE));
-        var ranked=planner.rank(needs.food(),needs.health(),planningReserve,settled,shelter!=null,
-                woodwork.count()>0&&(!woodwork.recoveringStairs()||carried>=12||recoverLocal),woodwork.finishing(),furnaceAvailable(backpack),rawFood||furnacePending(),current.getWorld().getTime(),settled && island.wantsRenovation(backpack),!backpack.has(org.bukkit.Material.FISHING_ROD),settled && (!gear.hasBed(backpack)||GearBrain.sword(backpack)==null),farming.needsSeeds(backpack),repair!=null&&repair.hasWork()&&(!settled||carried>=24),gear.rodReady(backpack),crafting.enabled()&&(!installedWorkbench()||crafting.wants(backpack)),settled?storage.priority(shelter,backpack,needs.food(),farming.needsSeeds(backpack)):0,settled&&mine!=null&&(!nightActive||mine.inMine(shelter,current))?mine.priority(shelter,current,backpack,needs):0,settled&&island.needsDoor(),settled&&island.wantsExpansion(backpack),settled&&pen!=null&&pen.available(shelter,needs,backpack),settled&&herd!=null&&pen!=null?herd.priority(entity,pen,shelter,backpack,needs):0,settled&&estate!=null?estate.priority(shelter,backpack,needs,this):0);
-        boolean foodNeeded=reserve<foodTarget;
-        boolean woodNeeded=needs.food()>6 && !settled;
-        LifePlanner.Goal previous=lastOrdinaryGoal;
-        boolean urgent=needs.food()<=12&&reserve==0||needs.food()<=8;
-        // Ordinary work gets a substantial commitment window, renewed only by
-        // real inventory progress. Danger, unsafe transit, and night safety
-        // already run above this scheduler.
-        if(committedGoal!=null){
-            boolean invalid=ranked.stream().noneMatch(c->c.goal()==committedGoal)
-                    ||urgent&&!committedUrgent&&(!survivalGoal(committedGoal)||committedGoal==LifePlanner.Goal.MEMORY
-                            ||committedGoal==LifePlanner.Goal.SUPPLY&&!gear.rodReady(backpack));
-            if(invalid){dropFocus();clearRoute();}
-            else if(clock>=commitUntil){
-                goalRetry.put(committedGoal,clock+100);focusTimeouts++;
-                if(committedGoal==LifePlanner.Goal.MEMORY)memory.interrupt();
-                dropFocus();clearRoute();
-            }
-        }
-        var ordered=new ArrayList<>(ranked);
-        if(settlementBreak&&committedGoal==null){
-            // Give real farm, timber and settlement jobs a chance before a
-            // speculative remembered food trip. Harvest/cooking stay first.
-            ordered.sort(Comparator.comparingInt(c->switch(c.goal()){
-                case FARM,COOK,STORAGE -> 0;
-                case WOOD,BUILD,WORKSHOP,LANDSCAPE,REPAIR,RENEW -> 1;
-                default -> 2;
-            }));
-        }
-        if(committedGoal!=null)ordered.sort(Comparator.comparingInt(c->c.goal()==committedGoal?0:1));
-        // When critically hungry, probe the real garden before a speculative
-        // food-search commitment. A failed farm probe leaves other goals eligible.
-        if(committedGoal==null&&foodNeeded&&gear.rodReady(backpack))ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.SUPPLY?0:1));
-        if(urgent&&foodNeeded)ordered.sort(Comparator.comparingInt(c->switch(c.goal()){
-            case FARM,COOK,STORAGE -> 0;
-            case FOOD,HUNT -> 1;
-            default -> 2;
-        }));
-        if(foodNeeded&&ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.STORAGE&&c.score()>=180))
-            ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.STORAGE?0:1));
-        if(ordered.stream().anyMatch(c->c.goal()==LifePlanner.Goal.MINE&&c.score()>=240))
-            ordered.sort(Comparator.comparingInt(c->c.goal()==LifePlanner.Goal.MINE?0:1));
-        var tried=java.util.EnumSet.noneOf(LifePlanner.Goal.class);
-        for(var candidate:ordered){
-            LifePlanner.Goal goal=candidate.goal();
-            if(!tried.add(goal))continue;
-            if(localReserve&&daylight&&current.distanceSquared(shelter)<=18*18&&goal==LifePlanner.Goal.MEMORY)continue;
-            if(foodShort&&!survivalGoal(goal)&&!(goal==LifePlanner.Goal.MINE&&candidate.score()>=240)&&goal!=LifePlanner.Goal.RENEW)continue;
-            boolean mandatory=goal==LifePlanner.Goal.STORAGE&&candidate.score()>=210||goal==LifePlanner.Goal.MINE&&candidate.score()>=240;
-            long retryAt=goalRetry.getOrDefault(goal,0L);
-            boolean urgentFood=urgent&&(goal==LifePlanner.Goal.FARM||goal==LifePlanner.Goal.FOOD||goal==LifePlanner.Goal.COOK);
-            if(!mandatory&&retryAt>clock&&(!urgentFood||retryAt-clock<=30))continue;
-            if(urgentFood&&retryAt-clock>30){
-                // Clamp an inherited nonurgent backoff once, then retry normally.
-                goalRetry.put(goal,clock+30);continue;
-            }
-            long before=backpack.revision();
-            boolean intelligenceProbe=planner.intelligenceProbe(goal);
-            boolean ordinary=!intelligenceProbe&&planner.measureOrdinary(goal);
-            double intelligenceFoodBefore=intelligenceProbe||ordinary?needs.food():0;
-            int intelligenceReserveBefore=intelligenceProbe||ordinary?backpack.foodReserve():0;
-            boolean woodProbe=intelligenceProbe&&planner.intelligenceWoodProbe();
-            boolean measureWood=woodProbe||ordinary&&goal==LifePlanner.Goal.WOOD;
-            int intelligenceWoodBefore=measureWood?carriedLogs(backpack):0;
-            boolean handled=switch(goal){
-                case SUPPLY -> gear.tick(entity,this,backpack,woodwork,settled,needs);
-                case FOOD -> foraging.tick(entity,this,backpack,needs);
-                case HUNT -> livestock.tick(entity,this,backpack,needs,settled?shelter:null);
-                case HERD -> settled&&herd!=null&&pen!=null&&herd.tick(entity,this,pen,shelter,backpack,needs);
-                case PEN -> settled&&projectAvailable(3)&&pen!=null&&pen.tick(entity,this,backpack,island,woodwork,needs,shelter);
-                case ESTATE -> settled&&estate!=null&&estate.tick(entity,this,backpack,island,woodwork,needs);
-                case EXPAND -> settled&&island.expand(entity,this,backpack,woodwork);
-                case COOK -> cooking.tick(entity,this,backpack,woodwork,needs,settled);
-                case FARM -> farming.tick(entity,this,backpack,needs,shelter);
-                case BUILD -> island!=null && (settled ? island.renovate(entity,this,backpack,woodwork)
-                        : (island.tick(entity,this,backpack,woodwork,saveSite)||island.holding()));
-                case WOOD -> !cleanupProbe&&(!woodwork.recoveringStairs()||carried>=12||recoverLocal)&&woodwork.tick(entity,this,backpack);
-                case RENEW -> renewal.tick(entity,this,backpack,shelter,foodNeeded);
-                case MEMORY -> memory.revisit(entity,this,foodNeeded,woodNeeded,backpack.has(org.bukkit.Material.FISHING_ROD));
-                case REST -> restAtHome(entity,shelter,planner);
-                case REPAIR -> repair!=null&&repair.tick(entity,this,backpack,shelter==null?home:shelter);
-                case LANDSCAPE -> landscape(entity,shelter,backpack);
-                case WORKSHOP -> crafting.tick(entity,this,backpack,woodwork,cooking);
-                case STORAGE -> storage.tick(entity,this,backpack,island,needs,farming.needsSeeds(backpack));
-                case MINE -> mine!=null&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork);
-                default -> false;
-            };
-            planner.observe(goal,handled,backpack.revision()-before);
-            if(intelligenceProbe)planner.intelligenceResult(handled,needs.food()-intelligenceFoodBefore,
-                    backpack.foodReserve()-intelligenceReserveBefore,woodProbe?carriedLogs(backpack)-intelligenceWoodBefore:0);
-            if(ordinary)planner.ordinaryOutcome(goal,handled,needs.food()-intelligenceFoodBefore,
-                    backpack.foodReserve()-intelligenceReserveBefore,measureWood?carriedLogs(backpack)-intelligenceWoodBefore:0);
-            if(handled){
-                failedGoalStreak.remove(goal);
-                if(backpack.revision()!=before)localNoWorkSince=0;
-                idleSince=0;idleReturn=false;harvestReturn=false;
-                cancelSurvey("task selected: "+goal.name()+" (not necessarily completed)");explorationRoute.clear();
-                if(committedGoal!=goal){
-                    committedGoal=goal;commitUntil=clock+FOCUS_WINDOW;
-                    committedUrgent=urgent;committedShortage=foodNeeded;
-                }
-                // A material transaction is evidence of progress; allow a
-                // productive task to continue instead of switching on a timer.
-                if(backpack.revision()!=before){commitUntil=clock+FOCUS_WINDOW;goalRetry.remove(goal);}
-                if(productiveDay&&(goal==LifePlanner.Goal.WOOD||goal==LifePlanner.Goal.LANDSCAPE||goal==LifePlanner.Goal.WORKSHOP||goal==LifePlanner.Goal.BUILD||goal==LifePlanner.Goal.FARM))productiveDayActions++;
-                decision="working on "+goal.name();
-                if(previous!=goal){goalSwitches++;lastOrdinaryGoal=goal;interruptOtherJobs(goal,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);}
-                stepsRemaining=0;
-                return;
-            }
-            unavailableGoals++;unavailableByGoal.merge(goal,1,Integer::sum);
-            goalRetry.put(goal,clock+failedProbeDelay(goal,urgent));
-            if(goal==committedGoal){dropFocus();decision=goal.name()+" unavailable";}
-        }
-        dropFocus();clearRoute();
-        if(previous!=LifePlanner.Goal.EXPLORE){goalSwitches++;lastOrdinaryGoal=LifePlanner.Goal.EXPLORE;}
-        if(previous!=LifePlanner.Goal.EXPLORE)interruptOtherJobs(LifePlanner.Goal.EXPLORE,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
-        // Cosmetic improvements are deliberately a fallback, never an emergency goal.
-        long beforePaving=backpack.revision();
-        if(settled&&needs.food()>=16&&!foodNeeded&&
-                (lightGarden(entity,shelter,backpack)||paveUsedPath(entity,shelter,backpack)||fenceGarden(entity,shelter,backpack))){
-            planner.observe(LifePlanner.Goal.EXPLORE,true,backpack.revision()-beforePaving);
+        if(needs.food()<=8){
+            planner.blocked(Reason.EMERGENCY_FOOD);
+            if(!curfew)foraging.tick(entity,this,backpack,needs);
             return;
         }
-        planner.observe(LifePlanner.Goal.EXPLORE,true,0);
-        clearRoute();
-        if (moveCooldown > 0) return;
-        if(climbing){
-            if(clock>=nextClimb){
-                nextClimb=clock+30;
-                if(findClimbExit(current,true)&&followClimb(entity))return;
-            }
-            state="clinging to vines; searching for landing";return;
-        }
-        if(surveyDestination!=null&&explorationRoute.isEmpty()){
-            if(Cell.of(current).equals(surveyDestination)&&canStand(current)){
-                markSurveyed(surveyDestination);surveysCompleted++;surveyState="arrived; scanning for resources";
-            }else surveyState="survey interrupted";
-            surveyDestination=null;
-        }
-        if(!foodNeeded&&surveyDestination!=null){cancelSurvey("food reserve sufficient");explorationRoute.clear();}
-        if(settlementBreak){
-            if(localNoWorkSince==0)localNoWorkSince=clock;
-            cancelSurvey("bounded break from repeated food surveys");explorationRoute.clear();
-            if(current.distanceSquared(shelter)>12*12&&clock>=nextExploreProbe){
-                nextExploreProbe=clock+30;
-                if(followHomeward(entity)||approach(entity,shelter)){
-                    state="returning for settlement work";decision="food survey break";return;
-                }
-            }
-            // Do not wait out a full minute when every local goal is blocked.
-            if(clock-localNoWorkSince<100){
-                state="rechecking local work";decision="bounded food survey break";return;
-            }
-            surveyBreakUntil=0;localNoWorkSince=0;emptyWorkBreaks++;
-            decision="local work unavailable; resuming resource search";
-        }
-        long recoveryNow=System.currentTimeMillis();
-        boolean nearGarden=settled&&shelter!=null&&current.distanceSquared(shelter)<=12*12;
-        boolean restEligible=foodNeeded&&nearGarden&&needs.food()>6&&needs.food()<=16&&farming.awaitingGrowth()
-                &&(farming.harvestSoon()||needs.health()<10);
-        if(restEligible){
-            if(recoveryNow>=gardenRestUntil&&recoveryNow>=nextGardenRest){
-                gardenRestUntil=recoveryNow+20000;nextGardenRest=recoveryNow+45000;gardenRestCount++;
-                if(farming.harvestSoon())cropWaits++;
-                cancelSurvey("waiting near maturing crops");explorationRoute.clear();
-            }
-            if(recoveryNow<gardenRestUntil){
-                state="conserving energy near growing garden";decision="bounded garden recovery pause";
-                planner.observe(LifePlanner.Goal.REST,true,0);return;
-            }
-        }else gardenRestUntil=0;
-        if(foodNeeded&&settled&&reserve==0&&needs.food()>4&&farming.awaitingGrowth()
-                &&nearGarden&&surveysStarted-foodSurveyBaseline>=3){
-            if(clock>=nextFoodRest){foodRestUntil=clock+450;nextFoodRest=clock+650;foodSurveyPauses++;}
-            if(clock<foodRestUntil){
-                cancelSurvey("conserving food after empty surveys");explorationRoute.clear();
-                survivalPolicy="conserving energy near renewable food";state=survivalPolicy;
-                planner.observe(LifePlanner.Goal.REST,true,0);return;
-            }
-        }
-        // Keep useful settlement work available even when a mine project has ended.
-        if(settled&&daylight&&needs.health()>=14&&needs.food()>=14&&reserve>=20&&!homeEmergency&&clock-lastDangerAt>=80
-                &&(mine==null||!mine.wantsPreparation(shelter))&&current.distanceSquared(shelter)<=24*24
-                &&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
-        // A prepared expedition may wait for sunrise, but not suppress all
-        // alternative local work. No speculative long-distance movement.
-        if(settled&&mine!=null&&mine.wantsPreparation(shelter)&&reserve>=StorageBrain.CARRY_FOOD&&needs.food()>10&&!homeEmergency){
-            cancelSurvey("expedition supplies pending");explorationRoute.clear();
-            if(current.distanceSquared(shelter)>24*24){
-                if(!idleReturn){idleReturn=true;harvestReturn=false;idleReturnUntil=System.currentTimeMillis()+90000;homeward.clear();returnVisits.clear();nextHomeward=0;}
-                if(followHomeward(entity)||approach(entity,shelter)){standbyState="returning to settlement for expedition";decision=standbyState;planner.observe(LifePlanner.Goal.MINE,true,0);return;}
-            }
-            if(daylight&&clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=14&&standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
-            if(directorSurvey(entity,shelter,needs,backpack,planner,daylight&&!underground&&!forestTrip&&!forestReturning&&!idleReturn&&!storage.movingStock()))return;
-            standbyState="no verified local job; retrying";state=standbyState;decision=state;planner.observe(LifePlanner.Goal.REST,true,0);return;
-        }
-        if(settled&&directorSurvey(entity,shelter,needs,backpack,planner,daylight&&!underground&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!storage.movingStock()))return;
-        if(localReserve&&daylight&&!homeEmergency){
-            cancelSurvey("local food reserve sufficient");explorationRoute.clear();
-            if(!nearGarden&&clock-lastDangerAt>=80){
-                if(!idleReturn){idleReturn=true;harvestReturn=true;idleReturnUntil=System.currentTimeMillis()+120000;homeward.clear();returnVisits.clear();nextHomeward=0;}
-                if(followHomeward(entity)||approach(entity,shelter)){decision="returning to useful settlement work";planner.observe(LifePlanner.Goal.REST,true,0);return;}
-            }
-        }
-        if(!explorationRoute.isEmpty()){
-            Cell next=explorationRoute.peekFirst(),from=Cell.of(current);
-            if(centered(current,from)&&landOrClimb(next.at(current.getWorld()))&&progressEdge(current.getWorld(),from,next)&&move(entity,from,next,surveyDestination!=null?"surveying for food":"exploring remembered path")){
-                explorationRoute.removeFirst();return;
-            }
-            if(surveyDestination!=null){markSurveyed(surveyDestination);cancelSurvey("survey path changed");}
-            explorationRoute.clear();
-        }
-        if(clock<nextExploreProbe&&!(localReserve&&daylight&&nearGarden)){state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";return;}
-        // Ordinary food jobs were tried above. Before another speculative
-        // trip, an injured body may briefly conserve energy near its garden.
-        // This is a timed pause, not an indefinite wait for growth.
-        // Search distinct areas before reusing a generic remembered path.
-        if(foodNeeded&&settled&&daylight&&needs.food()>=14&&!farming.hasRipe()&&current.getBlockY()>=shelter.getBlockY()-1&&farming.nearRipeCount()>=4&&current.distanceSquared(shelter)<=24*24){
-            if(clock>=nextHarvestPause){harvestPauseEnd=clock+150;nextHarvestPause=clock+450;}
-            if(clock<harvestPauseEnd){
-                state="conserving energy for local harvest";decision="bounded local harvest pause";
-                planner.observe(LifePlanner.Goal.REST,true,0);return;
-            }
-        }
-        if(localReserve&&daylight&&nearGarden&&!homeEmergency&&clock-lastDangerAt>=80){
-            if(localProject(entity,island,backpack,woodwork,needs,farming,shelter,planner)
-                    ||standbySettlementWork(entity,shelter,backpack,island,woodwork,needs,planner,farming))return;
-            cancelSurvey("conserving reserve near garden");explorationRoute.clear();
-            if(current.getBlockY()>=shelter.getBlockY()-1&&!farming.hasRipe()&&dryRestRoute.isEmpty()){
-                state="waiting for renewable food or local work";decision="conserving energy near settlement";planner.observe(LifePlanner.Goal.REST,true,0);return;
-            }
-            state="rechecking reachable harvest and settlement access";planner.observe(LifePlanner.Goal.REST,true,0);return;
-        }
-        if(foodNeeded&&(!localReserve||!daylight)&&startFoodSurvey(entity))return;
-        if (restTicks > 0) {
-            restTicks--;
-            state = "resting";
-            return;
-        }
-        if (stepsRemaining <= 0) {
-            direction = ThreadLocalRandom.current().nextInt(4);
-            stepsRemaining = ThreadLocalRandom.current().nextInt(4, 15);
-        }
-        Cell from = Cell.of(current);
-        if (!centered(current, from)) {
-            if (!center(entity, from)) rest();
-            return;
-        }
-        Cell best=null;int bestDir=direction;double bestScore=Double.POSITIVE_INFINITY;
-        for(int d=0;d<4;d++)for(int dy:HEIGHTS){
-            Cell to=new Cell(from.x()+DIRECTIONS[d][0],from.y()+dy,from.z()+DIRECTIONS[d][1]);
-            if(!legal(current.getWorld(),from,to)||!canStand(to.at(current.getWorld()))||!progressEdge(current.getWorld(),from,to))continue;
-            double score=visitWeight(to,current.getWorld())*(double)5+(d==direction?0:1)+ThreadLocalRandom.current().nextDouble();
-            if(score<bestScore){bestScore=score;best=to;bestDir=d;}
-            break;
-        }
-        // Prefer discovering local land to another sea crossing. Clear terrain
-        // only if all ordinary exits are exhausted or repeatedly visited.
-        if((best==null||!unexplored(best,current.getWorld()))&&terrain!=null&&clock>=nextFrontier){
-            nextFrontier=clock+40;
-            explorationRoute.addAll(terrain.route(current,null,this::knownStep,this::canStand).stream().map(Cell::of).toList());
-            if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
-                explorationRoute.removeFirst();return;
-            }
-            explorationRoute.clear();
-        }
-        if(best==null||!unexplored(best,current.getWorld())){
-            explorationRoute.addAll(findNewGround(current));
-            if(!explorationRoute.isEmpty()&&move(entity,from,explorationRoute.peekFirst(),"exploring remembered path")){
-                explorationRoute.removeFirst();decision="following route to unvisited ground";return;
-            }
-            explorationRoute.clear();
-        }
-        if((best==null||!unexplored(best,current.getWorld()))&&clock>=nextClimb){
-            nextClimb=clock+80;
-            if(findClimbExit(current,false)&&followClimb(entity))return;
-        }
-        boolean discretionaryWork=!foodNeeded||needs.health()>=10&&needs.food()>8;
-        if(discretionaryWork&&(best==null||!unexplored(best,current.getWorld()))&&beginTrail(entity,null,false)){
-            return;
-        }
-        if(discretionaryWork&&(best==null||!unexplored(best,current.getWorld()))&&buildSupport(entity,null,false))return;
-        if(clock>=nextCrossing&&(best==null||!unexplored(best,current.getWorld()))){
-            nextCrossing=clock+100;
-            if(findCrossing(current,false)&&followCrossing(entity))return;
-        }
-        if(best!=null&&unexplored(best,current.getWorld())&&move(entity,from,best,"walking")){
-            decision="exploring new cell";
-            direction=bestDir;
-            if(--stepsRemaining==0)stepsRemaining=0;
-            return;
-        }
-        // Exhausted exploration is not an excuse to stop searching for food.
-        // Revisit a distinct region, not the same adjacent block repeatedly.
-        exploreWaits++;nextExploreProbe=clock+30;
-        long idleNow=System.currentTimeMillis();
-        if(idleSince==0)idleSince=idleNow;
-        if(!idleReturn&&idleNow-idleSince>=20000&&idleNow>=nextIdleReturn&&settled&&shelter!=null
-                &&needs.food()>6&&!nightActive&&!duskDue(current,needs)&&current.distanceSquared(shelter)>8*8){
-            idleReturn=true;harvestReturn=false;idleReturnUntil=idleNow+45000;nextIdleReturn=idleNow+90000;idleReturns++;
-            homeward.clear();returnVisits.clear();nextHomeward=0;
-            if(followHomeward(entity)){decision="returning to settlement after exhausted search";return;}
-        }
-        decision=foodNeeded?"no reachable fresh survey region; retrying":"no new reachable ground; retrying after pause";
-        state=foodNeeded?"waiting to survey for food":"waiting for new exploration opportunity";
+        if(!settled||shelter==null){planner.blocked(Reason.NO_SETTLEMENT);return;}
+        if(clock-lastDangerAt<80){planner.blocked(Reason.RECENT_DANGER);return;}
+        if(homeEmergency||swimming||climbing||marine.active())return;
+        if(nightWindow){planner.blocked(Reason.NIGHT);return;}
+        if(forestReturning||idleReturn){planner.blocked(Reason.RETURNING);return;}
+        physicalWork(entity,shelter,needs,backpack,planner,woodwork,farming,foraging,memory,crafting,cooking);
     }
 
     private final ArrayDeque<Cell> surveyReturn=new ArrayDeque<>();
@@ -8405,24 +7415,7 @@ final class WanderController {
                 if(here.distanceSquared(home)<=.12&&bag.craft(Map.of(Material.WHEAT,3),new ItemStack(Material.BREAD))){nightCrafts++;body.swingMainHand();nightState="crafted emergency bread";planner.observe(LifePlanner.Goal.FARM,true,1);return true;}
             }
             nightMineShift=false;litMineRoute.clear();nightState="committed emergency food search";return false;}
-        boolean ready=!planner.intelligenceOnly()&&mine!=null&&mine.nightReady(home,here,bag,needs,this)&&clock-lastDangerAt>=80;
-        if(!ready){nightMineShift=false;litMineRoute.clear();}
-        if(ready&&now>=nightMineRetry&&(nightMineShift||island.inside(here)||mine.inMine(home,here)||here.distanceSquared(home)<=24*24)){
-            Location entrance=mine.entrance(home);
-            if(!mine.inMine(home,here)&&entrance!=null&&here.distanceSquared(entrance)>.12){
-                if(followLitMineRoute(body,entrance)){
-                    nightMineShift=true;nightState="following lit route to mine";nightWorkState=nightState;planner.observe(LifePlanner.Goal.MINE,true,0);return true;
-                }
-                nightMineShift=false;litMineRoute.clear();nightMineRetry=now+30000;nightWorkState="waiting for a fully illuminated reversible mine commute";
-            }else{
-                nightMineShift=true;
-            long before=bag.revision();
-            if(mine.tickNight(body,this,bag,home,needs,island,woodwork)){
-                nightMineActions++;nightWorkState="mine shift";nightState="night mining";planner.observe(LifePlanner.Goal.MINE,true,bag.revision()-before);return true;
-            }
-            nightMineRetry=now+30000;nightMineShift=false;litMineRoute.clear();
-            }
-        }
+        nightMineShift=false;litMineRoute.clear();
         if(island.secureShelter()){
             if(island.inside(here)){
                 closeHomeDoor(body);
@@ -8432,12 +7425,11 @@ final class WanderController {
                     if(needs.food()<=3&&bag.foodReserve()==0){
                         nightState="emergency hunger; seeking food";return false;
                     }
-                    if(clock-lastDangerAt>=80&&needs.health()>=14&&needs.food()>=12&&!planner.intelligenceOnly()&&nightIndoorWork(body,island,bag,needs,planner))return true;
                     if(!nightWorkState.startsWith("waiting"))nightWorkState="resting; no safe useful indoor task";clearRoute();state="sheltering for the night";decision="night safety";
                     nightState="inside closed shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;
                 }
             }
-            if(!island.inside(here)&&(followHomeward(body)||homewardFailures<3&&restAtHome(body,home,planner))){nightState="returning to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;}
+            if(!island.inside(here)&&(followHomeward(body)||homewardFailures<3&&restAtHome(body,home))){nightState="returning to shelter";planner.observe(LifePlanner.Goal.REST,true,0);return true;}
         }else if(here.distanceSquared(home)<=144&&needs.health()>=10&&needs.food()>8){
             // Repair with carried supplies only when no immediate threat was detected.
             long before=bag.revision();
@@ -8940,13 +7932,13 @@ final class WanderController {
         }
         litMineRoute.removeFirst();return true;
     }
-    private boolean restAtHome(Mannequin entity,Location shelter,LifePlanner planner){
+    private boolean restAtHome(Mannequin entity,Location shelter){
         if(shelter==null||!entity.getWorld().equals(shelter.getWorld()))return false;
         if(entity.getLocation().distanceSquared(shelter)<.12 && canStand(shelter)){
             clearRoute();state="resting at home";return true;
         }
         if(approach(entity,shelter)){state="returning home for the night";return true;}
-        planner.deferRest();return false;
+        return false;
     }
 
     private void evade(Mannequin entity, Location threat,Location avoidHome) {
@@ -9389,7 +8381,7 @@ final class WanderController {
         closeHomeDoor(entity);
         closeGardenGate(entity);
         if(directorRequest!=null&&!DIRECTOR_SURVEY_ACTION.equals(action))clearDirectorSurvey(true);
-        if(DIRECTOR_SURVEY_ACTION.equals(action)&&directorPlanner!=null&&directorPlanner.intelligenceOnly())
+        if(DIRECTOR_SURVEY_ACTION.equals(action)&&directorPlanner!=null)
             surveyReturn.addFirst(from);
         if(SURVEY_RETURN.equals(action)&&to.equals(surveyReturn.peekFirst())){
             surveyReturn.removeFirst();
