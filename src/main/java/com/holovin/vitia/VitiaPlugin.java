@@ -303,8 +303,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private boolean respawnDirty;
     private Woodwork woodwork;
     private final CraftingBrain crafting = new CraftingBrain();
-    private final Map<UUID, Long> droppedGifts = new HashMap<>();
-    private long nextSocialChat,nextSocialDiscard;
     private int socialAccepted,socialDeclined,socialDiscarded,socialMessages;
     private String socialDecision="waiting for nearby dropped items";
 
@@ -521,18 +519,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     }
 
 
-    private boolean consumeSurvivalFood(){
-        Location site=island==null?null:island.site();
-        boolean urgent=needs.food()<=12||needs.recovering()||mine!=null
-                &&(mine.returnCommitted(site,vitia.getLocation())||mine.inMine(site,vitia.getLocation()));
-        if(urgent&&needs.food()<=16&&backpack.consumePlain(Material.BREAD,1)){needs.eat(5);return true;}
-        int nutrition=backpack.eatOne(!urgent&&needs.food()>8,!urgent&&needs.food()>14&&wander.furnaceAvailable(backpack));
-        if(nutrition==0&&urgent)nutrition=backpack.eatOne(false,false);
-        if(nutrition>0){needs.eat(nutrition);return true;}
-        if(backpack.foodReserve()==0&&(needs.health()<12&&needs.food()<18||needs.food()<=6)
-                &&backpack.consumePlain(Material.ROTTEN_FLESH,1)){needs.eatEmergencyFlesh();return true;}
-        return false;
-    }
 
     private void refreshNameTags() {
         var scoreboards = getServer().getScoreboardManager();
@@ -587,7 +573,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         wander = null;
         perception = null;
         needs = null;
-        droppedGifts.clear();
         if(woodwork!=null)woodwork.interrupt();
         island = null;
         foraging.reset();
@@ -1279,15 +1264,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
 
 
 
-    private void socialChat(String message){
-        long now=System.currentTimeMillis();
-        if(!isActive()||now<nextSocialChat)return;
-        boolean sent=false;
-        for(Player player:vitia.getWorld().getPlayers())if(near(player,20)){
-            player.sendMessage(Component.text("<Vitia> "+message));sent=true;
-        }
-        if(sent){nextSocialChat=now+25000;socialMessages++;}
-    }
 
 
 
