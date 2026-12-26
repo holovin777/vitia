@@ -63,6 +63,19 @@ class IntelligenceOnlyTest {
         assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.BrainDecisions"));
     }
 
+    @Test void retiredLocalSchedulersCannotBeCalledOnPaper(){
+        var retired=java.util.Set.of(
+                "startFoodSurvey", "failedProbeDelay", "survivalGoal", "completionProject",
+                "homeFuelWork", "committedResourceWork", "directorSurvey", "localProject",
+                "standbySettlementWork", "nightIndoorWork", "projectMetric", "projectStatus",
+                "projectAvailable", "resourceGoalDone", "localWorkMetric", "standbyWorkMetric");
+        var methods=java.util.Arrays.stream(WanderController.class.getDeclaredMethods())
+                .map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet());
+        assertTrue(java.util.Collections.disjoint(retired,methods));
+        // The authorized and safety execution paths must still exist.
+        assertTrue(methods.containsAll(java.util.Set.of("physicalWork","directedMining","nightRoutine","returnRescue")));
+    }
+
     @Test void durableExperienceRemainsReadableAcrossRestart() throws Exception {
         planner.observe(LifePlanner.Goal.WOOD,true,2);
         planner.save();
