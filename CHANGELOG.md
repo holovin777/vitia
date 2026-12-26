@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.6 — Emergency food navigation
+
+- Normalize safe same-cell respawn offsets independently of weather and time.
+- Permit critical food recovery at hunger 6 or below during darkness, storms and refuge occupancy, retaining live hostile and physical checks.
+- Publish low light as route risk; prioritize exploration visit history and prefer lit routes on ties.
+- Add regression coverage for fresh emergency permission and dark frontier exploration. Live survival remains unverified.
+- Requires matching Paper adapter and standalone Core updates. Publish production only after owner approval.
+
 ## v1.3.5 — Standalone Core exploration memory
 
 - Prioritize unvisited and least recently observed occupied cells during food search, exploration and mining prospecting. Preserve verified reversible routes, safety policy and deferred-edge exclusions; allow safe backtracking when needed.
