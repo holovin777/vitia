@@ -2734,7 +2734,14 @@ final class WanderController {
         var target=resolveNavigationStep(body,command);
         if(target.isEmpty()||(command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT&&body.getHealth()<16))return ExternalStep.REJECTED;
         var here=body.getLocation();var w=here.getWorld();
-        if(w.hasStorm()||w.getTime()>=8500)return ExternalStep.REJECTED;
+        // The tick-thread admission already checks live needs and threats. Require
+        // fresh critical-hunger evidence before bypassing this last weather veto.
+        var evidence=latestShadowSnapshot;
+        long now=System.currentTimeMillis();
+        boolean emergency=command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT
+                &&evidence!=null&&now>=evidence.sampledAt()&&now-evidence.sampledAt()<3000
+                &&evidence.world().truth("body.food.critical",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
+        if(!emergency&&(w.hasStorm()||w.getTime()>=8500))return ExternalStep.REJECTED;
         var from=Cell.of(here);var to=target.orElseThrow();
         // Keep this first execution path dry and free of door/gate side effects.
         if(!canStand(here)||!canStand(to.at(w))||isHomeDoorCell(here)||isHomeDoorCell(to.at(w))
