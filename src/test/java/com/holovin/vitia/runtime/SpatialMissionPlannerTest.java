@@ -100,4 +100,21 @@ class SpatialMissionPlannerTest {
             assertEquals(List.of(c),foodStep(store,session,5,5400,w,b,a,c));
         }
     }
+    @Test void darknessBreaksTiesButDoesNotPreventExploringNewCells()throws Exception{
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64),c="d".repeat(64);
+        UUID session=UUID.randomUUID();
+        try(var store=new RouteStore(root.resolve("dark.db"))){
+            var first=foodSnapshot(session,1,5000,w,a,b,c);
+            var facts=new HashMap<>(first.world().observations());
+            facts.put("private.route.dark."+w+"."+a+"."+b,new WorldModel.Observation(WorldModel.Truth.PRESENT,5000,3000));
+            var snapshot=new BridgeContract.Snapshot(first.protocol(),session,new WorldModel("vitia",1,facts),Set.of(),5000);
+            assertEquals(List.of(c),SpatialMissionPlanner.plan(snapshot,IntelligenceIntent.survival(snapshot,5000).orElseThrow(),5000,store).steps());
+            assertEquals(List.of(a),foodStep(store,session,2,5100,w,c,a));
+            var next=foodSnapshot(session,3,5200,w,a,b,c);
+            facts=new HashMap<>(next.world().observations());
+            facts.put("private.route.dark."+w+"."+a+"."+b,new WorldModel.Observation(WorldModel.Truth.PRESENT,5200,3000));
+            snapshot=new BridgeContract.Snapshot(next.protocol(),session,new WorldModel("vitia",3,facts),Set.of(),5200);
+            assertEquals(List.of(b),SpatialMissionPlanner.plan(snapshot,IntelligenceIntent.survival(snapshot,5200).orElseThrow(),5200,store).steps());
+        }
+    }
 }

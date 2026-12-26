@@ -2674,11 +2674,12 @@ final class WanderController {
         var here=body.getLocation();var world=here.getWorld();
         if(!coreNavigationCell(here))return "UNSAFE_OR_UNLOADED_CELL";
         if(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))return "BODY_RESERVE";
-        if(world.hasStorm())return "STORM";
-        if(world.getTime()>=8500||nightActive||duskDue(here,needs))return "NIGHT_OR_DUSK";
+        boolean urgentFood=foodRecovery&&needs.food()<=6;
+        if(!urgentFood&&world.hasStorm())return "STORM";
+        if(!urgentFood&&(world.getTime()>=8500||nightActive||duskDue(here,needs)))return "NIGHT_OR_DUSK";
         if(marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
                 ||expectedPillarLanding!=null||forestReturning||forestTrip)return "PHYSICAL_TRANSITION";
-        if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
+        if(!urgentFood&&pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
                 ||pirateLedger.secrets.refugeOwns(here,this)))return "REFUGE";
         boolean sheltered=island.secureInterior(here);
         return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null?"HOSTILE_THREAT":"CLEAR";
@@ -2733,7 +2734,14 @@ final class WanderController {
         var target=resolveNavigationStep(body,command);
         if(target.isEmpty()||(command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT&&body.getHealth()<16))return ExternalStep.REJECTED;
         var here=body.getLocation();var w=here.getWorld();
-        if(w.hasStorm()||w.getTime()>=8500)return ExternalStep.REJECTED;
+        // The tick-thread admission already checks live needs and threats. Require
+        // fresh critical-hunger evidence before bypassing this last weather veto.
+        var evidence=latestShadowSnapshot;
+        long now=System.currentTimeMillis();
+        boolean emergency=command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT
+                &&evidence!=null&&now>=evidence.sampledAt()&&now-evidence.sampledAt()<3000
+                &&evidence.world().truth("body.food.critical",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
+        if(!emergency&&(w.hasStorm()||w.getTime()>=8500))return ExternalStep.REJECTED;
         var from=Cell.of(here);var to=target.orElseThrow();
         // Keep this first execution path dry and free of door/gate side effects.
         if(!canStand(here)||!canStand(to.at(w))||isHomeDoorCell(here)||isHomeDoorCell(to.at(w))
@@ -2829,6 +2837,8 @@ final class WanderController {
                 if(identity!=null&&reversible){
                     var edge=identity.edge(w.getUID(),from.x(),from.y(),from.z(),to.x(),to.y(),to.z());
                     facts.add("private.route.clear."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
+                    if(here.getBlock().getLightLevel()<8||p.getBlock().getLightLevel()<8)
+                        facts.add("private.route.dark."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to());
                 }
             }
         }
@@ -3184,9 +3194,13 @@ final class WanderController {
         if(!Boolean.getBoolean("vitia.navigation.execute")||coreTask.busy()||motion!=null
                 ||externalCommand!=null||externalTerminal!=null||localRequest!=null||miningRequest!=null
                 ||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return;
-        if(navigationSafetyRequired(body,needs,bag,island,gear,true))return;
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||paused
+                ||needs==null||bag==null||island==null||gear==null||marine.atSea()||storage.movingStock()
+                ||swimming||climbing||expectedPillarLanding!=null||forestReturning||forestTrip)return;
+        if(!coreNavigationCell(body.getLocation())||gear.creeperThreat(body,island.secureInterior(body.getLocation()))!=null
+                ||gear.threat(body,island.secureInterior(body.getLocation()))!=null)return;
         Location here=body.getLocation();Cell cell=Cell.of(here);Location next=cell.at(here.getWorld());
-        if(centered(here,cell)||here.distanceSquared(next)>.09||!canStand(here)||!canStand(next)
+        if(centered(here,cell)||Math.abs(here.getY()-next.getY())>.01||here.distanceSquared(next)>.5001||!canStand(here)||!canStand(next)
                 ||touchesWater(here)||touchesWater(next)||isHomeDoorCell(here)||isHomeDoorCell(next)
                 ||managedGardenGate(here.getBlock())||managedGardenGate(next.getBlock()))return;
         for(int i=1;i<=4;i++){
@@ -3231,6 +3245,9 @@ final class WanderController {
                 var facts=new java.util.HashMap<>(observed.world().observations());
                 facts.put("workbench.portable_site",new com.holovin.vitia.runtime.WorldModel.Observation(
                     emergencyBreadTable(entity,backpack)!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
+                    observed.sampledAt(),3000));
+                facts.put("body.food.critical",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    needs.food()<=6?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
                 facts.put("navigation.external.idle",new com.holovin.vitia.runtime.WorldModel.Observation(
                     externalCommand==null&&externalTerminal==null&&motion==null
@@ -3290,6 +3307,7 @@ final class WanderController {
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
                 boolean foodRecovery=needs.food()<16||backpack.foodReserve()<30;
+                // Critical hunger is published below through the same fresh snapshot.
                 String navigationReason=!enabled?"DISABLED":!idle?"BUSY":navigationSafetyReason(entity,needs,backpack,island,gear,foodRecovery);
                 if(!navigationReason.equals(lastCoreNavigationReason)){
                     lastCoreNavigationReason=navigationReason;
@@ -4900,7 +4918,7 @@ final class WanderController {
         if(!canStand(a))return "ORIGIN_STAND";
         if(!canStand(b))return "TARGET_STAND";
         if(touchesWater(a)||touchesWater(b))return "WATER";
-        if(a.getBlock().getLightLevel()<8||b.getBlock().getLightLevel()<8)return "LOW_LIGHT";
+        // Light is a risk observation, not a physical collision constraint.
         if(isHomeDoorCell(a)||isHomeDoorCell(b)||managedGardenGate(a.getBlock())||managedGardenGate(b.getBlock()))return "DOOR_OR_GATE";
         if(!legal(w,from,to))return "FORWARD_GEOMETRY";
         if(!legal(w,to,from))return "RETURN_GEOMETRY";
