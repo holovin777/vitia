@@ -157,7 +157,7 @@ class IntelligenceOnlyTest {
     @Test void paperHasNoRetiredModeSwitchOrDisabledHandlers(){
         assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredFields())
                 .anyMatch(f->f.getName().equals("coreExclusive")));
-        var retired=java.util.Set.of("onVitiaGuard","onGiftDrop","onNearbyChat","feedSurvival","saveSite","collectGifts","discardSocialSurplus");
+        var retired=java.util.Set.of("onVitiaGuard","onGiftDrop","onNearbyChat","feedSurvival","saveSite","collectGifts","discardSocialSurplus","consumeSurvivalFood","socialChat");
         assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredMethods())
                 .anyMatch(m->retired.contains(m.getName())));
     }
