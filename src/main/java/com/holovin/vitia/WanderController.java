@@ -367,7 +367,6 @@ final class WanderController {
             }
             deferForestArea(here,woodwork);forestBlocker="repeated work movement";beginForestReturn(woodwork,"unproductive forest loop; returning");return;
         }
-        if(committedProject>=0)deferStalledProject(committedProject,System.currentTimeMillis(),"repeated movement without project progress");
         if(routeTarget!=null)rejectTarget(routeTarget,routeWood);
         if(committedGoal!=null)goalRetry.put(committedGoal,clock+300);
         if(lastOrdinaryGoal!=null)goalRetry.put(lastOrdinaryGoal,clock+300);
@@ -1143,7 +1142,7 @@ final class WanderController {
             Node directed=directedHomeEscape(w,from,site);if(directed!=null)best=directed;
         }
         dropFocus();clearRoute();explorationRoute.clear();homeward.clear();timberGraphUntil=0;
-        standbyRestUntil=0;harvestPauseEnd=0;nextHarvestPause=clock+450;
+        harvestPauseEnd=0;nextHarvestPause=clock+450;
         if(best!=null){
             dryRestRoute.addAll(unwind(best));Cell next=dryRestRoute.peekFirst();
             if(next!=null&&dryRouteStep(body,from,next,site)){
@@ -1228,7 +1227,7 @@ final class WanderController {
                 +" | Focus ticks left: "+Math.max(0,commitUntil-clock)+" | Focus timeouts: "+focusTimeouts
                 +" | Low ground recovery: "+lowGroundState+" | Low ground recoveries/exits: "+lowGroundRecoveries+"/"+lowGroundExits+" | Unavailable probes: "+unavailableGoals+" | By goal: "+unavailableByGoal+" | Garden rest periods: "+gardenRestCount+" | Near-ripe pauses: "+cropWaits
                 +" | Idle returns: "+idleReturns+" | Returning after idle: "+idleReturn
-                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Expedition standby: "+standbyState+" | Standby work/inspections/pauses: "+standbyWorkActions+"/"+standbyInspections+"/"+standbyPauses+" | Standby project result actions: "+standbyProjects.results()+" | Standby project stall deferrals: "+standbyProjects.stalls()+" | Housekeeping: "+housekeepingState+" | Completion actions/deferrals: "+completionActions+"/"+completionDeferrals+projectDescription()+" | Optional grounds budget skips: "+groundBudgetSkips+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
+                +" | Day policy: "+daytimePolicy+" | Productive daytime probes: "+productiveDayActions+" | Failed goal streaks: "+failedGoalStreak+" | Expedition standby: "+standbyState+" | Standby work/inspections/pauses: "+standbyWorkActions+"/"+standbyInspections+"/"+standbyPauses+" | Standby project result actions: "+standbyProjects.results()+" | Standby project stall deferrals: "+standbyProjects.stalls()+" | Housekeeping: "+housekeepingState+" | Completion actions/deferrals: 0/0"+projectDescription()+" | Optional grounds budget skips: "+groundBudgetSkips+" | Housekeeping actions: "+housekeepingActions+" | Topsoil placed: "+topsoilPlaced+" | Pasture work actions: "+pastureWorkActions+" | Foundation work actions: "+foundationWorkActions+" | Settlement stage: "+settlementStage+" | Settlement actions: "+settlementActions+" | Home access steps: "+homeStepsBuilt+" | Survival policy: "+survivalPolicy+" | Food survey pauses: "+foodSurveyPauses+" | Food home returns: "+foodHomeReturns+" | Rod probes: "+rodProbes;
     }
     private void dropFocus(){committedGoal=null;commitUntil=0;}
     private void rejectTarget(Location target,boolean wood){
@@ -1640,32 +1639,10 @@ final class WanderController {
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
     private long optionalGroundWindow,optionalGroundStarted;
-    private int optionalGroundBaseline,groundBudgetSkips,completionActions,completionDeferrals;
-    private int lastCompletionProject=-1;
-    private static final int COMPLETION_JOBS=6;
-    private final long[] completionRetry=new long[COMPLETION_JOBS];
-    private final long[] completionDeadline=new long[COMPLETION_JOBS];
-    private final int[] completionFailures=new int[COMPLETION_JOBS];
-    private final int[] projectStalls=new int[COMPLETION_JOBS];
-    private final String[] completionBlockers=new String[COMPLETION_JOBS];
-    private static final String[] PROJECT_NAMES={"garden","upper floor","mine access","livestock pen","tree cleanup","homestead order"};
-    private int committedProject=-1,projectResults,projectRotations;
-    private String projectPhase="selecting";
-    private void deferProject(int job,long now,String reason,long delay){
-        completionRetry[job]=now+delay;completionDeadline[job]=0;completionFailures[job]=0;
-        completionBlockers[job]=reason;lastCompletionProject=job;
-        if(committedProject==job){committedProject=-1;projectRotations++;}
-    }
-    private void deferStalledProject(int job,long now,String reason){
-        int streak=projectStalls[job]=Math.min(4,projectStalls[job]+1);
-        long delay=Math.min(600000L,90000L*(1L<<(streak-1)));
-        completionDeferrals++;deferProject(job,now,reason,delay);
-    }
+    private int optionalGroundBaseline,groundBudgetSkips;
     private String projectDescription(){
-        var waiting=new java.util.ArrayList<String>();long now=System.currentTimeMillis();
-        for(int i=0;i<COMPLETION_JOBS;i++)if(completionRetry[i]>now)waiting.add(PROJECT_NAMES[i]+": "+completionBlockers[i]+" ("+((completionRetry[i]-now+999)/1000)+"s; stalls="+projectStalls[i]+")");
-        return " | Active project: "+(committedProject<0?"none":PROJECT_NAMES[committedProject])+" | Project phase: "+projectPhase+
-                " | Verified project results: "+projectResults+" | Project rotations: "+projectRotations+" | Deferred projects: "+waiting;
+        // Compatibility fields for existing report readers; Paper no longer schedules projects.
+        return " | Active project: none | Project phase: retired | Verified project results: 0 | Project rotations: 0 | Deferred projects: []";
     }
     private boolean groundBudgetAvailable(){
         long now=System.currentTimeMillis();
@@ -1684,7 +1661,6 @@ final class WanderController {
         if(optionalGroundStarted==0)optionalGroundStarted=now;
         return true;
     }
-    private long standbyRestUntil;
     private final WorkRotation standbyProjects=new WorkRotation(5);
     private int standbyWorkActions,standbyInspections,standbyPauses;
     private String standbyState="idle";
