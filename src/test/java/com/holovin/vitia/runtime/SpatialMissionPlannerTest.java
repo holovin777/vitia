@@ -59,4 +59,45 @@ class SpatialMissionPlannerTest {
             assertEquals(SpatialMissionPlanner.Status.AT_TARGET,SpatialMissionPlanner.plan(snapshot,intent,now,store).status());
         }
     }
+    private static BridgeContract.Snapshot foodSnapshot(UUID session,long revision,long now,String world,String origin,String... neighbors){
+        var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        facts.put("body.alive",present);
+        facts.put("body.food.ready",new WorldModel.Observation(WorldModel.Truth.ABSENT,now,3000));
+        for(String neighbor:neighbors)facts.put("private.route.clear."+world+"."+origin+"."+neighbor+"."+now,present);
+        return new BridgeContract.Snapshot(BridgeContract.VERSION,session,new WorldModel("vitia",revision,facts),Set.of(),now);
+    }
+    private static List<String> foodStep(RouteStore store,UUID session,long revision,long now,String world,String origin,String... neighbors)throws Exception{
+        var snapshot=foodSnapshot(session,revision,now,world,origin,neighbors);
+        var intent=IntelligenceIntent.survival(snapshot,now).orElseThrow();
+        var decision=SpatialMissionPlanner.plan(snapshot,intent,now,store);
+        assertEquals(SpatialMissionPlanner.Status.ROUTE_HYPOTHESIS,decision.status());
+        assertFalse(decision.rememberedTarget());
+        return decision.steps();
+    }
+    @Test void foodExplorationBreaksPingPongEvenAfterCoreRestart()throws Exception{
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64),c="d".repeat(64),d="e".repeat(64);
+        var path=root.resolve("food.db");
+        UUID session=UUID.randomUUID();
+        try(var store=new RouteStore(path)){
+            // C is more connected than A: the original degree-first ranking preferred A.
+            store.observeTopology(new RouteRevalidation.Evidence("vitia",w,new RoutePlanner.Edge(a,b),100,true,true),100);
+            store.observeTopology(new RouteRevalidation.Evidence("vitia",w,new RoutePlanner.Edge(b,c),100,true,true),100);
+            store.observeTopology(new RouteRevalidation.Evidence("vitia",w,new RoutePlanner.Edge(c,d),100,true,true),100);
+            assertEquals(List.of(b),foodStep(store,session,1,5000,w,a,b));
+        }
+        try(var store=new RouteStore(path)){
+            // A was occupied, C was only observed as a usable route.
+            assertEquals(List.of(c),foodStep(store,session,2,5100,w,b,a,c));
+            // A safe return is still allowed from a dead end.
+            assertEquals(List.of(b),foodStep(store,session,3,5200,w,c,b));
+            // When all candidates were visited, prefer the oldest visit.
+            assertEquals(List.of(a),foodStep(store,session,4,5300,w,b,a,c));
+            // Deferred routes still take precedence over exploration preference.
+            var memory=new RouteMemory(10);
+            memory.failed(new RoutePlanner.Edge(a,b),5300);
+            store.save("vitia",w,memory);
+            assertEquals(List.of(c),foodStep(store,session,5,5400,w,b,a,c));
+        }
+    }
 }
