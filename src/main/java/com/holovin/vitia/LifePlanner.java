@@ -98,7 +98,6 @@ final class LifePlanner {
     void completeOrder(GoalInbox.Request request,boolean handled,double food,int reserve,int logs){
         goalInbox.finish(request,handled?"HANDLED":"PROBED",handled?food:0,handled?reserve:0,handled?logs:0);
     }
-    BrainDecisions operational(){return BrainDecisions.DEFAULT;}
     private int restRetry;
     private String phase="unknown";
     void observeWorldTime(long time){phase=time<0?"unknown":time>=12000&&time<23000?"night":"day";}

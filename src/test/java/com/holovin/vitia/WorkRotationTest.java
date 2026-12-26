@@ -4,6 +4,19 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class WorkRotationTest {
+    @Test void fixedProjectOrderPreservesEveryDefaultRotation(){
+        for(int last=-1;last<6;last++){
+            var visited=new java.util.HashSet<Integer>();
+            for(int offset=0;offset<6;offset++){
+                int next=WorkRotation.after(last,offset,6);
+                assertEquals((last+1+offset)%6,next);
+                assertTrue(visited.add(next));
+            }
+            assertEquals(6,visited.size());
+        }
+        assertEquals(0,WorkRotation.after(99,0,6));
+    }
+
     @Test void approachAndWorkTicksKeepTheSameJobUntilAResult(){
         var rotation=new WorkRotation(6);
         assertEquals(0,rotation.begin(100));

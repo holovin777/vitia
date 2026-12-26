@@ -58,7 +58,8 @@ class IntelligenceOnlyTest {
         assertNull(localOrder(20,20,80,true,true));
         assertTrue(planner.rank(20,20,80,true,true,true,true,true,true,1000,
                 true,true,true,true,true,true,true,90,90,true,true,true,90,90).isEmpty());
-        assertSame(BrainDecisions.DEFAULT,planner.operational());
+        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("operational")));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.BrainDecisions"));
     }
 
     @Test void advertisesOnlyCurrentCapabilities() throws Exception {

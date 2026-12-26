@@ -44,7 +44,13 @@ final class WorkRotation {
 
     void empty(int start){cursor=next(start);}
 
-    private int next(int job){return (job+1)%retry.length;}
+    /** Fixed round-robin order; an unknown previous job starts at zero. */
+    static int after(int last,int offset,int jobs){
+        int position=last>=0&&last<jobs?last:-1;
+        return Math.floorMod(position+1+offset,jobs);
+    }
+
+    private int next(int job){return after(job,0,retry.length);}
     int results(){return results;}
     int stalls(){return stalls;}
 }

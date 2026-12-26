@@ -1751,7 +1751,7 @@ final class WanderController {
     }
     private boolean completionProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
         long now=System.currentTimeMillis();
-        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<(committedProject>=0?30:30)||needs.food()<15||needs.health()<16)return false;
+        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<30||needs.food()<15||needs.health()<16)return false;
         if(committedProject>=0){
             int job=committedProject;
             if(now>=projectShiftEnd||now>=completionDeadline[job]){
@@ -1768,10 +1768,10 @@ final class WanderController {
         // An unsuccessful probe yields to survival/other work without
         // resetting the deadline or selecting another construction target.
         // A skipped job updates lastCompletionProject. Freeze the origin for
-        // this pass so that each configured project is visited at most once.
+        // this pass so that each project is visited at most once.
         int rotationStart=lastCompletionProject;
         for(int i=0;i<COMPLETION_JOBS;i++){
-            int job=committedProject>=0?committedProject:planner.operational().projectAfter(rotationStart,i);
+            int job=committedProject>=0?committedProject:WorkRotation.after(rotationStart,i,COMPLETION_JOBS);
             if(now<completionRetry[job]){if(committedProject>=0)return false;continue;}
             if(job==1&&island.upperFinished()||job==3&&pen!=null&&pen.completedCenter(site)!=null||job==4&&!woodwork.recoveringStairs()){
                 deferProject(job,now,"stage complete or not needed",120000);continue;
@@ -3492,7 +3492,7 @@ final class WanderController {
         // Creepers, falling/water and committed underground survival exits win priority.
         if(!planner.intelligenceOnly()&&creeper==null&&!swimming&&!climbing&&(!underground||!mine.mustExit(shelterSite,current,backpack,needs))
                 &&gear.engageEnemy(entity,this,backpack,needs,!underground&&!sheltered
-                        &&planner.operational().allowPursuit(needs.health(),needs.food()))){
+                        &&DefensePolicy.hasNonNegativeNeeds(needs.health(),needs.food()))){
             lastDangerAt=clock;dropFocus();cancelSurvey("remembered enemy encounter");cancelTrail();cancelTerrainLink();
             explorationRoute.clear();homeward.clear();
             if(!underground)interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
@@ -3534,7 +3534,7 @@ final class WanderController {
             // Underground tactics already declined this encounter or committed to an exit.
             // Keep close self-defense below, without restarting an ordinary pursuit.
             if(!underground&&creeper==null&&gear.engageHostiles(entity,this,backpack,needs,!sheltered&&!swimming&&!climbing
-                    &&planner.operational().allowPursuit(needs.health(),needs.food()))){
+                    &&DefensePolicy.hasNonNegativeNeeds(needs.health(),needs.food()))){
                 interruptOtherJobs(LifePlanner.Goal.SUPPLY,woodwork,foraging,farming,cooking,livestock,renewal,memory,gear);
                 decision="engaging hostile mob";planner.observe(LifePlanner.Goal.SUPPLY,true,0);
                 stepsRemaining=0;return;
