@@ -473,8 +473,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
                     boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();
-                    if(!crafted&&!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)&&!coreExclusive)
-                        wander.tick(vitia, perception, needs, woodwork, backpack, island, this::saveSite, foraging, farming, cooking, livestock, renewal, memory, planner, gear, crafting);
+                    if(!crafted)wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals);
                 }
                 if(++equipmentClock%5==0||equipmentRevision!=backpack.revision()){
                     syncEquipment();equipmentRevision=backpack.revision();
@@ -505,11 +504,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 boolean working=state.startsWith("mining ")||state.startsWith("harvesting ")
                         ||state.startsWith("building ")||state.startsWith("landscaping:")||state.equals("clearing path")||state.equals("gathering wood")
                         ||state.startsWith("hunting ")||state.startsWith("defending ")||state.startsWith("fighting ");
-                // Feed from real carried food before starvation damage if
-                // critically hungry. This timer is independent of every job.
-                boolean fed=!coreExclusive&&needs.food()<=6&&feedSurvival();
+                // Core owns food actions; Paper only advances physical needs here.
                 needs.tick(wander.consumeTravelEffort(),working);
-                if(!coreExclusive&&!fed&&needs.shouldEat())feedSurvival();
                 if (needs.health() < vitia.getHealth() && needs.food()<=0){lastDamage="STARVATION";lastPlayerDamager=null;}
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
