@@ -3111,10 +3111,10 @@ final class WanderController {
     void tick(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
         planner.observeWorldTime(entity.getWorld().getTime());
-        planner.beginTick();
+        planner.gateway().beginTick();
         try{
             tickBody(entity,perception,needs,woodwork,backpack,island,saveSite,foraging,farming,cooking,livestock,renewal,memory,planner,gear,crafting);
-        }finally{planner.endTick();}
+        }finally{planner.gateway().endTick();}
     }
 
     private void tickBody(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
@@ -3126,7 +3126,7 @@ final class WanderController {
             return;
         }
         boolean physicsWaiting=checkPhysics(entity);
-        if(paused||motion!=null){planner.blocked(paused?Reason.PAUSED:Reason.MOTION);return;}
+        if(paused||motion!=null){planner.gateway().blocked(paused?Reason.PAUSED:Reason.MOTION);return;}
         // Landing recovery must run even when the ordinary physics gate
         // reports a fall; otherwise a frozen mannequin can never recover.
         if(physicsWaiting&&expectedPillarLanding==null&&unsupportedPillarLanding(entity,island==null?null:island.site())==null)return;
@@ -3247,7 +3247,7 @@ final class WanderController {
         // do not send its occupant out to fight a creature beyond the plug.
         if(pirateLedger!=null&&pirateLedger.secrets.refugeSheltered(current)&&!swimming&&!climbing&&moveCooldown==0
                 &&pirateLedger.secrets.step(entity,this,backpack,needs.food()<6||needs.health()<8)){
-            planner.blocked(pirateLedger.secrets.refugeHolding()?Reason.REFUGE_HOLD:Reason.REFUGE_WORK);
+            planner.gateway().blocked(pirateLedger.secrets.refugeHolding()?Reason.REFUGE_HOLD:Reason.REFUGE_WORK);
             planner.observe(LifePlanner.Goal.REST,true,0);return;
         }
         Location creeper=gear.creeperThreat(entity,sheltered||underground);
@@ -3340,12 +3340,12 @@ final class WanderController {
             nightState="daytime threat recovery";planner.observe(LifePlanner.Goal.EVADE,true,0);return;
         }
         // Do not probe a different job while the last physical step is cooling down.
-        if(moveCooldown>0){planner.blocked(Reason.MOTION);planner.observe(planner.active(),true,0);return;}
+        if(moveCooldown>0){planner.gateway().blocked(Reason.MOTION);planner.observe(planner.active(),true,0);return;}
         if(!swimming&&!climbing&&pirateLedger!=null&&(pirateLedger.secrets.homeActive()||pirateLedger.secrets.refugeOwnsInterior(current,this))){
             boolean urgent=pirateLedger.secrets.refugeActive()&&!pirateLedger.secrets.refugeCacheWork()?needs.food()<6||needs.health()<8||clock-lastDangerAt<40
                     :(homeEmergency&&island!=null&&island.complete())||curfew||needs.food()<12||needs.health()<12||clock-lastDangerAt<80;
             if(pirateLedger.secrets.step(entity,this,backpack,urgent)){
-                if(pirateLedger.secrets.refugeActive())planner.blocked(pirateLedger.secrets.refugeHolding()?Reason.REFUGE_HOLD:Reason.REFUGE_WORK);
+                if(pirateLedger.secrets.refugeActive())planner.gateway().blocked(pirateLedger.secrets.refugeHolding()?Reason.REFUGE_HOLD:Reason.REFUGE_WORK);
                 planner.observe(LifePlanner.Goal.STORAGE,true,0);return;
             }
         }
@@ -3355,7 +3355,7 @@ final class WanderController {
                 &&clock-lastDangerAt>=40&&needs.food()>=6&&needs.health()>=8
                 &&current.distanceSquared(shelterSite==null?home:shelterSite)<=24*24
                 &&pirateLedger.secrets.refugePriority(entity,this,backpack,shelterSite==null?home:shelterSite,true)){
-            planner.blocked(Reason.REFUGE_WORK);
+            planner.gateway().blocked(Reason.REFUGE_WORK);
             dropFocus();cancelSurvey("starter survival refuge");explorationRoute.clear();
             decision="starter survival refuge before optional building";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
         }
@@ -3595,7 +3595,7 @@ final class WanderController {
         if(!homeEmergency&&forestReturning&&!underground&&!swimming&&!climbing&&shelter!=null&&clock-lastDangerAt>=80
                 &&forestExpedition(entity,shelter,backpack,needs,woodwork,planner))return;
         if(!homeEmergency&&nightRoutine(entity,island,backpack,woodwork,needs,planner,saveSite)){
-            planner.blocked(Reason.NIGHT);return;
+            planner.gateway().blocked(Reason.NIGHT);return;
         }
         state=decision="waiting for Intelligence";
         if(miningRequest!=null){
@@ -3605,20 +3605,20 @@ final class WanderController {
             endDirectedMining(planner);
         }
         if(underground){
-            planner.blocked(Reason.MINE_EXIT);
+            planner.gateway().blocked(Reason.MINE_EXIT);
             mine.exitForFood(entity,this,shelter);
             return;
         }
         if(needs.food()<=8){
-            planner.blocked(Reason.EMERGENCY_FOOD);
+            planner.gateway().blocked(Reason.EMERGENCY_FOOD);
             if(!curfew)foraging.tick(entity,this,backpack,needs);
             return;
         }
-        if(!settled||shelter==null){planner.blocked(Reason.NO_SETTLEMENT);return;}
-        if(clock-lastDangerAt<80){planner.blocked(Reason.RECENT_DANGER);return;}
+        if(!settled||shelter==null){planner.gateway().blocked(Reason.NO_SETTLEMENT);return;}
+        if(clock-lastDangerAt<80){planner.gateway().blocked(Reason.RECENT_DANGER);return;}
         if(homeEmergency||swimming||climbing||marine.active())return;
-        if(nightWindow){planner.blocked(Reason.NIGHT);return;}
-        if(forestReturning||idleReturn){planner.blocked(Reason.RETURNING);return;}
+        if(nightWindow){planner.gateway().blocked(Reason.NIGHT);return;}
+        if(forestReturning||idleReturn){planner.gateway().blocked(Reason.RETURNING);return;}
         physicalWork(entity,shelter,needs,backpack,planner,woodwork,farming,foraging,memory,crafting,cooking);
     }
 
@@ -3646,13 +3646,13 @@ final class WanderController {
 
     private void endDirectedMining(LifePlanner planner){
         if(miningRequest==null)return;
-        if(mine!=null)planner.completeMine(miningRequest,Math.min(256,Math.max(0,mine.directedMined()-miningBaseline)));
+        if(mine!=null)planner.gateway().completeMine(miningRequest,Math.min(256,Math.max(0,mine.directedMined()-miningBaseline)));
         miningRequest=null;scanCell=null;
     }
     private void directedMining(Mannequin body,Location site,SurvivalNeeds needs,Backpack bag,LifePlanner planner,Woodwork wood,IslandBuilder island){
-        planner.blocked(Reason.REQUEST_ACTIVE);
+        planner.gateway().blocked(Reason.REQUEST_ACTIVE);
         boolean committed=site!=null&&mine!=null&&(mine.inMine(site,body.getLocation())||mine.transitPending(site,body.getLocation()));
-        boolean stop=mine==null||site==null||!planner.authorized(miningRequest)||needs.health()<16||needs.food()<12
+        boolean stop=mine==null||site==null||!planner.gateway().authorized(miningRequest)||needs.health()<16||needs.food()<12
                 ||System.currentTimeMillis()-miningRequest.issued()>=DIRECTED_MINE_WORK_MS||mine.directedMined()-miningBaseline>=16;
         long before=bag.revision();
         if(!stop){
@@ -3897,7 +3897,7 @@ final class WanderController {
 
     private void surveyMove(Mannequin body,LifePlanner planner,GoalInbox.Request order){
         Cell from=Cell.of(body.getLocation());
-        if(!planner.explorationPending(order)||directorRequest!=null&&!from.equals(directorExpected)){
+        if(!planner.gateway().explorationPending(order)||directorRequest!=null&&!from.equals(directorExpected)){
             clearDirectorSurvey(true);return;
         }
         directorRequest=order;directorPlanner=planner;
@@ -3912,14 +3912,14 @@ final class WanderController {
         Location here=body.getLocation();Cell from=Cell.of(here);
         int provisionTarget=mine!=null&&mine.wantsPreparation(site)?Math.max(StorageBrain.CARRY_FOOD,SupplyPolicy.TRAVEL_NUTRITION):StorageBrain.CARRY_FOOD;
         if(directorRequest!=null){
-            planner.blocked(Reason.REQUEST_ACTIVE);
-            if(!planner.explorationPending(directorRequest)||frontier(here,site,needs,bag)!=Reason.READY)
+            planner.gateway().blocked(Reason.REQUEST_ACTIVE);
+            if(!planner.gateway().explorationPending(directorRequest)||frontier(here,site,needs,bag)!=Reason.READY)
                 clearDirectorSurvey(true);
             else{surveyMove(body,planner,directorRequest);return;}
         }
         // Only confirmed outbound arrivals add a breadcrumb. Safety may preempt at any tick.
         if(!surveyReturn.isEmpty()){
-            planner.blocked(Reason.RETURNING);
+            planner.gateway().blocked(Reason.RETURNING);
             decision="returning from survey";
             Cell step=surveyReturn.peekFirst();
             if(surveyEdge(here.getWorld(),from,step,site)&&move(body,from,step,SURVEY_RETURN))return;
@@ -3928,17 +3928,17 @@ final class WanderController {
             return;
         }
         if(here.distanceSquared(site)>24*24){
-            planner.blocked(Reason.OUTSIDE_LOCAL_AREA);
+            planner.gateway().blocked(Reason.OUTSIDE_LOCAL_AREA);
             idleReturn=true;idleReturnUntil=System.currentTimeMillis()+45000;
             return;
         }
-        if(!planner.directorEnabled()){planner.blocked(Reason.MAILBOX_OFF);return;}
-        if(!canStand(here)){planner.blocked(Reason.INVALID_STAND);return;}
+        if(!planner.gateway().directorEnabled()){planner.gateway().blocked(Reason.MAILBOX_OFF);return;}
+        if(!canStand(here)){planner.gateway().blocked(Reason.INVALID_STAND);return;}
         if(!centered(here,from)){
-            planner.blocked(Reason.RECOVERY);
+            planner.gateway().blocked(Reason.RECOVERY);
             center(body,from);return;
         }
-        if(localRequest!=null&&!planner.authorized(localRequest))clearPhysicalOrder();
+        if(localRequest!=null&&!planner.gateway().authorized(localRequest))clearPhysicalOrder();
         if(localRequest==null){
             Reason exploration=frontier(here,site,needs,bag);
             if(!from.equals(scanCell)||clock>=nextPhysicalScan||bag.revision()!=scanRevision){
@@ -3975,7 +3975,7 @@ final class WanderController {
                     .mining(mine==null?Reason.NO_MINE_WORK:mine.directedReason(site,here,bag,needs))
                     .work(needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:buildWork?Reason.READY:Reason.NO_BUILD_WORK,
                           needs.health()<14?Reason.LOW_HEALTH:needs.food()<16?Reason.FOOD_WINDOW:bag.foodReserve()<30?Reason.LOW_RESERVE:craftWork?Reason.READY:Reason.NO_RECIPE,true);
-            var request=planner.physicalOrder(sample,needs.food(),needs.health());
+            var request=planner.gateway().physicalOrder(sample,needs.food(),needs.health());
             if(request==null){
                 // Reposition the body only when the mind has no advertised work.
                 // This is a bounded sensor recovery, not an autonomous work order.
@@ -4003,11 +4003,11 @@ final class WanderController {
                 }
                 return;
             }
-            if(!planner.authorized(request))return;
+            if(!planner.gateway().authorized(request))return;
             idleProbeVisited.clear();
             if(request.intent()==GoalInbox.Intent.EXPLORE){
                 if(!DirectorFrontier.revalidate(from,directorPath,(a,b)->surveyEdge(here.getWorld(),a,b,site))){
-                    planner.explorationResult(request,false);clearDirectorSurvey(false);return;
+                    planner.gateway().explorationResult(request,false);clearDirectorSurvey(false);return;
                 }
                 surveyMove(body,planner,request);return;
             }
@@ -4017,13 +4017,13 @@ final class WanderController {
             }
             localRequest=request;
         }
-        planner.blocked(Reason.REQUEST_ACTIVE);
+        planner.gateway().blocked(Reason.REQUEST_ACTIVE);
         var order=localRequest;
         double food=needs.food();int reserve=bag.foodReserve();
         boolean eating=order.intent()==GoalInbox.Intent.EAT;
         if(needs.health()<14||(eating?!PhysicalCapabilities.provisioning(food,needs.health(),reserve,provisionTarget):
                 food<16||reserve<30&&(order.intent()==GoalInbox.Intent.GATHER||order.intent()==GoalInbox.Intent.BUILD||order.intent()==GoalInbox.Intent.CRAFT))){
-            if(order.intent().work())planner.completeWork(order,0);else planner.completeOrder(order,false,0,0,0);clearPhysicalOrder();return;
+            if(order.intent().work())planner.gateway().completeWork(order,0);else planner.gateway().completeOrder(order,false,0,0,0);clearPhysicalOrder();return;
         }
         long before=bag.revision();
         int harvested=wood.harvestedLogs(),logs=carriedLogs(bag),crops=farm.harvested();
@@ -4055,9 +4055,9 @@ final class WanderController {
         decision="Intelligence: "+order.intent();
         if(!acting||completed){
             decision+=" "+(completed?"verified outcome":"unavailable");
-            if(order.intent().work())planner.completeWork(order,Math.min(256,Math.max(0,units)));
-            else if(order.intent()==GoalInbox.Intent.MAINTAIN)planner.completeMaintenance(order,changed);
-            else planner.completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
+            if(order.intent().work())planner.gateway().completeWork(order,Math.min(256,Math.max(0,units)));
+            else if(order.intent()==GoalInbox.Intent.MAINTAIN)planner.gateway().completeMaintenance(order,changed);
+            else planner.gateway().completeOrder(order,completed,needs.food()-food,bag.foodReserve()-reserve,gained);
             clearPhysicalOrder();
         }
         planner.observe(eating?LifePlanner.Goal.FOOD:order.intent()==GoalInbox.Intent.GATHER?LifePlanner.Goal.WOOD:

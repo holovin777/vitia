@@ -9,6 +9,7 @@ final class LifePlanner {
     private final ExperienceStore experience;
     private Goal active=Goal.EXPLORE;
     private final IntelligenceGateway gateway=new IntelligenceGateway();
+    IntelligenceGateway gateway(){return gateway;}
     void attachGoalInbox(GoalInbox inbox){gateway.attachGoalInbox(inbox);}
     void blocked(PhysicalCapabilities.Reason reason){gateway.blocked(reason);}
     void beginTick(){gateway.beginTick();}

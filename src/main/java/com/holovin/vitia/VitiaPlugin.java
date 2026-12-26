@@ -436,7 +436,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getLogger().info("Core exclusive mode: legacy decision loop disabled.");
         intelligenceOutbox=new PerceptionOutbox(getDataFolder().toPath().resolve("intelligence"));
         intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
-        planner.attachGoalInbox(intelligenceGoals);
+        planner.gateway().attachGoalInbox(intelligenceGoals);
         actionLearning=new ActionLearning(intelligenceOutbox);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
