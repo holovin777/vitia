@@ -68,10 +68,13 @@ class IntelligenceOnlyTest {
                 "startFoodSurvey", "failedProbeDelay", "survivalGoal", "completionProject",
                 "homeFuelWork", "committedResourceWork", "directorSurvey", "localProject",
                 "standbySettlementWork", "nightIndoorWork", "projectMetric", "projectStatus",
-                "projectAvailable", "resourceGoalDone", "localWorkMetric", "standbyWorkMetric");
+                "projectAvailable", "resourceGoalDone", "localWorkMetric", "standbyWorkMetric", "deferProject", "deferStalledProject");
         var methods=java.util.Arrays.stream(WanderController.class.getDeclaredMethods())
                 .map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet());
         assertTrue(java.util.Collections.disjoint(retired,methods));
+        var retiredFields=java.util.Set.of("committedProject","completionRetry","projectStalls","standbyRestUntil");
+        assertFalse(java.util.Arrays.stream(WanderController.class.getDeclaredFields())
+                .anyMatch(f->retiredFields.contains(f.getName())));
         // The authorized and safety execution paths must still exist.
         assertTrue(methods.containsAll(java.util.Set.of("physicalWork","directedMining","nightRoutine","returnRescue")));
     }
