@@ -45,4 +45,20 @@ class NavigationPermissionTest {
         assertTrue(NavigationPermission.evaluate(true,true,true,ready(false,false),1001,true).isEmpty());
         assertTrue(NavigationPermission.evaluate(true,true,true,hungry,4000,true).isEmpty());
     }
+    @Test void criticalHungerOverridesWeatherOnlyWithFreshSafeRoute(){
+        var base=ready(true,true);
+        var facts=new HashMap<>(base.world().observations());
+        facts.put("world.daylight",new WorldModel.Observation(WorldModel.Truth.ABSENT,1000,3000));
+        facts.put("body.food.ready",new WorldModel.Observation(WorldModel.Truth.ABSENT,1000,3000));
+        facts.put("body.food.critical",new WorldModel.Observation(WorldModel.Truth.PRESENT,1000,100));
+        var urgent=new BridgeContract.Snapshot(base.protocol(),base.session(),new WorldModel("vitia",1,facts),Set.of(),1000);
+        assertEquals(Set.of(NavigationCommand.SKILL),NavigationPermission.evaluate(true,true,true,urgent,1001,true));
+        assertTrue(NavigationPermission.evaluate(true,true,true,urgent,1001,false).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,false,true,urgent,1001,true).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,false,urgent,1001,true).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,urgent,1100,true).isEmpty());
+        facts.keySet().removeIf(k->k.startsWith("private.route.clear."));
+        var noRoute=new BridgeContract.Snapshot(base.protocol(),base.session(),new WorldModel("vitia",1,facts),Set.of(),1000);
+        assertTrue(NavigationPermission.evaluate(true,true,true,noRoute,1001,true).isEmpty());
+    }
 }
