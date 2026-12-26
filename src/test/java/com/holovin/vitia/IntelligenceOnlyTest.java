@@ -72,7 +72,7 @@ class IntelligenceOnlyTest {
         var methods=java.util.Arrays.stream(WanderController.class.getDeclaredMethods())
                 .map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet());
         assertTrue(java.util.Collections.disjoint(retired,methods));
-        var retiredFields=java.util.Set.of("committedProject","completionRetry","projectStalls","standbyRestUntil");
+        var retiredFields=java.util.Set.of("committedProject","completionRetry","projectStalls","standbyRestUntil","localProjects","standbyProjects","standbyWorkActions","localProjectActions");
         assertFalse(java.util.Arrays.stream(WanderController.class.getDeclaredFields())
                 .anyMatch(f->retiredFields.contains(f.getName())));
         // The authorized and safety execution paths must still exist.
