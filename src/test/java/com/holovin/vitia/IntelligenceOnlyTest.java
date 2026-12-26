@@ -161,4 +161,12 @@ class IntelligenceOnlyTest {
         assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredMethods())
                 .anyMatch(m->retired.contains(m.getName())));
     }
+    @Test void durableExperienceCountersSaturateWithoutOverflow(){
+        planner.observe(LifePlanner.Goal.WOOD,true,2);
+        planner.observe(LifePlanner.Goal.WOOD,true,Long.MAX_VALUE);
+        planner.save();
+        var restored=new LifePlanner(dir.resolve("experience.yml"),Logger.getAnonymousLogger());
+        assertTrue(restored.describe().contains(" / 1000000000000"));
+        assertFalse(restored.describe().contains("Experience file unavailable"));
+    }
 }
