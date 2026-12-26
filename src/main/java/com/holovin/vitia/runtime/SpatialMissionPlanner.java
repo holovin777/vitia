@@ -65,7 +65,8 @@ public final class SpatialMissionPlanner {
         var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
         blocked.addAll(memory.needsRevalidation(now));
         var known=graph.snapshot();
-        var visits=store.explorationVisits(snapshot.world().character(),world,clear.getFirst().edge().from(),snapshot.sampledAt());
+        var visits=store.explorationVisits(snapshot.world().character(),world,clear.getFirst().edge().from(),snapshot.sampledAt(),
+                clear.stream().map(e->e.edge().to()).toList());
         // Prefer unvisited or least recently occupied cells before topology degree.
         return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
             .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L))
