@@ -13,14 +13,7 @@ import java.util.logging.Logger;
 /** Physical capability reporting, Intelligence request authorization and durable activity statistics. */
 final class LifePlanner {
     enum Goal { FOOD, HUNT, COOK, FARM, BUILD, WOOD, RENEW, MEMORY, REST, EXPLORE, EVADE, SUPPLY, REPAIR, LANDSCAPE, WORKSHOP, STORAGE, MINE, PEN, EXPAND, HERD, ESTATE }
-    private static final long LIMIT=1_000_000_000_000L;
-    private static final class Experience {
-        long probes,activeTicks,changes;
-    }
-    private final EnumMap<Goal,Experience> experience=new EnumMap<>(Goal.class);
-    private final Path file;
-    private final Logger logger;
-    private boolean readable=true,dirty;
+    private final ExperienceStore experience;
     private Goal active=Goal.EXPLORE;
     private GoalInbox goalInbox;
     void attachGoalInbox(GoalInbox inbox){goalInbox=inbox;}
@@ -79,29 +72,53 @@ final class LifePlanner {
     void observeWorldTime(long time){phase=time<0?"unknown":time>=12000&&time<23000?"night":"day";}
 
     LifePlanner(Path file,Logger logger){
-        this.file=file;this.logger=logger;
-        for(Goal g:Goal.values())experience.put(g,new Experience());
-        load();
+        experience=new ExperienceStore(file,logger);
     }
 
     Goal active(){return active;}
     void resetSession(){active=Goal.EXPLORE;}
 
     void observe(Goal goal,boolean handled,long inventoryChanges){
-        Experience e=experience.get(goal);
-        e.probes=Math.min(LIMIT,e.probes+1);
-        if(handled){
-            e.activeTicks=Math.min(LIMIT,e.activeTicks+1);
-            active=goal;
-        }
-        if(inventoryChanges>0)e.changes+=Math.min(LIMIT-e.changes,inventoryChanges);
-        dirty=true;
+        experience.observe(goal,handled,inventoryChanges);
+        if(handled)active=goal;
     }
 
     String describe(){
         StringBuilder s=new StringBuilder("Plan: ").append(active).append(" | ").append(phase);
         s.append("\nPhysical capabilities: ").append(physical.summary());
         if(goalInbox!=null)s.append("\nIntelligence director: ").append(directorEnabled()?"INTELLIGENCE ONLY":"INTELLIGENCE ONLY (waiting)").append(" | Survey arrivals: ").append(directorSurveyArrivals).append(" | Survey interrupted: ").append(directorSurveyFailures);
+        experience.describeInto(s);
+        return s.toString();
+    }
+
+    void save(){experience.save();}
+
+    /** Durable statistics only; no goal selection or mailbox access. */
+    private static final class ExperienceStore {
+    private static final long LIMIT=1_000_000_000_000L;
+    private static final class Experience {
+        long probes,activeTicks,changes;
+    }
+    private final EnumMap<Goal,Experience> experience=new EnumMap<>(Goal.class);
+    private final Path file;
+    private final Logger logger;
+    private boolean readable=true,dirty;
+        ExperienceStore(Path file,Logger logger){
+            this.file=file;this.logger=logger;
+            for(Goal g:Goal.values())experience.put(g,new Experience());
+            load();
+        }
+        void observe(Goal goal,boolean handled,long inventoryChanges){
+        Experience e=experience.get(goal);
+        e.probes=Math.min(LIMIT,e.probes+1);
+        if(handled){
+            e.activeTicks=Math.min(LIMIT,e.activeTicks+1);
+        }
+        if(inventoryChanges>0)e.changes+=Math.min(LIMIT-e.changes,inventoryChanges);
+        dirty=true;
+    }
+
+        void describeInto(StringBuilder s){
         s.append("\nExperience (active seconds / inventory transactions):");
         for(Goal g:Goal.values()){
             Experience e=experience.get(g);
@@ -110,9 +127,7 @@ final class LifePlanner {
                     .append(" s / ").append(e.changes);
         }
         if(!readable)s.append("\nExperience file unavailable; session only.");
-        return s.toString();
-    }
-
+        }
     private void load(){
         if(!Files.exists(file))return;
         try{
@@ -161,6 +176,7 @@ final class LifePlanner {
             dirty=false;
         }catch(Exception e){logger.warning("Cannot save Vitia experience: "+e);}
         finally{if(temp!=null)try{Files.deleteIfExists(temp);}catch(Exception ignored){}}
+    }
     }
 }
 
