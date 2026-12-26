@@ -37,6 +37,10 @@ public final class RouteStore implements AutoCloseable {
                 s.execute("CREATE TABLE route_landmark(character TEXT NOT NULL,world TEXT NOT NULL,place TEXT NOT NULL,cell TEXT NOT NULL,observed INTEGER NOT NULL,PRIMARY KEY(character,world,place))");
                 s.execute("PRAGMA user_version=4");db.commit();db.setAutoCommit(true);
             }
+            // Optional additive extension to v4: older Core binaries can still read
+            // all existing tables when rolling back, without losing route history.
+            s.execute("CREATE TABLE IF NOT EXISTS route_visit(character TEXT NOT NULL,world TEXT NOT NULL,cell TEXT NOT NULL,observed INTEGER NOT NULL CHECK(observed>=0),PRIMARY KEY(character,world,cell))");
+            s.execute("CREATE INDEX IF NOT EXISTS route_visit_recency ON route_visit(character,world,observed DESC,cell)");
         }catch(SQLException e){db.close();throw e;}
     }
     private static void scope(String character,String world){
@@ -159,6 +163,34 @@ public final class RouteStore implements AutoCloseable {
             p.setString(1,character);p.setString(2,world);p.setString(3,place.name());
             try(var r=p.executeQuery()){return r.next()?Optional.of(new LandmarkMemory.Entry(character,world,place,r.getString(1),r.getLong(2))):Optional.empty();}
         }
+    }
+    /** Record the observed body origin, never an unvisited neighboring cell.
+     * Return recency only for the current candidate destinations (at most four). */
+    public synchronized Map<String,Long> explorationVisits(String character,String world,String origin,long observed,Collection<String> candidates)throws SQLException{
+        scope(character,world);
+        if(origin==null||!origin.matches("[0-9a-f]{64}")||observed<0||candidates.size()>4
+                ||candidates.stream().anyMatch(c->c==null||!c.matches("[0-9a-f]{64}")))throw new IllegalArgumentException("visit");
+        db.setAutoCommit(false);
+        try{
+            int changed;
+            try(var p=db.prepareStatement("INSERT INTO route_visit VALUES(?,?,?,?) ON CONFLICT(character,world,cell) DO UPDATE SET observed=excluded.observed WHERE excluded.observed>route_visit.observed")){
+                p.setString(1,character);p.setString(2,world);p.setString(3,origin);p.setLong(4,observed);changed=p.executeUpdate();
+            }
+            if(changed>0){
+                try(var p=db.prepareStatement("DELETE FROM route_visit WHERE character=? AND world=? AND cell IN (SELECT cell FROM route_visit WHERE character=? AND world=? ORDER BY observed DESC,cell LIMIT -1 OFFSET 10000)")){
+                    p.setString(1,character);p.setString(2,world);p.setString(3,character);p.setString(4,world);p.executeUpdate();
+                }
+            }
+            var visits=new HashMap<String,Long>();
+            try(var p=db.prepareStatement("SELECT observed FROM route_visit WHERE character=? AND world=? AND cell=?")){
+                p.setString(1,character);p.setString(2,world);
+                for(String cell:candidates){
+                    p.setString(3,cell);
+                    try(var rows=p.executeQuery()){if(rows.next())visits.put(cell,rows.getLong(1));}
+                }
+            }
+            db.commit();return Map.copyOf(visits);
+        }catch(SQLException|RuntimeException e){db.rollback();throw e;}finally{db.setAutoCommit(true);}
     }
     public synchronized void close()throws SQLException{db.close();}
 }

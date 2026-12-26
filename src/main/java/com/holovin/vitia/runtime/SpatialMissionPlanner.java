@@ -65,9 +65,12 @@ public final class SpatialMissionPlanner {
         var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
         blocked.addAll(memory.needsRevalidation(now));
         var known=graph.snapshot();
-        // Prefer cells with fewer recorded connections, then older evidence.
+        var visits=store.explorationVisits(snapshot.world().character(),world,clear.getFirst().edge().from(),snapshot.sampledAt(),
+                clear.stream().map(e->e.edge().to()).toList());
+        // Prefer unvisited or least recently occupied cells before topology degree.
         return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
-            .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).count())
+            .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L))
+                .thenComparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).count())
                 .thenComparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).mapToLong(VerifiedRouteGraph.Entry::observedAt).max().orElse(0))
                 .thenComparing(e->e.edge().to()))
             .map(e->new Decision(Status.ROUTE_HYPOTHESIS,List.of(e.edge().to()),false))
