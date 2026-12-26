@@ -2536,7 +2536,7 @@ final class WanderController {
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();resetShoreReturn();
     }
 
-    private com.holovin.vitia.api.BrainWorkPlan workPolicy = com.holovin.vitia.api.BrainWorkPlan.DEFAULT;
+    private final com.holovin.vitia.api.BrainWorkPlan workPolicy = com.holovin.vitia.api.BrainWorkPlan.DEFAULT;
     com.holovin.vitia.api.BrainWorkPlan workPolicy(){return workPolicy;}
 
     private PaperObserver shadowObserver;
@@ -3357,7 +3357,6 @@ final class WanderController {
 
     private void tickBody(Mannequin entity, Perception perception, SurvivalNeeds needs, Woodwork woodwork, Backpack backpack,
               IslandBuilder island, java.util.function.Predicate<Location> saveSite, ForagingBrain foraging, FarmingBrain farming, CookingBrain cooking, LivestockBrain livestock, RenewalBrain renewal, WorldMemory memory, LifePlanner planner, GearBrain gear, CraftingBrain crafting) {
-        workPolicy=planner.workPolicy();
         if(marine.atSea()){
             clock++;
             marine.sail(entity,this,backpack,needs,gear,paused);
