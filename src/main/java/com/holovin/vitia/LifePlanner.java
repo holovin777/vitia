@@ -98,7 +98,6 @@ final class LifePlanner {
     void completeOrder(GoalInbox.Request request,boolean handled,double food,int reserve,int logs){
         goalInbox.finish(request,handled?"HANDLED":"PROBED",handled?food:0,handled?reserve:0,handled?logs:0);
     }
-    void updateSituation(com.holovin.vitia.api.BrainSituation situation){}
     com.holovin.vitia.api.BrainWorkPlan workPolicy(){return com.holovin.vitia.api.BrainWorkPlan.DEFAULT;}
     BrainDecisions operational(){return BrainDecisions.DEFAULT;}
     private int restRetry;
