@@ -17,9 +17,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.EventPriority;
-import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -35,7 +33,6 @@ import java.util.Map;
 import java.util.UUID;
 
 public final class VitiaPlugin extends JavaPlugin implements Listener {
-    private static final boolean coreExclusive = true;
     private Mannequin vitia;
     private final NameTagVisibility nameTags = new NameTagVisibility();
     private WanderController wander;
@@ -1254,21 +1251,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(player.getGameMode()!=org.bukkit.GameMode.SPECTATOR&&near(player,4.0))gear.recordAttempt(player);
     }
 
-    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
-    public void onVitiaGuard(org.bukkit.event.entity.EntityDamageByEntityEvent event){
-        if(coreExclusive||!isActive()||wander==null||wander.isPaused()||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
-        if(event.getCause()!=EntityDamageEvent.DamageCause.ENTITY_ATTACK)return;
-        if(event.getDamager() instanceof org.bukkit.entity.LivingEntity attacker){
-            int reactiveBefore=gear.reactiveShieldBlocks();
-            double before=event.getFinalDamage();
-            if(gear.guardHit(vitia,backpack,attacker)){
-                event.setDamage(event.getDamage()*DefensePolicy.SHIELD_DAMAGE_FACTOR);
-                guardedHitsSession++;
-                reactiveGuardsSession+=gear.reactiveShieldBlocks()-reactiveBefore;
-                guardDamageReduced+=Math.max(0,before-event.getFinalDamage());
-            }
-        }
-    }
+
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onVitiaDamage(EntityDamageEvent event){
         if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())||event.getFinalDamage()<=0)return;
@@ -1311,14 +1294,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 && player.getLocation().distanceSquared(vitia.getLocation()) <= distance * distance;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onGiftDrop(PlayerDropItemEvent event) {
-        if(coreExclusive)return;
-        Player player=event.getPlayer();
-        if(!canGive(player)||!near(player,5.0)||droppedGifts.size()>=64)return;
-        // An ordinary thrown item, not an instruction or forced gift.
-        droppedGifts.put(event.getItemDrop().getUniqueId(),System.currentTimeMillis()+30_000);
-    }
+
 
     private void socialChat(String message){
         long now=System.currentTimeMillis();
@@ -1379,19 +1355,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         }
     }
 
-    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
-    public void onNearbyChat(AsyncPlayerChatEvent event){
-        if(coreExclusive)return;
-        String message=event.getMessage().toLowerCase(Locale.ROOT);
-        if(!message.contains("vitia")&&!message.contains("вітя")&&!message.contains("вітія"))return;
-        UUID id=event.getPlayer().getUniqueId();
-        getServer().getScheduler().runTask(this,()->{
-            Player player=getServer().getPlayer(id);
-            if(player!=null&&isActive()&&wander!=null&&!wander.isPaused()&&near(player,12)){
-                socialChat(needs!=null&&needs.food()<12?"I'm looking for food.":"Hello! I'm busy with my work.");
-            }
-        });
-    }
+
 
     @EventHandler(ignoreCancelled = true)
     public void onInteract(PlayerInteractEntityEvent event) {
