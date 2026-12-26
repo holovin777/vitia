@@ -1,9 +1,9 @@
 package com.holovin.vitia.api;
 
 /**
- * API 4 domain policy. A value affects only the next optional probe or decision;
- * it cannot authorize an edit, waive safety checks, or replace a committed route.
- * Units and conservative core limits are documented in docs/BRAIN.md.
+ * Fixed compatibility parameters for legacy physical helpers.
+ * No external policy provider is loaded and these values cannot authorize edits
+ * or override Core admission. Remove remaining consumers during adapter migration.
  */
 public record BrainWorkPlan(
         int refugeScanBatch, int refugeRetryMillis, int cacheFailureRetryMillis,
