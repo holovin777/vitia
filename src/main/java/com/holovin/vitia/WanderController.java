@@ -2837,6 +2837,8 @@ final class WanderController {
                 if(identity!=null&&reversible){
                     var edge=identity.edge(w.getUID(),from.x(),from.y(),from.z(),to.x(),to.y(),to.z());
                     facts.add("private.route.clear."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
+                    if(here.getBlock().getLightLevel()<8||p.getBlock().getLightLevel()<8)
+                        facts.add("private.route.dark."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to());
                 }
             }
         }
@@ -4916,7 +4918,7 @@ final class WanderController {
         if(!canStand(a))return "ORIGIN_STAND";
         if(!canStand(b))return "TARGET_STAND";
         if(touchesWater(a)||touchesWater(b))return "WATER";
-        if(a.getBlock().getLightLevel()<8||b.getBlock().getLightLevel()<8)return "LOW_LIGHT";
+        // Light is a risk observation, not a physical collision constraint.
         if(isHomeDoorCell(a)||isHomeDoorCell(b)||managedGardenGate(a.getBlock())||managedGardenGate(b.getBlock()))return "DOOR_OR_GATE";
         if(!legal(w,from,to))return "FORWARD_GEOMETRY";
         if(!legal(w,to,from))return "RETURN_GEOMETRY";
