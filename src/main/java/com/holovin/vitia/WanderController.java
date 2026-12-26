@@ -2536,8 +2536,6 @@ final class WanderController {
         crossing.clear();explorationRoute.clear();climbRoute.clear();rescueRoute.clear();cancelTrail();cancelTerrainLink();resetDryWatch();resetShoreReturn();
     }
 
-    private final com.holovin.vitia.api.BrainWorkPlan workPolicy = com.holovin.vitia.api.BrainWorkPlan.DEFAULT;
-    com.holovin.vitia.api.BrainWorkPlan workPolicy(){return workPolicy;}
 
     private PaperObserver shadowObserver;
     private ShadowSnapshotPublisher shadowPublisher;
