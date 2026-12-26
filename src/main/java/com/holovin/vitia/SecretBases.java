@@ -585,7 +585,7 @@ final class SecretBases {
         }
         landed(bag);
         if(start(body,nav,bag,home,true)){nextHomeProbe=now+15000;return true;}
-        nextHomeProbe=now+nav.workPolicy().cacheFailureRetryMillis();homePriorityDeferrals++;return false;
+        nextHomeProbe=now+45000;homePriorityDeferrals++;return false;
     }
 
     // A small survival shelter is deliberately independent of the cache kit.
@@ -908,10 +908,10 @@ final class SecretBases {
         }
         boolean replacing=!checks.isEmpty();
         if(bases.size()>=MAX_BASES)return false;
-        refugeRetry=now+(night?10000:nav.workPolicy().refugeRetryMillis());
+        refugeRetry=now+10000;
         // Nearby dry terrain first, with a rotating bounded wider survey.
         List<SearchOffset> offsets=REFUGE_SEARCH;
-        int batch=Math.min(night?48:nav.workPolicy().refugeScanBatch(),offsets.size());
+        int batch=Math.min(48,offsets.size());
         for(int j=0;j<batch;j++){
             SearchOffset o=offsets.get((refugeSearchCursor+j)%offsets.size());
             for(int dy:new int[]{0,1,-1,2,-2}){
@@ -1022,7 +1022,7 @@ final class SecretBases {
     }
     private boolean deferExpansion(WanderController nav){
         expansionDeferrals++;
-        nextExpansionRetry=System.currentTimeMillis()+nav.workPolicy().cacheFailureRetryMillis();
+        nextExpansionRetry=System.currentTimeMillis()+45000;
         nextHomeProbe=Math.max(nextHomeProbe,nextExpansionRetry);
         cacheWork=false;exiting=true;
         return true;

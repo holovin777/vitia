@@ -58,6 +58,11 @@ final class DefensePolicy {
     static boolean canGuard(double facing,boolean confirmed){
         return Double.isFinite(facing)&&(facing>=.4||confirmed);
     }
+    // Reject invalid negative/NaN needs before allowing pursuit. The actual
+    // engagement and retreat thresholds remain enforced by the gear controller.
+    static boolean hasNonNegativeNeeds(double health,double food){
+        return health>=0&&food>=0;
+    }
     // Avoid starting or resuming a pursuit while already wounded.
     // A healthy close defense may continue down to the normal retreat threshold.
     static boolean canEngage(boolean active,boolean pursuit,double health,double food){

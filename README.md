@@ -2,14 +2,14 @@
 
 An autonomous Minecraft companion written in Java for Paper, part of the [VitiaCraft](https://github.com/holovin777/vitiacraft) project.
 
-Vitia is a player-shaped mannequin with an independent life planner. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
+Vitia is a player-shaped mannequin driven by Intelligence and standalone Core. He attempts to survive, gather resources and develop his own settlement while the server is running. No external language model or NPC plugin is required.
 
-**Core-only migration (development branch).** Intelligence supplies goals, standalone Core plans actions, and Paper executes physical operations. Legacy Brain activation and publication have been removed. Autonomous survival is not yet verified.
+**Core-only migration (development branch).** Intelligence supplies goals, standalone Core plans actions, and Paper executes physical operations. Legacy Brain activation, publication and local utility ranking have been removed; Paper retains physical safety and authorized execution. Autonomous survival is not yet verified.
 
 ## Features
 
 - Survival needs, food reserves, threat avoidance and safe return to shelter.
-- Utility-ranked activities, persistent resource memory and terrain-aware navigation.
+- Intelligence-selected goals, persistent resource memory and terrain-aware navigation.
 - Shelter building, repairs, workshops, farming and storage.
 - Material-backed tools, timber gathering, staircase mining and lighting.
 - Settlement engineering, garden paths and experimental animal care.
@@ -47,7 +47,7 @@ Back up the server and plugin data, stop the server, replace the previous Vitia 
 - `/vitia report` — generate a diagnostic report.
 - `/vitia mine` — inspect mine activity and eligibility.
 - `/vitia nav` — inspect navigation and safety.
-- `/vitia plan` — inspect current goal, utility ranking and experience (operator).
+- `/vitia plan` — inspect current activity, capabilities and experience (operator).
 - `/vitia memory` — report remembered locations (operator).
 - `/vitia renewal` — report seed gathering, tree planting and bread crafting.
 - `/vitia animals` — report livestock activity and local observations.

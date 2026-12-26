@@ -15,7 +15,6 @@ class IntelligenceOnlyTest {
 
     private void restart(){
         planner=new LifePlanner(dir.resolve("experience.yml"),Logger.getAnonymousLogger());
-        planner.useIntelligenceOnly();
         inbox=new GoalInbox(dir);
         planner.attachGoalInbox(inbox);
         inbox.poll();
@@ -53,12 +52,47 @@ class IntelligenceOnlyTest {
     }
 
     @Test void noLegacyFallbackEvenWithoutMailbox(){
-        assertFalse(new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger()).intelligenceOnly());
-        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("attachBrain")));
+        var disconnected=new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger());
+        var available=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+                20,20,80,20,true,false,false,true,PhysicalCapabilities.Reason.READY));
+        assertNull(disconnected.physicalOrder(available,20,20));
         assertNull(localOrder(20,20,80,true,true));
-        assertTrue(planner.rank(20,20,80,true,true,true,true,true,true,1000,
-                true,true,true,true,true,true,true,90,90,true,true,true,90,90).isEmpty());
-        assertSame(BrainDecisions.DEFAULT,planner.operational());
+        var retired=java.util.Set.of("attachBrain","rank","promoteOptional","useIntelligenceOnly","intelligenceOnly","intelligenceProbe");
+        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->retired.contains(m.getName())));
+        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("operational")));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.BrainDecisions"));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.WorkRotation"));
+    }
+
+    @Test void retiredLocalSchedulersCannotBeCalledOnPaper(){
+        var retired=java.util.Set.of(
+                "startFoodSurvey", "failedProbeDelay", "survivalGoal", "completionProject",
+                "homeFuelWork", "committedResourceWork", "directorSurvey", "localProject",
+                "standbySettlementWork", "nightIndoorWork", "projectMetric", "projectStatus",
+                "projectAvailable", "resourceGoalDone", "localWorkMetric", "standbyWorkMetric", "deferProject", "deferStalledProject");
+        var methods=java.util.Arrays.stream(WanderController.class.getDeclaredMethods())
+                .map(java.lang.reflect.Method::getName).collect(java.util.stream.Collectors.toSet());
+        assertTrue(java.util.Collections.disjoint(retired,methods));
+        var retiredFields=java.util.Set.of("committedProject","completionRetry","projectStalls","standbyRestUntil","localProjects","standbyProjects","standbyWorkActions","localProjectActions");
+        assertFalse(java.util.Arrays.stream(WanderController.class.getDeclaredFields())
+                .anyMatch(f->retiredFields.contains(f.getName())));
+        // The authorized and safety execution paths must still exist.
+        assertTrue(methods.containsAll(java.util.Set.of("physicalWork","directedMining","nightRoutine","returnRescue")));
+    }
+
+    @Test void durableExperienceRemainsReadableAcrossRestart() throws Exception {
+        planner.observe(LifePlanner.Goal.WOOD,true,2);
+        planner.save();
+        var file=dir.resolve("experience.yml");
+        var before=Files.readString(file);
+        assertTrue(before.contains("format: 1"));
+        restart();
+        assertTrue(planner.describe().contains("WOOD: 0.1 s / 2"));
+        assertEquals(before,Files.readString(file));
+        planner.observe(LifePlanner.Goal.WOOD,true,3);
+        planner.save();
+        restart();
+        assertTrue(planner.describe().contains("WOOD: 0.2 s / 5"));
     }
 
     @Test void advertisesOnlyCurrentCapabilities() throws Exception {
@@ -119,5 +153,20 @@ class IntelligenceOnlyTest {
         publish(3,"EXPLORE",System.currentTimeMillis());
         assertNull(localOrder(20,20,80,true,true));
         assertNotNull(planner.explorationOffer(true,20,20));
+    }
+    @Test void paperHasNoRetiredModeSwitchOrDisabledHandlers(){
+        assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredFields())
+                .anyMatch(f->f.getName().equals("coreExclusive")));
+        var retired=java.util.Set.of("onVitiaGuard","onGiftDrop","onNearbyChat","feedSurvival","saveSite","collectGifts","discardSocialSurplus","consumeSurvivalFood","socialChat");
+        assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredMethods())
+                .anyMatch(m->retired.contains(m.getName())));
+    }
+    @Test void durableExperienceCountersSaturateWithoutOverflow(){
+        planner.observe(LifePlanner.Goal.WOOD,true,2);
+        planner.observe(LifePlanner.Goal.WOOD,true,Long.MAX_VALUE);
+        planner.save();
+        var restored=new LifePlanner(dir.resolve("experience.yml"),Logger.getAnonymousLogger());
+        assertTrue(restored.describe().contains(" / 1000000000000"));
+        assertFalse(restored.describe().contains("Experience file unavailable"));
     }
 }

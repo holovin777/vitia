@@ -50,7 +50,6 @@ class PhysicalCapabilitiesTest {
     @Test void healthyReserveOrderUsesFreshMailboxAndMeasuredNutrition()throws Exception{
         for(String marker:List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
         var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
-        planner.useIntelligenceOnly();
         var inbox=new GoalInbox(dir);
         planner.attachGoalInbox(inbox);
         inbox.poll();
@@ -131,7 +130,6 @@ class PhysicalCapabilitiesTest {
     @Test void productionOfferCanReceiveAndCompleteRealMailboxOrder()throws Exception{
         for(String marker:List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
         var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
-        planner.useIntelligenceOnly();
         var inbox=new GoalInbox(dir);
         planner.attachGoalInbox(inbox);
         inbox.poll();

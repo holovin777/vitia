@@ -2,7 +2,7 @@
 
 Planned, not guaranteed or implemented:
 
-- Expand the hot-swappable operational policy beyond project rotation, expedition requirements and pursuit readiness to further behavior decisions.
+- Move remaining inactive local decision helpers out of Paper; extend standalone Core planning and Intelligence goal selection.
 - Improve terrain-aware job selection and measurable progress.
 - Develop safe mines, renewable supplies and settlement access.
 - Expand construction, livestock handling and resource logistics.

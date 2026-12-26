@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.7 — Core-exclusive food capability recovery
+
+- Restore physical settlement, garden, inventory and workbench context before Core observation, without enabling the retired decision loop or Brain.
+- Inspect the actual loaded shelter and owned garden before publishing reachable harvest and crafting capabilities.
+- Permit critical bread crafting at night when existing physical safety checks pass; storms additionally require a secure interior. Ordinary recipes retain daytime restrictions.
+- Preserve real ingredients, protected cells, command ownership, SQLite and existing bridge formats. Live food acquisition is not yet verified.
+- Remove retired Brain decisions, utility ranking and inactive scheduling helpers; retain the Intelligence gateway and experience persistence.
+
 ## v1.3.6 — Emergency food navigation
 
 - Normalize safe same-cell respawn offsets independently of weather and time.
