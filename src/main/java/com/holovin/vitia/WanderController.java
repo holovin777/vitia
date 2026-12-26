@@ -3184,9 +3184,13 @@ final class WanderController {
         if(!Boolean.getBoolean("vitia.navigation.execute")||coreTask.busy()||motion!=null
                 ||externalCommand!=null||externalTerminal!=null||localRequest!=null||miningRequest!=null
                 ||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return;
-        if(navigationSafetyRequired(body,needs,bag,island,gear,true))return;
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||paused
+                ||needs==null||bag==null||island==null||gear==null||marine.atSea()||storage.movingStock()
+                ||swimming||climbing||expectedPillarLanding!=null||forestReturning||forestTrip)return;
+        if(!coreNavigationCell(body.getLocation())||gear.creeperThreat(body,island.secureInterior(body.getLocation()))!=null
+                ||gear.threat(body,island.secureInterior(body.getLocation()))!=null)return;
         Location here=body.getLocation();Cell cell=Cell.of(here);Location next=cell.at(here.getWorld());
-        if(centered(here,cell)||here.distanceSquared(next)>.09||!canStand(here)||!canStand(next)
+        if(centered(here,cell)||Math.abs(here.getY()-next.getY())>.01||here.distanceSquared(next)>.5001||!canStand(here)||!canStand(next)
                 ||touchesWater(here)||touchesWater(next)||isHomeDoorCell(here)||isHomeDoorCell(next)
                 ||managedGardenGate(here.getBlock())||managedGardenGate(next.getBlock()))return;
         for(int i=1;i<=4;i++){
