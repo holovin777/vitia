@@ -69,9 +69,9 @@ public final class SpatialMissionPlanner {
                 clear.stream().map(e->e.edge().to()).toList());
         // Prefer unvisited or least recently occupied cells before topology degree.
         return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
-            .min(Comparator.<RouteRevalidation.Evidence>comparingInt(e->snapshot.world().truth(
+            .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L))
+                .thenComparingInt(e->snapshot.world().truth(
                     "private.route.dark."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT?1:0)
-                .thenComparingLong(e->visits.getOrDefault(e.edge().to(),-1L))
                 .thenComparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).count())
                 .thenComparingLong(e->known.stream().filter(k->k.edge().from().equals(e.edge().to())||k.edge().to().equals(e.edge().to())).mapToLong(VerifiedRouteGraph.Entry::observedAt).max().orElse(0))
                 .thenComparing(e->e.edge().to()))
