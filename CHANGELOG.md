@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.5 — Standalone Core exploration memory
+
+- Prioritize unvisited and least recently observed occupied cells during food search, exploration and mining prospecting. Preserve verified reversible routes, safety policy and deferred-edge exclusions; allow safe backtracking when needed.
+- Bound persistent visit history to 10,000 cells per character and world. The optional route database extension retains schema version 4, existing memory and compatibility with the 1.3.4 deploy preflight and rollback.
+- Regression tests cover the food-search oscillation, Core restart, safe return, oldest revisit, deferred routes and scoped monotonic visit history. Live food acquisition is not yet verified.
+- Deploy only the standalone runtime from verified main after owner approval. Paper 1.3.4 and Intelligence can remain installed; there is no Paper protocol or behavior change. Do not publish a plugin production release for this Core-only update.
+
 ## v1.2.240 — Opt-in autonomous craft
 
 - Wire bounded bread execution through Core, IPC and Paper with durable feedback. Resolve provably unsent commands and correlated admission refusals without replaying uncertain delivery. Live verification remains required.

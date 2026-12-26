@@ -34,6 +34,8 @@ class RouteStoreTest {
             stmt.execute("DROP TABLE route_visit");
             try(var rows=stmt.executeQuery("PRAGMA user_version")){assertTrue(rows.next());assertEquals(4,rows.getInt(1));}
         }
+        // The installed upgrader runs this same read-only compatibility check.
+        RuntimeSchemaCheck.verifyRoutes(path);
         try(var store=new RouteStore(path)){
             assertEquals(Map.of(),store.explorationVisits("vitia",w,a,5000,List.of(b)));
             assertEquals(Map.of(a,5000L),store.explorationVisits("vitia",w,b,5100,List.of(a)));
@@ -45,6 +47,7 @@ class RouteStoreTest {
             assertEquals(Map.of(),store.explorationVisits("mira",w,a,5300,List.of(b)));
             assertEquals(Map.of(),store.explorationVisits("vitia","other",a,5300,List.of(b)));
         }
+        RuntimeSchemaCheck.verifyRoutes(path);
         // Old Core accepts identity 1447646292 and schema versions 1 through 4.
         try(var db=DriverManager.getConnection("jdbc:sqlite:"+path.toAbsolutePath());var stmt=db.createStatement()){
             try(var rows=stmt.executeQuery("PRAGMA user_version")){assertTrue(rows.next());assertEquals(4,rows.getInt(1));}
