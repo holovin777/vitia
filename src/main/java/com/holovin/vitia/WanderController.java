@@ -1480,7 +1480,6 @@ final class WanderController {
     private boolean groundsExcursion;
     private final WorkRotation localProjects=new WorkRotation(6);
     private int localProjectActions;
-    private long nextLocalProject;
     private int currentGroundsRadius=24;
     private long nextHousekeeping,housekeepingUntil,nextTopsoil,nextGroundsShift,groundsShiftUntil;
     private long nextPressureHousekeeping,nextCleanupSurvey,cleanupDeadline,nextPillarSurvey;
@@ -1638,23 +1637,19 @@ final class WanderController {
     boolean fetchBuildingStone(Mannequin body,Backpack bag,int target){return storage.takeBuildingStone(body,this,bag,shelterSite,target);}
     int storedBuildingStone(){return storage.buildingStoneStock(shelterSite);}
     String storageInventoryDescription(Backpack bag){return "Stock access engineering: "+stockAccessDescription()+"\n"+storage.inventoryReport(shelterSite,bag)+"\nRECENT STOCK ROUTES (max 32; session only)\n"+String.join("\n",stockRouteTrace);}
-    private long nextEquipmentProject,nextWarehouseProject,nextRenewalProject;
     boolean fetchGroundDirt(Mannequin body,Backpack bag,Location site){return storage.takeGroundDirt(body,this,bag,site);}
     private int housekeepingActions,topsoilPlaced;
-    private long optionalGroundWindow,optionalGroundStarted,nextCompletionProbe;
+    private long optionalGroundWindow,optionalGroundStarted;
     private int optionalGroundBaseline,groundBudgetSkips,completionActions,completionDeferrals;
     private int lastCompletionProject=-1;
     private static final int COMPLETION_JOBS=6;
     private final long[] completionRetry=new long[COMPLETION_JOBS];
     private final long[] completionDeadline=new long[COMPLETION_JOBS];
-    private final int[] completionProgress=new int[COMPLETION_JOBS];
     private final int[] completionFailures=new int[COMPLETION_JOBS];
     private final int[] projectStalls=new int[COMPLETION_JOBS];
-    private boolean projectShiftProgress;
     private final String[] completionBlockers=new String[COMPLETION_JOBS];
     private static final String[] PROJECT_NAMES={"garden","upper floor","mine access","livestock pen","tree cleanup","homestead order"};
     private int committedProject=-1,projectResults,projectRotations;
-    private long projectShiftEnd;
     private String projectPhase="selecting";
     private void deferProject(int job,long now,String reason,long delay){
         completionRetry[job]=now+delay;completionDeadline[job]=0;completionFailures[job]=0;
@@ -1689,8 +1684,7 @@ final class WanderController {
         if(optionalGroundStarted==0)optionalGroundStarted=now;
         return true;
     }
-    private long nextStandbyWork,standbyRestUntil,standbyInspectUntil,nextStandbyInspect;
-    private Location standbyInspect;
+    private long standbyRestUntil;
     private final WorkRotation standbyProjects=new WorkRotation(5);
     private int standbyWorkActions,standbyInspections,standbyPauses;
     private String standbyState="idle";
