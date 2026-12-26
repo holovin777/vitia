@@ -154,4 +154,11 @@ class IntelligenceOnlyTest {
         assertNull(localOrder(20,20,80,true,true));
         assertNotNull(planner.explorationOffer(true,20,20));
     }
+    @Test void paperHasNoRetiredModeSwitchOrDisabledHandlers(){
+        assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredFields())
+                .anyMatch(f->f.getName().equals("coreExclusive")));
+        var retired=java.util.Set.of("onVitiaGuard","onGiftDrop","onNearbyChat");
+        assertFalse(java.util.Arrays.stream(VitiaPlugin.class.getDeclaredMethods())
+                .anyMatch(m->retired.contains(m.getName())));
+    }
 }
