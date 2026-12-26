@@ -510,11 +510,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if (needs.health() != vitia.getHealth()) vitia.setHealth(needs.health());
                 if (!isActive() || needs.health() <= 0) return;
                 gear.inviteHostileTargets(vitia);
-                if(!coreExclusive&&!wander.isPaused()){
-                    collectGifts();
-                    discardSocialSurplus();
-                }
-                if(!coreExclusive&&!wander.isPaused())gear.collectLooseWood(vitia,backpack,island==null?null:island.site());
             }
         }, 20L, 20L);
         getServer().getScheduler().runTaskLater(this, this::restoreLife, 20L);
@@ -757,7 +752,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 if(detour)respawnDetours++;
                 if(outpost&&pirates!=null)pirates.respawned();
                 respawnDecision=outpost?"respawned at expedition camp":detour?"respawned on safe nearby ground":"respawned at arrival";
-                if(!coreExclusive&&respawnAttacker!=null)gear.recoverAfterPlayerDeath();
                 respawnAttacker=null;
                 saveLife();
             }
@@ -1205,11 +1199,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             event.getDrops().clear();
             event.setDroppedExp(0);
             return;
-        }
-        if (!coreExclusive && isActive()) {
-            livestock.collectDeath(event, backpack);
-            gear.collectDeath(event, backpack);
-            foraging.collectDeath(event, backpack);
         }
     }
 
