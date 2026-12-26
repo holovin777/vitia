@@ -2674,8 +2674,9 @@ final class WanderController {
         var here=body.getLocation();var world=here.getWorld();
         if(!coreNavigationCell(here))return "UNSAFE_OR_UNLOADED_CELL";
         if(!foodRecovery&&(body.getHealth()<16||needs.health()<16||needs.food()<16||bag.foodReserve()<30))return "BODY_RESERVE";
-        if(world.hasStorm())return "STORM";
-        if(world.getTime()>=8500||nightActive||duskDue(here,needs))return "NIGHT_OR_DUSK";
+        boolean urgentFood=foodRecovery&&needs.food()<=6;
+        if(!urgentFood&&world.hasStorm())return "STORM";
+        if(!urgentFood&&(world.getTime()>=8500||nightActive||duskDue(here,needs)))return "NIGHT_OR_DUSK";
         if(marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
                 ||expectedPillarLanding!=null||forestReturning||forestTrip)return "PHYSICAL_TRANSITION";
         if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
@@ -3236,6 +3237,9 @@ final class WanderController {
                 facts.put("workbench.portable_site",new com.holovin.vitia.runtime.WorldModel.Observation(
                     emergencyBreadTable(entity,backpack)!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
+                facts.put("body.food.critical",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    needs.food()<=6?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
+                    observed.sampledAt(),3000));
                 facts.put("navigation.external.idle",new com.holovin.vitia.runtime.WorldModel.Observation(
                     externalCommand==null&&externalTerminal==null&&motion==null
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
@@ -3294,6 +3298,7 @@ final class WanderController {
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
                 boolean foodRecovery=needs.food()<16||backpack.foodReserve()<30;
+                // Critical hunger is published below through the same fresh snapshot.
                 String navigationReason=!enabled?"DISABLED":!idle?"BUSY":navigationSafetyReason(entity,needs,backpack,island,gear,foodRecovery);
                 if(!navigationReason.equals(lastCoreNavigationReason)){
                     lastCoreNavigationReason=navigationReason;
