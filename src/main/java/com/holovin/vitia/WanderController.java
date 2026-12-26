@@ -2679,7 +2679,7 @@ final class WanderController {
         if(!urgentFood&&(world.getTime()>=8500||nightActive||duskDue(here,needs)))return "NIGHT_OR_DUSK";
         if(marine.atSea()||storage.movingStock()||swimming||climbing||touchesWater(here)
                 ||expectedPillarLanding!=null||forestReturning||forestTrip)return "PHYSICAL_TRANSITION";
-        if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
+        if(!urgentFood&&pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)
                 ||pirateLedger.secrets.refugeOwns(here,this)))return "REFUGE";
         boolean sheltered=island.secureInterior(here);
         return gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null?"HOSTILE_THREAT":"CLEAR";
