@@ -520,12 +520,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         getLogger().info("Vitia "+getDescription().getVersion());
     }
 
-    private boolean feedSurvival(){
-        double before=needs.food();
-        boolean fed=consumeSurvivalFood();
-        if(fed&&actionLearning!=null)actionLearning.ate(needs.food()-before);
-        return fed;
-    }
 
     private boolean consumeSurvivalFood(){
         Location site=island==null?null:island.site();
@@ -647,17 +641,6 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         return true;
     }
 
-    private boolean saveSite(Location position) {
-        if (savedLife == null || !isActive()) return false;
-        needs.syncHealth(vitia.getHealth());
-        if (needs.health() <= 0) return false;
-        LifeStore.State next = new LifeStore.State(savedLife.home(),
-                LifeStore.Point.of(vitia.getLocation()), needs.food(), needs.health(),
-                wander.isPaused(), true, LifeStore.Point.of(position));
-        if (!lifeStore.save(next)) return false;
-        savedLife = next;
-        return true;
-    }
 
     private void beginRespawn() {
         if(wander!=null)wander.cancelCoreTask();
@@ -1306,54 +1289,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(sent){nextSocialChat=now+25000;socialMessages++;}
     }
 
-    private void collectGifts() {
-        long now=System.currentTimeMillis();
-        droppedGifts.values().removeIf(expiry->expiry<=now);
-        if(droppedGifts.isEmpty())return;
-        for(Entity entity:vitia.getNearbyEntities(1.5,1.5,1.5)){
-            if(!(entity instanceof Item item)||!item.isValid()||item.isDead()
-                    ||!droppedGifts.containsKey(item.getUniqueId())||item.getPickupDelay()>0
-                    ||item.getLocation().distanceSquared(vitia.getLocation())>2.25
-                    ||item.getOwner()!=null&&!item.getOwner().equals(vitia.getUniqueId())
-                    ||!vitia.hasLineOfSight(item))continue;
-            ItemStack stack=item.getItemStack();Material m=stack.getType();
-            int nutrition=stack.hasItemMeta()?0:SurvivalNeeds.nutrition(m);
-            int n=SocialPickupPolicy.desired(m.name(),nutrition,backpack.foodReserve(),backpack.count(m),
-                    backpack.has(m),stack.getAmount(),backpack.usedSlots());
-            // Only take a useful quantity; the remaining real items stay on the ground.
-            if(n<=0){
-                droppedGifts.remove(item.getUniqueId());socialDeclined++;
-                socialDecision="left unnecessary "+m.name()+" on ground";
-                socialChat("I don't need that right now.");continue;
-            }
-            ItemStack accepted=stack.clone();accepted.setAmount(n);
-            if(!backpack.add(accepted)){
-                droppedGifts.remove(item.getUniqueId());socialDeclined++;
-                socialDecision="could not fit "+m.name()+"; left on ground";continue;
-            }
-            droppedGifts.remove(item.getUniqueId());
-            if(n==stack.getAmount())item.remove();
-            else{ItemStack remaining=stack.clone();remaining.setAmount(stack.getAmount()-n);item.setItemStack(remaining);}
-            socialAccepted+=n;socialDecision="picked up "+m.name()+" x"+n;
-            socialChat("Thanks, I can use that.");break;
-        }
-    }
 
-    private void discardSocialSurplus(){
-        long now=System.currentTimeMillis();
-        if(now<nextSocialDiscard||backpack.usedSlots()<25||!wander.canStand(vitia.getLocation()))return;
-        nextSocialDiscard=now+60000;
-        for(ItemStack item:backpack.snapshot()){
-            Material m=item.getType();
-            if(item.hasItemMeta()||!SocialPickupPolicy.discard(m.name(),backpack.count(m),item.getAmount(),backpack.usedSlots()))continue;
-            ItemStack removed=backpack.takeExact(item,item.getAmount());
-            if(removed==null)return;
-            Item dropped=vitia.getWorld().dropItemNaturally(vitia.getLocation(),removed);
-            dropped.setPickupDelay(40);dropped.setThrower(vitia.getUniqueId());
-            socialDiscarded+=removed.getAmount();socialDecision="discarded spare "+m.name()+" x"+removed.getAmount();
-            socialChat("I need to make some room in my backpack.");return;
-        }
-    }
 
 
 
