@@ -1751,7 +1751,7 @@ final class WanderController {
     }
     private boolean completionProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
         long now=System.currentTimeMillis();
-        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<(committedProject>=0?30:planner.operational().value(BrainDecisions.Parameter.COMPLETION_RESERVE))||needs.food()<15||needs.health()<16)return false;
+        if(now<nextCompletionProbe||site==null||body.getLocation().distanceSquared(site)>24*24||bag.foodReserve()<(committedProject>=0?30:30)||needs.food()<15||needs.health()<16)return false;
         if(committedProject>=0){
             int job=committedProject;
             if(now>=projectShiftEnd||now>=completionDeadline[job]){
@@ -1759,7 +1759,7 @@ final class WanderController {
                 if(stalled)deferStalledProject(job,now,projectPhase);
                 else {
                     // A productive shift earns another bounded shift, not a forced project rotation.
-                    projectShiftEnd=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS);
+                    projectShiftEnd=now+1000L*90;
                     projectShiftProgress=false;
                 }
             }
@@ -1777,7 +1777,7 @@ final class WanderController {
                 deferProject(job,now,"stage complete or not needed",120000);continue;
             }
             if(committedProject<0){
-                committedProject=job;completionDeadline[job]=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);projectShiftEnd=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_SHIFT_SECONDS);
+                committedProject=job;completionDeadline[job]=now+1000L*45;projectShiftEnd=now+1000L*90;
                 completionProgress[job]=projectMetric(job,island,farming,woodwork);completionFailures[job]=0;projectShiftProgress=false;
             }
             if(job==1&&island.upperCooling(now)||job==3&&pen!=null&&pen.cooling(now)){
@@ -1796,7 +1796,7 @@ final class WanderController {
             }
             projectPhase=projectStatus(job,island,farming,woodwork);
             int after=projectMetric(job,island,farming,woodwork);
-            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);completionFailures[job]=0;projectStalls[job]=0;projectShiftProgress=true;}
+            if(after>beforeMetric){projectResults+=after-beforeMetric;completionProgress[job]=after;completionDeadline[job]=now+1000L*45;completionFailures[job]=0;projectStalls[job]=0;projectShiftProgress=true;}
             if(ok){
                 completionActions++;completionFailures[job]=0;decision="project "+PROJECT_NAMES[job]+": "+projectPhase;
                 dropFocus();cancelSurvey(decision);explorationRoute.clear();
@@ -3938,7 +3938,7 @@ final class WanderController {
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground&&!marine.active()
                 &&clock-lastDangerAt>=80&&pirateLedger!=null&&mine!=null&&estate!=null&&current.distanceSquared(shelter)<=24*24
-                &&!storage.movingStock()&&carried>=planner.operational().value(BrainDecisions.Parameter.RAIL_RESERVE)
+                &&!storage.movingStock()&&carried>=30
                 &&pirateLedger.railway.tick(entity,this,backpack,mine.entrance(shelter),estate.storageSlots(shelter),crafting.enabled())){
             dropFocus();cancelSurvey("public railway project");explorationRoute.clear();
             decision="public mine and warehouse railway";planner.observe(LifePlanner.Goal.BUILD,true,0);return;
@@ -3990,7 +3990,7 @@ final class WanderController {
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn&&!underground
                 &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24&&!storage.movingStock()
-                &&carried>=planner.operational().value(BrainDecisions.Parameter.COAST_RESERVE)
+                &&carried>=30
                 &&marine.prepareOrDepart(entity,this,backpack,needs,gear,crafting.enabled())){
             dropFocus();cancelSurvey("coastal expedition");explorationRoute.clear();
             decision="coastal expedition preparation or departure";planner.observe(LifePlanner.Goal.EXPLORE,true,0);return;
@@ -4119,7 +4119,7 @@ final class WanderController {
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
                 &&clock-lastDangerAt>=80&&mine!=null&&current.distanceSquared(shelter)<=24*24&&clock>=nextPriorityMineSupply
                 &&!woodwork.committedTimber()){
-            nextPriorityMineSupply=clock+planner.operational().value(BrainDecisions.Parameter.MINE_SUPPLY_RETRY_TICKS);
+            nextPriorityMineSupply=clock+10;
             if(mine.mainAccessReady(shelter,this)&&mine.supplyRun(entity,this,backpack,shelter,needs)){
                 dropFocus();cancelSurvey("lit mine resource run");explorationRoute.clear();
                 decision="using existing lit shaft for resources";planner.observe(LifePlanner.Goal.MINE,true,0);return;
@@ -4173,7 +4173,7 @@ final class WanderController {
         }
         // A ready expedition takes precedence over optional household shifts.
         if(settled&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
-                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=planner.operational().value(BrainDecisions.Parameter.DEEP_MINE_RESERVE)&&needs.food()>=16&&needs.health()>=16
+                &&mine!=null&&mine.wantsPreparation(shelter)&&carried>=55&&needs.food()>=16&&needs.health()>=16
                 &&clock-lastDangerAt>=80&&current.distanceSquared(shelter)<=24*24){
             long before=backpack.revision();
             if(mine.readyDeparture(shelter,current,backpack,needs)&&mine.tick(entity,this,backpack,shelter,needs,island,woodwork)
@@ -4191,14 +4191,14 @@ final class WanderController {
                     dropFocus();cancelSurvey("equipment project");explorationRoute.clear();
                     decision="using stored equipment supplies";planner.observe(LifePlanner.Goal.WORKSHOP,true,backpack.revision()-before);return;
                 }
-                nextEquipmentProject=clock+planner.operational().value(BrainDecisions.Parameter.EQUIPMENT_RETRY_TICKS);
+                nextEquipmentProject=clock+100;
             }
             if(clock>=nextWarehouseProject&&estate!=null&&estate.needsCache(shelter,backpack)){
                 if(estate.tick(entity,this,backpack,island,woodwork,needs)){
                     dropFocus();cancelSurvey("warehouse completion");explorationRoute.clear();
                     decision="completing warehouse";settlementActions++;planner.observe(LifePlanner.Goal.ESTATE,true,backpack.revision()-before);return;
                 }
-                nextWarehouseProject=clock+planner.operational().value(BrainDecisions.Parameter.WAREHOUSE_RETRY_TICKS);
+                nextWarehouseProject=clock+100;
             }
             if(clock>=nextRenewalProject&&current.distanceSquared(shelter)<=18*18){
                 if(storage.recycleBones(entity,this,backpack,shelter)||farming.fertilize(entity,this,backpack,shelter)){
@@ -4207,7 +4207,7 @@ final class WanderController {
                 if(renewal.tick(entity,this,backpack,shelter,false)){
                     decision="renewable timber and seeds";planner.observe(LifePlanner.Goal.RENEW,true,backpack.revision()-before);return;
                 }
-                nextRenewalProject=clock+planner.operational().value(BrainDecisions.Parameter.RENEWAL_RETRY_TICKS);
+                nextRenewalProject=clock+120;
             }
         }
         if(localReserve&&daylight&&!homeEmergency&&!forestTrip&&!forestReturning&&!idleReturn
@@ -5381,10 +5381,10 @@ final class WanderController {
             default->0;};
     }
     private boolean localProject(Mannequin body,IslandBuilder island,Backpack bag,Woodwork woodwork,SurvivalNeeds needs,FarmingBrain farming,Location site,LifePlanner planner){
-        if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.foodReserve()<planner.operational().value(BrainDecisions.Parameter.LOCAL_PROJECT_RESERVE)||needs.food()<14||needs.health()<14)return false;
+        if(site==null||body.getLocation().distanceSquared(site)>18*18||bag.foodReserve()<15||needs.food()<14||needs.health()<14)return false;
         long now=System.currentTimeMillis();if(now<nextLocalProject)return false;
         int rotationStart=localProjects.begin(now);
-        long lease=1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);
+        long lease=1000L*45;
         for(int i=0;i<6;i++){
             int job=(rotationStart+i)%6;
             if(!localProjects.available(job,now))continue;
@@ -5407,7 +5407,7 @@ final class WanderController {
             }
             localProjects.unavailable(job);
         }
-        localProjects.empty(rotationStart);nextLocalProject=now+planner.operational().value(BrainDecisions.Parameter.LOCAL_RETRY_MILLIS);return false;
+        localProjects.empty(rotationStart);nextLocalProject=now+2000;return false;
     }
     private boolean standbySettlementWork(Mannequin body,Location site,Backpack bag,IslandBuilder island,Woodwork woodwork,SurvivalNeeds needs,LifePlanner planner,FarmingBrain farming){
         long now=System.currentTimeMillis();Location here=body.getLocation();
@@ -5420,9 +5420,9 @@ final class WanderController {
             else standbyInspect=null;
         }
         if(now<nextStandbyWork)return false;
-        nextStandbyWork=now+planner.operational().value(BrainDecisions.Parameter.STANDBY_RETRY_MILLIS);
+        nextStandbyWork=now+1000;
         int rotationStart=standbyProjects.begin(now);
-        long lease=1000L*planner.operational().value(BrainDecisions.Parameter.PROJECT_STALL_SECONDS);
+        long lease=1000L*45;
         for(int i=0;i<5;i++){
             int job=(rotationStart+i)%5;
             if(!standbyProjects.available(job,now))continue;
