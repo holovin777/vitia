@@ -459,7 +459,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 needs.syncHealth(vitia.getHealth());
                 refreshMineCorridor();
                 // Observation must continue even when a Core command owns the body.
-                wander.sampleShadow(vitia,backpack,needs,island,gear,woodwork,memory);
+                wander.sampleShadow(vitia,backpack,needs,island,gear,woodwork,farming,memory);
                 wander.publishCoreAffordances(intelligenceGoals);
                 if(wander.serviceCoreTask(vitia,backpack,needs,island,gear)){
                     // The task owns this body tick; legacy decisions must not run.

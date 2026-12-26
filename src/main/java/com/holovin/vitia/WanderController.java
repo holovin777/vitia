@@ -2973,7 +2973,18 @@ final class WanderController {
         if(body.teleport(next))java.util.logging.Logger.getLogger("Vitia").info("Core position normalized");
     }
 
-    void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, WorldMemory memory) {
+    /** Bind existing physical state without invoking the retired decision loop. */
+    void bindCorePhysicalContext(Backpack backpack, IslandBuilder island, Woodwork woodwork, FarmingBrain farming, WorldMemory memory){
+        trailBag=backpack;
+        activeWoodwork=woodwork;
+        activeFarming=farming;
+        resourceMemory=memory;
+        workshopIsland=island;
+        shelterSite=island==null?null:island.site();
+        homeDoor=island==null?null:island.doorway();
+    }
+
+    void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, FarmingBrain farming, WorldMemory memory) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
         nextShadowSample=now+1000;
@@ -2997,6 +3008,10 @@ final class WanderController {
                 }
             }
             if(shadowPublisher!=null){
+                // Refresh the loaded shelter and owned garden before advertising capabilities.
+                if(island!=null)island.refresh();
+                bindCorePhysicalContext(backpack,island,woodwork,farming,memory);
+                if(farming!=null&&shelterSite!=null)farming.observe(shelterSite);
                 normalizeCorePosition(entity,backpack,needs,island,gear);
                 latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));
                 var observed=latestShadowSnapshot;
@@ -3724,7 +3739,15 @@ final class WanderController {
         }
         return null;
     }
-    // Dormant adapter: caller must reserve a scoped command before invoking.
+    // Only emergency food recipes can extend the ordinary daytime crafting window.
+    static boolean coreCraftTimeAllowed(String skill,double food,boolean night,boolean storm,long time,boolean sheltered){
+        boolean bread=com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)
+            ||com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill);
+        if(bread&&food<=6)return !storm||sheltered;
+        return !night&&!storm&&time<8500;
+    }
+
+    // Caller must reserve a scoped command before invoking.
     com.holovin.vitia.runtime.BreadExecution.Port breadPhysicalPort(Mannequin body,Backpack bag,
             SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         if(!org.bukkit.Bukkit.isPrimaryThread())throw new IllegalStateException("Paper thread required");
@@ -3742,9 +3765,10 @@ final class WanderController {
                     ||marine.atSea()||swimming||climbing||forestReturning||forestTrip||expectedPillarLanding!=null)return false;
                 var here=body.getLocation();
                 if(!here.getWorld().equals(shelterSite.getWorld())||!localWorkCell(here)||!canStand(here)
-                    ||touchesWater(here)||nightActive||here.getWorld().hasStorm()||here.getWorld().getTime()>=8500)return false;
+                    ||touchesWater(here))return false;
                 if(pirateLedger!=null&&(pirateLedger.secrets.refugeSheltered(here)||pirateLedger.secrets.refugeOwns(here,WanderController.this)))return false;
                 boolean sheltered=island.secureInterior(here);
+                if(!coreCraftTimeAllowed(skill,needs.food(),nightActive,here.getWorld().hasStorm(),here.getWorld().getTime(),sheltered))return false;
                 if(gear.creeperThreat(body,sheltered)!=null||gear.threat(body,sheltered)!=null
                     )return false;
                 if(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK.equals(skill))return bag.count(Material.IRON_INGOT)>=3&&bag.count(Material.STICK)>=2&&bag.plainCapacity(Material.IRON_PICKAXE)>0&&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
