@@ -13,9 +13,10 @@ public final class NavigationPermission {
         if(!enabled||!safetyClear||!idle||snapshot==null||now<snapshot.sampledAt()
                 ||now-snapshot.sampledAt()>=3000)return Set.of();
         var world=snapshot.world();
-        for(String fact: foodRecovery?Set.of("body.alive","world.daylight"):Set.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","world.daylight"))
+        boolean urgent=foodRecovery&&world.truth("body.food.critical",now)==WorldModel.Truth.PRESENT;
+        for(String fact: foodRecovery?(urgent?Set.of("body.alive"):Set.of("body.alive","world.daylight")):Set.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","world.daylight"))
             if(world.truth(fact,now)!=WorldModel.Truth.PRESENT)return Set.of();
-        if(world.truth("world.storm",now)!=WorldModel.Truth.ABSENT
+        if((!urgent&&world.truth("world.storm",now)!=WorldModel.Truth.ABSENT)
                 ||RouteRevalidation.read(snapshot,now).isEmpty())return Set.of();
         return Set.of(NavigationCommand.SKILL);
     }
