@@ -35,6 +35,15 @@ class DefensePolicyTest {
         assertNull(DefensePolicy.chooseSaferSpawn(cells,Integer::doubleValue,n->n<36));
         assertNull(DefensePolicy.chooseSaferSpawn(java.util.List.<Integer>of(),Integer::doubleValue,n->true));
     }
+    @Test void pursuitInputGatePreservesFormerDefaultWithoutOverridingCombatSafety(){
+        assertTrue(DefensePolicy.hasNonNegativeNeeds(10,8));
+        assertTrue(DefensePolicy.hasNonNegativeNeeds(0,0));
+        assertFalse(DefensePolicy.hasNonNegativeNeeds(-1,20));
+        assertFalse(DefensePolicy.hasNonNegativeNeeds(20,-1));
+        assertFalse(DefensePolicy.hasNonNegativeNeeds(Double.NaN,20));
+        assertFalse(DefensePolicy.hasNonNegativeNeeds(20,Double.NaN));
+        assertFalse(DefensePolicy.canEngage(false,true,10,8));
+    }
     @Test void startsHealthyAndRetreatsAfterDamage(){
         assertTrue(DefensePolicy.canEngage(false,true,14,10));
         assertFalse(DefensePolicy.canEngage(false,true,13,10));

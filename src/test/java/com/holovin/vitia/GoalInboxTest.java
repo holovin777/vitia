@@ -100,56 +100,30 @@ class GoalInboxTest {
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tHANDLED\t"));
         assertNull(inbox.eligible(true,false,10,20,true));
     }
-    @Test void plannerBiasOnlyTouchesEligibleFoodCandidate()throws Exception{
-        Files.createFile(dir.resolve("enabled"));Files.createFile(dir.resolve("goals-enabled"));
-        Files.writeString(dir.resolve("ack.txt"),"40\n");
-        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tEAT\n");
-        var inbox=new GoalInbox(dir);inbox.poll();
-        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
-        var baseline=rank(planner,10,20,6000);
-        planner.attachGoalInbox(inbox);
-        var biased=rank(planner,10,20,6000);
-        assertEquals(baseline.size(),biased.size());
-        for(var candidate:baseline){
-            double score=biased.stream().filter(c->c.goal()==candidate.goal()).findFirst().orElseThrow().score();
-            assertEquals(candidate.score()+(candidate.goal()==LifePlanner.Goal.FARM?8:0),score,1e-9);
-        }
-        assertTrue(planner.intelligenceProbe(LifePlanner.Goal.FARM));
-        assertEquals(rank(planner,7,20,6000),rankWithoutHint(7,20,6000));
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.FARM));
-        assertEquals(rank(planner,10,20,14000),rankWithoutHint(10,20,14000));
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.FARM));
-    }
-    private java.util.List<LifePlanner.Candidate> rankWithoutHint(double food,double health,long time){
-        return rank(new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger()),food,health,time);
-    }
-    private static java.util.List<LifePlanner.Candidate> rank(LifePlanner planner,double food,double health,long time){
-        return planner.rank(food,health,0,true,true,false,false,false,false,time,
-            false,false,false,false,false,false,false,0,0,false,false,false,0,0);
-    }
-    @Test void healthyTimberAffordanceAndExtendedFeedback()throws Exception{
+    @Test void physicalWorkRequiresDirectorEvenWithHealthyTimberAndFreshRequest()throws Exception{
         Files.writeString(dir.resolve("ack.txt"),"40\n");
         Files.createFile(dir.resolve("enabled"));
-        var inbox=new GoalInbox(dir);
-        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
-        planner.attachGoalInbox(inbox);
-        var initial=planner.rank(20,20,100,true,true,true,false,false,false,6000,
-            false,false,false,false,false,false,false,0,0,false,false,false,0,0);
-        inbox.poll();
-        assertTrue(Files.readString(dir.resolve("affordances.tsv")).endsWith("\tGATHER\n"));
-        assertNull(inbox.eligible(true,false,20,20,false));
         Files.createFile(dir.resolve("goals-enabled"));
         Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tGATHER\n");
-        inbox.poll();
-        var biased=planner.rank(20,20,100,true,true,true,false,false,false,6000,
-            false,false,false,false,false,false,false,0,0,false,false,false,0,0);
-        assertEquals(initial.stream().filter(c->c.goal()==LifePlanner.Goal.WOOD).findFirst().orElseThrow().score()+8,
-            biased.stream().filter(c->c.goal()==LifePlanner.Goal.WOOD).findFirst().orElseThrow().score());
-        assertTrue(planner.intelligenceProbe(LifePlanner.Goal.WOOD));
-        assertTrue(planner.intelligenceWoodProbe());
-        planner.intelligenceResult(true,0,0,4);inbox.poll();
+        var inbox=new GoalInbox(dir);inbox.poll();
+        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
+        planner.attachGoalInbox(inbox);
+        var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+            20,20,80,20,true,false,false,false,PhysicalCapabilities.Reason.NO_REVERSIBLE_FRONTIER,PhysicalCapabilities.Reason.READY));
+        planner.beginTick();
+        assertNull(planner.physicalOrder(sample,20,20));
+        planner.endTick();inbox.poll();
+        assertEquals("-",inbox.capabilitiesStatus());
+        Files.createFile(dir.resolve("director-enabled"));inbox.poll();
+        assertNull(planner.physicalOrder(sample,12,20));
+        assertNull(planner.physicalOrder(sample,20,12));
+        var order=planner.physicalOrder(sample,20,20);
+        assertNotNull(order);
+        assertTrue(planner.authorized(order));
+        planner.completeOrder(order,true,0,0,4);inbox.poll();
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tGATHER\tHANDLED\t0.0\t0\t4\n"));
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).startsWith("VITIA-GOAL-RESULT\t2\t"));
+        assertNull(planner.physicalOrder(sample,20,20));
     }
 
     @Test void directorRequiresAllMarkersAndIsReversible()throws Exception{
@@ -167,64 +141,27 @@ class GoalInboxTest {
         inbox.poll();assertFalse(inbox.directorEnabled());
     }
 
-    @Test void directorPromotesGatherWithoutChangingProtectedSlotsOrScores()throws Exception{
-        Files.createFile(dir.resolve("enabled"));
-        Files.createFile(dir.resolve("goals-enabled"));
-        Files.writeString(dir.resolve("ack.txt"),"40\n");
-        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tGATHER\n");
+    @Test void availableMaintenanceWithoutRequestNeverStartsWork()throws Exception{
+        for(String marker:java.util.Set.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
         var inbox=new GoalInbox(dir);inbox.poll();
         var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
         planner.attachGoalInbox(inbox);
-        var baseline=healthyRank(planner,20,20,6000,100);
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.WOOD));
-        assertEquals("-",inbox.capabilitiesStatus());
-        Files.createFile(dir.resolve("director-enabled"));inbox.poll();
-        var directed=healthyRank(planner,20,20,6000,100);
-        assertEquals("GATHER,MAINTAIN",inbox.capabilitiesStatus());
-        assertTrue(planner.intelligenceProbe(LifePlanner.Goal.WOOD));
-        assertEquals(baseline.size(),directed.size());
-        assertEquals(new java.util.HashSet<>(baseline),new java.util.HashSet<>(directed));
-        int expansionIndex=java.util.stream.IntStream.range(0,baseline.size())
-                .filter(i->baseline.get(i).goal()==LifePlanner.Goal.EXPAND).findFirst().orElseThrow();
-        assertEquals(LifePlanner.Goal.WOOD,directed.get(expansionIndex).goal());
-        for(int i=0;i<baseline.size();i++)
-            if(java.util.Set.of(LifePlanner.Goal.MINE,LifePlanner.Goal.STORAGE,LifePlanner.Goal.WORKSHOP,
-                    LifePlanner.Goal.FARM,LifePlanner.Goal.COOK,LifePlanner.Goal.REPAIR).contains(baseline.get(i).goal()))
-                assertEquals(baseline.get(i),directed.get(i));
-        // No expanded authority while hungry, at night, or injured.
-        healthyRank(planner,12,20,6000,0);
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.WOOD));
-        healthyRank(planner,20,20,14000,100);
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.WOOD));
-        healthyRank(planner,20,13,6000,100);
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.WOOD));
-        Files.delete(dir.resolve("director-enabled"));inbox.poll();
-        assertEquals(baseline,healthyRank(planner,20,20,6000,100));
-    }
-
-    private static java.util.List<LifePlanner.Candidate> healthyRank(LifePlanner planner,double food,double health,long time,int reserve){
-        return planner.rank(food,health,reserve,true,true,true,false,false,false,time,
-            false,false,false,false,true,false,true,215,245,false,true,true,0,0);
-    }
-
-    @Test void directorMaintenanceTargetsGroundsAndFallsBackWhenNoRequest()throws Exception{
-        Files.createFile(dir.resolve("enabled"));
-        Files.createFile(dir.resolve("goals-enabled"));
-        Files.createFile(dir.resolve("director-enabled"));
+        var sample=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+            20,20,80,20,false,false,false,true,PhysicalCapabilities.Reason.NO_REVERSIBLE_FRONTIER,PhysicalCapabilities.Reason.READY));
+        planner.beginTick();
+        assertNull(planner.physicalOrder(sample,20,20));
+        planner.endTick();inbox.poll();
+        assertEquals("MAINTAIN",inbox.capabilitiesStatus());
+        assertFalse(Files.exists(dir.resolve("goal-result.tsv")));
         Files.writeString(dir.resolve("ack.txt"),"40\n");
-        var inbox=new GoalInbox(dir);inbox.poll();
-        var planner=new LifePlanner(dir.resolve("experience.yml"),java.util.logging.Logger.getAnonymousLogger());
-        var baseline=healthyRank(planner,20,20,6000,100);
-        planner.attachGoalInbox(inbox);
-        assertEquals(baseline,healthyRank(planner,20,20,6000,100));
         Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tMAINTAIN\n");
         inbox.poll();
-        var directed=healthyRank(planner,20,20,6000,100);
-        assertTrue(planner.intelligenceProbe(LifePlanner.Goal.LANDSCAPE));
-        assertFalse(planner.intelligenceProbe(LifePlanner.Goal.WORKSHOP));
-        assertEquals(baseline.getFirst(),directed.getFirst());
-        planner.intelligenceResult(false,0,0);inbox.poll();
-        assertEquals(baseline,healthyRank(planner,20,20,6000,100));
+        var order=planner.physicalOrder(sample,20,20);
+        assertNotNull(order);
+        Files.delete(dir.resolve("director-enabled"));inbox.poll();
+        assertFalse(planner.authorized(order));
+        assertNull(planner.physicalOrder(sample,20,20));
+        assertFalse(Files.exists(dir.resolve("goal-result.tsv")));
     }
 
     @Test void miningLeaseAndMeasuredResultSurviveRestart()throws Exception{

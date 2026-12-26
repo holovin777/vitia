@@ -15,7 +15,6 @@ class IntelligenceOnlyTest {
 
     private void restart(){
         planner=new LifePlanner(dir.resolve("experience.yml"),Logger.getAnonymousLogger());
-        planner.useIntelligenceOnly();
         inbox=new GoalInbox(dir);
         planner.attachGoalInbox(inbox);
         inbox.poll();
@@ -53,12 +52,30 @@ class IntelligenceOnlyTest {
     }
 
     @Test void noLegacyFallbackEvenWithoutMailbox(){
-        assertFalse(new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger()).intelligenceOnly());
-        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("attachBrain")));
+        var disconnected=new LifePlanner(dir.resolve("other.yml"),Logger.getAnonymousLogger());
+        var available=PhysicalCapabilities.evaluate(new PhysicalCapabilities.Evidence(
+                20,20,80,20,true,false,false,true,PhysicalCapabilities.Reason.READY));
+        assertNull(disconnected.physicalOrder(available,20,20));
         assertNull(localOrder(20,20,80,true,true));
-        assertTrue(planner.rank(20,20,80,true,true,true,true,true,true,1000,
-                true,true,true,true,true,true,true,90,90,true,true,true,90,90).isEmpty());
-        assertSame(BrainDecisions.DEFAULT,planner.operational());
+        var retired=java.util.Set.of("attachBrain","rank","promoteOptional","useIntelligenceOnly","intelligenceOnly","intelligenceProbe");
+        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->retired.contains(m.getName())));
+        assertFalse(java.util.Arrays.stream(LifePlanner.class.getDeclaredMethods()).anyMatch(m->m.getName().equals("operational")));
+        assertThrows(ClassNotFoundException.class,()->Class.forName("com.holovin.vitia.BrainDecisions"));
+    }
+
+    @Test void durableExperienceRemainsReadableAcrossRestart() throws Exception {
+        planner.observe(LifePlanner.Goal.WOOD,true,2);
+        planner.save();
+        var file=dir.resolve("experience.yml");
+        var before=Files.readString(file);
+        assertTrue(before.contains("format: 1"));
+        restart();
+        assertTrue(planner.describe().contains("WOOD: 0.1 s / 2"));
+        assertEquals(before,Files.readString(file));
+        planner.observe(LifePlanner.Goal.WOOD,true,3);
+        planner.save();
+        restart();
+        assertTrue(planner.describe().contains("WOOD: 0.2 s / 5"));
     }
 
     @Test void advertisesOnlyCurrentCapabilities() throws Exception {
