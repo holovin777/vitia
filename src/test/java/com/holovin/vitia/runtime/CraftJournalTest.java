@@ -71,4 +71,20 @@ class CraftJournalTest {
             assertFalse(j.resolve(receipt,2003));
         }
     }
+    @Test void expiredSameSessionUsesNewIdleFenceAndNeverReplaysOrLearnsSuccess()throws Exception{
+        var session=UUID.randomUUID();
+        var request=new BridgeContract.Request(1,session,new ActionExecutor.Command(UUID.randomUUID(),"vitia",1,InventorySkills.HARVEST,2000));
+        try(var j=new CraftJournal(dir.resolve("idle-fence.db"))){
+            assertTrue(j.reserve(request,100));
+            var busy=new WorldModel("vitia",2,Map.of("craft.external.idle",new WorldModel.Observation(WorldModel.Truth.ABSENT,2100,3000)));
+            assertFalse(j.reconcileSession(new BridgeContract.Snapshot(1,session,busy,Set.of(),2100),2100));
+            var idle=new WorldModel("vitia",3,Map.of("craft.external.idle",new WorldModel.Observation(WorldModel.Truth.PRESENT,2100,3000)));
+            assertFalse(j.reconcileSession(new BridgeContract.Snapshot(1,session,idle,Set.of(),2100),5100));
+            assertTrue(j.reconcileSession(new BridgeContract.Snapshot(1,session,idle,Set.of(),2100),2100));
+            assertTrue(j.pending("vitia").isEmpty());
+            assertEquals(new SkillLibrary.Evidence(0,0,0),j.learnedSkills("vitia").evidence(InventorySkills.HARVEST));
+            assertFalse(j.reserve(request,2101));
+            assertTrue(j.reserve(new BridgeContract.Request(1,session,new ActionExecutor.Command(UUID.randomUUID(),"vitia",3,InventorySkills.HARVEST,4000)),2101));
+        }
+    }
 }

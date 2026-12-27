@@ -31,6 +31,10 @@ final class GoalInbox {
     void capabilities(java.util.Set<Intent> available,PhysicalCapabilities physical){
         capabilities=new Capabilities(System.currentTimeMillis(),java.util.Set.copyOf(available),physical);
     }
+    String physicalStatus(){
+        var c=capabilities;
+        return c==null||!freshCapabilities(c,System.currentTimeMillis())||c.physical()==null?"STALE":c.physical().summary();
+    }
     String capabilitiesStatus(){var c=capabilities;return c==null||!freshCapabilities(c,System.currentTimeMillis())?"STALE":encode(c.available());}
     private static boolean freshCapabilities(Capabilities c,long now){return c!=null&&now>=c.sampledMillis()&&now-c.sampledMillis()<8000;}
     private static String encode(java.util.Set<Intent> available){return available.isEmpty()?"-":available.stream().map(Enum::name).sorted().collect(java.util.stream.Collectors.joining(","));}

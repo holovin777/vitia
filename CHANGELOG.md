@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.9 — Core food reachability and mailbox contract
+
+- Publish only executable Intelligence work domains; OBSERVE is not a valid v1 affordance token. Show current Core capability evidence instead of the retired gateway default.
+- Share reversible dry one-block height transitions across observation, routing and tick-thread admission; no door/gate, water, cliff or remote teleport authority. Remove legacy cooldown from externally owned steps.
+- Guide bounded 48-step/512-expansion food searches toward the loaded ripe-wheat census, requiring a real harvest or workbench stand before issuing a hint.
+- Recover expired same-session craft reservations only after a fresh newer idle fence; preserve unknown outcome and do not replay, change SQLite schema or award learning.
+- Live recovery requires post-release verification. No Brain or production publication.
+
 ## v1.3.8 — Directed starvation recovery
 
 - Rank fresh reversible food approach evidence ahead of untargeted exploration. Bound physical probes to loaded same-height cells and real owned ripe wheat or a usable workbench site.

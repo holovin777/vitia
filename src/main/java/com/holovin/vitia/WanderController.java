@@ -2492,7 +2492,9 @@ final class WanderController {
         if(!org.bukkit.Bukkit.isPrimaryThread())return ExternalStep.REJECTED;
         if(ownership.owner()!=com.holovin.vitia.runtime.MovementOwnership.Owner.EXTERNAL
                 ||ownership.active().filter(command::equals).isEmpty())return ExternalStep.REJECTED;
-        if(motion!=null||moveCooldown>0||marine.atSea()||storage.movingStock())return ExternalStep.REJECTED;
+        // moveCooldown belongs to the retired controller and is not decremented in Core mode.
+        // Ownership, deadline and live physical admission are the actual Core gates.
+        if(motion!=null||marine.atSea()||storage.movingStock())return ExternalStep.REJECTED;
         var target=resolveNavigationStep(body,command);
         if(target.isEmpty()||(command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT&&body.getHealth()<16))return ExternalStep.REJECTED;
         var here=body.getLocation();var w=here.getWorld();
@@ -2512,6 +2514,15 @@ final class WanderController {
         if(!coreNavigationEdge(w,from,to)||!centered(here,from))return ExternalStep.REJECTED;
         Location next=to.at(w);
         next.setYaw((float)Math.toDegrees(Math.atan2(from.x()-to.x(),to.z()-from.z())));
+        // The smooth interpolator deliberately supports level walking only.
+        // For a verified reversible one-block rise/drop use the existing discrete body step.
+        if(from.y()!=to.y()){
+            if(!body.teleport(next))return ExternalStep.REJECTED;
+            body.setGravity(true);body.setVelocity(new Vector(0,0,0));
+            travelEffort+=.0035;idleSince=0;swimming=false;climbing=false;moveCooldown=0;
+            state="external navigation arrived";
+            return body.getWorld().equals(w)&&centered(body.getLocation(),to)?ExternalStep.ARRIVED:ExternalStep.REJECTED;
+        }
         motion=new Motion(from,to,here.clone(),next,"external navigation step",6,0);
         state="external navigation step";moveCooldown=0;
         if(motion!=null)return ExternalStep.STARTED;
@@ -2528,11 +2539,8 @@ final class WanderController {
         if(!centered(here,from)||!coreNavigationCell(here)
                 ||!identity.world(w.getUID()).equals(command.world())
                 ||!identity.cell(w.getUID(),from.x(),from.y(),from.z()).equals(command.from()))return Optional.empty();
-        int[][] offsets={{0,-1},{1,0},{0,1},{-1,0}};
-        for(int[] offset:offsets){
-            var to=new Cell(from.x()+offset[0],from.y(),from.z()+offset[1]);
-            if(!identity.cell(w.getUID(),to.x(),to.y(),to.z()).equals(command.to()))continue;
-            if(coreNavigationEdge(w,from,to))return Optional.of(to);
+        for(var to:coreNavigationNeighbors(w,from)){
+            if(identity.cell(w.getUID(),to.x(),to.y(),to.z()).equals(command.to()))return Optional.of(to);
         }
         return Optional.empty();
     }
@@ -2595,13 +2603,18 @@ final class WanderController {
             for(var cause:assessment.causes())facts.add(prefix+cause.name());
             if(assessment.clear()){
                 facts.add(prefix+"CLEAR");
-                var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
-                if(identity!=null&&reversible){
-                    var edge=identity.edge(w.getUID(),from.x(),from.y(),from.z(),to.x(),to.y(),to.z());
-                    facts.add("private.route.clear."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
-                    if(here.getBlock().getLightLevel()<8||p.getBlock().getLightLevel()<8)
-                        facts.add("private.route.dark."+identity.world(w.getUID())+"."+edge.from()+"."+edge.to());
-                }
+                // The obstacle diagnostics remain level-specific. Executable
+                // edge evidence is emitted by the shared resolver below.
+            }
+        }
+        if(identityForPlace!=null&&centered(here,from)){
+            long now=System.currentTimeMillis();
+            for(var to:coreNavigationNeighbors(w,from)){
+                var edge=identityForPlace.edge(w.getUID(),from.x(),from.y(),from.z(),to.x(),to.y(),to.z());
+                facts.add("private.route.clear."+identityForPlace.world(w.getUID())+"."+edge.from()+"."+edge.to()+"."+now);
+                if(here.getBlock().getLightLevel()<8||to.at(w).getBlock().getLightLevel()<8)
+                    facts.add("private.route.dark."+identityForPlace.world(w.getUID())+"."+edge.from()+"."+edge.to());
+                if(to.y()!=from.y())edgeReasons.add("HEIGHT_STEP:"+Integer.signum(to.y()-from.y()));
             }
         }
         String edgeSummary=String.join(",",edgeReasons);
@@ -2711,6 +2724,7 @@ final class WanderController {
             &&farmArea(block.getLocation(),shelterSite)&&gardenEditAllowed(block.getLocation())
             &&landscapeVisible(eye,block,false);
     }
+    private String lastCoreFoodApproach="NOT_SAMPLED";
     // Publish only the first reversible edge toward a loaded, usable food prerequisite.
     private void observeFoodApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
@@ -2718,31 +2732,35 @@ final class WanderController {
         if(identity==null||!centered(here,origin)||bag.has(Material.BREAD)||bag.plainCapacity(Material.BREAD)<=0)return;
         boolean ingredients=bag.count(Material.WHEAT)>=3;
         if(!ingredients&&(coreWheatTarget!=null||bag.plainCapacity(Material.WHEAT)<=0))return;
-        if(ingredients&&(emergencyBreadTable(body,bag)!=null||shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT))return;
+        if(ingredients&&((localWorkCell(here)&&emergencyBreadTable(body,bag)!=null)||shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT))return;
         double eyeHeight=body.getEyeLocation().getY()-here.getY();
-        var hop=com.holovin.vitia.runtime.FoodApproach.firstHop(origin,from->{
-            var next=new java.util.ArrayList<Cell>(4);
-            for(int[] d:new int[][]{{0,-1},{1,0},{0,1},{-1,0}}){
-                var to=new Cell(from.x()+d[0],from.y(),from.z()+d[1]);
-                if(coreNavigationEdge(world,from,to))next.add(to);
-            }
-            return next;
-        },stand->{
+        var targets=ingredients||activeFarming==null?java.util.List.<Location>of():activeFarming.coreRipeWheat(shelterSite,sampledAt);
+        java.util.function.ToIntFunction<Cell> hint=stand->{
+            if(ingredients||targets.isEmpty())return shelterSite!=null&&world.equals(shelterSite.getWorld())
+                ?Math.abs(stand.x()-shelterSite.getBlockX())+Math.abs(stand.y()-shelterSite.getBlockY())+Math.abs(stand.z()-shelterSite.getBlockZ()):0;
+            int nearest=Integer.MAX_VALUE;
+            for(var crop:targets)if(world.equals(crop.getWorld()))nearest=Math.min(nearest,
+                Math.abs(stand.x()-crop.getBlockX())+Math.abs(stand.y()-crop.getBlockY())+Math.abs(stand.z()-crop.getBlockZ()));
+            return nearest==Integer.MAX_VALUE?0:Math.max(0,nearest-1);
+        };
+        var hop=com.holovin.vitia.runtime.FoodApproach.directedHop(origin,from->coreNavigationNeighbors(world,from),stand->{
             var pos=stand.at(world);
             var eye=pos.clone().add(0,eyeHeight,0);
             if(ingredients){
                 if(shelterSite!=null&&world.equals(shelterSite.getWorld())&&pos.distanceSquared(shelterSite)<=.12
                     &&workshopIsland!=null&&workshopIsland.complete()
                     &&world.isChunkLoaded((stand.x()+1)>>4,stand.z()>>4)&&installedWorkbench())return true;
-                return emergencyBreadTableAt(body,bag,pos,eye)!=null;
+                return localWorkCell(pos)&&emergencyBreadTableAt(body,bag,pos,eye)!=null;
             }
+            if(!targets.isEmpty()&&hint.applyAsInt(stand)>4)return false;
             for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)for(int dy=-1;dy<=1;dy++){
                 int x=stand.x()+dx,y=stand.y()+dy,z=stand.z()+dz;
                 if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))continue;
                 if(coreWheatAtEye(bag,world.getBlockAt(x,y,z),eye))return true;
             }
             return false;
-        });
+        },hint);
+        lastCoreFoodApproach=hop.isPresent()?"TARGET_ROUTE":"NO_VERIFIED_ROUTE";
         hop.ifPresent(to->{
             var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
             facts.put("private.route.food."+identity.world(world.getUID())+"."+edge.from()+"."+edge.to(),
@@ -2995,24 +3013,26 @@ final class WanderController {
     private String lastCoreNavigationReason="";
     void publishCoreAffordances(GoalInbox inbox){
         if(inbox==null)return;
-        var snapshot=latestShadowSnapshot;
         long now=System.currentTimeMillis();
-        var offers=java.util.EnumSet.noneOf(GoalInbox.Intent.class);
-        if(snapshot!=null&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000){
-            var allowed=snapshot.permitted();
-            var world=snapshot.world();
-            if(world.truth("body.alive",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT){
-                offers.add(GoalInbox.Intent.OBSERVE);
-                if(world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT
-                    ||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD))offers.add(GoalInbox.Intent.EAT);
-                if(allowed.contains(com.holovin.vitia.runtime.NavigationCommand.SKILL))offers.add(GoalInbox.Intent.EXPLORE);
-                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.HARVEST))offers.add(GoalInbox.Intent.GATHER);
-                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD)
-                    ||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD))offers.add(GoalInbox.Intent.CRAFT);
-                if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.STOW))offers.add(GoalInbox.Intent.STORE);
-            }
-        }
-        inbox.capabilities(offers);
+        Reason blocked=switch(lastCoreNavigationReason){
+            case "BUSY" -> Reason.CONTROLLER_BUSY;
+            case "DISABLED" -> Reason.DISABLED;
+            case "CLEAR" -> Reason.NO_VERIFIED_JOB;
+            case "STORM" -> Reason.STORM;
+            case "NIGHT_OR_DUSK" -> Reason.NIGHT;
+            default -> Reason.SAFETY;
+        };
+        var physical=PhysicalCapabilities.core(latestShadowSnapshot,now,blocked);
+        // OBSERVE is a strategic state, not an executable WorkDomain. Intelligence 1.2.10 rejects
+        // the ENTIRE affordance packet if any unsupported goal (including OBSERVE) is present.
+        inbox.capabilities(physical.offers(),physical);
+    }
+    String coreFoodDiagnostics(){
+        var s=latestShadowSnapshot;long now=System.currentTimeMillis();
+        if(s==null||now<s.sampledAt()||now-s.sampledAt()>=3000)return "Core food: STALE";
+        return "Core food: route="+lastCoreFoodApproach+" | navigation="+lastCoreNavigationReason
+            +" | skills="+new java.util.TreeSet<>(s.permitted())+" | snapshot age ms="+(now-s.sampledAt())
+            +" | task busy="+coreTask.busy()+" | motion="+(motion!=null)+" | navigation receipt="+(externalTerminal!=null);
     }
     // Normalize only a tiny, physically clear displacement inside the current cell.
     // No doors, block changes, chunk loading or autonomous travel.
@@ -3048,7 +3068,7 @@ final class WanderController {
         homeDoor=island==null?null:island.doorway();
     }
 
-    void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, FarmingBrain farming, WorldMemory memory) {
+    void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, FarmingBrain farming, WorldMemory memory,boolean craftReceiptIdle) {
         long now=System.currentTimeMillis();
         if(now<nextShadowSample)return;
         nextShadowSample=now+1000;
@@ -3094,6 +3114,11 @@ final class WanderController {
                     externalCommand==null&&externalTerminal==null&&motion==null
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
+                facts.put("craft.external.idle",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    !coreTask.busy()&&coreTaskReceipt==null&&craftReceiptIdle
+                    ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
+                    observed.sampledAt(),3000));
+                lastCoreFoodApproach="NOT_SEARCHING";
                 coreWheatTarget=Boolean.getBoolean("vitia.task.execute")&&idle&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)?probeCoreWheat(entity,backpack):null;
                 if(enabled&&idle&&Boolean.getBoolean("vitia.task.execute")&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)
                     &&(needs.food()<16||backpack.foodReserve()<30))observeFoodApproach(entity,backpack,facts,observed.sampledAt());
@@ -3763,15 +3788,45 @@ final class WanderController {
     private String coreNavigationEdgeReason(World w,Cell from,Cell to){
         Location a=from.at(w),b=to.at(w);
         if(!coreNavigationCell(a)||!coreNavigationCell(b))return "CELL_UNAVAILABLE";
-        if(from.y()!=to.y()||Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1)return "NOT_ADJACENT";
+        if(Math.abs(from.y()-to.y())>1||Math.abs(from.x()-to.x())+Math.abs(from.z()-to.z())!=1)return "NOT_ADJACENT";
         if(!canStand(a))return "ORIGIN_STAND";
         if(!canStand(b))return "TARGET_STAND";
-        if(touchesWater(a)||touchesWater(b))return "WATER";
+        if(!coreDryColumn(a)||!coreDryColumn(b))return "WATER";
         // Light is a risk observation, not a physical collision constraint.
-        if(isHomeDoorCell(a)||isHomeDoorCell(b)||managedGardenGate(a.getBlock())||managedGardenGate(b.getBlock()))return "DOOR_OR_GATE";
+        if(coreDoorOrGate(a)||coreDoorOrGate(b))return "DOOR_OR_GATE";
+        if(from.y()!=to.y()){
+            var lower=from.y()<to.y()?a:b;
+            var upperClearance=lower.clone().add(0,1,0);
+            if(coreDoorOrGate(upperClearance))return "DOOR_OR_GATE";
+            if(!coreDryColumn(upperClearance))return "WATER";
+        }else{
+            for(int i=1;i<4;i++){
+                var intermediate=a.clone().add((b.getX()-a.getX())*i/4.0,0,(b.getZ()-a.getZ())*i/4.0);
+                if(!canStand(intermediate))return "INTERMEDIATE_STAND";
+            }
+        }
         if(!legal(w,from,to))return "FORWARD_GEOMETRY";
         if(!legal(w,to,from))return "RETURN_GEOMETRY";
         return "CLEAR";
+    }
+    private boolean coreDryColumn(Location p){
+        var world=p.getWorld();int y=p.getBlockY();
+        if(y<=world.getMinHeight()||y+1>=world.getMaxHeight()||!world.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return false;
+        return !waterCell(p.getBlock())&&!waterCell(p.clone().add(0,1,0).getBlock())&&!waterCell(p.clone().add(0,-1,0).getBlock());
+    }
+    private boolean coreDoorOrGate(Location p){
+        if(p.getBlockY()+1>=p.getWorld().getMaxHeight())return true;
+        var feet=p.getBlock().getBlockData();var head=p.clone().add(0,1,0).getBlock().getBlockData();
+        return isHomeDoorCell(p)||feet instanceof Door||feet instanceof Gate||head instanceof Door||head instanceof Gate;
+    }
+    // Same enumerator for observation, search and live command resolution. At most four neighbors.
+    private java.util.List<Cell> coreNavigationNeighbors(World world,Cell from){
+        var next=new java.util.ArrayList<Cell>(4);
+        for(int[] d:DIRECTIONS)for(int dy:new int[]{0,-1,1}){
+            var to=new Cell(from.x()+d[0],from.y()+dy,from.z()+d[1]);
+            if(coreNavigationEdge(world,from,to)){next.add(to);break;}
+        }
+        return next;
     }
     private boolean coreNavigationEdge(World w,Cell from,Cell to){
         return coreNavigationEdgeReason(w,from,to).equals("CLEAR");

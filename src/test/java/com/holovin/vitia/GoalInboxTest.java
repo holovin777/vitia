@@ -202,4 +202,23 @@ class GoalInboxTest {
         }
     }
 
+    @Test void coreAffordancePacketContainsOnlyExecutableWorkDomains()throws Exception{
+        Files.createFile(dir.resolve("enabled"));
+        Files.createFile(dir.resolve("capabilities-v2-enabled"));
+        long now=System.currentTimeMillis();
+        var alive=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,now,3000);
+        var hungry=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,now,3000);
+        var world=new com.holovin.vitia.runtime.WorldModel("vitia",1,java.util.Map.of("body.alive",alive,"body.food.ready",hungry));
+        var s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,java.util.UUID.randomUUID(),world,
+            java.util.Set.of(com.holovin.vitia.runtime.NavigationCommand.SKILL),now);
+        var capabilities=PhysicalCapabilities.core(s,now,PhysicalCapabilities.Reason.NO_VERIFIED_JOB);
+        assertEquals(java.util.Set.of(GoalInbox.Intent.EAT,GoalInbox.Intent.EXPLORE),capabilities.offers());
+        var inbox=new GoalInbox(dir);
+        inbox.capabilities(capabilities.offers(),capabilities);inbox.poll();
+        assertTrue(Files.readString(dir.resolve("affordances.tsv")).endsWith("\tEAT,EXPLORE\n"));
+        assertTrue(inbox.physicalStatus().contains("EAT=READY"));
+        assertTrue(Files.readString(dir.resolve("capabilities-v2.tsv")).contains("EAT=READY"));
+        assertFalse(Files.readString(dir.resolve("affordances.tsv")).contains("OBSERVE"));
+        assertTrue(PhysicalCapabilities.core(s,now+3000,PhysicalCapabilities.Reason.CONTROLLER_BUSY).offers().isEmpty());
+    }
 }

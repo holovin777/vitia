@@ -201,6 +201,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(isActive()){
             out.append(needs.describe()).append(" | Food reserve: ").append(backpack.foodReserve()).append('\n')
                .append("World time: ").append(vitia.getWorld().getTime()).append(" | Paused: ").append(wander.isPaused()).append('\n')
+               .append(wander.coreFoodDiagnostics()).append('\n')
                .append(wander.decisionDescription()).append('\n').append(wander.physicsDescription(vitia)).append('\n')
                .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
                .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n').append(wander.mineAccessDescription()).append('\n').append(wander.waterEscapeDescription()).append('\n').append(wander.dryRestDescription()).append('\n')
@@ -471,7 +472,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 needs.syncHealth(vitia.getHealth());
                 refreshMineCorridor();
                 // Observation must continue even when a Core command owns the body.
-                wander.sampleShadow(vitia,backpack,needs,island,gear,woodwork,farming,memory);
+                wander.sampleShadow(vitia,backpack,needs,island,gear,woodwork,farming,memory,craftReceipt==null);
                 wander.publishCoreAffordances(intelligenceGoals);
                 if(wander.serviceCoreTask(vitia,backpack,needs,island,gear,actionLearning)){
                     // The task owns this body tick; legacy decisions must not run.
