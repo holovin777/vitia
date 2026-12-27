@@ -30,6 +30,19 @@ public final class CoreTaskExecutor {
         ticks = 0;
         return admission;
     }
+    /** A scoped request which never started may receive exactly one refusal.
+     * Never acknowledge a replay, foreign session, or expired command. */
+    public boolean refuse(BridgeContract.Request request,BridgeContract.Snapshot live,long now){
+        var c=request.command();
+        seen.values().removeIf(deadline->deadline<=now);
+        if(request.protocol()!=BridgeContract.VERSION||live.protocol()!=BridgeContract.VERSION
+                ||!request.session().equals(live.session())||!c.character().equals(live.world().character())
+                ||!InventorySkills.executableTaskSkills().contains(c.skill())||c.deadline()<=now
+                ||c.deadline()-now>InventorySkills.executionWindow(c.skill())
+                ||seen.containsKey(c.id())||seen.size()>=4096)return false;
+        seen.put(c.id(),c.deadline());
+        return true;
+    }
     public Optional<Progress> tick(UUID session, long now, boolean permitted) {
         if (!busy()) return Optional.empty();
         try {

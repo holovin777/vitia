@@ -356,8 +356,20 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(terminal!=null){craftReceipt=terminal;craftPublisher.submit(craftReceipt);return true;}
         var request=navigationIngress.pollCraft();
         if(request==null)return false;
+        double foodBefore=needs.food();
+        int breadBefore=backpack.count(Material.BREAD);
         craftReceipt=wander.executeCraft(vitia,backpack,needs,island,gear,request);
         if(craftReceipt==null)return false;
+        if(craftReceipt.result()==com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED){
+            String skill=request.command().skill();
+            if(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD.equals(skill)&&actionLearning!=null)
+                actionLearning.ate(needs.food()-foodBefore);
+            if((com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)||com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill))
+                    &&backpack.count(Material.BREAD)>breadBefore){
+                if(farming!=null)farming.coreBreadVerified();
+                if(actionLearning!=null)actionLearning.coreFood("CRAFT",(backpack.count(Material.BREAD)-breadBefore)/12.0);
+            }
+        }
         craftPublisher.submit(craftReceipt);
         return true;
     }
@@ -461,10 +473,10 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 // Observation must continue even when a Core command owns the body.
                 wander.sampleShadow(vitia,backpack,needs,island,gear,woodwork,farming,memory);
                 wander.publishCoreAffordances(intelligenceGoals);
-                if(wander.serviceCoreTask(vitia,backpack,needs,island,gear)){
+                if(wander.serviceCoreTask(vitia,backpack,needs,island,gear,actionLearning)){
                     // The task owns this body tick; legacy decisions must not run.
                 }else if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
-                    var task=navigationIngress==null||craftReceipt!=null?null:navigationIngress.pollTask();
+                    var task=navigationIngress==null||craftReceipt!=null||wander.coreTaskReceiptPending()?null:navigationIngress.pollTask();
                     boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
                     boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();

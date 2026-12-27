@@ -85,4 +85,21 @@ class ShadowRuntimeTest {
         assertEquals(List.of(InventorySkills.HARVEST),a.hypotheticalSteps());
         assertFalse(ShadowRuntime.assess(base,101).hypotheticalSteps().contains(InventorySkills.HARVEST));
     }
+    @Test void starvationRecoveryReplansFromMeasuredInventoryAndHunger(){
+        var facts=new HashMap<String,WorldModel.Truth>();
+        for(String key:List.of("body.alive","farm.wheat.reachable","inventory.bread_room","workbench.portable_site"))
+            facts.put(key,WorldModel.Truth.PRESENT);
+        for(String key:List.of("body.health.ready","body.food.ready","inventory.bread","inventory.wheat3","workbench.access"))
+            facts.put(key,WorldModel.Truth.ABSENT);
+        var base=snapshot(facts);
+        var harvest=new BridgeContract.Snapshot(1,base.session(),base.world(),Set.of(InventorySkills.HARVEST),100);
+        assertEquals(List.of(InventorySkills.HARVEST),ShadowRuntime.assess(harvest,101).hypotheticalSteps());
+        facts.put("inventory.wheat3",WorldModel.Truth.PRESENT);
+        assertEquals(List.of(InventorySkills.PORTABLE_BREAD),ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps());
+        facts.put("inventory.wheat3",WorldModel.Truth.ABSENT);
+        facts.put("inventory.bread",WorldModel.Truth.PRESENT);
+        assertEquals(List.of(InventorySkills.EAT_BREAD),ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps());
+        facts.put("body.food.ready",WorldModel.Truth.PRESENT);
+        assertFalse(ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps().contains(InventorySkills.EAT_BREAD));
+    }
 }

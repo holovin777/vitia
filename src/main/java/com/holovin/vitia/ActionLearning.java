@@ -20,6 +20,11 @@ final class ActionLearning {
         else sample(goal.name(),"goal:FOOD","EAT",foodDelta,Math.min(1,Math.max(0,reserveDelta)/12.0));
     }
     void ate(double foodDelta){sample("EAT","goal:FOOD","EAT",foodDelta,0);}
+    // Precursor progress is not nutrition; only actual consumption reports a food delta.
+    void coreFood(String action,double progress){
+        if(("HARVEST".equals(action)||"CRAFT".equals(action))&&Double.isFinite(progress)&&progress>0)
+            sample("HARVEST".equals(action)?"FARM":"COOK","goal:FOOD","EAT",0,Math.min(1,progress));
+    }
     private void sample(String action,String subject,String goal,double foodDelta,double progress){
         if(!outbox.enabled()||!Double.isFinite(foodDelta)||Math.abs(foodDelta)>20
                 ||(foodDelta==0&&progress==0))return;

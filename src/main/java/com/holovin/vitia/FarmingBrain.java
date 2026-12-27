@@ -265,6 +265,8 @@ final class FarmingBrain {
         return workCrop(body,nav,bag,home,urgent,here,now);
     }
     int harvested(){return harvestedCrops;}
+    void coreHarvestVerified(){harvestedCrops++;ripeObserved=Math.max(0,ripeObserved-1);}
+    void coreBreadVerified(){breadMade++;}
     // The home anchor is not the only legal work position at a real table.
     private Location breadStand(Location home,Location here,WanderController nav,Backpack bag){
         if(bag.count(Material.WHEAT)<3||bag.foodReserve()>=foodTarget

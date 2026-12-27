@@ -2700,15 +2700,54 @@ final class WanderController {
     }
     private Block coreWheatTarget;
     private boolean coreWheatSafe(Mannequin body, Backpack bag, Block block){
-        if(block==null||!org.bukkit.Bukkit.isPrimaryThread()||!body.isValid()||body.isDead()
-            ||!body.getWorld().equals(block.getWorld())||!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)
-            ||!farmArea(block.getLocation(),shelterSite)||!gardenEditAllowed(block.getLocation())
-            ||block.getType()!=Material.WHEAT||!(block.getBlockData() instanceof org.bukkit.block.data.Ageable age)
-            ||age.getAge()!=age.getMaximumAge()||bag.plainCapacity(Material.WHEAT)<1)return false;
-        var eye=body.getEyeLocation();var delta=block.getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
-        if(delta.lengthSquared()>9||delta.lengthSquared()<.0001)return false;
-        var hit=block.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
-        return hit==null||block.equals(hit.getHitBlock());
+        return org.bukkit.Bukkit.isPrimaryThread()&&body.isValid()&&!body.isDead()
+            &&coreWheatAtEye(bag,block,body.getEyeLocation());
+    }
+    private boolean coreWheatAtEye(Backpack bag,Block block,Location eye){
+        return block!=null&&eye.getWorld().equals(block.getWorld())
+            &&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)
+            &&block.getType()==Material.WHEAT&&block.getBlockData() instanceof org.bukkit.block.data.Ageable age
+            &&age.getAge()==age.getMaximumAge()&&bag.plainCapacity(Material.WHEAT)>0
+            &&farmArea(block.getLocation(),shelterSite)&&gardenEditAllowed(block.getLocation())
+            &&landscapeVisible(eye,block,false);
+    }
+    // Publish only the first reversible edge toward a loaded, usable food prerequisite.
+    private void observeFoodApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
+        var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+        var here=body.getLocation();var world=body.getWorld();var origin=Cell.of(here);
+        if(identity==null||!centered(here,origin)||bag.has(Material.BREAD)||bag.plainCapacity(Material.BREAD)<=0)return;
+        boolean ingredients=bag.count(Material.WHEAT)>=3;
+        if(!ingredients&&(coreWheatTarget!=null||bag.plainCapacity(Material.WHEAT)<=0))return;
+        if(ingredients&&(emergencyBreadTable(body,bag)!=null||shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT))return;
+        double eyeHeight=body.getEyeLocation().getY()-here.getY();
+        var hop=com.holovin.vitia.runtime.FoodApproach.firstHop(origin,from->{
+            var next=new java.util.ArrayList<Cell>(4);
+            for(int[] d:new int[][]{{0,-1},{1,0},{0,1},{-1,0}}){
+                var to=new Cell(from.x()+d[0],from.y(),from.z()+d[1]);
+                if(coreNavigationEdge(world,from,to))next.add(to);
+            }
+            return next;
+        },stand->{
+            var pos=stand.at(world);
+            var eye=pos.clone().add(0,eyeHeight,0);
+            if(ingredients){
+                if(shelterSite!=null&&world.equals(shelterSite.getWorld())&&pos.distanceSquared(shelterSite)<=.12
+                    &&workshopIsland!=null&&workshopIsland.complete()
+                    &&world.isChunkLoaded((stand.x()+1)>>4,stand.z()>>4)&&installedWorkbench())return true;
+                return emergencyBreadTableAt(body,bag,pos,eye)!=null;
+            }
+            for(int dx=-1;dx<=1;dx++)for(int dz=-1;dz<=1;dz++)for(int dy=-1;dy<=1;dy++){
+                int x=stand.x()+dx,y=stand.y()+dy,z=stand.z()+dz;
+                if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))continue;
+                if(coreWheatAtEye(bag,world.getBlockAt(x,y,z),eye))return true;
+            }
+            return false;
+        });
+        hop.ifPresent(to->{
+            var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
+            facts.put("private.route.food."+identity.world(world.getUID())+"."+edge.from()+"."+edge.to(),
+                new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
+        });
     }
     private Block probeCoreWheat(Mannequin body,Backpack bag){
         var here=body.getLocation();var world=body.getWorld();
@@ -2784,6 +2823,7 @@ final class WanderController {
     private com.holovin.vitia.runtime.CraftFeedback coreTaskReceipt;
     com.holovin.vitia.runtime.CraftFeedback takeCoreTaskReceipt(){var receipt=coreTaskReceipt;coreTaskReceipt=null;return receipt;}
     boolean coreTaskBusy(){return coreTask.busy();}
+    boolean coreTaskReceiptPending(){return coreTaskReceipt!=null;}
     void cancelCoreTask(){coreTask.cancel().ifPresent(this::reportCoreTask);}
     private void reportCoreTask(com.holovin.vitia.runtime.CoreTaskExecutor.Progress progress){
         if(progress.state()==com.holovin.vitia.runtime.CoreTaskExecutor.State.RUNNING)return;
@@ -2800,15 +2840,39 @@ final class WanderController {
         coreTaskReceipt=new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,result);
         java.util.logging.Logger.getLogger("Vitia").info("Core task terminal: "+progress);
     }
-    boolean serviceCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+    boolean serviceCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,ActionLearning learning){
         if(!coreTask.busy())return false;
         var live=latestShadowSnapshot;
         if(live==null){cancelCoreTask();return true;}
+        int wheatBefore=bag.count(Material.WHEAT);
+        boolean harvest=coreTaskRequest!=null&&com.holovin.vitia.runtime.InventorySkills.HARVEST.equals(coreTaskRequest.command().skill());
         coreTask.tick(live.session(),System.currentTimeMillis(),Boolean.getBoolean("vitia.task.execute")
-            &&coreTaskRequest!=null&&coreTaskSafe(coreTaskRequest.command().skill(),body,bag,needs,island,gear)).ifPresent(this::reportCoreTask);
+            &&coreTaskRequest!=null&&coreTaskSafe(coreTaskRequest.command().skill(),body,bag,needs,island,gear)).ifPresent(progress->{
+                if(harvest&&progress.state()==com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED){
+                    int gained=bag.count(Material.WHEAT)-wheatBefore;
+                    if(gained>0){
+                        if(activeFarming!=null)activeFarming.coreHarvestVerified();
+                        if(learning!=null)learning.coreFood("HARVEST",gained/3.0);
+                    }
+                }
+                reportCoreTask(progress);
+            });
         return true;
     }
     boolean beginCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,
+            Woodwork woodwork,com.holovin.vitia.runtime.BridgeContract.Request request){
+        if(coreTaskReceipt!=null||coreTask.busy())return false;
+        if(tryBeginCoreTask(body,bag,needs,island,gear,woodwork,request))return true;
+        var live=latestShadowSnapshot;
+        long now=System.currentTimeMillis();
+        if(live!=null&&coreTask.refuse(request,live,now)){
+            var c=request.command();
+            coreTaskReceipt=new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,
+                com.holovin.vitia.runtime.BreadExecution.Result.REFUSED);
+        }
+        return false;
+    }
+    private boolean tryBeginCoreTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,
             Woodwork woodwork,com.holovin.vitia.runtime.BridgeContract.Request request){
         var live=latestShadowSnapshot;
         if(live==null||!Boolean.getBoolean("vitia.task.execute")||!coreTaskSafe(request.command().skill(),body,bag,needs,island,gear))return false;
@@ -3031,6 +3095,8 @@ final class WanderController {
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
                 coreWheatTarget=Boolean.getBoolean("vitia.task.execute")&&idle&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)?probeCoreWheat(entity,backpack):null;
+                if(enabled&&idle&&Boolean.getBoolean("vitia.task.execute")&&coreRefugeOperationSafe(entity,backpack,needs,island,gear)
+                    &&(needs.food()<16||backpack.foodReserve()<30))observeFoodApproach(entity,backpack,facts,observed.sampledAt());
                 corePlantTarget=null;
                 coreRefugeTarget=null;
                 coreRefugeCut=null;
@@ -3728,14 +3794,19 @@ final class WanderController {
 
     // A portable table is a survival prerequisite, not ordinary construction.
     private Block emergencyBreadTable(Mannequin body,Backpack bag){
+        return emergencyBreadTableAt(body,bag,body.getLocation(),body.getEyeLocation());
+    }
+    private Block emergencyBreadTableAt(Mannequin body,Backpack bag,Location stand,Location eye){
         if(bag.count(Material.WHEAT)<3||!bag.has(Material.CRAFTING_TABLE)
-                ||bag.plainCapacity(Material.BREAD)<=0||!canStand(body.getLocation()))return null;
-        Cell from=Cell.of(body.getLocation());World world=body.getWorld();
+                ||bag.plainCapacity(Material.BREAD)<=0||!canStand(stand))return null;
+        Cell from=Cell.of(stand);World world=body.getWorld();
         for(int[] d:DIRECTIONS){
-            Block block=from.at(world).add(d[0],0,d[1]).getBlock();
+            Location candidate=from.at(world).add(d[0],0,d[1]);
+            if(!world.isChunkLoaded(candidate.getBlockX()>>4,candidate.getBlockZ()>>4))continue;
+            Block block=candidate.getBlock();
             if(block.getType().isAir()&&fieldTableSafe(block,body)
                     &&solidFooting(block.getRelative(0,-1,0))
-                    &&landscapeVisible(body.getEyeLocation(),block,true))return block;
+                    &&landscapeVisible(eye,block,true))return block;
         }
         return null;
     }

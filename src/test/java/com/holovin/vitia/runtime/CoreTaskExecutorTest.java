@@ -48,4 +48,13 @@ class CoreTaskExecutorTest {
         assertFalse(executor.busy()); assertEquals(1,task.stops);
         assertEquals(BridgeContract.Admission.DUPLICATE,start(task));
     }
+    @Test void scopedRefusalIsTerminalAndCannotReplay(){
+        var harvest=new BridgeContract.Request(1,session,new ActionExecutor.Command(UUID.randomUUID(),"vitia",world.revision(),InventorySkills.HARVEST,100));
+        assertFalse(executor.refuse(new BridgeContract.Request(1,UUID.randomUUID(),harvest.command()),snapshot,1));
+        assertTrue(executor.refuse(harvest,snapshot,1));
+        assertFalse(executor.refuse(harvest,snapshot,2));
+        assertEquals(BridgeContract.Admission.DUPLICATE,executor.start(harvest,snapshot,2,100,skills,false,new Task()));
+        assertFalse(executor.refuse(harvest,snapshot,100));
+        assertFalse(executor.busy());
+    }
 }
