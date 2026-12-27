@@ -36,6 +36,14 @@ public final class ShadowRuntime {
                 &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){
             var food=ProblemSolver.solve(world,new SkillLibrary(world.character(),InventorySkills.catalog()),now,
                 Set.of("inventory.bread"),snapshot.permitted().stream().filter(skill->skill.equals(InventorySkills.CRAFT_BREAD)||skill.equals(InventorySkills.PORTABLE_BREAD)).collect(java.util.stream.Collectors.toSet()),InventorySkills.observable(),128);
+            // A reachable owned chest can supply the missing wheat for one recipe.
+            // Replan after confirmed withdrawal; do not assume future crafting is available.
+            if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.TAKE_WHEAT)
+                    &&world.truth("inventory.wheat3",now)==WorldModel.Truth.ABSENT
+                    &&world.truth("storage.wheat_recipe.near",now)==WorldModel.Truth.PRESENT
+                    &&world.truth("inventory.wheat_recipe_room",now)==WorldModel.Truth.PRESENT
+                    &&world.truth("inventory.bread_room",now)==WorldModel.Truth.PRESENT)
+                return new Assessment("FOOD_STORAGE",Set.of("inventory.wheat3"),List.of(InventorySkills.TAKE_WHEAT),Set.of());
             // Harvest is a verified intermediate action, not a promise of three wheat. Replan from the next observation.
             if(food.steps().isEmpty()&&snapshot.permitted().contains(InventorySkills.HARVEST)
                     &&world.truth("farm.wheat.reachable",now)==WorldModel.Truth.PRESENT

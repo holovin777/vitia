@@ -520,6 +520,72 @@ final class StorageBrain {
         }
         return refused;
     }
+    // Only loaded, registered, marked single chests in the local work area.
+    java.util.List<Location> coreWheatStockTargets(Location home,WanderController nav,Backpack bag){
+        int count=com.holovin.vitia.runtime.WheatWithdrawal.missing(bag.count(Material.WHEAT));
+        if(count==0||bag.plainCapacity(Material.WHEAT)<count||movingStock())return java.util.List.of();
+        var result=new java.util.ArrayList<Location>();
+        int checked=0;
+        for(var p:ownedSlots(home)){
+            if(checked++>=16)break;
+            if(!nav.localWorkCell(p))continue;
+            Chest c=chestAt(p);
+            if(owned(c)&&amount(c.getBlockInventory(),Material.WHEAT)>=count)result.add(p.clone());
+        }
+        return java.util.List.copyOf(result);
+    }
+    boolean coreWheatStockReach(WanderController nav,Backpack bag,Location p,Location stand,Location eye){
+        if(!stand.getWorld().equals(p.getWorld())||stand.distanceSquared(p)>16||!nav.localWorkCell(stand)||!nav.localWorkCell(p))return false;
+        int count=com.holovin.vitia.runtime.WheatWithdrawal.missing(bag.count(Material.WHEAT));
+        Chest c=chestAt(p);
+        if(!owned(c)||count==0||bag.plainCapacity(Material.WHEAT)<count
+                ||amount(c.getBlockInventory(),Material.WHEAT)<count||!nav.repairStandSafe(stand,c.getBlock()))return false;
+        var delta=c.getBlock().getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        var hit=p.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit!=null&&c.getBlock().equals(hit.getHitBlock());
+    }
+    com.holovin.vitia.runtime.BreadExecution.Result executeCoreWheat(Location home,Mannequin body,WanderController nav,Backpack bag){
+        var refused=com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
+        if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||movingStock())return refused;
+        for(var p:coreWheatStockTargets(home,nav,bag)){
+            if(!coreWheatStockReach(nav,bag,p,body.getLocation(),body.getEyeLocation()))continue;
+            Chest c=chestAt(p);
+            if(!owned(c))continue;
+            Inventory inv=c.getBlockInventory();
+            var result=com.holovin.vitia.runtime.WheatWithdrawal.execute(new com.holovin.vitia.runtime.WheatWithdrawal.Port(){
+                public boolean safe(){return !movingStock()&&body.isValid()&&!body.isDead()
+                    &&coreWheatStockReach(nav,bag,p,body.getLocation(),body.getEyeLocation());}
+                public com.holovin.vitia.runtime.WheatWithdrawal.Stock stock(){
+                    return new com.holovin.vitia.runtime.WheatWithdrawal.Stock(bag.count(Material.WHEAT),amount(inv,Material.WHEAT));}
+                public int capacity(){return bag.plainCapacity(Material.WHEAT);}
+                public boolean transfer(int count){
+                    if(!safe()||count!=com.holovin.vitia.runtime.WheatWithdrawal.missing(bag.count(Material.WHEAT)))return false;
+                    var before=inv.getStorageContents();
+                    var after=before.clone();
+                    int remaining=count;
+                    for(int i=0;i<after.length&&remaining>0;i++){
+                        var slot=after[i];
+                        if(!plain(slot,Material.WHEAT))continue;
+                        int take=Math.min(remaining,slot.getAmount());
+                        if(take==slot.getAmount())after[i]=null;
+                        else {after[i]=slot.clone();after[i].setAmount(slot.getAmount()-take);}
+                        remaining-=take;
+                    }
+                    if(remaining!=0)return false;
+                    // Debit the real chest first. Restore exact contents if the durable
+                    // backpack insertion refuses. An exception is UNCERTAIN, never replayed.
+                    inv.setStorageContents(after);
+                    if(!bag.add(new ItemStack(Material.WHEAT,count))){
+                        inv.setStorageContents(before);return false;
+                    }
+                    return true;
+                }
+            });
+            if(result!=refused){nextProbe=0;nextPantryScan=0;return result;}
+        }
+        return refused;
+    }
     private static Map<String,Integer> corePlainStock(java.util.List<ItemStack> items){
         var result=new java.util.HashMap<String,Integer>();
         for(ItemStack item:items)if(!empty(item)&&!item.hasItemMeta())result.merge(item.getType().name(),item.getAmount(),Integer::sum);

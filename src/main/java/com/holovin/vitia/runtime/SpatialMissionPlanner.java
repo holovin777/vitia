@@ -27,7 +27,7 @@ public final class SpatialMissionPlanner {
         if(intent.goal()==IntelligenceIntent.Goal.EAT){
             if(snapshot.world().truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                     ||(snapshot.world().truth("inventory.wheat3",now)!=WorldModel.Truth.PRESENT
-                        &&snapshot.permitted().contains(InventorySkills.HARVEST))
+                        &&(snapshot.permitted().contains(InventorySkills.HARVEST)||snapshot.permitted().contains(InventorySkills.TAKE_WHEAT)))
                     ||snapshot.permitted().contains(InventorySkills.CRAFT_BREAD)
                     ||snapshot.permitted().contains(InventorySkills.PORTABLE_BREAD))return empty(Status.AT_TARGET);
             // A fresh physical hint may rank a clear edge, but cannot authorize a move.

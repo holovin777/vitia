@@ -49,7 +49,7 @@ final class PhysicalCapabilities {
         boolean craft=allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD);
         boolean hungry=world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
         boolean reserveLow=world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
-        if(bread||((hungry||reserveLow)&&(navigation||harvest||craft)))r.put(Kind.EAT,Reason.READY);
+        if(bread||((hungry||reserveLow)&&(navigation||harvest||craft||allowed.contains(com.holovin.vitia.runtime.InventorySkills.TAKE_WHEAT))))r.put(Kind.EAT,Reason.READY);
         if(navigation)r.put(Kind.EXPLORE,Reason.READY);
         if(harvest){r.put(Kind.FARMING,Reason.READY);r.put(Kind.MAINTAIN,Reason.READY);}
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.TIMBER))r.put(Kind.GATHER,Reason.READY);
