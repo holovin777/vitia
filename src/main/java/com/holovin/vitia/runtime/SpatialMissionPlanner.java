@@ -26,9 +26,18 @@ public final class SpatialMissionPlanner {
         if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
         if(intent.goal()==IntelligenceIntent.Goal.EAT){
             if(snapshot.world().truth("inventory.bread",now)==WorldModel.Truth.PRESENT
-                    ||snapshot.permitted().contains(InventorySkills.HARVEST)
+                    ||(snapshot.world().truth("inventory.wheat3",now)!=WorldModel.Truth.PRESENT
+                        &&snapshot.permitted().contains(InventorySkills.HARVEST))
                     ||snapshot.permitted().contains(InventorySkills.CRAFT_BREAD)
                     ||snapshot.permitted().contains(InventorySkills.PORTABLE_BREAD))return empty(Status.AT_TARGET);
+            // A fresh physical hint may rank a clear edge, but cannot authorize a move.
+            var memory=store.load(snapshot.world().character(),world,20000);
+            var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
+            blocked.addAll(memory.needsRevalidation(now));
+            var hint=clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
+                .filter(e->snapshot.world().truth("private.route.food."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
+                .findFirst();
+            if(hint.isPresent())return new Decision(Status.ROUTE_HYPOTHESIS,List.of(hint.get().edge().to()),false);
             return explore(snapshot,now,store,clear,world);
         }
         boolean prospect=intent.goal()==IntelligenceIntent.Goal.MINE

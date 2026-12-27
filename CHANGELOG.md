@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.8 — Directed starvation recovery
+
+- Rank fresh reversible food approach evidence ahead of untargeted exploration. Bound physical probes to loaded same-height cells and real owned ripe wheat or a usable workbench site.
+- When ingredients are ready, do not stop navigation merely because a crop is reachable. Keep route failure memory and all live execution gates.
+- Return correlated at-most-once refusals for scoped physical tasks that never start; report verified harvest, bread and actual food gains to the existing learning outbox.
+- No Brain, database migration, bridge version change or production publication. Live survival remains to be verified.
+
 ## v1.3.7 — Core-exclusive food capability recovery
 
 - Restore physical settlement, garden, inventory and workbench context before Core observation, without enabling the retired decision loop or Brain.

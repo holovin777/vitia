@@ -117,4 +117,24 @@ class SpatialMissionPlannerTest {
             assertEquals(List.of(b),SpatialMissionPlanner.plan(snapshot,IntelligenceIntent.survival(snapshot,5200).orElseThrow(),5200,store).steps());
         }
     }
+    @Test void hungryBodyPrefersFreshFoodHintAndStillHonorsFailedEdge()throws Exception{
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64),c="d".repeat(64);
+        long now=5000;
+        var base=foodSnapshot(UUID.randomUUID(),1,now,w,a,b,c);
+        var facts=new HashMap<>(base.world().observations());
+        var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000);
+        facts.put("private.route.food."+w+"."+a+"."+c,present);
+        var snapshot=new BridgeContract.Snapshot(1,base.session(),new WorldModel("vitia",1,facts),Set.of(),now);
+        var intent=new IntelligenceIntent(1,now,IntelligenceIntent.Goal.EAT);
+        try(var store=new RouteStore(root.resolve("food-hint.db"))){
+            assertEquals(List.of(c),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
+            // Enough wheat: a nearby crop must not prevent travel to crafting.
+            facts.put("inventory.wheat3",present);
+            snapshot=new BridgeContract.Snapshot(1,base.session(),new WorldModel("vitia",2,facts),Set.of(InventorySkills.HARVEST),now);
+            assertEquals(List.of(c),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
+            var memory=new RouteMemory(10);
+            memory.failed(new RoutePlanner.Edge(a,c),now);store.save("vitia",w,memory);
+            assertEquals(List.of(b),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
+        }
+    }
 }
