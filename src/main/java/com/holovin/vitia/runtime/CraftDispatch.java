@@ -23,7 +23,7 @@ public final class CraftDispatch {
         if(receipt.isPresent()&&journal.resolve(receipt.get(),now)){
             mailbox.acknowledge(request,receipt.get());return receipt.get().result().name();
         }
-        if(journal.reconcileSession(snapshot,now))return "SESSION_LOST_UNKNOWN";
+        if(journal.reconcileSession(snapshot,now))return request.session().equals(snapshot.session())?"DELIVERY_UNKNOWN":"SESSION_LOST_UNKNOWN";
         return now>=request.command().deadline()?"RECONCILE":"WAITING";
     }
     public String dispatch(BridgeContract.Snapshot snapshot,ShadowRuntime.Assessment plan,long now)throws SQLException,IOException{

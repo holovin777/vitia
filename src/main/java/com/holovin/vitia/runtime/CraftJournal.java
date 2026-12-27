@@ -61,14 +61,19 @@ public final class CraftJournal implements AutoCloseable {
             p.setString(1,request.command().id().toString());return p.executeUpdate()==1;
         }
     }
-    /** Only a fresh replacement session proves the old request can no longer execute. */
+    /** Expired requests cannot execute; a fresh newer same-session idle fence is also required.
+     * Keep an unknown outcome (never replay or award learning). */
     public synchronized boolean reconcileSession(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
         if(snapshot.protocol()!=BridgeContract.VERSION||now<snapshot.sampledAt()||now-snapshot.sampledAt()>=3000)return false;
         var request=pending(snapshot.world().character());
-        if(request.isEmpty()||request.get().session().equals(snapshot.session())
-            ||snapshot.sampledAt()<request.get().command().deadline())return false;
-        try(var p=db.prepareStatement("UPDATE craft SET outcome='SESSION_LOST_UNKNOWN' WHERE id=? AND outcome IS NULL")){
-            p.setString(1,request.get().command().id().toString());return p.executeUpdate()==1;
+        if(request.isEmpty()||snapshot.sampledAt()<request.get().command().deadline())return false;
+        var pending=request.get();
+        boolean same=pending.session().equals(snapshot.session());
+        if(same&&(snapshot.world().revision()<=pending.command().revision()
+                ||snapshot.world().truth("craft.external.idle",now)!=WorldModel.Truth.PRESENT))return false;
+        try(var p=db.prepareStatement("UPDATE craft SET outcome=? WHERE id=? AND outcome IS NULL")){
+            p.setString(1,same?"DELIVERY_UNKNOWN":"SESSION_LOST_UNKNOWN");
+            p.setString(2,pending.command().id().toString());return p.executeUpdate()==1;
         }
     }
     /** Recent durable outcomes, bounded to avoid unbounded work on each planning cycle. */

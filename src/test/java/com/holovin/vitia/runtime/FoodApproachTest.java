@@ -18,4 +18,23 @@ class FoodApproachTest {
         FoodApproach.firstHop(1,n->List.of(n*2,n*2+1),n->{visited.add(n);return false;});
         assertTrue(visited.size()<=127);
     }
+    @Test void directedSearchReachesGardenBeyondOldRadiusAndAtDifferentHeight(){
+        record Cell(int x,int y){}
+        var start=new Cell(0,65);var target=new Cell(24,64);
+        java.util.function.Function<Cell,List<Cell>> neighbors=c->{
+            var next=new ArrayList<Cell>();
+            if(c.x()>0)next.add(new Cell(c.x()-1,c.x()==1?65:64));
+            if(c.x()<24)next.add(new Cell(c.x()+1,64));
+            return next;
+        };
+        assertTrue(FoodApproach.firstHop(start,neighbors,target::equals).isEmpty());
+        assertEquals(Optional.of(new Cell(1,64)),FoodApproach.directedHop(start,neighbors,target::equals,c->24-c.x()));
+        assertTrue(FoodApproach.directedHop(start,neighbors,c->false,c->24-c.x()).isEmpty());
+    }
+    @Test void heuristicCannotAuthorizeAnUnreachableTarget(){
+        assertTrue(FoodApproach.directedHop(0,n->List.of(n+1),n->n==60,n->60-n).isEmpty());
+        var count=new java.util.concurrent.atomic.AtomicInteger();
+        FoodApproach.directedHop(1,n->List.of(n*2,n*2+1),n->{count.incrementAndGet();return false;},n->0);
+        assertTrue(count.get()<=511);
+    }
 }

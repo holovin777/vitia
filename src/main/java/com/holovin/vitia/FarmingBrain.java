@@ -19,6 +19,11 @@ final class FarmingBrain {
     static final int GARDEN_TARGET=140, SEED_RESERVE=6;
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
+    private final java.util.List<Location> coreRipeWheat=new java.util.ArrayList<>();
+    java.util.List<Location> coreRipeWheat(Location home,long now){
+        if(layoutHome==null||home==null||!layoutHome.equals(home)||now<lastCensus||now-lastCensus>=15000)return java.util.List.of();
+        return coreRipeWheat.stream().map(Location::clone).toList();
+    }
     private int loadedColumns, nearlyRipe;
     private int gardenY=Integer.MIN_VALUE,levelPlots,aislesGraded,retiredPlots;
     private boolean reorganize,retireHarvest;
@@ -641,7 +646,7 @@ final class FarmingBrain {
     private void census(Location home){
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
-        layoutHome=home.clone();gardenFootprint.clear();
+        layoutHome=home.clone();gardenFootprint.clear();coreRipeWheat.clear();
         lastCensus=System.currentTimeMillis();nextCensus=lastCensus+10_000L;
         berries=0; carrots=0; wheat=0; organized=0; ripeObserved=0;nearlyRipe=0;loadedColumns=0;
         int[] heights=new int[2*LEVEL_RANGE+1],wet=new int[heights.length],potential=new int[heights.length];
@@ -671,7 +676,10 @@ final class FarmingBrain {
                     }
                 }
                 if(isCrop(m)&&w.getBlockAt(x,y,z).getBlockData() instanceof Ageable age){
-                    if(age.getAge()==age.getMaximumAge())ripeObserved++;
+                    if(age.getAge()==age.getMaximumAge()){
+                        ripeObserved++;
+                        if(m==Material.WHEAT&&coreRipeWheat.size()<512)coreRipeWheat.add(new Location(w,x,y,z));
+                    }
                     else if(age.getAge()==age.getMaximumAge()-1)nearlyRipe++;
                 }
                 if(isCrop(m)&&plannedRow(x,hx,m)&&Math.max(Math.abs(dx),Math.abs(dz))>=4)organized++;

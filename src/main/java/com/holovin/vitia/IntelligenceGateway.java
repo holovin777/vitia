@@ -56,7 +56,7 @@ final class IntelligenceGateway {
         goalInbox.finish(request,handled?"HANDLED":"PROBED",handled?food:0,handled?reserve:0,handled?logs:0);
     }
     void describeInto(StringBuilder s){
-        s.append("\nPhysical capabilities: ").append(physical.summary());
+        s.append("\nPhysical capabilities: ").append(goalInbox==null?physical.summary():goalInbox.physicalStatus());
         if(goalInbox!=null)s.append("\nIntelligence director: ").append(directorEnabled()?"INTELLIGENCE ONLY":"INTELLIGENCE ONLY (waiting)").append(" | Survey arrivals: ").append(directorSurveyArrivals).append(" | Survey interrupted: ").append(directorSurveyFailures);
     }
 }
