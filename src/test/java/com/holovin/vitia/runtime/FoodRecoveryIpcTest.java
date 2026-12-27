@@ -158,4 +158,36 @@ class FoodRecoveryIpcTest {
         assertEquals(BridgeContract.Admission.MISSING_FACT,BridgeContract.admit(request,permitted,now,3000,trusted,Set.of(),false));
         assertEquals(BridgeContract.Admission.STALE_SNAPSHOT,BridgeContract.admit(request,s,now+3000,3000,trusted,Set.of(),false));
     }
+
+    @Test void daytimeProvisioningWithoutIntelligenceEatIntentGetsAuthorizedNavigation()throws Exception{
+        var dir=Files.createDirectory(root.resolve("day-ipc"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        var socket=dir.resolve("day.sock");
+        var session=UUID.randomUUID();
+        try(var server=new NavigationIpcServer(socket);var journal=new NavigationJournal(dir.resolve("nav.db"));var routes=new RouteStore(dir.resolve("routes.db"))){
+            var nav=new NavigationDispatch(journal,new NavigationFeedbackMailbox(dir),socket);
+            String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64);
+            long now=System.currentTimeMillis();
+            var present=Set.of("body.alive","body.health.ready","body.food.ready","world.daylight","private.route.clear."+w+"."+a+"."+b+"."+now,"private.route.food."+w+"."+a+"."+b);
+            var absent=Set.of("world.storm","inventory.food.reserve30","inventory.bread","inventory.wheat3");
+            var observed=snapshot(session,1,now,Set.of(),present,absent);
+            var permissions=NavigationPermission.evaluate(true,true,true,observed,now,true);
+            assertEquals(Set.of(NavigationCommand.SKILL),permissions);
+            var s=snapshot(session,1,now,permissions,present,absent);
+            assertTrue(ShadowRuntime.assess(s,now).status().startsWith("FOOD_"));
+            var intent=IntelligenceIntent.survival(s,now).orElseThrow();
+            var plan=SpatialMissionPlanner.plan(s,intent,now,routes);
+            assertEquals(List.of(b),plan.steps());
+            assertEquals(NavigationDispatch.Status.SENT_UNCONFIRMED,nav.dispatch(s,intent,plan,now));
+            NavigationCommand step=null;
+            for(int i=0;i<100&&step==null;i++){step=server.poll();if(step==null)Thread.sleep(10);}
+            assertNotNull(step);
+            assertEquals(IntelligenceIntent.SURVIVAL_CURSOR,step.cursor());
+            var scope=IntelligenceIntent.validateSurvival(step,s,System.currentTimeMillis()).orElseThrow();
+            assertEquals(NavigationCommand.Admission.ACCEPT,step.admit(s,scope,System.currentTimeMillis(),Set.of(),false));
+            var changed=new HashSet<>(present);changed.remove("world.daylight");
+            var night=snapshot(session,2,now,Set.of(),changed,Set.of("world.daylight","world.storm","inventory.bread","inventory.food.reserve30"));
+            assertTrue(IntelligenceIntent.validateSurvival(step,night,now).isEmpty());
+            assertTrue(NavigationPermission.evaluate(true,true,true,night,now,true).isEmpty());
+        }finally{Files.deleteIfExists(socket);}
+    }
 }
