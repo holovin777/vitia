@@ -3115,6 +3115,15 @@ final class WanderController {
                 // Refresh the loaded shelter and owned garden before advertising capabilities.
                 if(island!=null)island.refresh();
                 bindCorePhysicalContext(backpack,island,woodwork,farming,memory);
+                // The retired decision loop no longer updates these report-only
+                // observations. Read actual world time without invoking its policy.
+                if(entity!=null&&entity.isValid()&&!entity.isDead()){
+                    var world=entity.getWorld();long time=world.getTime();
+                    if(!world.getUID().equals(observedDayWorld)||time!=observedDayTime){
+                        observedDayWorld=world.getUID();observedDayTime=time;dayTimeChangedAt=now;
+                    }
+                    duskDue(entity.getLocation(),needs);
+                }
                 if(farming!=null&&shelterSite!=null)farming.observe(shelterSite);
                 normalizeCorePosition(entity,backpack,needs,island,gear);
                 latestShadowSnapshot=shadowObserver.sample(entity,backpack,needs,shadowWorkbench(entity),storage.shadowRecipeStock(shelterSite,entity,this,backpack),shadowObstacles(entity));

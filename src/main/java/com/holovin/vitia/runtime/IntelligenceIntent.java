@@ -16,7 +16,18 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
     public static boolean survivalNeeded(BridgeContract.Snapshot snapshot,long now){
         return snapshot!=null&&snapshot.protocol()==BridgeContract.VERSION&&now>=snapshot.sampledAt()&&now-snapshot.sampledAt()<3000
             &&snapshot.world().truth("body.alive",now)==WorldModel.Truth.PRESENT
-            &&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.ABSENT;
+            &&(snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.ABSENT
+                ||daytimeProvisionNeeded(snapshot.world(),now));
+    }
+    // A satiety reading is not a food stock. Acquire the first meal while
+    // healthy and it is safe daylight, without overriding night protection.
+    private static boolean daytimeProvisionNeeded(WorldModel world,long now){
+        return world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
+            &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
+            &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.ABSENT
+            &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT
+            &&world.truth("world.daylight",now)==WorldModel.Truth.PRESENT
+            &&world.truth("world.storm",now)==WorldModel.Truth.ABSENT;
     }
     public static Optional<IntelligenceIntent> survival(BridgeContract.Snapshot snapshot,long now){
         return survivalNeeded(snapshot,now)?Optional.of(new IntelligenceIntent(SURVIVAL_CURSOR,now,Goal.EAT)):Optional.empty();
