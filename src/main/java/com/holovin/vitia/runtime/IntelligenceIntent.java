@@ -44,7 +44,7 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
         return new IntelligenceIntent(Long.parseLong(f[2]),Long.parseLong(f[3]),Goal.valueOf(f[4].substring(0,f[4].length()-1)));
     }
     public boolean fresh(long now){
-        long ttl=switch(goal){case MINE->180000;case BUILD,STORE,CRAFT->60000;default->15000;};
+        long ttl=cursor==SURVIVAL_CURSOR?15000:switch(goal){case MINE->180000;case EAT,BUILD,STORE,CRAFT->60000;default->15000;};
         return now>=issued&&now-issued<ttl;
     }
     public static Optional<IntelligenceIntent> read(Path file,long now) throws IOException {

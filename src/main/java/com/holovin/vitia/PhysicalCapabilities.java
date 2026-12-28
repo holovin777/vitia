@@ -55,8 +55,10 @@ final class PhysicalCapabilities {
             .anyMatch(e->world.truth("private.route.food."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)
                 ==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT);
         if(foodStep||((hungry||com.holovin.vitia.runtime.IntelligenceIntent.daytimeProvisionNeeded(world,now))
-                &&(foodRoute||hungry&&navigation)))r.put(Kind.EAT,Reason.READY);
-        if(navigation&&!hungry&&!reserveLow)r.put(Kind.EXPLORE,Reason.READY);
+                &&foodRoute))r.put(Kind.EAT,Reason.READY);
+        if(navigation&&world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+                &&world.truth("body.health.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT&&!reserveLow
+                &&world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT)r.put(Kind.EXPLORE,Reason.READY);
         if(harvest){r.put(Kind.FARMING,Reason.READY);r.put(Kind.MAINTAIN,Reason.READY);}
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.TIMBER))r.put(Kind.GATHER,Reason.READY);
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.MINE)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EXCAVATE))r.put(Kind.MINING,Reason.READY);

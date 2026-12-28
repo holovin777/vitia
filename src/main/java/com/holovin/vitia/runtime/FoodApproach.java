@@ -11,19 +11,30 @@ public final class FoodApproach {
     /** Search towards an observed target using a bounded best-first frontier.
      * A heuristic alone never creates a route: ready must verify a real stand. */
     public static <T> Optional<T> directedHop(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint){
+        return directedHop(origin,neighbors,ready,distanceHint,512,Set.of());
+    }
+    /** One primary route and one independently verified alternative; total search budget <= 768 expansions. */
+    public static <T> List<T> directedHops(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint){
+        var primary=directedHop(origin,neighbors,ready,distanceHint);
+        if(primary.isEmpty())return List.of();
+        var alternative=directedHop(origin,neighbors,ready,distanceHint,256,Set.of(primary.get()));
+        return alternative.map(a->List.of(primary.get(),a)).orElseGet(()->List.of(primary.get()));
+    }
+    private static <T> Optional<T> directedHop(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint,int budget,Set<T> excludedFirst){
         var queue=new PriorityQueue<Ranked<T>>(Comparator.<Ranked<T>>comparingLong(n->n.distance()+2L*n.hint()).thenComparingLong(Ranked::order));
         var distance=new HashMap<T,Integer>();
         long order=0;
         distance.put(origin,0);
         queue.add(new Ranked<>(origin,origin,0,Math.max(0,distanceHint.applyAsInt(origin)),order++));
         int expanded=0;
-        while(!queue.isEmpty()&&expanded<512){
+        while(!queue.isEmpty()&&expanded<budget){
             var n=queue.remove();
             if(n.distance()!=distance.getOrDefault(n.cell(),Integer.MAX_VALUE))continue;
             expanded++;
             if(n.distance()>0&&ready.test(n.cell()))return Optional.of(n.first());
             if(n.distance()>=48)continue;
             for(T next:neighbors.apply(n.cell())){
+                if(n.distance()==0&&excludedFirst.contains(next))continue;
                 int d=n.distance()+1;
                 if(d>=distance.getOrDefault(next,Integer.MAX_VALUE)||distance.size()>=1024&&!distance.containsKey(next))continue;
                 distance.put(next,d);

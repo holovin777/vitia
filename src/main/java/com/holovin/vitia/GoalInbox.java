@@ -11,7 +11,7 @@ final class GoalInbox {
         boolean work(){return this==BUILD||this==CRAFT||this==STORE;}
     }
     record Request(long cursor,long issued,Intent intent) {
-        boolean fresh(long now){return now>=issued&&now-issued<(intent==Intent.MINE?180_000:intent.work()?60_000:TTL);}
+        boolean fresh(long now){return now>=issued&&now-issued<(intent==Intent.MINE?180_000:intent==Intent.EAT||intent.work()?60_000:TTL);}
     }
     record Feedback(Request request,String status,double foodDelta,int reserveDelta,int woodDelta,int minedDelta){}
     record Capabilities(long sampledMillis,java.util.Set<Intent> available,PhysicalCapabilities physical){}

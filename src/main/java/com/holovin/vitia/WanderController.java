@@ -2746,7 +2746,7 @@ final class WanderController {
                 Math.abs(stand.x()-chest.getBlockX())+Math.abs(stand.y()-chest.getBlockY())+Math.abs(stand.z()-chest.getBlockZ()));
             return nearest==Integer.MAX_VALUE?0:Math.max(0,nearest-1);
         };
-        var hop=com.holovin.vitia.runtime.FoodApproach.directedHop(origin,from->coreNavigationNeighbors(world,from),stand->{
+        var hops=com.holovin.vitia.runtime.FoodApproach.directedHops(origin,from->coreNavigationNeighbors(world,from),stand->{
             var pos=stand.at(world);
             var eye=pos.clone().add(0,eyeHeight,0);
             if(ingredients){
@@ -2764,8 +2764,8 @@ final class WanderController {
             }
             return false;
         },hint);
-        lastCoreFoodApproach=hop.isPresent()?"TARGET_ROUTE":"NO_VERIFIED_ROUTE";
-        hop.ifPresent(to->{
+        lastCoreFoodApproach=hops.isEmpty()?"NO_VERIFIED_ROUTE":hops.size()>1?"TARGET_ROUTE_ALTERNATIVE":"TARGET_ROUTE";
+        hops.forEach(to->{
             var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
             facts.put("private.route.food."+identity.world(world.getUID())+"."+edge.from()+"."+edge.to(),
                 new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));

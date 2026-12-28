@@ -102,4 +102,11 @@ class ShadowRuntimeTest {
         facts.put("body.food.ready",WorldModel.Truth.PRESENT);
         assertFalse(ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps().contains(InventorySkills.EAT_BREAD));
     }
+    @Test void blockedOptionalReserveCanYieldButNotHungerOrExecutableFood(){
+        var a=new ShadowRuntime.Assessment("FOOD_PROVISION_BLOCKED",Set.of("inventory.food.reserve30"),List.of(),Set.of());
+        var s=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"body.food.ready",WorldModel.Truth.PRESENT,"body.health.ready",WorldModel.Truth.PRESENT));
+        assertTrue(ShadowRuntime.mayYieldFood(s,a,101));
+        assertFalse(ShadowRuntime.mayYieldFood(s,new ShadowRuntime.Assessment("FOOD_PROVISION",a.goal(),List.of(InventorySkills.CRAFT_BREAD),Set.of()),101));
+        assertFalse(ShadowRuntime.mayYieldFood(snapshot(Map.of("body.food.ready",WorldModel.Truth.ABSENT,"body.health.ready",WorldModel.Truth.PRESENT)),a,101));
+    }
 }
