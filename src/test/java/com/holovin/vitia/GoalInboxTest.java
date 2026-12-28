@@ -30,7 +30,7 @@ class GoalInboxTest {
         Files.createFile(dir.resolve("enabled"));Files.createFile(dir.resolve("goals-enabled"));
         Files.writeString(dir.resolve("ack.txt"),"40\n");
         var inbox=new GoalInbox(dir);
-        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t39\t"+(System.currentTimeMillis()-20000)+"\tEAT\n");
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t39\t"+(System.currentTimeMillis()-65000)+"\tEAT\n");
         inbox.poll();inbox.poll();
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tEXPIRED\t"));
         Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+System.currentTimeMillis()+"\tEXPLORE\n");
@@ -208,7 +208,8 @@ class GoalInboxTest {
         long now=System.currentTimeMillis();
         var alive=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,now,3000);
         var hungry=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,now,3000);
-        var world=new com.holovin.vitia.runtime.WorldModel("vitia",1,java.util.Map.of("body.alive",alive,"body.food.ready",hungry));
+        String edge="a".repeat(64)+"."+"b".repeat(64)+"."+"c".repeat(64);
+        var world=new com.holovin.vitia.runtime.WorldModel("vitia",1,java.util.Map.of("body.alive",alive,"body.food.ready",hungry,"private.route.clear."+edge+"."+now,alive,"private.route.food."+edge,alive));
         var s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,java.util.UUID.randomUUID(),world,
             java.util.Set.of(com.holovin.vitia.runtime.NavigationCommand.SKILL),now);
         var capabilities=PhysicalCapabilities.core(s,now,PhysicalCapabilities.Reason.NO_VERIFIED_JOB);

@@ -437,7 +437,7 @@ final class StorageBrain {
             if(checked++>=16)break;
             if(!p.getWorld().equals(here.getWorld())||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||here.distanceSquared(p)>9)continue;
             Chest c=chestAt(p);
-            if(owned(c)&&nav.repairStandSafe(here,c.getBlock())&&visible(body,c.getBlock()))return here;
+            if(owned(c)&&coreStorageReach(body,nav,p))return here;
         }
         return null;
     }

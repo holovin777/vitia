@@ -194,7 +194,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(island!=null)out.append(island.fortificationDescription()).append('\n');
         if(terrain!=null)out.append(terrain.incidentReport()).append('\n');
         out.append("Mine corridor tickets: ").append(corridorTickets.size()).append("/").append(MINE_CHUNK_LIMIT).append('\n');
-        out.append(backpack.describe()).append('\n').append(planner.describe()).append('\n');
+        out.append(backpack.describe()).append('\n').append(planner.describeCore(intelligenceGoals,isActive()?vitia.getWorld().getTime():-1)).append('\n');
         out.append("Social: ").append(socialDecision).append(" | Picked up/declined/discarded/chat: ")
                 .append(socialAccepted).append('/').append(socialDeclined).append('/').append(socialDiscarded).append('/').append(socialMessages).append('\n');
         Location home=island==null?null:island.site();
@@ -202,7 +202,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             out.append(needs.describe()).append(" | Food reserve: ").append(backpack.foodReserve()).append('\n')
                .append("World time: ").append(vitia.getWorld().getTime()).append(" | Paused: ").append(wander.isPaused()).append('\n')
                .append(wander.coreFoodDiagnostics()).append('\n')
-               .append(wander.decisionDescription()).append('\n').append(wander.physicsDescription(vitia)).append('\n')
+               .append("Decision: Core exclusive; see live mailbox and Core food diagnostics").append('\n').append(wander.physicsDescription(vitia)).append('\n')
                .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
                .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n').append(wander.mineAccessDescription()).append('\n').append(wander.waterEscapeDescription()).append('\n').append(wander.dryRestDescription()).append('\n')
                .append(wander.surveyDescription()).append('\n').append(wander.engineeringDescription()).append('\n')
@@ -863,7 +863,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 sender.sendMessage("You do not have permission to inspect Vitia's plan.");
                 return true;
             }
-            sender.sendMessage(planner.describe());
+            sender.sendMessage(planner.describeCore(intelligenceGoals,isActive()?vitia.getWorld().getTime():-1));
             return true;
         }
         if (action.equals("memory")) {

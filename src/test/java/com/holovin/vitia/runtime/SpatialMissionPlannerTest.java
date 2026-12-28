@@ -134,6 +134,8 @@ class SpatialMissionPlannerTest {
             assertEquals(List.of(c),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
             var memory=new RouteMemory(10);
             memory.failed(new RoutePlanner.Edge(a,c),now);store.save("vitia",w,memory);
+            facts.put("private.route.food."+w+"."+a+"."+b,present);
+            snapshot=new BridgeContract.Snapshot(1,base.session(),new WorldModel("vitia",3,facts),Set.of(InventorySkills.HARVEST),now);
             assertEquals(List.of(b),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
         }
     }

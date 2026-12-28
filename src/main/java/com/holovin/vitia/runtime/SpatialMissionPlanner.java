@@ -35,9 +35,11 @@ public final class SpatialMissionPlanner {
             var memory=store.load(snapshot.world().character(),world,20000);
             var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
             blocked.addAll(memory.needsRevalidation(now));
+            var visits=store.explorationVisits(snapshot.world().character(),world,origin,snapshot.sampledAt(),
+                clear.stream().map(e->e.edge().to()).toList());
             var hint=clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
                 .filter(e->snapshot.world().truth("private.route.food."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
-                .findFirst();
+                .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L)).thenComparing(e->e.edge().to()));
             if(hint.isPresent())return new Decision(Status.ROUTE_HYPOTHESIS,List.of(hint.get().edge().to()),false);
             if(IntelligenceIntent.daytimeProvisionNeeded(snapshot.world(),now))return empty(Status.TARGET_UNKNOWN);
             return explore(snapshot,now,store,clear,world);

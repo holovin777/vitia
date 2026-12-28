@@ -46,6 +46,16 @@ final class LifePlanner {
         return s.toString();
     }
 
+    String describeCore(GoalInbox inbox,long worldTime){
+        var intent=inbox==null?java.util.Optional.<com.holovin.vitia.runtime.IntelligenceIntent>empty():inbox.navigationIntent(System.currentTimeMillis());
+        StringBuilder s=new StringBuilder("Plan: ").append(intent.map(i->i.goal().name()).orElse("NO_ACTIVE_MAILBOX_REQUEST"))
+            .append(" | ").append(worldTime<0?"unknown":worldTime>=12000&&worldTime<23000?"night":"day")
+            .append(" | Core exclusive; mailbox=").append(inbox==null?"DISABLED":inbox.status());
+        gateway.describeInto(s);
+        experience.describeInto(s);
+        return s.toString();
+    }
+
     void save(){experience.save();}
 
 }

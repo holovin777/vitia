@@ -37,4 +37,9 @@ class FoodApproachTest {
         FoodApproach.directedHop(1,n->List.of(n*2,n*2+1),n->{count.incrementAndGet();return false;},n->0);
         assertTrue(count.get()<=511);
     }
+    @Test void exposesIndependentVerifiedAlternativeWithoutReenteringOrigin(){
+        var graph=Map.of("start",List.of("a","b","dead"),"a",List.of("start","food"),"b",List.of("start","food"),"dead",List.of("start"),"food",List.<String>of());
+        assertEquals(List.of("a","b"),FoodApproach.directedHops("start",c->graph.getOrDefault(c,List.of()),"food"::equals,c->0));
+        assertTrue(FoodApproach.directedHops("start",c->graph.getOrDefault(c,List.of()),"missing"::equals,c->0).isEmpty());
+    }
 }
