@@ -198,7 +198,7 @@ class FoodRecoveryIpcTest {
         var trusted=new HashMap<String,ActionPlanner.Action>();
         InventorySkills.catalog().forEach(action->trusted.put(action.id(),action));
         var executor=new CraftTickExecutor();
-        int[] wheat={6},bread={1};
+        int[] wheat={6},bread={4};
         BreadExecution.Port body=new BreadExecution.Port(){
             public BreadExecution.Stock stock(){return new BreadExecution.Stock(wheat[0],bread[0],1);}
             public boolean safe(String skill){return true;}
@@ -223,7 +223,7 @@ class FoodRecoveryIpcTest {
                 assertTrue(mailbox.publishConfirmed(new CraftFeedback(1,session,command.id(),"vitia",command.revision(),System.currentTimeMillis(),outcome.execution())));
                 assertEquals("VERIFIED",dispatch.reconcile(s,System.currentTimeMillis()));
             }
-            assertEquals(3,bread[0]);assertEquals(0,wheat[0]);
+            assertEquals(6,bread[0]);assertEquals(30,bread[0]*5);assertEquals(0,wheat[0]);
             long now=System.currentTimeMillis();
             var present=Set.of("body.alive","body.health.ready","body.food.ready","inventory.bread","inventory.food.reserve30","world.daylight");
             var s=snapshot(session,3,now,Set.of(),present,Set.of("world.storm"));

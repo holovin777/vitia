@@ -212,14 +212,17 @@ class GoalInboxTest {
         var s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,java.util.UUID.randomUUID(),world,
             java.util.Set.of(com.holovin.vitia.runtime.NavigationCommand.SKILL),now);
         var capabilities=PhysicalCapabilities.core(s,now,PhysicalCapabilities.Reason.NO_VERIFIED_JOB);
-        assertEquals(java.util.Set.of(GoalInbox.Intent.EAT,GoalInbox.Intent.EXPLORE),capabilities.offers());
+        assertEquals(java.util.Set.of(GoalInbox.Intent.EAT),capabilities.offers());
         var inbox=new GoalInbox(dir);
         inbox.capabilities(capabilities.offers(),capabilities);inbox.poll();
-        assertTrue(Files.readString(dir.resolve("affordances.tsv")).endsWith("\tEAT,EXPLORE\n"));
+        assertTrue(Files.readString(dir.resolve("affordances.tsv")).endsWith("\tEAT\n"));
         assertTrue(inbox.physicalStatus().contains("EAT=READY"));
         assertTrue(Files.readString(dir.resolve("capabilities-v2.tsv")).contains("EAT=READY"));
         assertFalse(Files.readString(dir.resolve("affordances.tsv")).contains("OBSERVE"));
         assertTrue(PhysicalCapabilities.core(s,now+3000,PhysicalCapabilities.Reason.CONTROLLER_BUSY).offers().isEmpty());
+        var healthy=new com.holovin.vitia.runtime.WorldModel("vitia",2,java.util.Map.of("body.alive",alive,"body.food.ready",alive,"body.health.ready",alive,"inventory.food.reserve30",alive));
+        var healthySnapshot=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,java.util.UUID.randomUUID(),healthy,java.util.Set.of(com.holovin.vitia.runtime.NavigationCommand.SKILL),now);
+        assertEquals(java.util.Set.of(GoalInbox.Intent.EXPLORE),PhysicalCapabilities.core(healthySnapshot,now,PhysicalCapabilities.Reason.NO_VERIFIED_JOB).offers());
     }
 
     @Test void verifiedCoreFoodClosesOnlyTheBoundRequestOnce()throws Exception{
