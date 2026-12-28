@@ -15,7 +15,7 @@ class IntelligenceIntentTest {
         assertThrows(IllegalArgumentException.class,()->IntelligenceIntent.parse("VITIA-GOAL\t2\t1\t1000\tEAT\n"));
     }
 
-    @Test void healthyBodyWithNoMealCanProvisionBeforeHungerButNotAtNight(){
+    @Test void healthyBodyCanProvisionReserveBeforeHungerButNotAtNight(){
         long now=1000;
         var facts=new java.util.HashMap<String,WorldModel.Observation>();
         for(String key:java.util.List.of("body.alive","body.health.ready","body.food.ready","world.daylight"))
@@ -26,11 +26,13 @@ class IntelligenceIntentTest {
         var snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),java.util.Set.of(),now);
         assertEquals(IntelligenceIntent.Goal.EAT,IntelligenceIntent.survival(snapshot,now).orElseThrow().goal());
         assertTrue(IntelligenceIntent.survival(snapshot,now+3000).isEmpty());
-        for(String key:java.util.List.of("world.daylight","world.storm","inventory.bread","inventory.food.reserve30","body.health.ready")){
+        for(String key:java.util.List.of("world.daylight","world.storm","inventory.food.reserve30","body.health.ready")){
             var changed=new java.util.HashMap<>(facts);
             changed.put(key,new WorldModel.Observation(facts.get(key).truth()==WorldModel.Truth.PRESENT?WorldModel.Truth.ABSENT:WorldModel.Truth.PRESENT,now,3000));
             assertTrue(IntelligenceIntent.survival(new BridgeContract.Snapshot(1,session,new WorldModel("vitia",2,changed),java.util.Set.of(),now),now).isEmpty(),key);
         }
+        facts.put("inventory.bread",new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000));
+        assertTrue(IntelligenceIntent.survival(new BridgeContract.Snapshot(1,session,new WorldModel("vitia",3,facts),java.util.Set.of(),now),now).isPresent());
         facts.remove("inventory.bread");
         assertTrue(IntelligenceIntent.survival(new BridgeContract.Snapshot(1,session,new WorldModel("vitia",3,facts),java.util.Set.of(),now),now).isEmpty());
     }

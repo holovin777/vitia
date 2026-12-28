@@ -190,4 +190,48 @@ class FoodRecoveryIpcTest {
             assertTrue(NavigationPermission.evaluate(true,true,true,night,now,true).isEmpty());
         }finally{Files.deleteIfExists(socket);}
     }
+
+    @Test void carriedBreadDoesNotEndDaytimeProvisioningAndRecipesRemainJournaled()throws Exception{
+        var dir=Files.createDirectory(root.resolve("reserve-ipc"),PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        var socket=dir.resolve("reserve.sock");var session=UUID.randomUUID();
+        var mailbox=new CraftFeedbackMailbox(dir);
+        var trusted=new HashMap<String,ActionPlanner.Action>();
+        InventorySkills.catalog().forEach(action->trusted.put(action.id(),action));
+        var executor=new CraftTickExecutor();
+        int[] wheat={6},bread={1};
+        BreadExecution.Port body=new BreadExecution.Port(){
+            public BreadExecution.Stock stock(){return new BreadExecution.Stock(wheat[0],bread[0],1);}
+            public boolean safe(String skill){return true;}
+            public boolean craftOne(String skill){if(wheat[0]<3)return false;wheat[0]-=3;bread[0]++;return true;}
+        };
+        try(var server=new NavigationIpcServer(socket);var journal=new CraftJournal(dir.resolve("craft.db"))){
+            var dispatch=new CraftDispatch(journal,mailbox,socket);
+            for(int i=1;i<=2;i++){
+                long now=System.currentTimeMillis();
+                var present=Set.of("body.alive","body.health.ready","body.food.ready","world.daylight","inventory.bread","inventory.wheat3","inventory.bread_room","workbench.portable_site");
+                var absent=Set.of("world.storm","inventory.food.reserve30");
+                var s=snapshot(session,i,now,Set.of(InventorySkills.PORTABLE_BREAD),present,absent);
+                var a=ShadowRuntime.assess(s,now);
+                assertEquals(List.of(InventorySkills.PORTABLE_BREAD),a.hypotheticalSteps());
+                assertEquals("SENT_UNCONFIRMED",dispatch.dispatch(s,a,now));
+                BridgeContract.Request request=null;
+                for(int j=0;j<100&&request==null;j++){request=server.pollCraft();if(request==null)Thread.sleep(10);}
+                assertNotNull(request);
+                var outcome=executor.execute(request,s,System.currentTimeMillis(),3000,trusted,false,body,()->BreadExecution.Result.REFUSED);
+                assertEquals(BreadExecution.Result.VERIFIED,outcome.execution());
+                var command=request.command();
+                assertTrue(mailbox.publishConfirmed(new CraftFeedback(1,session,command.id(),"vitia",command.revision(),System.currentTimeMillis(),outcome.execution())));
+                assertEquals("VERIFIED",dispatch.reconcile(s,System.currentTimeMillis()));
+            }
+            assertEquals(3,bread[0]);assertEquals(0,wheat[0]);
+            long now=System.currentTimeMillis();
+            var present=Set.of("body.alive","body.health.ready","body.food.ready","inventory.bread","inventory.food.reserve30","world.daylight");
+            var s=snapshot(session,3,now,Set.of(),present,Set.of("world.storm"));
+            assertTrue(IntelligenceIntent.survival(s,now).isEmpty());
+            assertFalse(ShadowRuntime.assess(s,now).status().startsWith("FOOD_"));
+        }finally{Files.deleteIfExists(socket);}
+        try(var journal=new CraftJournal(dir.resolve("craft.db"))){
+            assertEquals(2,journal.learnedSkills("vitia").evidence(InventorySkills.PORTABLE_BREAD).successes());
+        }
+    }
 }

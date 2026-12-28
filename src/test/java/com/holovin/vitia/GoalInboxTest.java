@@ -221,4 +221,22 @@ class GoalInboxTest {
         assertFalse(Files.readString(dir.resolve("affordances.tsv")).contains("OBSERVE"));
         assertTrue(PhysicalCapabilities.core(s,now+3000,PhysicalCapabilities.Reason.CONTROLLER_BUSY).offers().isEmpty());
     }
+
+    @Test void verifiedCoreFoodClosesOnlyTheBoundRequestOnce()throws Exception{
+        for(String marker:java.util.List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40");
+        long now=System.currentTimeMillis();
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+now+"\tEAT\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        var request=inbox.pendingFood();assertNotNull(request);
+        inbox.measuredFood(request,0,0);assertEquals(request,inbox.pendingFood());
+        inbox.measuredFood(new GoalInbox.Request(39,now,GoalInbox.Intent.EAT),0,5);
+        assertEquals(request,inbox.pendingFood());
+        inbox.measuredFood(request,0,5);
+        inbox.measuredFood(request,5,-5);
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEAT\tHANDLED\t0.0\t5\n"));
+        assertNull(inbox.pendingFood());
+        var restarted=new GoalInbox(dir);restarted.poll();assertNull(restarted.pendingFood());
+    }
 }

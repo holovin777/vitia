@@ -202,4 +202,20 @@ class PhysicalCapabilitiesTest {
         assertFalse(sample.offers().contains(GoalInbox.Intent.STORE));
     }
 
+
+    @Test void reserveOfferNeedsPhysicalFoodStepOrTargetNotGenericNavigation(){
+        long now=1000;
+        var facts=new java.util.HashMap<String,com.holovin.vitia.runtime.WorldModel.Observation>();
+        for(String key:java.util.List.of("body.alive","body.health.ready","body.food.ready","inventory.bread","world.daylight"))
+            facts.put(key,new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,now,3000));
+        for(String key:java.util.List.of("inventory.food.reserve30","world.storm","inventory.wheat3"))
+            facts.put(key,new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,now,3000));
+        var s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,java.util.UUID.randomUUID(),
+            new com.holovin.vitia.runtime.WorldModel("vitia",1,facts),Set.of(com.holovin.vitia.runtime.NavigationCommand.SKILL),now);
+        assertFalse(PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers().contains(GoalInbox.Intent.EAT));
+        assertFalse(PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers().contains(GoalInbox.Intent.EXPLORE));
+        facts.put("farm.wheat.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,now,3000));
+        s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,s.session(),new com.holovin.vitia.runtime.WorldModel("vitia",2,facts),Set.of(com.holovin.vitia.runtime.InventorySkills.HARVEST),now);
+        assertTrue(PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers().contains(GoalInbox.Intent.EAT));
+    }
 }

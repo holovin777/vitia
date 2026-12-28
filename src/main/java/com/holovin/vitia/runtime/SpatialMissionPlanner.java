@@ -25,7 +25,8 @@ public final class SpatialMissionPlanner {
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
         if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
         if(intent.goal()==IntelligenceIntent.Goal.EAT){
-            if(snapshot.world().truth("inventory.bread",now)==WorldModel.Truth.PRESENT
+            if((snapshot.world().truth("inventory.bread",now)==WorldModel.Truth.PRESENT
+                    &&!IntelligenceIntent.daytimeProvisionNeeded(snapshot.world(),now))
                     ||(snapshot.world().truth("inventory.wheat3",now)!=WorldModel.Truth.PRESENT
                         &&(snapshot.permitted().contains(InventorySkills.HARVEST)||snapshot.permitted().contains(InventorySkills.TAKE_WHEAT)))
                     ||snapshot.permitted().contains(InventorySkills.CRAFT_BREAD)
@@ -38,6 +39,7 @@ public final class SpatialMissionPlanner {
                 .filter(e->snapshot.world().truth("private.route.food."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
                 .findFirst();
             if(hint.isPresent())return new Decision(Status.ROUTE_HYPOTHESIS,List.of(hint.get().edge().to()),false);
+            if(IntelligenceIntent.daytimeProvisionNeeded(snapshot.world(),now))return empty(Status.TARGET_UNKNOWN);
             return explore(snapshot,now,store,clear,world);
         }
         boolean prospect=intent.goal()==IntelligenceIntent.Goal.MINE

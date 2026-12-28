@@ -2729,7 +2729,7 @@ final class WanderController {
     private void observeFoodApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt,java.util.List<Location> stockTargets,boolean harvestEnabled,boolean stockNear){
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
         var here=body.getLocation();var world=body.getWorld();var origin=Cell.of(here);
-        if(identity==null||!centered(here,origin)||bag.has(Material.BREAD)||bag.plainCapacity(Material.BREAD)<=0)return;
+        if(identity==null||!centered(here,origin)||bag.foodReserve()>=30||bag.plainCapacity(Material.BREAD)<=0)return;
         boolean ingredients=bag.count(Material.WHEAT)>=3;
         if(!ingredients&&(coreWheatTarget!=null||stockNear||bag.plainCapacity(Material.WHEAT)<=0))return;
         if(!ingredients&&!harvestEnabled&&stockTargets.isEmpty())return;
@@ -3010,7 +3010,7 @@ final class WanderController {
     private boolean coreFoodStockSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         return Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")
             &&!coreTask.busy()&&coreRefugeOperationSafe(body,bag,needs,island,gear)
-            &&(needs.food()<16||bag.foodReserve()<30)&&bag.count(Material.BREAD)==0
+            &&(needs.food()<16||bag.foodReserve()<30)
             &&bag.plainCapacity(Material.BREAD)>0
             &&!navigationSafetyRequired(body,needs,bag,island,gear,true);
     }
