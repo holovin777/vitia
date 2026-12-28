@@ -45,12 +45,18 @@ final class PhysicalCapabilities {
         var r=result.reasons;
         boolean navigation=allowed.contains(com.holovin.vitia.runtime.NavigationCommand.SKILL);
         boolean harvest=allowed.contains(com.holovin.vitia.runtime.InventorySkills.HARVEST);
-        boolean bread=allowed.contains(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD);
         boolean craft=allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD);
         boolean hungry=world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
         boolean reserveLow=world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
-        if(bread||((hungry||reserveLow)&&(navigation||harvest||craft||allowed.contains(com.holovin.vitia.runtime.InventorySkills.TAKE_WHEAT))))r.put(Kind.EAT,Reason.READY);
-        if(navigation)r.put(Kind.EXPLORE,Reason.READY);
+        // A generic movement edge is not a food opportunity.
+        var food=com.holovin.vitia.runtime.ShadowRuntime.assess(snapshot,now);
+        boolean foodStep=food.status().startsWith("FOOD_")&&!food.hypotheticalSteps().isEmpty();
+        boolean foodRoute=navigation&&com.holovin.vitia.runtime.RouteRevalidation.read(snapshot,now).stream()
+            .anyMatch(e->world.truth("private.route.food."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)
+                ==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT);
+        if(foodStep||((hungry||com.holovin.vitia.runtime.IntelligenceIntent.daytimeProvisionNeeded(world,now))
+                &&(foodRoute||hungry&&navigation)))r.put(Kind.EAT,Reason.READY);
+        if(navigation&&!hungry&&!reserveLow)r.put(Kind.EXPLORE,Reason.READY);
         if(harvest){r.put(Kind.FARMING,Reason.READY);r.put(Kind.MAINTAIN,Reason.READY);}
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.TIMBER))r.put(Kind.GATHER,Reason.READY);
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.MINE)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EXCAVATE))r.put(Kind.MINING,Reason.READY);

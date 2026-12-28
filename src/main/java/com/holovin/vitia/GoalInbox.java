@@ -151,6 +151,17 @@ final class GoalInbox {
                 com.holovin.vitia.runtime.IntelligenceIntent.Goal.valueOf(r.intent().name())));}
         catch(IllegalArgumentException e){return java.util.Optional.empty();}
     }
+    /** Capture the current EAT binding before a physical transaction. */
+    Request pendingFood(){
+        State s=state.get();
+        return s!=null&&s.request().intent()==Intent.EAT&&directorEnabled()&&isPending(s.request())?s.request():null;
+    }
+    /** Only a verified, positive body/reserve delta may close this binding. */
+    void measuredFood(Request request,double foodDelta,int reserveDelta){
+        if(request==null||request.intent()!=Intent.EAT||!directorEnabled()||!isPending(request))return;
+        if(!Double.isFinite(foodDelta)||foodDelta<=0&&reserveDelta<=0)return;
+        finish(request,"HANDLED",foodDelta,reserveDelta);
+    }
     boolean isPending(Request r){
         State s=state.get();
         return enabled&&s!=null&&s.feedback()==null&&s.request().equals(r)&&r.fresh(System.currentTimeMillis());

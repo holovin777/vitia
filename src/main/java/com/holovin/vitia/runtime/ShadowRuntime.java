@@ -31,6 +31,21 @@ public final class ShadowRuntime {
         String target=world.truth("body.health.ready",now)!=WorldModel.Truth.PRESENT?"body.health.ready":
             world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT?"body.food.ready":
             world.truth("inventory.food.reserve30",now)!=WorldModel.Truth.PRESENT?"inventory.food.reserve30":"inventory.free6";
+        // The first bread satisfies the symbolic recipe goal, but not the reserve.
+        // Replan one verified recipe at a time from the actual inventory.
+        if(IntelligenceIntent.daytimeProvisionNeeded(world,now)
+                &&world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT){
+            var facts=world.facts(now);
+            for(String skill:List.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD,
+                    InventorySkills.TAKE_WHEAT,InventorySkills.HARVEST)){
+                if(!snapshot.permitted().contains(skill))continue;
+                if((skill.equals(InventorySkills.TAKE_WHEAT)||skill.equals(InventorySkills.HARVEST))
+                        &&world.truth("inventory.wheat3",now)!=WorldModel.Truth.ABSENT)continue;
+                if(InventorySkills.catalog().stream().anyMatch(a->a.id().equals(skill)&&facts.containsAll(a.requires())))
+                    return new Assessment("FOOD_PROVISION",Set.of("inventory.food.reserve30"),List.of(skill),Set.of());
+            }
+            return new Assessment("FOOD_PROVISION_BLOCKED",Set.of("inventory.food.reserve30"),List.of(),Set.of());
+        }
         // Food acquisition is an intermediate goal, not proof of restored hunger.
         if((world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT||target.equals("inventory.food.reserve30"))
                 &&world.truth("inventory.bread",now)==WorldModel.Truth.ABSENT){

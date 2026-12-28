@@ -358,11 +358,16 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         var request=navigationIngress.pollCraft();
         if(request==null)return false;
         double foodBefore=needs.food();
-        int breadBefore=backpack.count(Material.BREAD);
+        int breadBefore=backpack.count(Material.BREAD), reserveBefore=backpack.foodReserve();
+        var foodRequest=intelligenceGoals==null?null:intelligenceGoals.pendingFood();
         craftReceipt=wander.executeCraft(vitia,backpack,needs,island,gear,request);
         if(craftReceipt==null)return false;
         if(craftReceipt.result()==com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED){
             String skill=request.command().skill();
+            if(intelligenceGoals!=null&&(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD.equals(skill)
+                    ||com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)
+                    ||com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill)))
+                intelligenceGoals.measuredFood(foodRequest,needs.food()-foodBefore,backpack.foodReserve()-reserveBefore);
             if(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD.equals(skill)&&actionLearning!=null)
                 actionLearning.ate(needs.food()-foodBefore);
             if((com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)||com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill))
