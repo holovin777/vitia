@@ -36,6 +36,19 @@ class CorePhysicalContextTest {
         assertNull(field(controller,"workshopIsland"));
     }
 
+    @Test void fullDaylightAndDawnAreAvailableUntilActualDusk(){
+        assertTrue(WanderController.coreOutdoorWorkAllowed(10052,false,false));
+        assertTrue(WanderController.coreOutdoorWorkAllowed(11999,false,false));
+        assertFalse(WanderController.coreOutdoorWorkAllowed(10500,false,true));
+        assertFalse(WanderController.coreOutdoorWorkAllowed(12000,false,false));
+        assertFalse(WanderController.coreOutdoorWorkAllowed(22999,false,false));
+        assertTrue(WanderController.coreOutdoorWorkAllowed(23000,false,false));
+        assertFalse(WanderController.coreOutdoorWorkAllowed(1000,true,false));
+        assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,false,false,10052,false));
+        assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,false,false,23000,false));
+        assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,true,false,10500,false));
+    }
+
     @Test void stationaryShelterCraftingDoesNotGrantOutdoorOrPortableWork(){
         for(String skill:java.util.List.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD)){
             assertTrue(WanderController.coreCraftTimeAllowed(skill,6,true,false,18000,false));

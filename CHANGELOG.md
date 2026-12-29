@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.17 — Daylight, scoped home return and productive routing
+
+- Use actual daylight and the distance-based dusk veto for ordinary Core movement and recipes, including the dawn window. Real thunder, threats and physical checks remain in force.
+- Publish verified interior evidence and a distinct, bounded home-return permission. Core can choose a freshly verified reversible route to a secure interior at dusk, or a lit one at night; no door or gate traversal, chunk loading, arbitrary exploration or Intelligence reward is authorized by this permission.
+- Stop redispatching terminal mailbox orders; preserve exact cursor/issue/goal correlation. Report route planning separately from actual physical results.
+- Offer GATHER when a fresh reversible route leads to a verified timber work stand, then replan and measure the actual timber transaction; movement does not count as material gain.
+- SQLite schemas, Brain retirement and owner-approved production workflow are unchanged. Live return, gains and productive activity require post-install verification.
+
 ## v1.3.9 — Core food reachability and mailbox contract
 
 - Publish only executable Intelligence work domains; OBSERVE is not a valid v1 affordance token. Show current Core capability evidence instead of the retired gateway default.

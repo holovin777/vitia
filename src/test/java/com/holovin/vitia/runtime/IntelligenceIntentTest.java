@@ -2,6 +2,22 @@ package com.holovin.vitia.runtime;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 class IntelligenceIntentTest {
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir;
+    @Test void terminalReceiptFencesOnlyCompletedOrder()throws Exception{
+        var goal=dir.resolve("goal.tsv");var result=dir.resolve("goal-result.tsv");
+        java.nio.file.Files.writeString(goal,"VITIA-GOAL\t1\t42\t1000\tEXPLORE\n");
+        assertTrue(IntelligenceIntent.read(goal,1100).isPresent());
+        java.nio.file.Files.writeString(result,"VITIA-GOAL-RESULT\t1\t41\t900\tEXPLORE\tHANDLED\t0.0\t0\n");
+        assertTrue(IntelligenceIntent.read(goal,1100).isPresent());
+        java.nio.file.Files.writeString(result,"VITIA-GOAL-RESULT\t1\t42\t1000\tEXPLORE\tHANDLED\t0.0\t0\n");
+        assertTrue(IntelligenceIntent.read(goal,1100).isEmpty());
+        java.nio.file.Files.writeString(goal,"VITIA-GOAL\t1\t43\t1050\tGATHER\n");
+        assertTrue(IntelligenceIntent.read(goal,1100).isPresent());
+        java.nio.file.Files.writeString(result,"VITIA-GOAL-RESULT\t1\t43\t999\tGATHER\tHANDLED\t0.0\t0\n");
+        assertThrows(java.io.IOException.class,()->IntelligenceIntent.read(goal,1100));
+        java.nio.file.Files.writeString(goal,"VITIA-GOAL\t1\t"+HomeReturn.CURSOR+"\t1000\tEXPLORE\n");
+        assertThrows(java.io.IOException.class,()->IntelligenceIntent.read(goal,1100));
+    }
     @Test void parsesExistingMailbox(){
         var i=IntelligenceIntent.parse("VITIA-GOAL\t1\t42\t1000\tMINE\n");
         assertEquals(42,i.cursor());assertTrue(i.fresh(180999));assertFalse(i.fresh(181000));assertFalse(i.fresh(999));

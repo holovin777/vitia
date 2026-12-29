@@ -74,6 +74,8 @@ public final class RuntimeDiagnostics {
             reason=!NavigationPermission.weatherClear(world,now)&&world.truth(world.observations().containsKey("world.thunder")?"world.thunder":"world.storm",now)==WorldModel.Truth.PRESENT?"STORM_NO_PERMISSIONS":
                 world.truth("world.daylight",now)==WorldModel.Truth.ABSENT?"NIGHT_NO_PERMISSIONS":"NO_PHYSICAL_PERMISSIONS";
         }else if(intent.equals("INVALID"))reason="INVALID_INTENT";
+        else if(assessment.equals("HOME_RETURN"))reason="HOME_RETURN";
+        else if(assessment.equals("INTENT_ROUTE_PLANNED"))reason="ROUTE_PLANNED";
         else if(assessment.endsWith("BLOCKED")||assessment.endsWith("NEED_OBSERVATION"))reason=assessment;
         else if(assessment.startsWith("FOOD_")&&!goals.isEmpty())reason="FOOD_PLAN";
         else if(goals.isEmpty())reason="NO_VERIFIED_GOAL";

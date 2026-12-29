@@ -6,6 +6,26 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 class SpatialMissionPlannerTest {
     @TempDir Path root;
+    @Test void timberOfferAndDirectedMovementRequireVerifiedStandEvidence()throws Exception{
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64);long now=5000;
+        var yes=new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String key:List.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","private.route.clear."+w+"."+a+"."+b+"."+now))facts.put(key,yes);
+        var session=UUID.randomUUID();var intent=new IntelligenceIntent(42,now,IntelligenceIntent.Goal.GATHER);
+        try(var store=new RouteStore(root.resolve("timber.db"))){
+            var s=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),Set.of(NavigationCommand.SKILL),now);
+            assertFalse(CoreAffordances.evaluate(s,now).contains(IntelligenceIntent.Goal.GATHER));
+            assertTrue(SpatialMissionPlanner.plan(s,intent,now,store).steps().isEmpty());
+            facts.put("private.route.timber."+w+"."+a+"."+b,yes);
+            s=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",2,facts),Set.of(NavigationCommand.SKILL),now);
+            assertTrue(CoreAffordances.evaluate(s,now).contains(IntelligenceIntent.Goal.GATHER));
+            var route=SpatialMissionPlanner.plan(s,intent,now,store);
+            assertEquals(List.of(b),route.steps());
+            assertEquals(IntelligenceIntent.Goal.GATHER,NavigationCommand.propose(s,intent,route,now).orElseThrow().goal());
+            s=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",3,facts),Set.of(InventorySkills.TIMBER),now);
+            assertEquals(SpatialMissionPlanner.Status.AT_TARGET,SpatialMissionPlanner.plan(s,intent,now,store).status());
+        }
+    }
     @Test void plansToRememberedWorkshopButAvoidsFailure()throws Exception{
         String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64),c="d".repeat(64);
         long now=5000;

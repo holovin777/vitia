@@ -34,7 +34,9 @@ public final class CoreAffordances {
                 &&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&!reserveLow
                 &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT)r.add(IntelligenceIntent.Goal.EXPLORE);
         if(harvest||allowed.contains(InventorySkills.PLANT))r.add(IntelligenceIntent.Goal.MAINTAIN);
-        if(allowed.contains(InventorySkills.TIMBER))r.add(IntelligenceIntent.Goal.GATHER);
+        if(allowed.contains(InventorySkills.TIMBER)||navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
+                &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT&&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
+                world.truth("private.route.timber."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT))r.add(IntelligenceIntent.Goal.GATHER);
         boolean miningRoute=navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT
