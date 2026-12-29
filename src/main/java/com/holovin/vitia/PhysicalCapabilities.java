@@ -59,12 +59,20 @@ final class PhysicalCapabilities {
         if(navigation&&world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
                 &&world.truth("body.health.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT&&!reserveLow
                 &&world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT)r.put(Kind.EXPLORE,Reason.READY);
-        if(harvest){r.put(Kind.FARMING,Reason.READY);r.put(Kind.MAINTAIN,Reason.READY);}
+        if(harvest||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PLANT)){r.put(Kind.FARMING,Reason.READY);r.put(Kind.MAINTAIN,Reason.READY);}
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.TIMBER))r.put(Kind.GATHER,Reason.READY);
-        if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.MINE)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EXCAVATE))r.put(Kind.MINING,Reason.READY);
+        boolean miningRoute=navigation&&world.truth("body.health.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+            &&world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+            &&world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+            &&world.truth("inventory.iron_pickaxe",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+            &&world.truth("inventory.free6",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+            &&com.holovin.vitia.runtime.RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
+                world.truth("private.route.mine."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
+                ||world.truth("private.place.MINE_ENTRANCE."+e.world()+"."+e.edge().from(),now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT);
+        if(miningRoute||allowed.contains(com.holovin.vitia.runtime.InventorySkills.MINE)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EXCAVATE))r.put(Kind.MINING,Reason.READY);
         if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.PLACE))r.put(Kind.BUILDING,Reason.READY);
         if(craft||allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PLANKS)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.STICKS))r.put(Kind.CRAFTING,Reason.READY);
-        if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.STOW)){r.put(Kind.STORAGE,Reason.READY);result.standalone=true;}
+        if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT){r.put(Kind.STORAGE,Reason.READY);result.standalone=true;}
         return result;
     }
     static PhysicalCapabilities evaluate(Evidence e){

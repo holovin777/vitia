@@ -2391,6 +2391,8 @@ final class WanderController {
             }
         }
         if(result.isPresent()){
+            if(inbox!=null&&command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)
+                inbox.measuredCoreArrival(command.cursor(),command.issued(),result.get().outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED);
             externalTerminal=result.get();externalCommand=null;externalPhysicalPort=null;
             return "TERMINAL";
         }
@@ -2413,6 +2415,8 @@ final class WanderController {
             current=com.holovin.vitia.runtime.IntelligenceIntent.validateSurvival(externalCommand,latestShadowSnapshot,now).isPresent();
         var result=navigationExecution.tick(now,safety,current,externalPhysicalPort);
         if(result.isPresent()){
+            if(inbox!=null&&externalCommand.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)
+                inbox.measuredCoreArrival(externalCommand.cursor(),externalCommand.issued(),result.get().outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED);
             externalTerminal=result.get();
             externalCommand=null;
             externalPhysicalPort=null;
@@ -2771,6 +2775,27 @@ final class WanderController {
                 new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
         });
     }
+    // Read-only route to the known, currently loaded mine mouth. Each suggested
+    // first step is still subject to the live reversible geometry and safety gate.
+    private void observeMineApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
+        var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+        var here=body.getLocation();var world=here.getWorld();var origin=Cell.of(here);
+        if(identity==null||mine==null||shelterSite==null||!centered(here,origin)||!bag.has(Material.IRON_PICKAXE)
+                ||bag.usedSlots()>21||!world.equals(shelterSite.getWorld()))return;
+        var entry=mine.entrance(shelterSite);
+        if(entry==null||!world.equals(entry.getWorld())||here.distanceSquared(entry)>24*24
+                ||!coreNavigationCell(entry)||!mine.workingMineApproach(shelterSite,entry,this))return;
+        var target=Cell.of(entry);
+        if(origin.equals(target))return;
+        var hops=com.holovin.vitia.runtime.FoodApproach.directedHops(origin,
+            from->coreNavigationNeighbors(world,from),target::equals,
+            from->Math.abs(from.x()-target.x())+Math.abs(from.y()-target.y())+Math.abs(from.z()-target.z()));
+        for(var to:hops){
+            var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
+            facts.put("private.route.mine."+identity.world(world.getUID())+"."+edge.from()+"."+edge.to(),
+                new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
+        }
+    }
     private Block probeCoreWheat(Mannequin body,Backpack bag){
         var here=body.getLocation();var world=body.getWorld();
         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-1;dy<=1;dy++){
@@ -3038,6 +3063,7 @@ final class WanderController {
             case "BUSY" -> Reason.CONTROLLER_BUSY;
             case "DISABLED" -> Reason.DISABLED;
             case "CLEAR" -> Reason.NO_VERIFIED_JOB;
+            case "BODY_RESERVE" -> Reason.LOW_RESERVE;
             case "STORM" -> Reason.STORM;
             case "NIGHT_OR_DUSK" -> Reason.NIGHT;
             default -> Reason.SAFETY;
@@ -3182,6 +3208,7 @@ final class WanderController {
                     if(repair!=null)corePlacementTarget=repair.probeCorePlacement(entity,this,backpack,shelterSite);
                     coreOreTarget=probeCoreOre(entity,backpack);
                     if(coreOreTarget==null)coreWallTarget=probeCoreWall(entity,backpack);
+                    if(enabled&&coreOreTarget==null&&coreWallTarget==null)observeMineApproach(entity,backpack,facts,observed.sampledAt());
                     var candidate=woodwork.probeTimber(entity,this,memory);
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                 }

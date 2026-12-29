@@ -151,6 +151,40 @@ final class GoalInbox {
                 com.holovin.vitia.runtime.IntelligenceIntent.Goal.valueOf(r.intent().name())));}
         catch(IllegalArgumentException e){return java.util.Optional.empty();}
     }
+    /** Bind only a compatible, live strategic order before a physical transaction. */
+    Request pendingCoreWork(String skill){
+        var s=state.get();
+        return s!=null&&directorEnabled()&&isPending(s.request())&&workSkill(s.request().intent(),skill)?s.request():null;
+    }
+    private static boolean workSkill(Intent goal,String skill){
+        return switch(goal){
+            case GATHER -> skill.equals("resource.timber");
+            case MAINTAIN -> skill.equals("farm.harvest_wheat")||skill.equals("farm.plant_wheat");
+            case MINE -> skill.equals("resource.mine");
+            case BUILD -> skill.equals("build.place_recorded")||skill.equals("build.seal_refuge")||skill.equals("build.excavate_refuge")||skill.equals("build.register_refuge");
+            case CRAFT -> skill.equals("craft.iron_pickaxe")||skill.equals("craft.oak_planks")||skill.equals("craft.sticks")||skill.equals("craft.bread")||skill.equals("craft.bread.portable");
+            case STORE -> skill.equals("storage.stow_surplus");
+            default -> false;
+        };
+    }
+    // One verified transaction is one unit. Prerequisite movement, excavation
+    // and refused or uncertain receipts never count as completed work.
+    void measuredCoreWork(Request request,String skill,boolean verified){
+        if(!verified||request==null||!directorEnabled()||!isPending(request)||!workSkill(request.intent(),skill))return;
+        switch(request.intent()){
+            case GATHER -> finish(request,"HANDLED",0,0,1);
+            case MAINTAIN -> finishMaintenance(request,true);
+            case MINE -> finishMine(request,1);
+            case BUILD,CRAFT,STORE -> finishWork(request,1);
+            default -> {}
+        }
+    }
+    void measuredCoreArrival(long cursor,long issued,boolean arrived){
+        var s=state.get();
+        if(!arrived||s==null||!directorEnabled()||s.request().intent()!=Intent.EXPLORE
+                ||s.request().cursor()!=cursor||s.request().issued()!=issued||!isPending(s.request()))return;
+        finish(s.request(),"HANDLED",0,0);
+    }
     /** Capture the current EAT binding before a physical transaction. */
     Request pendingFood(){
         State s=state.get();
