@@ -37,7 +37,7 @@ public final class NavigationDispatch {
         String gate=System.getProperty("vitia.navigation.dispatch.gate","");
         if(!gate.isBlank()&&!java.nio.file.Files.isRegularFile(Path.of(gate),java.nio.file.LinkOption.NOFOLLOW_LINKS))
             return Status.FORBIDDEN;
-        if(!snapshot.permitted().contains(NavigationCommand.SKILL))return Status.FORBIDDEN;
+        if(!snapshot.permitted().contains(intent.cursor()==HomeReturn.CURSOR?HomeReturn.SKILL:NavigationCommand.SKILL))return Status.FORBIDDEN;
         var proposed=NavigationCommand.propose(snapshot,intent,plan,now);
         if(proposed.isEmpty())return Status.IDLE;
         var command=proposed.get();

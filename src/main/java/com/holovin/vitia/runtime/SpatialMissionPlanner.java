@@ -14,7 +14,7 @@ public final class SpatialMissionPlanner {
         var binding=SpatialGoalBinding.bind(snapshot,intent,now);
         switch(binding.status()){
             case STALE:return empty(Status.STALE);
-            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE&&intent.goal()!=IntelligenceIntent.Goal.EAT)return empty(Status.NOT_SPATIAL);break;
+            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE&&intent.goal()!=IntelligenceIntent.Goal.EAT&&intent.goal()!=IntelligenceIntent.Goal.GATHER)return empty(Status.NOT_SPATIAL);break;
             case AMBIGUOUS:return empty(Status.AMBIGUOUS);
             default:break;
         }
@@ -24,6 +24,17 @@ public final class SpatialMissionPlanner {
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
         if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
+        if(intent.goal()==IntelligenceIntent.Goal.GATHER){
+            if(snapshot.permitted().contains(InventorySkills.TIMBER))return empty(Status.AT_TARGET);
+            var memory=store.load(snapshot.world().character(),world,20000);
+            var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
+            blocked.addAll(memory.needsRevalidation(now));
+            var visits=store.explorationVisits(snapshot.world().character(),world,origin,snapshot.sampledAt(),clear.stream().map(e->e.edge().to()).toList());
+            return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
+                .filter(e->snapshot.world().truth("private.route.timber."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
+                .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L)).thenComparing(e->e.edge().to()))
+                .map(e->new Decision(Status.ROUTE_HYPOTHESIS,List.of(e.edge().to()),false)).orElseGet(()->empty(Status.TARGET_UNKNOWN));
+        }
         if(intent.goal()==IntelligenceIntent.Goal.EAT){
             if((snapshot.world().truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                     &&!IntelligenceIntent.daytimeProvisionNeeded(snapshot.world(),now))

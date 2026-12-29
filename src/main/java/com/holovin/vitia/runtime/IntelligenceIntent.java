@@ -48,6 +48,25 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
         long ttl=cursor==SURVIVAL_CURSOR?15000:switch(goal){case MINE->180000;case EAT,BUILD,STORE,CRAFT->60000;default->15000;};
         return now>=issued&&now-issued<ttl;
     }
+    // The Paper outbox is the terminal fence for the last mailbox binding.
+    // Do not re-dispatch an already closed order while Intelligence is pacing the next one.
+    private static boolean completed(Path file,IntelligenceIntent intent)throws IOException{
+        Path result=file.resolveSibling("goal-result.tsv");
+        if(!Files.exists(result,LinkOption.NOFOLLOW_LINKS))return false;
+        if(!Files.isRegularFile(result,LinkOption.NOFOLLOW_LINKS))throw new IOException("invalid goal result");
+        try(var in=Files.newInputStream(result,LinkOption.NOFOLLOW_LINKS)){
+            byte[] data=in.readNBytes(513);
+            if(data.length>512)throw new IOException("oversize goal result");
+            String raw=new String(data,StandardCharsets.US_ASCII);
+            var f=raw.strip().split("\\t",-1);
+            if(!raw.endsWith("\n")||!f[0].equals("VITIA-GOAL-RESULT")||!((f.length==8&&f[1].equals("1"))||(f.length==9&&Set.of("2","3","4","5").contains(f[1])))
+                    ||!Set.of("HANDLED","PROBED","EXPIRED","UNSUPPORTED").contains(f[5]))throw new IOException("invalid goal result");
+            long cursor=Long.parseLong(f[2]),issued=Long.parseLong(f[3]);
+            if(cursor<1||issued<1||cursor>=HomeReturn.CURSOR)throw new IOException("invalid goal result sequence");
+            if(cursor==intent.cursor()&&(issued!=intent.issued()||!f[4].equals(intent.goal().name())))throw new IOException("unmatched goal result");
+            return cursor>=intent.cursor();
+        }catch(IllegalArgumentException ex){throw new IOException("invalid goal result",ex);}
+    }
     public static Optional<IntelligenceIntent> read(Path file,long now) throws IOException {
         if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return Optional.empty();
         try(var in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){
@@ -58,12 +77,12 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
                 var fields=text.split("\\t",-1);
                 if(fields.length==5&&fields[0].equals("VITIA-GOAL")&&fields[1].equals("1")){
                     long cursor=Long.parseLong(fields[2]),issued=Long.parseLong(fields[3]);
-                    if(cursor<1||cursor==SURVIVAL_CURSOR||issued<1)throw new IllegalArgumentException("invalid mailbox sequence");
+                    if(cursor<1||cursor>=HomeReturn.CURSOR||issued<1)throw new IllegalArgumentException("invalid mailbox sequence");
                     if(Set.of("OBSERVE\n","RECOVER\n","KEEP_DISTANCE\n","INVESTIGATE\n","REVISIT\n","CONNECT\n").contains(fields[4]))
                         return Optional.empty();
                 }
                 var intent=parse(text);
-                return intent.fresh(now)?Optional.of(intent):Optional.empty();
+                return intent.fresh(now)&&!completed(file,intent)?Optional.of(intent):Optional.empty();
             }
             catch(IllegalArgumentException e){throw new IOException("invalid intent",e);}
         }

@@ -150,6 +150,25 @@ public final class ShadowRuntime {
                         diagnosticIntent=requested.map(i->i.goal().name()).orElse("NONE");
                         var intent=requested;
                         boolean foodYield=false;
+                        // Finish safe return steps before ordinary goals; an immediately executable
+                        // food/defense transaction above still owns the body.
+                        try{if(routes!=null&&dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))
+                                &&!a.status().startsWith("FOOD_")){
+                            var returning=HomeReturn.request(snapshot,now);
+                            if(returning.isPresent()){
+                                var route=HomeReturn.plan(snapshot,now,routes);
+                                spatialMission="HOME_RETURN_"+route.status();
+                                if(!route.steps().isEmpty()){
+                                    navigation=dispatch.dispatch(snapshot,returning.get(),route,System.currentTimeMillis()).name();
+                                    if(!navigation.equals("IDLE")&&!navigation.equals("FORBIDDEN")){
+                                        diagnosticIntent="HOME_RETURN";
+                                        a=new Assessment("HOME_RETURN",Set.of("body.sheltered"),List.of(),Set.of());
+                                        intent=Optional.empty();
+                                    }
+                                }
+                            }
+                        }
+                        }catch(java.sql.SQLException|RuntimeException e){spatialMission="HOME_RETURN_UNAVAILABLE";}
                         if(a.status().startsWith("FOOD_")&&(intent.isEmpty()||intent.get().goal()!=IntelligenceIntent.Goal.EAT)){
                             var survival=IntelligenceIntent.survival(snapshot,now);
                             if(survival.isPresent())intent=survival;
@@ -207,6 +226,8 @@ public final class ShadowRuntime {
                                 try{
                                     var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
                                     spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
+                                    if(!spatial.steps().isEmpty()&&decision.steps().isEmpty())
+                                        a=new Assessment("INTENT_ROUTE_PLANNED",IntentPlanner.goal(i.goal()),List.of(),Set.of());
                                     if(craft!=null&&crafting.equals("IDLE")&&navigation.equals("IDLE")
                                             &&i.goal()==IntelligenceIntent.Goal.MINE&&spatial.steps().isEmpty()
                                             &&snapshot.permitted().contains(InventorySkills.EXCAVATE)

@@ -43,7 +43,7 @@ final class GoalInbox {
         if(f.length!=5||!f[0].equals("VITIA-GOAL")||!f[1].equals("1")||!f[4].endsWith("\n"))
             throw new IllegalArgumentException("Invalid goal");
         long cursor=Long.parseLong(f[2]),issued=Long.parseLong(f[3]);
-        if(cursor<1||issued<1)throw new IllegalArgumentException("Invalid goal sequence");
+        if(cursor<1||cursor>=com.holovin.vitia.runtime.HomeReturn.CURSOR||issued<1)throw new IllegalArgumentException("Invalid goal sequence");
         return new Request(cursor,issued,Intent.valueOf(f[4].substring(0,f[4].length()-1)));
     }
     private static String read(Path p)throws IOException{
