@@ -16,7 +16,7 @@ result = subprocess.run(["bash",sys.argv[2]], capture_output=True,text=True,chec
 core = json.loads(result.stdout)
 if not isinstance(core,dict) or core.get("schema") != 1:
     raise SystemExit("Unsupported Core report")
-allowed = {"schema","sampledAt","service","sensor","heartbeatAgeMs","memoryBytes","restarts"}
+allowed = {"schema","sampledAt","service","sensor","heartbeatAgeMs","memoryBytes","restarts","version","ipc","compatibility","protocol","paperProtocol","snapshotAgeAtCheckMs","assessment","offers","intent","mailbox","navigation","craft","spatial","reason"}
 report["coreRuntime"] = {k:v for k,v in core.items() if k in allowed}
 fd, tmp = tempfile.mkstemp(prefix=".core-report-",dir=p.parent)
 try:
