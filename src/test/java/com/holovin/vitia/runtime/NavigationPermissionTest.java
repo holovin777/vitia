@@ -45,6 +45,20 @@ class NavigationPermissionTest {
         assertTrue(NavigationPermission.evaluate(true,true,true,ready(false,false),1001,true).isEmpty());
         assertTrue(NavigationPermission.evaluate(true,true,true,hungry,4000,true).isEmpty());
     }
+    @Test void rainIsNotThunderButUnknownOrStaleThunderNeverGrantsNavigation(){
+        var base=ready(true,true);
+        var facts=new HashMap<>(base.world().observations());
+        for(var truth:WorldModel.Truth.values()){
+            facts.put("world.thunder",new WorldModel.Observation(truth,1000,3000));
+            var sample=new BridgeContract.Snapshot(base.protocol(),base.session(),new WorldModel("vitia",1,facts),Set.of(),1000);
+            assertEquals(truth==WorldModel.Truth.ABSENT,NavigationPermission.evaluate(true,true,true,sample,1001).contains(NavigationCommand.SKILL));
+            assertTrue(NavigationPermission.evaluate(true,false,true,sample,1001).isEmpty());
+        }
+        facts.put("world.thunder",new WorldModel.Observation(WorldModel.Truth.ABSENT,1000,100));
+        var stale=new BridgeContract.Snapshot(base.protocol(),base.session(),new WorldModel("vitia",1,facts),Set.of(),1000);
+        assertTrue(NavigationPermission.evaluate(true,true,true,stale,1100).isEmpty());
+        assertTrue(NavigationPermission.evaluate(true,true,true,base,1001).isEmpty()); // old rainy adapter
+    }
     @Test void criticalHungerOverridesWeatherOnlyWithFreshSafeRoute(){
         var base=ready(true,true);
         var facts=new HashMap<>(base.world().observations());

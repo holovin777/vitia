@@ -113,3 +113,7 @@ Vitia can plan a short straight flat route between a known mine approach and reg
 ## Runtime architecture
 
 Intelligence → Core → Paper Adapter → Minecraft. Historical Brain releases are not supported by this runtime. Preserve world and memory backups during upgrades.
+
+### Core weather and sheltered work (1.3.16)
+
+Paper publishes `world.thunder` separately from the legacy precipitation fact `world.storm`. Core permits ordinary daytime work in rain only with fresh explicit non-thunder evidence; old Paper adapters remain conservative during precipitation. Navigation still requires the live physical safety checks, reversible geometry, route, ownership and current intent. Thunder and dusk remain outdoor vetoes except the existing critical-hunger recovery policy. Closed, verified shelter permits stationary recipes and reachable owned-stock transactions without granting travel or outdoor construction. Both Core and Paper must be updated for the rain behavior; no IPC protocol version or SQLite schema change is required.

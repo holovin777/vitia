@@ -26,7 +26,9 @@ final class PaperObserver {
             var world=body.getWorld();
             long time=world.getTime();
             put(facts,"world.daylight",time<12000||time>=23000,now);
+            // Keep the legacy precipitation fact for older Core versions.
             put(facts,"world.storm",world.hasStorm(),now);
+            put(facts,"world.thunder",world.isThundering(),now);
             put(facts,"body.health.ready",needs.health()>=16,now);
             put(facts,"body.food.ready",needs.food()>=16,now);
             put(facts,"inventory.food.reserve30",bag.foodReserve()>=30,now);

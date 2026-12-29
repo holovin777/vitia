@@ -71,7 +71,7 @@ public final class RuntimeDiagnostics {
         if(ipc!=Ipc.FRESH)reason=ipc.name();
         else if(snapshot.permitted().isEmpty()){
             var world=snapshot.world();
-            reason=world.truth("world.storm",now)==WorldModel.Truth.PRESENT?"STORM_NO_PERMISSIONS":
+            reason=!NavigationPermission.weatherClear(world,now)&&world.truth(world.observations().containsKey("world.thunder")?"world.thunder":"world.storm",now)==WorldModel.Truth.PRESENT?"STORM_NO_PERMISSIONS":
                 world.truth("world.daylight",now)==WorldModel.Truth.ABSENT?"NIGHT_NO_PERMISSIONS":"NO_PHYSICAL_PERMISSIONS";
         }else if(intent.equals("INVALID"))reason="INVALID_INTENT";
         else if(assessment.endsWith("BLOCKED")||assessment.endsWith("NEED_OBSERVATION"))reason=assessment;
