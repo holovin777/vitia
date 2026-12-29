@@ -30,13 +30,13 @@ try:
                     report["sensor"] = "HEARTBEAT_MISSING"
                 # Only trust the latest diagnostic in this systemd invocation and
                 # only while the matching heartbeat is current. No paths or raw log text.
-                records = [line.removeprefix("shadow diagnostics ").split("\\t")
+                records = [line.removeprefix("shadow diagnostics ").split("\t")
                            for line in logs.stdout.splitlines() if line.startswith("shadow diagnostics ")]
                 if records and matches:
                     f = records[-1]
                     if (len(f) == 16 and f[:2] == ["VITIA-CORE-STATUS","1"]
                             and f[2] == stamp and report["sensor"] != "HEARTBEAT_STALE"
-                            and re.fullmatch(r"UNKNOWN|[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}", f[3])
+                            and re.fullmatch(r"UNKNOWN|[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", f[3])
                             and re.fullmatch(r"[1-9][0-9]{0,8}", f[4])
                             and re.fullmatch(r"-?[0-9]{1,10}", f[5])
                             and f[6] in {"MISSING","INVALID","PROTOCOL_MISMATCH","FUTURE","STALE","BODY_UNAVAILABLE","FRESH"}
