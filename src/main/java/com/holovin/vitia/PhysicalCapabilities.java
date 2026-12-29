@@ -37,42 +37,18 @@ final class PhysicalCapabilities {
     /** Current Core snapshot rather than the retired controller's default busy state. */
     static PhysicalCapabilities core(com.holovin.vitia.runtime.BridgeContract.Snapshot snapshot,long now,Reason blocked){
         var result=new PhysicalCapabilities(blocked);
-        if(snapshot==null||snapshot.protocol()!=com.holovin.vitia.runtime.BridgeContract.VERSION||now<snapshot.sampledAt()
-                ||now-snapshot.sampledAt()>=3000)return new PhysicalCapabilities(Reason.NEEDS_CONTRACT);
-        var world=snapshot.world();
-        if(world.truth("body.alive",now)!=com.holovin.vitia.runtime.WorldModel.Truth.PRESENT)return new PhysicalCapabilities(Reason.SAFETY);
-        var allowed=snapshot.permitted();
-        var r=result.reasons;
-        boolean navigation=allowed.contains(com.holovin.vitia.runtime.NavigationCommand.SKILL);
-        boolean harvest=allowed.contains(com.holovin.vitia.runtime.InventorySkills.HARVEST);
-        boolean craft=allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD);
-        boolean hungry=world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
-        boolean reserveLow=world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.ABSENT;
-        // A generic movement edge is not a food opportunity.
-        var food=com.holovin.vitia.runtime.ShadowRuntime.assess(snapshot,now);
-        boolean foodStep=food.status().startsWith("FOOD_")&&!food.hypotheticalSteps().isEmpty();
-        boolean foodRoute=navigation&&com.holovin.vitia.runtime.RouteRevalidation.read(snapshot,now).stream()
-            .anyMatch(e->world.truth("private.route.food."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)
-                ==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT);
-        if(foodStep||((hungry||com.holovin.vitia.runtime.IntelligenceIntent.daytimeProvisionNeeded(world,now))
-                &&foodRoute))r.put(Kind.EAT,Reason.READY);
-        if(navigation&&world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-                &&world.truth("body.health.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT&&!reserveLow
-                &&world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT)r.put(Kind.EXPLORE,Reason.READY);
-        if(harvest||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PLANT)){r.put(Kind.FARMING,Reason.READY);r.put(Kind.MAINTAIN,Reason.READY);}
-        if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.TIMBER))r.put(Kind.GATHER,Reason.READY);
-        boolean miningRoute=navigation&&world.truth("body.health.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-            &&world.truth("body.food.ready",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-            &&world.truth("inventory.food.reserve30",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-            &&world.truth("inventory.iron_pickaxe",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-            &&world.truth("inventory.free6",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-            &&com.holovin.vitia.runtime.RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
-                world.truth("private.route.mine."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT
-                ||world.truth("private.place.MINE_ENTRANCE."+e.world()+"."+e.edge().from(),now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT);
-        if(miningRoute||allowed.contains(com.holovin.vitia.runtime.InventorySkills.MINE)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.EXCAVATE))r.put(Kind.MINING,Reason.READY);
-        if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.PLACE))r.put(Kind.BUILDING,Reason.READY);
-        if(craft||allowed.contains(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.PLANKS)||allowed.contains(com.holovin.vitia.runtime.InventorySkills.STICKS))r.put(Kind.CRAFTING,Reason.READY);
-        if(allowed.contains(com.holovin.vitia.runtime.InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT){r.put(Kind.STORAGE,Reason.READY);result.standalone=true;}
+        if(!com.holovin.vitia.runtime.CoreAffordances.fresh(snapshot,now))return new PhysicalCapabilities(Reason.NEEDS_CONTRACT);
+        if(snapshot.world().truth("body.alive",now)!=com.holovin.vitia.runtime.WorldModel.Truth.PRESENT)return new PhysicalCapabilities(Reason.SAFETY);
+        for(var goal:com.holovin.vitia.runtime.CoreAffordances.evaluate(snapshot,now)){
+            switch(goal){
+                case EAT,GATHER,EXPLORE -> result.reasons.put(Kind.valueOf(goal.name()),Reason.READY);
+                case MAINTAIN -> {result.reasons.put(Kind.FARMING,Reason.READY);result.reasons.put(Kind.MAINTAIN,Reason.READY);}
+                case MINE -> result.reasons.put(Kind.MINING,Reason.READY);
+                case BUILD -> result.reasons.put(Kind.BUILDING,Reason.READY);
+                case CRAFT -> result.reasons.put(Kind.CRAFTING,Reason.READY);
+                case STORE -> {result.reasons.put(Kind.STORAGE,Reason.READY);result.standalone=true;}
+            }
+        }
         return result;
     }
     static PhysicalCapabilities evaluate(Evidence e){

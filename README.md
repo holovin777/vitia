@@ -6,6 +6,10 @@ Vitia is a player-shaped mannequin driven by Intelligence and standalone Core. H
 
 **Core-only migration (development branch).** Intelligence supplies goals, standalone Core plans actions, and Paper executes physical operations. Legacy Brain activation, publication and local utility ranking have been removed; Paper retains physical safety and authorized execution. Autonomous survival is not yet verified.
 
+## Core-owned goal offers
+
+Core derives strategic goal availability from fresh bridge observations and permitted skills. With explicit director markers and both dispatchers configured, the standalone runtime atomically writes `/var/lib/vitia-core/core-affordances.tsv` (protocol 1, original sensor timestamp, goal names only). Intelligence 1.2.14 can prefer this mailbox, treating a fresh empty offer as authoritative, rejecting malformed/future data, and falling back to the existing Paper mailbox if Core is missing or expired. No additional Paper write privileges are required. The Paper adapter remains responsible for authorization, safety, and physical execution; its existing mailbox is retained for compatibility and rollback. Updating only the standalone runtime and Intelligence does not require restarting Minecraft. Changes to the Paper adapter itself still require a separately approved plugin release.
+
 ## Features
 
 - Survival needs, food reserves, threat avoidance and safe return to shelter.
