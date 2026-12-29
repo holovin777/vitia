@@ -61,7 +61,7 @@ jobs:
       - name: Validate standalone Core deployment scripts
         run: |
           set -euo pipefail
-          for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/deploy-core-main.sh scripts/install-core-deploy-timer.sh scripts/recover-core-shadow.sh scripts/recover-core-boot.sh scripts/check-core-host.sh scripts/backup-core-state.sh scripts/start-core-shadow.sh; do
+          for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/deploy-core-main.sh scripts/install-core-deploy-timer.sh scripts/recover-core-shadow.sh scripts/recover-core-boot.sh scripts/check-core-host.sh scripts/backup-core-state.sh scripts/start-core-shadow.sh scripts/core-report-json.sh scripts/append-core-report.sh; do
             bash -n "$script"
           done
           for script in scripts/install-core-shadow.sh scripts/upgrade-core-shadow.sh scripts/install-core-deploy-timer.sh; do
@@ -70,6 +70,8 @@ jobs:
               exit 1
             fi
           done
+      - name: Test Core report diagnostics
+        run: bash scripts/tests/test-core-report-json.sh
       - name: Prepare verified artifact
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -84,6 +86,7 @@ jobs:
             [[ "$(basename "$lib")" =~ ^(sqlite-jdbc|slf4j-api|slf4j-nop)-[0-9][a-zA-Z0-9.-]*\.jar$ ]]
           done
           java --enable-native-access=ALL-UNNAMED -cp "dist/vitia-core-runtime-$VERSION.jar:dist/runtime-lib/*" com.holovin.vitia.runtime.ShadowRuntime </dev/null
+          test "$(java -cp "dist/vitia-core-runtime-$VERSION.jar:dist/runtime-lib/*" com.holovin.vitia.runtime.ShadowRuntime --version)" = "$VERSION"
           jar tf "dist/vitia-core-runtime-$VERSION.jar" > target/runtime-entries.txt
           grep -Fx 'com/holovin/vitia/runtime/ShadowRuntime.class' target/runtime-entries.txt
           if grep -E '^com/holovin/vitia/.*\.class$' target/runtime-entries.txt | grep -v '^com/holovin/vitia/runtime/'; then

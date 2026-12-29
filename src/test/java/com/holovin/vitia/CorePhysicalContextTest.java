@@ -36,14 +36,19 @@ class CorePhysicalContextTest {
         assertNull(field(controller,"workshopIsland"));
     }
 
-    @Test void onlyCriticalFoodCraftingExtendsTimeWindow(){
+    @Test void stationaryShelterCraftingDoesNotGrantOutdoorOrPortableWork(){
         for(String skill:java.util.List.of(InventorySkills.CRAFT_BREAD,InventorySkills.PORTABLE_BREAD)){
             assertTrue(WanderController.coreCraftTimeAllowed(skill,6,true,false,18000,false));
-            assertFalse(WanderController.coreCraftTimeAllowed(skill,6.01,true,false,18000,true));
+            assertEquals(skill.equals(InventorySkills.CRAFT_BREAD),WanderController.coreCraftTimeAllowed(skill,6.01,true,false,18000,true));
             assertFalse(WanderController.coreCraftTimeAllowed(skill,0,true,true,18000,false));
             assertTrue(WanderController.coreCraftTimeAllowed(skill,0,true,true,18000,true));
         }
         assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.CRAFT_PICK,0,true,false,18000,true));
         assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.CRAFT_PICK,20,false,false,2000,false));
+        assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.CRAFT_PICK,20,true,true,18000,true));
+        assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.CRAFT_PICK,20,true,true,18000,false));
+        assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.PORTABLE_BREAD,20,true,true,18000,true));
+        assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,false,true,2000,false));
+        assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,false,true,2000,true));
     }
 }

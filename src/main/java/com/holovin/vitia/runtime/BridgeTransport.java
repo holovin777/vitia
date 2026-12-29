@@ -11,6 +11,11 @@ public final class BridgeTransport {
     public static final int MAX_PAYLOAD=65536;
     private static final int MAGIC=0x56495449;
     private BridgeTransport() {}
+    public static final class IncompatibleVersionException extends IOException {
+        private final int observed;
+        IncompatibleVersionException(int observed){super("unsupported version");this.observed=observed;}
+        public int observed(){return observed;}
+    }
     public enum Kind { SNAPSHOT, REQUEST, RECEIPT, ERROR, NAVIGATION_REQUEST, NAVIGATION_FEEDBACK, CRAFT_FEEDBACK }
     public record Frame(Kind kind, byte[] payload) {
         public Frame {
@@ -29,7 +34,8 @@ public final class BridgeTransport {
     public static Frame read(InputStream stream) throws IOException {
         var in=new DataInputStream(stream);
         if(in.readInt()!=MAGIC) throw new IOException("invalid magic");
-        if(in.readUnsignedShort()!=BridgeContract.VERSION) throw new IOException("unsupported version");
+        int protocol=in.readUnsignedShort();
+        if(protocol!=BridgeContract.VERSION) throw new IncompatibleVersionException(protocol);
         int kind=in.readUnsignedByte();
         if(kind>=Kind.values().length) throw new IOException("unknown frame kind");
         int length=in.readInt();

@@ -10,6 +10,12 @@ Vitia is a player-shaped mannequin driven by Intelligence and standalone Core. H
 
 Core derives strategic goal availability from fresh bridge observations and permitted skills. With explicit director markers and both dispatchers configured, the standalone runtime atomically writes `/var/lib/vitia-core/core-affordances.tsv` (protocol 1, original sensor timestamp, goal names only). Intelligence 1.2.14 can prefer this mailbox, treating a fresh empty offer as authoritative, rejecting malformed/future data, and falling back to the existing Paper mailbox if Core is missing or expired. No additional Paper write privileges are required. The Paper adapter remains responsible for authorization, safety, and physical execution; its existing mailbox is retained for compatibility and rollback. Updating only the standalone runtime and Intelligence does not require restarting Minecraft. Changes to the Paper adapter itself still require a separately approved plugin release.
 
+## Runtime diagnostics
+
+The running standalone JAR supplies its own manifest version (`ShadowRuntime --version`), independent of Paper's reported plugin version. Each runtime heartbeat emits a bounded, coordinate-free status record and the stateful watcher atomically writes `core-runtime-status.tsv` beside its sensor snapshot. The private Paper report reads that record asynchronously and labels absent, invalid or expired heartbeats as unknown. The IPC field distinguishes missing, invalid, stale, future, protocol mismatch, unavailable body and fresh snapshots. A protocol match is evidence of snapshot compatibility, not proof of successful navigation or crafting; dispatch states and offered goals are separate. No diagnostic observation grants permission.
+
+For authoritative systemd status, run `bash scripts/core-report-json.sh` on the host with journal access, or use `append-core-report.sh report.json` in the existing private report collector. It verifies the current invocation and matching fresh heartbeat, never the selected symlink's version. Older runtimes and stopped services report UNKNOWN. The server-side collector is separately installed: merging this PR does not replace its local scripts or deploy Paper. Existing heartbeat syntax remains unchanged for health checks and rollback.
+
 ## Features
 
 - Survival needs, food reserves, threat avoidance and safe return to shelter.
@@ -107,3 +113,7 @@ Vitia can plan a short straight flat route between a known mine approach and reg
 ## Runtime architecture
 
 Intelligence → Core → Paper Adapter → Minecraft. Historical Brain releases are not supported by this runtime. Preserve world and memory backups during upgrades.
+
+### Core weather and sheltered work (1.3.16)
+
+Paper publishes `world.thunder` separately from the legacy precipitation fact `world.storm`. Core permits ordinary daytime work in rain only with fresh explicit non-thunder evidence; old Paper adapters remain conservative during precipitation. Navigation still requires the live physical safety checks, reversible geometry, route, ownership and current intent. Thunder and dusk remain outdoor vetoes except the existing critical-hunger recovery policy. Closed, verified shelter permits stationary recipes and reachable owned-stock transactions without granting travel or outdoor construction. Both Core and Paper must be updated for the rain behavior; no IPC protocol version or SQLite schema change is required.

@@ -96,11 +96,17 @@ public final class ShadowRuntime {
         while(!Thread.currentThread().isInterrupted()){
             String status;
             String health="WAITING";
+            BridgeContract.Snapshot diagnosticSnapshot=null;
+            RuntimeDiagnostics.Ipc ipc=RuntimeDiagnostics.Ipc.MISSING;
+            int observedProtocol=-1;
+            String diagnosticAssessment="WAITING_FOR_SNAPSHOT", diagnosticIntent=intentFile==null?"DISABLED":"NONE";
+            String diagnosticMailbox="DISABLED", diagnosticNavigation="DISABLED", diagnosticCraft="DISABLED", diagnosticSpatial="DISABLED";
             try(var in=java.nio.file.Files.newInputStream(path)){
                 var snapshot=BridgeCodec.snapshot(BridgeTransport.read(in));
                 if(in.read()!=-1)throw new IOException("trailing frame data");
                 long now=System.currentTimeMillis();
                 var a=assess(snapshot,now);
+                diagnosticSnapshot=snapshot;ipc=RuntimeDiagnostics.ipc(snapshot,now);
                 health=a.status().equals("STALE_OR_INCOMPATIBLE")?"STALE":a.status().equals("BODY_UNAVAILABLE")?"BODY_UNAVAILABLE":"FRESH";
                 String affordances="DISABLED";
                 if(dispatch!=null&&craft!=null&&intentFile!=null){
@@ -141,6 +147,7 @@ public final class ShadowRuntime {
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
                         var requested=IntelligenceIntent.read(intentFile,now);
+                        diagnosticIntent=requested.map(i->i.goal().name()).orElse("NONE");
                         var intent=requested;
                         boolean foodYield=false;
                         if(a.status().startsWith("FOOD_")&&(intent.isEmpty()||intent.get().goal()!=IntelligenceIntent.Goal.EAT)){
@@ -214,17 +221,26 @@ public final class ShadowRuntime {
                                 }catch(java.sql.SQLException|IllegalArgumentException|IllegalStateException e){spatialMission="UNAVAILABLE";}
                             }
                         }
-                    }catch(IOException e){spatialMission="INVALID_INTENT";a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
+                    }catch(IOException e){diagnosticIntent="INVALID";spatialMission="INVALID_INTENT";a=new Assessment("INVALID_INTENT",Set.of(),List.of(),Set.of());}
                 }
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
+                diagnosticAssessment=a.status();diagnosticMailbox=affordances;diagnosticNavigation=navigation;diagnosticCraft=crafting;diagnosticSpatial=spatialMission;
                 status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" prerequisites="+prerequisites+" activeSubgoal="+activeSubgoal+" subgoals="+subgoals+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" affordances="+affordances+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
-            catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
+            catch(BridgeTransport.IncompatibleVersionException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";ipc=RuntimeDiagnostics.Ipc.PROTOCOL_MISMATCH;observedProtocol=e.observed();}
+            catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";ipc=RuntimeDiagnostics.Ipc.INVALID;diagnosticSnapshot=null;}
             long heartbeatNow=System.currentTimeMillis();
             if(heartbeatNow>=nextHeartbeat){
                 System.out.println("shadow heartbeat="+heartbeatNow+" sensor="+health);
+                try{
+                    if(diagnosticSnapshot!=null)ipc=RuntimeDiagnostics.ipc(diagnosticSnapshot,heartbeatNow);
+                    var packet=RuntimeDiagnostics.sample(diagnosticSnapshot,observedProtocol,ipc,heartbeatNow,
+                        diagnosticAssessment,diagnosticIntent,diagnosticMailbox,diagnosticNavigation,diagnosticCraft,diagnosticSpatial);
+                    System.out.println("shadow diagnostics "+packet.encode().stripTrailing());
+                    if(state!=null)RuntimeDiagnostics.publish(path,packet);
+                }catch(IOException|RuntimeException e){System.err.println("CORE_DIAGNOSTICS_UNAVAILABLE");}
                 nextHeartbeat=heartbeatNow+10000;
             }
             if(!health.equals(previousHealth)||(!status.equals(previous)&&heartbeatNow>=nextStatus)){
@@ -234,6 +250,7 @@ public final class ShadowRuntime {
         }
     }
     public static void main(String[] args) throws IOException,java.sql.SQLException {
+        if(args.length==1&&args[0].equals("--version")){System.out.println(RuntimeDiagnostics.version());return;}
         if(args.length==2&&args[0].equals("--watch")){
             watch(java.nio.file.Path.of(args[1]),null,null,null,null,null);return;
         }

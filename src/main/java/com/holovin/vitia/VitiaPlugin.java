@@ -229,7 +229,13 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             String result;
             try{
                 java.nio.file.Files.createDirectories(destination.getParent());
-                writeReport(destination,snapshot);
+                String corePath=System.getProperty("vitia.shadow.snapshot","");
+                String coreStatus;
+                try{
+                    coreStatus=com.holovin.vitia.runtime.RuntimeDiagnostics.describe(corePath.isBlank()?null:java.nio.file.Path.of(corePath),System.currentTimeMillis());
+                }catch(IllegalArgumentException ex){coreStatus="Standalone Core: heartbeat=INVALID | version=UNKNOWN";}
+                // Raw report only, no coordinates or private goals exported to the public aggregate.
+                writeReport(destination,snapshot+"\n"+coreStatus+"\n");
                 writeReport(destination.resolveSibling("public-report.txt"),PublicReport.fromPrivate(snapshot));
                 result="Report saved: "+destination+" (public aggregate: public-report.txt)";
             }catch(java.io.IOException | RuntimeException ex){result="Cannot write report: "+ex.getClass().getSimpleName();}
