@@ -47,8 +47,20 @@ public final class SpatialMissionPlanner {
         boolean prospect=intent.goal()==IntelligenceIntent.Goal.MINE
                 &&snapshot.world().truth("inventory.iron_pickaxe",now)==WorldModel.Truth.PRESENT
                 &&snapshot.world().truth("mining.target.access",now)!=WorldModel.Truth.PRESENT;
-        if(intent.goal()==IntelligenceIntent.Goal.MINE
-                &&snapshot.world().truth("mining.target.access",now)==WorldModel.Truth.PRESENT)return empty(Status.AT_TARGET);
+        if(intent.goal()==IntelligenceIntent.Goal.MINE){
+            if(snapshot.world().truth("mining.target.access",now)==WorldModel.Truth.PRESENT
+                ||snapshot.permitted().contains(InventorySkills.EXCAVATE)&&snapshot.world().truth("mining.wall.access",now)==WorldModel.Truth.PRESENT)
+                return empty(Status.AT_TARGET);
+            var memory=store.load(snapshot.world().character(),world,20000);
+            var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
+            blocked.addAll(memory.needsRevalidation(now));
+            var visits=store.explorationVisits(snapshot.world().character(),world,origin,snapshot.sampledAt(),
+                clear.stream().map(e->e.edge().to()).toList());
+            var hint=clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
+                .filter(e->snapshot.world().truth("private.route.mine."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
+                .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L)).thenComparing(e->e.edge().to()));
+            if(hint.isPresent())return new Decision(Status.ROUTE_HYPOTHESIS,List.of(hint.get().edge().to()),false);
+        }
         String target;boolean remembered=binding.target().isEmpty();
         if(remembered){
             var entry=store.landmark(snapshot.world().character(),world,SpatialGoalBinding.place(intent.goal()).orElseThrow());

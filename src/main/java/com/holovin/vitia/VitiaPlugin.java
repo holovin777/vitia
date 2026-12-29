@@ -339,6 +339,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private com.holovin.vitia.runtime.CraftFeedback craftReceipt;
     private com.holovin.vitia.runtime.CraftFeedbackPublisher craftPublisher;
     private long craftRetry;
+    private record CoreWorkBinding(UUID command,String skill,GoalInbox.Request goal){}
+    private CoreWorkBinding coreWorkBinding;
     private boolean inspectCraftIngress(){
         if(craftReceipt!=null){
             switch(craftPublisher.status()){
@@ -354,16 +356,23 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(directory.isBlank())return false;
         if(craftPublisher==null)craftPublisher=new com.holovin.vitia.runtime.CraftFeedbackPublisher(java.nio.file.Path.of(directory));
         var terminal=wander.takeCoreTaskReceipt();
-        if(terminal!=null){craftReceipt=terminal;craftPublisher.submit(craftReceipt);return true;}
+        if(terminal!=null){
+            var binding=coreWorkBinding;coreWorkBinding=null;
+            if(binding!=null&&binding.command().equals(terminal.id())&&intelligenceGoals!=null)
+                intelligenceGoals.measuredCoreWork(binding.goal(),binding.skill(),terminal.result()==com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED);
+            craftReceipt=terminal;craftPublisher.submit(craftReceipt);return true;
+        }
         var request=navigationIngress.pollCraft();
         if(request==null)return false;
         double foodBefore=needs.food();
         int breadBefore=backpack.count(Material.BREAD), reserveBefore=backpack.foodReserve();
         var foodRequest=intelligenceGoals==null?null:intelligenceGoals.pendingFood();
+        var workRequest=intelligenceGoals==null?null:intelligenceGoals.pendingCoreWork(request.command().skill());
         craftReceipt=wander.executeCraft(vitia,backpack,needs,island,gear,request);
         if(craftReceipt==null)return false;
         if(craftReceipt.result()==com.holovin.vitia.runtime.BreadExecution.Result.VERIFIED){
             String skill=request.command().skill();
+            if(intelligenceGoals!=null)intelligenceGoals.measuredCoreWork(workRequest,skill,true);
             if(intelligenceGoals!=null&&(com.holovin.vitia.runtime.InventorySkills.EAT_BREAD.equals(skill)
                     ||com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill)
                     ||com.holovin.vitia.runtime.InventorySkills.PORTABLE_BREAD.equals(skill)))
@@ -483,7 +492,9 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                     // The task owns this body tick; legacy decisions must not run.
                 }else if(!wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals)){
                     var task=navigationIngress==null||craftReceipt!=null||wander.coreTaskReceiptPending()?null:navigationIngress.pollTask();
+                    var work=task==null||intelligenceGoals==null?null:intelligenceGoals.pendingCoreWork(task.command().skill());
                     boolean started=task!=null&&wander.beginCoreTask(vitia,backpack,needs,island,gear,woodwork,task);
+                    if(started)coreWorkBinding=work==null?null:new CoreWorkBinding(task.command().id(),task.command().skill(),work);
                     boolean crafted=started||inspectCraftIngress();
                     if(!crafted)inspectNavigationIngress();
                     if(!crafted)wander.serviceNavigationTick(vitia,needs,backpack,island,gear,intelligenceGoals);

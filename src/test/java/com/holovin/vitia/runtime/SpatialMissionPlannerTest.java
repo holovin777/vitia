@@ -139,4 +139,24 @@ class SpatialMissionPlannerTest {
             assertEquals(List.of(b),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
         }
     }
+    @Test void miningUsesVerifiedMouthApproachRatherThanGenericExploration()throws Exception{
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64),c="d".repeat(64);
+        long now=5000;
+        var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String key:List.of("body.alive","inventory.iron_pickaxe","private.route.clear."+w+"."+a+"."+b+"."+now,
+                "private.route.clear."+w+"."+a+"."+c+"."+now,"private.route.mine."+w+"."+a+"."+c))facts.put(key,present);
+        var session=UUID.randomUUID();var intent=new IntelligenceIntent(1,now,IntelligenceIntent.Goal.MINE);
+        try(var store=new RouteStore(root.resolve("mine-hint.db"))){
+            var snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),Set.of(),now);
+            assertEquals(List.of(c),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
+            facts.put("private.route.mine."+w+"."+a+"."+b,present);
+            var memory=new RouteMemory(10);memory.failed(new RoutePlanner.Edge(a,c),now);store.save("vitia",w,memory);
+            snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",2,facts),Set.of(),now);
+            assertEquals(List.of(b),SpatialMissionPlanner.plan(snapshot,intent,now,store).steps());
+            facts.put("mining.wall.access",present);
+            snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",3,facts),Set.of(InventorySkills.EXCAVATE),now);
+            assertEquals(SpatialMissionPlanner.Status.AT_TARGET,SpatialMissionPlanner.plan(snapshot,intent,now,store).status());
+        }
+    }
 }

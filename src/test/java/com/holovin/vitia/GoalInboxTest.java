@@ -243,4 +243,35 @@ class GoalInboxTest {
         assertNull(inbox.pendingFood());
         var restarted=new GoalInbox(dir);restarted.poll();assertNull(restarted.pendingFood());
     }
+    @Test void verifiedCoreMiningClosesOnlyMatchedGoalNotEngineeringOrRefusal()throws Exception{
+        for(String marker:java.util.List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40");
+        long now=System.currentTimeMillis();
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+now+"\tMINE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        assertNull(inbox.pendingCoreWork("mining.excavate"));
+        var request=inbox.pendingCoreWork("resource.mine");assertNotNull(request);
+        inbox.measuredCoreWork(request,"resource.mine",false);
+        inbox.measuredCoreWork(request,"mining.excavate",true);
+        inbox.measuredCoreWork(new GoalInbox.Request(39,now,GoalInbox.Intent.MINE),"resource.mine",true);
+        assertTrue(inbox.isPending(request));
+        inbox.measuredCoreWork(request,"resource.mine",true);
+        inbox.measuredCoreWork(request,"resource.mine",true);
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tMINE\tHANDLED\t0.0\t0\t1\n"));
+        assertNull(inbox.pendingCoreWork("resource.mine"));
+    }
+    @Test void verifiedExplorationArrivalRequiresExactCursorAndIssueTime()throws Exception{
+        for(String marker:java.util.List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40");
+        long now=System.currentTimeMillis();
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+now+"\tEXPLORE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        inbox.measuredCoreArrival(40,now,false);
+        inbox.measuredCoreArrival(39,now,true);
+        inbox.measuredCoreArrival(40,now-1,true);
+        assertTrue(inbox.navigationIntent(now).isPresent());
+        inbox.measuredCoreArrival(40,now,true);inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEXPLORE\tHANDLED\t0.0\t0\n"));
+    }
 }

@@ -218,4 +218,23 @@ class PhysicalCapabilitiesTest {
         s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,s.session(),new com.holovin.vitia.runtime.WorldModel("vitia",2,facts),Set.of(com.holovin.vitia.runtime.InventorySkills.HARVEST),now);
         assertTrue(PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers().contains(GoalInbox.Intent.EAT));
     }
+    @Test void mineApproachAndPlantingAreWorkOffersButGenericStorageIsNot(){
+        long now=1000;
+        String edge="a".repeat(64)+"."+"b".repeat(64)+"."+"c".repeat(64);
+        var present=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,now,3000);
+        var facts=new java.util.HashMap<String,com.holovin.vitia.runtime.WorldModel.Observation>();
+        for(String key:java.util.List.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","inventory.iron_pickaxe","inventory.free6","private.route.clear."+edge+"."+now))facts.put(key,present);
+        var session=java.util.UUID.randomUUID();
+        var skills=Set.of(com.holovin.vitia.runtime.NavigationCommand.SKILL,com.holovin.vitia.runtime.InventorySkills.PLANT,com.holovin.vitia.runtime.InventorySkills.STOW);
+        var s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,session,new com.holovin.vitia.runtime.WorldModel("vitia",1,facts),skills,now);
+        assertFalse(PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers().contains(GoalInbox.Intent.MINE));
+        facts.put("private.route.mine."+edge,present);
+        s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,session,new com.holovin.vitia.runtime.WorldModel("vitia",2,facts),skills,now);
+        var offers=PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers();
+        assertTrue(offers.containsAll(Set.of(GoalInbox.Intent.MINE,GoalInbox.Intent.MAINTAIN)));
+        assertFalse(offers.contains(GoalInbox.Intent.STORE));
+        facts.put("inventory.food.reserve30",new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,now,3000));
+        s=new com.holovin.vitia.runtime.BridgeContract.Snapshot(1,session,new com.holovin.vitia.runtime.WorldModel("vitia",3,facts),skills,now);
+        assertFalse(PhysicalCapabilities.core(s,now,NO_VERIFIED_JOB).offers().contains(GoalInbox.Intent.MINE));
+    }
 }
