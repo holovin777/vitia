@@ -102,6 +102,11 @@ public final class ShadowRuntime {
                 long now=System.currentTimeMillis();
                 var a=assess(snapshot,now);
                 health=a.status().equals("STALE_OR_INCOMPATIBLE")?"STALE":a.status().equals("BODY_UNAVAILABLE")?"BODY_UNAVAILABLE":"FRESH";
+                String affordances="DISABLED";
+                if(dispatch!=null&&craft!=null&&intentFile!=null){
+                    try{affordances=CoreAffordanceMailbox.publish(path,intentFile,snapshot,now)?"PUBLISHED":"WAITING";}
+                    catch(IOException|RuntimeException e){affordances="UNAVAILABLE";}
+                }
                 String routeLearning=routes==null?"DISABLED":"WAITING";
                 String routeAdvice="DISABLED";
                 int landmarksUpdated=0;
@@ -214,7 +219,7 @@ public final class ShadowRuntime {
                 if(state!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")){
                     state.save(new RuntimeState.Checkpoint(snapshot.world().character(),snapshot.session(),snapshot.world().revision(),snapshot.sampledAt(),a.status(),String.join(",",new TreeSet<>(a.goal()))));
                 }
-                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" prerequisites="+prerequisites+" activeSubgoal="+activeSubgoal+" subgoals="+subgoals+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
+                status="shadow status="+a.status()+" goal="+new TreeSet<>(a.goal())+" observe="+new TreeSet<>(a.observe())+" steps="+a.hypotheticalSteps()+" obstacles="+ObstacleDiagnostics.describe(snapshot,now)+" prerequisites="+prerequisites+" activeSubgoal="+activeSubgoal+" subgoals="+subgoals+" missionObstacle="+missionObstacle+" blockedHistory="+BlockedEdgeEvent.describe(snapshot.world(),now)+" routeLearning="+(routeLearning.equals("UNAVAILABLE")||routeLearning.equals("DISABLED")?routeLearning:"ACTIVE")+" affordances="+affordances+" routeAdvice="+routeAdvice+" spatialMission="+spatialMission+" navigation="+navigation+" craft="+crafting;
             }catch(java.nio.file.NoSuchFileException e){status="shadow status=WAITING_FOR_SNAPSHOT";}
             catch(IOException e){status="shadow status=INVALID_SNAPSHOT";health="INVALID";}
             long heartbeatNow=System.currentTimeMillis();
