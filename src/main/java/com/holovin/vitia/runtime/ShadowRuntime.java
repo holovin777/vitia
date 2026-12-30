@@ -10,6 +10,10 @@ public final class ShadowRuntime {
     static boolean navigationMayFollowCraft(String status){
         return Set.of("IDLE","DISABLED","FORBIDDEN").contains(status);
     }
+    // Keep idle/invalid polling bounded. A resolved receipt warrants one quick fresh read.
+    static long pollDelay(String navigation,String health){
+        return health.equals("FRESH")&&navigation.equals("RESOLVED")?100:500;
+    }
     private static final long MAX_AGE=3000;
     private static final Set<String> OBSERVABLE=Set.of("body.alive","body.health.ready","body.food.ready",
         "inventory.food.reserve30","inventory.free6","inventory.iron","inventory.stick","inventory.crafting_table");
@@ -278,7 +282,7 @@ public final class ShadowRuntime {
             if(!health.equals(previousHealth)||(!status.equals(previous)&&heartbeatNow>=nextStatus)){
                 System.out.println(status);previous=status;previousHealth=health;nextStatus=heartbeatNow+10000;
             }
-            try{Thread.sleep(500);}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
+            try{Thread.sleep(pollDelay(diagnosticNavigation,health));}catch(InterruptedException e){Thread.currentThread().interrupt();return;}
         }
     }
     public static void main(String[] args) throws IOException,java.sql.SQLException {

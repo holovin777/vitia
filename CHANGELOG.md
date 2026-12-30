@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.21 — Navigation handoff latency
+
+- Expedite a fresh Paper observation after durable navigation receipt publication, bounded to one sample per 250 ms, retaining the usual one-second idle cadence.
+- Recheck the Core loop sooner after a resolved receipt and require post-terminal, idle sensor evidence before dispatching again; preserve journal reservations and live admission.
+- Poll the asynchronous goal inbox every five ticks instead of twenty; affordance publication retains its existing bound.
+- Separately measure same-binding, between-binding and synthetic safety gaps, first goal admission age, sensor age and receipt publication delay. These are process-local measurements, not guaranteed gameplay speeds.
+- Preserve v1 IPC, SQLite, safety, and the Intelligence decision authority.
+
 ## v1.3.20 — Bounded continuous exploration
 
 - Retain each Intelligence EXPLORE binding for up to four individually authorized and physically measured steps instead of closing it at every block. Close early on interruption or the 12-second soft limit after verified progress; preserve the existing 15-second hard expiry and v1 feedback.

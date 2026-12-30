@@ -2303,7 +2303,7 @@ final class WanderController {
 
     private PaperObserver shadowObserver;
     private ShadowSnapshotPublisher shadowPublisher;
-    private long nextShadowSample;
+    private final ShadowSampleCadence shadowSampleCadence=new ShadowSampleCadence();
     private boolean shadowConfigured;
     private java.util.concurrent.CompletableFuture<com.holovin.vitia.runtime.PrivateCellIdentity> shadowIdentity;
     private String shadowPrivateEdge;
@@ -2330,7 +2330,12 @@ final class WanderController {
             case IDLE -> {if(now>=externalFeedbackRetry)externalFeedbackPublisher.submit(externalTerminal);}
             case WRITING -> {}
             case PUBLISHED -> {
-                if(externalFeedbackPublisher.clear(externalTerminal))externalTerminal=null;
+                if(externalFeedbackPublisher.clear(externalTerminal)){
+                    coreNavigationMetrics.published(externalTerminal.id(),now);
+                    externalTerminal=null;
+                    // Re-observe the actual body after receipt publication; never reuse an old edge.
+                    shadowSampleCadence.navigationReleased(now);
+                }
             }
             case FAILED -> {
                 externalFeedbackPublisher.clear(externalTerminal);
@@ -2385,7 +2390,7 @@ final class WanderController {
         var port=navigationPhysicalPort(body);
         navigationExecution.tick(now,false,true,port);
         externalCommand=command;externalPhysicalPort=port;
-        coreNavigationMetrics.started(command.id(),now);
+        coreNavigationMetrics.started(command,now,snapshot.sampledAt());
         java.util.Optional<com.holovin.vitia.runtime.NavigationFeedback> result;
         try{result=navigationExecution.begin(command,snapshot,intent.get(),now,false,port);}
         catch(RuntimeException failure){
@@ -2393,7 +2398,7 @@ final class WanderController {
                 result=navigationExecution.tick(System.currentTimeMillis(),true,false,port);
                 if(result.isEmpty())return "RECOVERY_PENDING";
             }else{
-                externalCommand=null;externalPhysicalPort=null;return "EXECUTION_ERROR";
+                coreNavigationMetrics.abandoned(command.id());externalCommand=null;externalPhysicalPort=null;return "EXECUTION_ERROR";
             }
         }
         if(result.isPresent()){
@@ -2402,7 +2407,7 @@ final class WanderController {
             return "TERMINAL";
         }
         if(navigationExecution.owner()!=com.holovin.vitia.runtime.MovementOwnership.Owner.EXTERNAL){
-            externalCommand=null;externalPhysicalPort=null;return "NOT_ACQUIRED";
+            coreNavigationMetrics.abandoned(command.id());externalCommand=null;externalPhysicalPort=null;return "NOT_ACQUIRED";
         }
         return "STARTED";
     }
@@ -3274,8 +3279,7 @@ final class WanderController {
 
     void sampleShadow(Mannequin entity, Backpack backpack, SurvivalNeeds needs, IslandBuilder island, GearBrain gear, Woodwork woodwork, FarmingBrain farming, WorldMemory memory,boolean craftReceiptIdle) {
         long now=System.currentTimeMillis();
-        if(now<nextShadowSample)return;
-        nextShadowSample=now+1000;
+        if(!shadowSampleCadence.acquire(now))return;
         try {
             if(!shadowConfigured){
                 shadowConfigured=true;
