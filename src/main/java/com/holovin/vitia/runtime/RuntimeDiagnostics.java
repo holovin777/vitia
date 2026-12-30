@@ -101,7 +101,8 @@ public final class RuntimeDiagnostics {
         }finally{Files.deleteIfExists(tmp);}
     }
     /** For the private Paper report only; a recent heartbeat is not a systemd state assertion. */
-    public static String describe(Path snapshotFile,long now){
+    public static String describe(Path snapshotFile,long now){return describe(snapshotFile,now,null);}
+    public static String describe(Path snapshotFile,long now,String paperVersion){
         if(snapshotFile==null)return "Standalone Core: heartbeat=NOT_CONFIGURED | version=UNKNOWN";
         Path path=file(snapshotFile);
         try{
@@ -110,7 +111,10 @@ public final class RuntimeDiagnostics {
             try(var in=Files.newInputStream(path,LinkOption.NOFOLLOW_LINKS)){
                 byte[] bytes=in.readNBytes(1025);
                 if(bytes.length>1024)throw new IOException("Oversized status");
-                return decode(new String(bytes,StandardCharsets.US_ASCII)).describe(now);
+                var packet=decode(new String(bytes,StandardCharsets.US_ASCII));
+                return packet.describe(now)+(paperVersion!=null&&paperVersion.matches("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}")
+                    ?" | Paper version="+paperVersion+" | version alignment="+(packet.fresh(now)&&!packet.version().equals("UNKNOWN")
+                    ?(packet.version().equals(paperVersion)?"MATCH":"MISMATCH"):"UNKNOWN"):"");
             }
         }catch(IOException|IllegalArgumentException ex){return "Standalone Core: heartbeat=INVALID | version=UNKNOWN";}
     }
