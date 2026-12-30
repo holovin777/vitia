@@ -227,6 +227,34 @@ final class RepairBrain {
         if(body.getBoundingBox().overlaps(box))return false;
         return body.getNearbyEntities(5,5,5).stream().noneMatch(e->e.getBoundingBox().overlaps(box));
     }
+    // Only recorded, currently missing blocks with the original material in the backpack.
+    List<Location> corePlacementTargets(World world,Backpack bag,Location home){
+        if(home==null||!world.equals(home.getWorld()))return List.of();
+        var result=new ArrayList<Location>();
+        for(var entry:pending.entrySet()){
+            var p=entry.getKey();var m=entry.getValue();
+            if(loaded(world,p)&&inArea(p,home)&&m.isOccluding()&&!m.hasGravity()&&bag.count(m)>0
+                    &&world.getBlockAt(p.x(),p.y(),p.z()).getType().isAir())result.add(p.at(world));
+        }
+        return List.copyOf(result);
+    }
+    boolean corePlacementReach(Mannequin body,WanderController nav,Backpack bag,Location home,Location stand,Location eye){
+        if(home==null||!stand.getWorld().equals(home.getWorld()))return false;
+        World world=stand.getWorld();
+        for(var entry:pending.entrySet()){
+            var p=entry.getKey();var mat=entry.getValue();
+            if(!loaded(world,p)||!inArea(p,home)||p.at(world).distanceSquared(eye)>9
+                    ||!mat.isOccluding()||mat.hasGravity()||bag.count(mat)<1)continue;
+            Block block=world.getBlockAt(p.x(),p.y(),p.z());
+            if(!block.getType().isAir()||nav.preserveRoomOpening(block)||!supportedPlacement(block,mat,nav)
+                    ||!visible(eye,block))continue;
+            var box=new BoundingBox(p.x(),p.y(),p.z(),p.x()+1,p.y()+1,p.z()+1);
+            // Reject projected body overlap; live placement checks all entities again.
+            var occupied=new BoundingBox(stand.getX()-.3,stand.getY(),stand.getZ()-.3,stand.getX()+.3,stand.getY()+2,stand.getZ()+.3);
+            if(!occupied.overlaps(box)&&world.getNearbyEntities(box).stream().noneMatch(e->e.getBoundingBox().overlaps(box)))return true;
+        }
+        return false;
+    }
     CorePlacement probeCorePlacement(Mannequin body,WanderController nav,Backpack bag,Location home){
         if(home==null)return null;
         World w=body.getWorld();

@@ -20,6 +20,13 @@ public final class FoodApproach {
         var alternative=directedHop(origin,neighbors,ready,distanceHint,256,Set.of(primary.get()));
         return alternative.map(a->List.of(primary.get(),a)).orElseGet(()->List.of(primary.get()));
     }
+    /** Smaller budget for optional productive work discovery on the Paper tick thread. */
+    public static <T> List<T> workHops(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint){
+        var primary=directedHop(origin,neighbors,ready,distanceHint,128,Set.of());
+        if(primary.isEmpty())return List.of();
+        var alternative=directedHop(origin,neighbors,ready,distanceHint,64,Set.of(primary.get()));
+        return alternative.map(a->List.of(primary.get(),a)).orElseGet(()->List.of(primary.get()));
+    }
     private static <T> Optional<T> directedHop(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint,int budget,Set<T> excludedFirst){
         var queue=new PriorityQueue<Ranked<T>>(Comparator.<Ranked<T>>comparingLong(n->n.distance()+2L*n.hint()).thenComparingLong(Ranked::order));
         var distance=new HashMap<T,Integer>();

@@ -146,8 +146,9 @@ public final class ShadowRuntime {
                 }
                 if(intentFile!=null&&!a.status().equals("STALE_OR_INCOMPATIBLE")&&!a.status().equals("BODY_UNAVAILABLE")){
                     try{
-                        var requested=IntelligenceIntent.read(intentFile,now);
-                        diagnosticIntent=requested.map(i->i.goal().name()).orElse("NONE");
+                        var currentMailbox=IntelligenceIntent.inspect(intentFile,now);
+                        var requested=currentMailbox.intent();
+                        diagnosticIntent=requested.map(i->i.goal().name()).orElse(currentMailbox.state().name());
                         var intent=requested;
                         boolean foodYield=false;
                         // Finish safe return steps before ordinary goals; an immediately executable

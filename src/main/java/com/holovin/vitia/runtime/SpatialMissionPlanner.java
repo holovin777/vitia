@@ -14,7 +14,7 @@ public final class SpatialMissionPlanner {
         var binding=SpatialGoalBinding.bind(snapshot,intent,now);
         switch(binding.status()){
             case STALE:return empty(Status.STALE);
-            case NOT_SPATIAL:if(intent.goal()!=IntelligenceIntent.Goal.EXPLORE&&intent.goal()!=IntelligenceIntent.Goal.EAT&&intent.goal()!=IntelligenceIntent.Goal.GATHER)return empty(Status.NOT_SPATIAL);break;
+            case NOT_SPATIAL:break;
             case AMBIGUOUS:return empty(Status.AMBIGUOUS);
             default:break;
         }
@@ -24,6 +24,30 @@ public final class SpatialMissionPlanner {
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
         if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
+        // Keep the parent goal across prerequisite movement. No generic exploration
+        // fallback for farm/repair/storage: the destination must remain physically useful.
+        String workDomain=switch(intent.goal()){
+            case MAINTAIN->"maintenance";case BUILD->"build";case STORE->"store";default->null;
+        };
+        if(workDomain!=null){
+            boolean ready=switch(intent.goal()){
+                case MAINTAIN->snapshot.permitted().contains(InventorySkills.HARVEST)||snapshot.permitted().contains(InventorySkills.PLANT);
+                case BUILD->snapshot.permitted().contains(InventorySkills.PLACE);
+                case STORE->snapshot.permitted().contains(InventorySkills.STOW)
+                    &&snapshot.world().truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT;
+                default->false;
+            };
+            if(ready)return empty(Status.AT_TARGET);
+            var memory=store.load(snapshot.world().character(),world,20000);
+            var blocked=new HashSet<RoutePlanner.Edge>(memory.deferred(now));
+            blocked.addAll(memory.needsRevalidation(now));
+            var visits=store.explorationVisits(snapshot.world().character(),world,origin,snapshot.sampledAt(),
+                clear.stream().map(e->e.edge().to()).toList());
+            return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
+                .filter(e->snapshot.world().truth("private.route."+workDomain+"."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
+                .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L)).thenComparing(e->e.edge().to()))
+                .map(e->new Decision(Status.ROUTE_HYPOTHESIS,List.of(e.edge().to()),false)).orElseGet(()->empty(Status.TARGET_UNKNOWN));
+        }
         if(intent.goal()==IntelligenceIntent.Goal.GATHER){
             if(snapshot.permitted().contains(InventorySkills.TIMBER))return empty(Status.AT_TARGET);
             var memory=store.load(snapshot.world().character(),world,20000);

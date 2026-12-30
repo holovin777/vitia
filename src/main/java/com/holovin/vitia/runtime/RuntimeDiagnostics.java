@@ -79,6 +79,9 @@ public final class RuntimeDiagnostics {
         else if(assessment.endsWith("BLOCKED")||assessment.endsWith("NEED_OBSERVATION"))reason=assessment;
         else if(assessment.startsWith("FOOD_")&&!goals.isEmpty())reason="FOOD_PLAN";
         else if(goals.isEmpty())reason="NO_VERIFIED_GOAL";
+        else if(intent.equals("COMPLETED"))reason="WAITING_AFTER_COMPLETED_GOAL";
+        else if(intent.equals("EXPIRED"))reason="WAITING_AFTER_EXPIRED_GOAL";
+        else if(intent.equals("NON_EXECUTABLE"))reason="WAITING_AFTER_NON_EXECUTABLE_GOAL";
         else if(intent.equals("NONE")||intent.equals("DISABLED"))reason="WAITING_FOR_INTELLIGENCE";
         else reason="GOAL_AVAILABLE";
         long age=snapshot==null||now<snapshot.sampledAt()?-1:now-snapshot.sampledAt();
