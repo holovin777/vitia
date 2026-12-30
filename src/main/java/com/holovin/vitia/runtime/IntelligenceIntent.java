@@ -67,8 +67,13 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
             return cursor>=intent.cursor();
         }catch(IllegalArgumentException ex){throw new IOException("invalid goal result",ex);}
     }
+    public enum MailboxState { NONE,ACTIVE,COMPLETED,EXPIRED,NON_EXECUTABLE }
+    public record Mailbox(MailboxState state,Optional<IntelligenceIntent> intent){}
     public static Optional<IntelligenceIntent> read(Path file,long now) throws IOException {
-        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return Optional.empty();
+        return inspect(file,now).intent();
+    }
+    public static Mailbox inspect(Path file,long now) throws IOException {
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS))return new Mailbox(MailboxState.NONE,Optional.empty());
         try(var in=Files.newInputStream(file,LinkOption.NOFOLLOW_LINKS)){
             byte[] data=in.readNBytes(513);
             if(data.length>512)throw new IOException("oversize intent");
@@ -79,10 +84,12 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
                     long cursor=Long.parseLong(fields[2]),issued=Long.parseLong(fields[3]);
                     if(cursor<1||cursor>=HomeReturn.CURSOR||issued<1)throw new IllegalArgumentException("invalid mailbox sequence");
                     if(Set.of("OBSERVE\n","RECOVER\n","KEEP_DISTANCE\n","INVESTIGATE\n","REVISIT\n","CONNECT\n").contains(fields[4]))
-                        return Optional.empty();
+                        return new Mailbox(MailboxState.NON_EXECUTABLE,Optional.empty());
                 }
                 var intent=parse(text);
-                return intent.fresh(now)&&!completed(file,intent)?Optional.of(intent):Optional.empty();
+                if(completed(file,intent))return new Mailbox(MailboxState.COMPLETED,Optional.empty());
+                if(!intent.fresh(now))return new Mailbox(MailboxState.EXPIRED,Optional.empty());
+                return new Mailbox(MailboxState.ACTIVE,Optional.of(intent));
             }
             catch(IllegalArgumentException e){throw new IOException("invalid intent",e);}
         }

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.3.18 — Productive work approaches
+
+- Offer maintenance, recorded repair and stock transfer from a bounded search to a physically verified interaction stand, not only when already within reach. Retain the selected Intelligence intent across movement and revalidate every edge and transaction.
+- Search known loaded shaft cells for a real excavation opportunity instead of repeatedly returning to the entrance; retain existing timber approach and alternate-route checks.
+- Allow proactive deposit of eligible surplus from 20 occupied slots, subject to ownership, exact chest capacity and the existing reserved-supply policy.
+- Distinguish completed, expired and non-executable mailbox orders from a missing order. Navigation arrivals are not material gains.
+- No new execution authority, SQLite schema, Brain, or production workflow changes. Live productive outcomes still require post-install verification.
+
+
 ## v1.3.17 — Daylight, scoped home return and productive routing
 
 - Use actual daylight and the distance-based dusk veto for ordinary Core movement and recipes, including the dawn window. Real thunder, threats and physical checks remain in force.

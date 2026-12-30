@@ -601,11 +601,36 @@ final class StorageBrain {
         return hit!=null&&block.equals(hit.getHitBlock());
     }
 
+    private boolean coreSurplusRoom(Backpack bag,Chest chest){
+        if(bag.usedSlots()<20||movingStock()||!owned(chest))return false;
+        for(ItemStack item:bag.snapshot()){
+            if(item==null)continue;
+            Material m=item.getType();
+            if(StockAccessPolicy.roomMaterial(m.name())&&!reservedSupply(m)
+                    &&exactRoom(chest.getBlockInventory(),item)>=item.getAmount())return true;
+        }
+        return false;
+    }
+    java.util.List<Location> coreSurplusTargets(Location home,Backpack bag){
+        if(home==null||bag.usedSlots()<20||movingStock())return java.util.List.of();
+        return ownedSlots(home).stream().limit(16).filter(p->
+            p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)&&coreSurplusRoom(bag,chestAt(p))).toList();
+    }
+    boolean coreSurplusReach(WanderController nav,Backpack bag,Location p,Location stand,Location eye){
+        if(!stand.getWorld().equals(p.getWorld())||stand.distanceSquared(p)>16
+                ||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return false;
+        Chest c=chestAt(p);
+        if(!coreSurplusRoom(bag,c)||!nav.repairStandSafe(stand,c.getBlock()))return false;
+        var delta=c.getBlock().getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        var hit=p.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit!=null&&c.getBlock().equals(hit.getHitBlock());
+    }
+
     java.util.Set<String> shadowRecipeStock(Location home,Mannequin body,WanderController nav,Backpack bag){
         if(home==null)return java.util.Set.of();
         int iron=0,sticks=0,checked=0,nearIron=0,nearSticks=0;
         boolean room=false;
-        var carried=bag.snapshot();
         for(Location p:ownedSlots(home)){
             if(checked++>=16)break;
             Chest c=chestAt(p);if(!owned(c))continue;
@@ -620,15 +645,7 @@ final class StorageBrain {
                     if(hit!=null&&c.getBlock().equals(hit.getHitBlock())){
                         nearIron=Math.max(nearIron,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("IRON_INGOT",0));
                         nearSticks=Math.max(nearSticks,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("STICK",0));
-                        if(bag.usedSlots()==25&&!movingStock()){
-                            for(ItemStack item:carried){
-                                Material m=item.getType();
-                                if(StockAccessPolicy.roomMaterial(m.name())&&!reservedSupply(m)
-                                        &&exactRoom(c.getBlockInventory(),item)>=item.getAmount()){
-                                    room=true;break;
-                                }
-                            }
-                        }
+                        if(coreSurplusRoom(bag,c))room=true;
                     }
                 }
             }

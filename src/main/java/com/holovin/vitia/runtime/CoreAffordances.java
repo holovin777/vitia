@@ -33,7 +33,10 @@ public final class CoreAffordances {
         if(navigation&&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&!reserveLow
                 &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT)r.add(IntelligenceIntent.Goal.EXPLORE);
-        if(harvest||allowed.contains(InventorySkills.PLANT))r.add(IntelligenceIntent.Goal.MAINTAIN);
+        boolean productiveNavigation=navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
+            &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
+            &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT;
+        if(harvest||allowed.contains(InventorySkills.PLANT)||productiveNavigation&&hasRoute(snapshot,now,"maintenance"))r.add(IntelligenceIntent.Goal.MAINTAIN);
         if(allowed.contains(InventorySkills.TIMBER)||navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT&&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
                 world.truth("private.route.timber."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT))r.add(IntelligenceIntent.Goal.GATHER);
@@ -46,9 +49,14 @@ public final class CoreAffordances {
                 world.truth("private.route.mine."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT
                 ||world.truth("private.place.MINE_ENTRANCE."+e.world()+"."+e.edge().from(),now)==WorldModel.Truth.PRESENT);
         if(miningRoute||allowed.contains(InventorySkills.MINE)||allowed.contains(InventorySkills.EXCAVATE))r.add(IntelligenceIntent.Goal.MINE);
-        if(allowed.contains(InventorySkills.PLACE))r.add(IntelligenceIntent.Goal.BUILD);
+        if(allowed.contains(InventorySkills.PLACE)||productiveNavigation&&hasRoute(snapshot,now,"build"))r.add(IntelligenceIntent.Goal.BUILD);
         if(craft||allowed.contains(InventorySkills.CRAFT_PICK)||allowed.contains(InventorySkills.PLANKS)||allowed.contains(InventorySkills.STICKS))r.add(IntelligenceIntent.Goal.CRAFT);
-        if(allowed.contains(InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT)r.add(IntelligenceIntent.Goal.STORE);
+        if(allowed.contains(InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT
+                ||productiveNavigation&&hasRoute(snapshot,now,"store"))r.add(IntelligenceIntent.Goal.STORE);
         return Set.copyOf(r);
+    }
+    private static boolean hasRoute(BridgeContract.Snapshot snapshot,long now,String domain){
+        return RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
+            snapshot.world().truth("private.route."+domain+"."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT);
     }
 }

@@ -2677,11 +2677,15 @@ final class WanderController {
             Material.DIAMOND_ORE,Material.DEEPSLATE_DIAMOND_ORE,Material.EMERALD_ORE,Material.DEEPSLATE_EMERALD_ORE).contains(m);
     }
     private boolean coreOreSafe(Mannequin body,Backpack bag,CoreOreTarget target){
-        Block b=target.block(); World w=b.getWorld(); Location eye=body.getEyeLocation();
-        if(!org.bukkit.Bukkit.isPrimaryThread()||!body.isValid()||body.isDead()||!w.equals(eye.getWorld())
+        return org.bukkit.Bukkit.isPrimaryThread()&&body.isValid()&&!body.isDead()
+            &&coreOreAt(bag,target,body.getLocation(),body.getEyeLocation());
+    }
+    private boolean coreOreAt(Backpack bag,CoreOreTarget target,Location stand,Location eye){
+        Block b=target.block(); World w=b.getWorld();
+        if(!w.equals(eye.getWorld())
             ||!w.isChunkLoaded(b.getX()>>4,b.getZ()>>4)||b.getType()!=target.expected()||!(coreOre(b.getType())||coreWall(b.getType()))
             ||!bag.has(Material.IRON_PICKAXE)||!privateEditAllowed(b)||!mineBudgetAvailable()
-            ||(mine!=null&&mine.protectRoute(b.getLocation()))||b.getY()<body.getLocation().getBlockY())return false;
+            ||(mine!=null&&mine.protectRoute(b.getLocation()))||b.getY()<stand.getBlockY())return false;
         for(BlockFace face:java.util.List.of(BlockFace.UP,BlockFace.DOWN,BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST)){
             Block n=b.getRelative(face);
             if(!w.isChunkLoaded(n.getX()>>4,n.getZ()>>4)||n.isLiquid()||n.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()
@@ -2704,7 +2708,10 @@ final class WanderController {
         return best;
     }
     private CoreOreTarget probeCoreWall(Mannequin body,Backpack bag){
-        Location p=body.getLocation(); World w=p.getWorld();
+        return probeCoreWallAt(bag,body.getLocation(),body.getEyeLocation());
+    }
+    private CoreOreTarget probeCoreWallAt(Backpack bag,Location p,Location eye){
+        World w=p.getWorld();
         if(p.getBlockY()>=w.getSeaLevel()-8)return null;
         for(BlockFace face:java.util.List.of(BlockFace.NORTH,BlockFace.EAST,BlockFace.SOUTH,BlockFace.WEST)){
             Block foot=p.getBlock().getRelative(face);
@@ -2715,7 +2722,7 @@ final class WanderController {
             for(Block b:java.util.List.of(head,foot)){
                 if(!coreWall(b.getType()))continue;
                 var target=new CoreOreTarget(b,b.getType());
-                if(coreOreSafe(body,bag,target))return target;
+                if(coreOreAt(bag,target,p,eye))return target;
             }
         }
         return null;
@@ -2745,6 +2752,50 @@ final class WanderController {
             &&farmArea(block.getLocation(),shelterSite)&&gardenEditAllowed(block.getLocation())
             &&landscapeVisible(eye,block,false);
     }
+    // A work route is only a hint to Intelligence; every step and transaction
+    // remains independently authorized against the live Paper snapshot.
+    private void observeWorkApproach(Mannequin body,String domain,java.util.List<Location> targets,
+            java.util.function.Predicate<Location> ready,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
+        var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
+        var here=body.getLocation();var world=here.getWorld();var origin=Cell.of(here);
+        if(identity==null||!centered(here,origin))return;
+        var local=targets.stream().filter(t->world.equals(t.getWorld())&&here.distanceSquared(t)<=24*24).toList();
+        if(local.isEmpty())return;
+        for(var to:com.holovin.vitia.runtime.FoodApproach.workHops(origin,
+                from->coreNavigationNeighbors(world,from),stand->{
+                    var pos=stand.at(world);
+                    return local.stream().anyMatch(t->pos.distanceSquared(t)<=16)&&ready.test(pos);
+                },stand->local.stream().mapToInt(t->Math.max(0,Math.abs(stand.x()-t.getBlockX())
+                    +Math.abs(stand.y()-t.getBlockY())+Math.abs(stand.z()-t.getBlockZ())-2)).min().orElse(0))){
+            var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
+            facts.put("private.route."+domain+"."+identity.world(world.getUID())+"."+edge.from()+"."+edge.to(),
+                new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
+        }
+    }
+
+    private void observeProductiveApproaches(Mannequin body,Backpack bag,
+            java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
+        double eyeHeight=body.getEyeLocation().getY()-body.getLocation().getY();
+        if(coreWheatTarget==null&&corePlantTarget==null&&activeFarming!=null&&bag.plainCapacity(Material.WHEAT)>0){
+            var crops=activeFarming.coreRipeWheat(shelterSite,sampledAt);
+            observeWorkApproach(body,"maintenance",crops,pos->crops.stream().anyMatch(crop->
+                pos.getWorld().equals(crop.getWorld())&&pos.distanceSquared(crop)<=16
+                &&crop.getWorld().isChunkLoaded(crop.getBlockX()>>4,crop.getBlockZ()>>4)
+                &&coreWheatAtEye(bag,crop.getBlock(),pos.clone().add(0,eyeHeight,0))),facts,sampledAt);
+        }
+        if(corePlacementTarget==null&&repair!=null){
+            var targets=repair.corePlacementTargets(body.getWorld(),bag,shelterSite);
+            observeWorkApproach(body,"build",targets,pos->repair.corePlacementReach(body,this,bag,shelterSite,pos,
+                pos.clone().add(0,eyeHeight,0)),facts,sampledAt);
+        }
+        if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")){
+            var targets=storage.coreSurplusTargets(shelterSite,bag);
+            if(targets.stream().noneMatch(t->storage.coreSurplusReach(this,bag,t,body.getLocation(),body.getEyeLocation())))
+                observeWorkApproach(body,"store",targets,pos->targets.stream().anyMatch(t->
+                    storage.coreSurplusReach(this,bag,t,pos,pos.clone().add(0,eyeHeight,0))),facts,sampledAt);
+        }
+    }
+
     private String lastCoreFoodApproach="NOT_SAMPLED";
     // Publish only the first reversible edge toward a loaded, usable food prerequisite.
     private void observeFoodApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt,java.util.List<Location> stockTargets,boolean harvestEnabled,boolean stockNear){
@@ -2799,6 +2850,16 @@ final class WanderController {
         var here=body.getLocation();var world=here.getWorld();var origin=Cell.of(here);
         if(identity==null||mine==null||shelterSite==null||!centered(here,origin)||!bag.has(Material.IRON_PICKAXE)
                 ||bag.usedSlots()>21||!world.equals(shelterSite.getWorld()))return;
+        // At or inside the shaft, prefer a real reachable excavation stand over
+        // returning to the mouth or issuing an unrelated exploration step.
+        double eyeHeight=body.getEyeLocation().getY()-here.getY();
+        var stands=mine.coreMineStands(shelterSite,here).stream()
+            .filter(pos->coreNavigationCell(pos)&&canStand(pos)
+                &&probeCoreWallAt(bag,pos,pos.clone().add(0,eyeHeight,0))!=null).toList();
+        if(!stands.isEmpty()){
+            observeWorkApproach(body,"mine",stands,pos->probeCoreWallAt(bag,pos,pos.clone().add(0,eyeHeight,0))!=null,facts,sampledAt);
+            if(facts.keySet().stream().anyMatch(k->k.startsWith("private.route.mine.")))return;
+        }
         var entry=mine.entrance(shelterSite);
         if(entry==null||!world.equals(entry.getWorld())||here.distanceSquared(entry)>24*24
                 ||!coreNavigationCell(entry)||!mine.workingMineApproach(shelterSite,entry,this))return;
@@ -3283,6 +3344,8 @@ final class WanderController {
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                     else if(enabled&&candidate!=null)observeTimberApproach(entity,candidate.stand(),facts,observed.sampledAt());
                 }
+                if(enabled&&Boolean.getBoolean("vitia.task.execute")&&idle&&coreStorageSafe(entity,backpack,needs,island,gear))
+                    observeProductiveApproaches(entity,backpack,facts,observed.sampledAt());
                 facts.put("refuge.open.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
                     coreRefugeOpen!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 facts.put("refuge.seal.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(

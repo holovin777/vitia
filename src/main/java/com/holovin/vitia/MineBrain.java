@@ -1584,6 +1584,19 @@ final class MineBrain {
         return readable&&shaft!=null&&shaft.matches(home)&&here.getWorld().equals(home.getWorld())
                 &&now>=nextRetry&&(returning||supply.active()||entryCommitUntil>now);
     }
+    // Known shaft cells are candidates only; Core rechecks loaded geometry and
+    // concrete mining work from the projected stand before publishing an edge.
+    List<Location> coreMineStands(Location home,Location here){
+        if(home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld()))return List.of();
+        World world=here.getWorld();
+        var result=new ArrayList<Location>();
+        int depth=Math.min(shaft.limit(world),Math.max(frontier,maxVerifiedFrontier));
+        for(int n=0;n<=depth;n++){
+            Location stand=shaft.cell(world,n);
+            if(here.distanceSquared(stand)<=24*24&&world.isChunkLoaded(stand.getBlockX()>>4,stand.getBlockZ()>>4))result.add(stand);
+        }
+        return List.copyOf(result);
+    }
     Location entrance(Location home){return home!=null&&shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
     List<Location> knownCorridor(Location home,Location here){
         if(home==null||shaft==null||!shaft.matches(home)||!here.getWorld().equals(home.getWorld()))return List.of();
