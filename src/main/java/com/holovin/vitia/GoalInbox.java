@@ -7,6 +7,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Local opt-in, expiring intent mailbox. All disk operations run off the tick thread. */
 final class GoalInbox {
     static final long TTL=15_000;
+    static final int EXPLORE_STEPS=4;
+    static final long EXPLORE_SOFT_LIMIT=12_000;
     enum Intent { RECOVER,EAT,KEEP_DISTANCE,INVESTIGATE,REVISIT,CONNECT,EXPLORE,OBSERVE,GATHER,MAINTAIN,MINE,BUILD,CRAFT,STORE;
         boolean work(){return this==BUILD||this==CRAFT||this==STORE;}
     }
@@ -17,7 +19,9 @@ final class GoalInbox {
     record Capabilities(long sampledMillis,java.util.Set<Intent> available,PhysicalCapabilities physical){}
     private volatile Capabilities capabilities;
     private long writtenSample;
-    private record State(Request request,Feedback feedback){}
+    private record State(Request request,Feedback feedback,java.util.Set<java.util.UUID> arrivals){
+        State(Request request,Feedback feedback){this(request,feedback,java.util.Set.of());}
+    }
     private final Path directory;
     private final AtomicReference<State> state=new AtomicReference<>();
     private volatile boolean enabled;
@@ -97,7 +101,12 @@ final class GoalInbox {
             }
             long now=System.currentTimeMillis();
             if(s!=null){
-                if(!s.request().fresh(now))finish(s.request(),"EXPIRED",0,0);
+                if(s.request().intent()==Intent.EXPLORE&&!s.arrivals().isEmpty()
+                        &&now>=s.request().issued()&&now-s.request().issued()>=EXPLORE_SOFT_LIMIT){
+                    // Report only already verified arrivals. A blocked or expired
+                    // remaining step cannot erase them or invent a new arrival.
+                    completeExplore(s);
+                }else if(!s.request().fresh(now))finish(s.request(),"EXPIRED",0,0);
                 status="PENDING";return;
             }
             if(Files.exists(result,LinkOption.NOFOLLOW_LINKS)){
@@ -179,11 +188,32 @@ final class GoalInbox {
             default -> {}
         }
     }
-    void measuredCoreArrival(long cursor,long issued,boolean arrived){
+    // One strategic survey can contain several separately admitted, measured
+    // cardinal steps. No action authorization or new feedback protocol here.
+    void measuredCoreArrival(long cursor,long issued,java.util.UUID command,boolean arrived,long now){
         var s=state.get();
-        if(!arrived||s==null||!directorEnabled()||s.request().intent()!=Intent.EXPLORE
-                ||s.request().cursor()!=cursor||s.request().issued()!=issued||!isPending(s.request()))return;
-        finish(s.request(),"HANDLED",0,0);
+        if(command==null||s==null||!directorEnabled()||s.feedback()!=null||s.request().intent()!=Intent.EXPLORE
+                ||s.request().cursor()!=cursor||s.request().issued()!=issued||!s.request().fresh(now))return;
+        if(!arrived){
+            if(!s.arrivals().isEmpty())completeExplore(s);
+            return;
+        }
+        if(s.arrivals().contains(command))return;
+        var arrivals=new java.util.HashSet<>(s.arrivals());
+        arrivals.add(command);
+        boolean done=arrivals.size()>=EXPLORE_STEPS||now-issued>=EXPLORE_SOFT_LIMIT;
+        var feedback=done?new Feedback(s.request(),"HANDLED",0,0,0,0):null;
+        state.compareAndSet(s,new State(s.request(),feedback,java.util.Set.copyOf(arrivals)));
+    }
+    private void completeExplore(State s){
+        if(!s.arrivals().isEmpty())state.compareAndSet(s,new State(s.request(),
+                new Feedback(s.request(),"HANDLED",0,0,0,0),s.arrivals()));
+    }
+    String explorationStatus(long now){
+        var s=state.get();
+        return s!=null&&s.request().intent()==Intent.EXPLORE
+            ?s.arrivals().size()+"/"+EXPLORE_STEPS+" | goal age ms="+Math.max(0,now-s.request().issued())
+            +" | goal terminal="+(s.feedback()!=null):"NONE";
     }
     /** Capture the current EAT binding before a physical transaction. */
     Request pendingFood(){

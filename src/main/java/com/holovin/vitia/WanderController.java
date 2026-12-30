@@ -2344,6 +2344,7 @@ final class WanderController {
         if(externalCommand!=null&&externalPhysicalPort!=null){
             var result=navigationExecution.tick(System.currentTimeMillis(),true,false,externalPhysicalPort);
             if(result.isPresent()){
+                coreNavigationMetrics.finished(externalCommand.id(),result.get().observedAt(),result.get().outcome());
                 externalTerminal=result.get();externalCommand=null;externalPhysicalPort=null;
             }
         }
@@ -2384,6 +2385,7 @@ final class WanderController {
         var port=navigationPhysicalPort(body);
         navigationExecution.tick(now,false,true,port);
         externalCommand=command;externalPhysicalPort=port;
+        coreNavigationMetrics.started(command.id(),now);
         java.util.Optional<com.holovin.vitia.runtime.NavigationFeedback> result;
         try{result=navigationExecution.begin(command,snapshot,intent.get(),now,false,port);}
         catch(RuntimeException failure){
@@ -3211,9 +3213,11 @@ final class WanderController {
         inbox.capabilities(physical.offers(),physical);
     }
     private long coreExploreArrivals;
+    private final CoreNavigationMetrics coreNavigationMetrics=new CoreNavigationMetrics();
     private final java.util.Set<String> coreExploreDestinations=new java.util.HashSet<>();
     private void recordCoreExploreArrival(GoalInbox inbox,com.holovin.vitia.runtime.NavigationCommand command,
             com.holovin.vitia.runtime.NavigationFeedback feedback){
+        coreNavigationMetrics.finished(command.id(),feedback.observedAt(),feedback.outcome());
         if(command.cursor()==com.holovin.vitia.runtime.HomeReturn.CURSOR
                 ||command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)return;
         boolean arrived=feedback.outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED;
@@ -3222,8 +3226,9 @@ final class WanderController {
             // Bounded process-local diagnostic; persistent route learning stays in SQLite.
             if(coreExploreDestinations.size()<10000)coreExploreDestinations.add(command.to());
         }
-        if(inbox!=null)inbox.measuredCoreArrival(command.cursor(),command.issued(),arrived);
+        if(inbox!=null)inbox.measuredCoreArrival(command.cursor(),command.issued(),command.id(),arrived,feedback.observedAt());
     }
+    String coreNavigationTiming(){return coreNavigationMetrics.describe(System.currentTimeMillis());}
     String coreFoodDiagnostics(){
         var s=latestShadowSnapshot;long now=System.currentTimeMillis();
         if(s==null||now<s.sampledAt()||now-s.sampledAt()>=3000)return "Core food: STALE";

@@ -202,6 +202,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
             out.append(needs.describe()).append(" | Food reserve: ").append(backpack.foodReserve()).append('\n')
                .append("World time: ").append(vitia.getWorld().getTime()).append(" | Paused: ").append(wander.isPaused()).append('\n')
                .append(wander.coreFoodDiagnostics()).append('\n')
+            .append(wander.coreNavigationTiming()).append('\n')
+            .append("Core EXPLORE batch: ").append(intelligenceGoals==null?"NONE":intelligenceGoals.explorationStatus(System.currentTimeMillis())).append('\n')
                .append("Decision: Core exclusive; see live mailbox and Core food diagnostics").append('\n').append(wander.physicsDescription(vitia)).append('\n')
                .append(wander.nightDescription()).append('\n').append(wander.emergencyDescription()).append('\n')
                .append(wander.diagnostics()).append('\n').append(wander.rescueDescription(vitia.getLocation())).append('\n').append(wander.mineAccessDescription()).append('\n').append(wander.waterEscapeDescription()).append('\n').append(wander.dryRestDescription()).append('\n')
@@ -232,7 +234,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 String corePath=System.getProperty("vitia.shadow.snapshot","");
                 String coreStatus;
                 try{
-                    coreStatus=com.holovin.vitia.runtime.RuntimeDiagnostics.describe(corePath.isBlank()?null:java.nio.file.Path.of(corePath),System.currentTimeMillis());
+                    coreStatus=com.holovin.vitia.runtime.RuntimeDiagnostics.describe(corePath.isBlank()?null:java.nio.file.Path.of(corePath),System.currentTimeMillis(),getDescription().getVersion());
                 }catch(IllegalArgumentException ex){coreStatus="Standalone Core: heartbeat=INVALID | version=UNKNOWN";}
                 // Raw report only, no coordinates or private goals exported to the public aggregate.
                 writeReport(destination,snapshot+"\n"+coreStatus+"\n");

@@ -25,17 +25,20 @@ oldname=${old##*/}
 current=${BASH_REMATCH[1]}
 tmp=$(mktemp -d "$state/download.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
-curl -fsSL --connect-timeout 10 --max-time 40 --retry 2 -H 'Accept: application/vnd.github+json' \
+curl -fsSL --connect-timeout 10 --max-time 40 --retry 2 -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
   https://api.github.com/repos/holovin777/vitia/releases/latest -o "$tmp/release.json" || { echo "No accessible published release; unchanged."; exit 0; }
 version=$(python3 - "$tmp/release.json" "$current" <<'PY'
 import json,re,sys
 r=json.load(open(sys.argv[1]))
 m=re.fullmatch(r'production-v(\d+\.\d+\.\d+)',r.get('tag_name',''))
+print(f"Production release check: installed={sys.argv[2]}; latest={m[1] if m else 'unrecognized'}; draft={bool(r.get('draft'))}; prerelease={bool(r.get('prerelease'))}",file=sys.stderr)
 if m and not r.get('draft') and not r.get('prerelease') and tuple(map(int,m[1].split('.')))>tuple(map(int,sys.argv[2].split('.'))):
     v=m[1]
     expected={f'vitia-{v}.jar',f'vitia-{v}.jar.sha256'}
     if expected.issubset({a['name'] for a in r.get('assets',[])}):
         print(v)
+    else:
+        print("Latest production release is missing required assets.",file=sys.stderr)
 PY
 )
 [[ -n "$version" ]] || { echo "No newer approved production release."; exit 0; }

@@ -261,17 +261,57 @@ class GoalInboxTest {
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tMINE\tHANDLED\t0.0\t0\t1\n"));
         assertNull(inbox.pendingCoreWork("resource.mine"));
     }
+    @Test void interruptedSurveyCreditsOnlyPreviouslyVerifiedStep()throws Exception{
+        for(String marker:java.util.List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40");
+        long now=System.currentTimeMillis();
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+now+"\tEXPLORE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        inbox.measuredCoreArrival(40,now,java.util.UUID.randomUUID(),false,now);
+        assertTrue(inbox.navigationIntent(now).isPresent());
+        inbox.measuredCoreArrival(40,now,java.util.UUID.randomUUID(),true,now);
+        inbox.measuredCoreArrival(40,now,java.util.UUID.randomUUID(),false,now);
+        assertTrue(inbox.navigationIntent(now).isEmpty());
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEXPLORE\tHANDLED\t0.0\t0\n"));
+    }
+    @Test void surveySoftDeadlineDoesNotExtendAuthorization()throws Exception{
+        for(String marker:java.util.List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40");
+        long now=System.currentTimeMillis();
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+now+"\tEXPLORE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        inbox.measuredCoreArrival(40,now,java.util.UUID.randomUUID(),true,now+GoalInbox.EXPLORE_SOFT_LIMIT);
+        assertTrue(inbox.navigationIntent(now+GoalInbox.EXPLORE_SOFT_LIMIT).isEmpty());
+        inbox.poll();
+        assertTrue(Files.readString(dir.resolve("goal-result.tsv")).contains("\tHANDLED\t"));
+    }
     @Test void verifiedExplorationArrivalRequiresExactCursorAndIssueTime()throws Exception{
         for(String marker:java.util.List.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
         Files.writeString(dir.resolve("ack.txt"),"40");
         long now=System.currentTimeMillis();
         Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+now+"\tEXPLORE\n");
         var inbox=new GoalInbox(dir);inbox.poll();
-        inbox.measuredCoreArrival(40,now,false);
-        inbox.measuredCoreArrival(39,now,true);
-        inbox.measuredCoreArrival(40,now-1,true);
+        var id=java.util.UUID.randomUUID();
+        inbox.measuredCoreArrival(40,now,id,false,now);
+        inbox.measuredCoreArrival(39,now,id,true,now);
+        inbox.measuredCoreArrival(40,now-1,id,true,now);
         assertTrue(inbox.navigationIntent(now).isPresent());
-        inbox.measuredCoreArrival(40,now,true);inbox.poll();
+        inbox.measuredCoreArrival(40,now,id,true,now);
+        inbox.measuredCoreArrival(40,now,id,true,now); // duplicate must not advance the batch
+        inbox.poll();
+        assertFalse(Files.exists(dir.resolve("goal-result.tsv")));
+        assertTrue(inbox.explorationStatus(now).startsWith("1/4"));
+        assertEquals(com.holovin.vitia.runtime.IntelligenceIntent.MailboxState.ACTIVE,
+            com.holovin.vitia.runtime.IntelligenceIntent.inspect(dir.resolve("goal.tsv"),now).state());
+        for(int step=1;step<GoalInbox.EXPLORE_STEPS;step++){
+            assertTrue(inbox.navigationIntent(now).isPresent());
+            inbox.measuredCoreArrival(40,now,java.util.UUID.randomUUID(),true,now);
+        }
+        assertTrue(inbox.navigationIntent(now).isEmpty());
+        inbox.poll();
+        assertEquals(com.holovin.vitia.runtime.IntelligenceIntent.MailboxState.COMPLETED,
+            com.holovin.vitia.runtime.IntelligenceIntent.inspect(dir.resolve("goal.tsv"),now).state());
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEXPLORE\tHANDLED\t0.0\t0\n"));
     }
 }

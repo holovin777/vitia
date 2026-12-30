@@ -45,6 +45,9 @@ class RuntimeDiagnosticsTest {
         assertTrue(RuntimeDiagnostics.describe(snapshot,NOW).contains("heartbeat=MISSING"));
         RuntimeDiagnostics.publish(snapshot,p);
         assertTrue(RuntimeDiagnostics.describe(snapshot,NOW+1).contains("version=1.3.16"));
+        assertTrue(RuntimeDiagnostics.describe(snapshot,NOW+1,"1.3.16").contains("version alignment=MATCH"));
+        assertTrue(RuntimeDiagnostics.describe(snapshot,NOW+1,"1.3.15").contains("version alignment=MISMATCH"));
+        assertTrue(RuntimeDiagnostics.describe(snapshot,NOW+25001,"1.3.16").contains("version alignment=UNKNOWN"));
         assertTrue(RuntimeDiagnostics.describe(snapshot,NOW+25001).contains("version=UNKNOWN"));
         assertTrue(RuntimeDiagnostics.describe(snapshot,NOW-1).contains("version=UNKNOWN"));
         Files.writeString(status,"invalid");

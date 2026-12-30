@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.20 — Bounded continuous exploration
+
+- Retain each Intelligence EXPLORE binding for up to four individually authorized and physically measured steps instead of closing it at every block. Close early on interruption or the 12-second soft limit after verified progress; preserve the existing 15-second hard expiry and v1 feedback.
+- Report admitted command-to-terminal latency, inter-command waiting, terminal outcome counts, exploration batch progress and actual Core/Paper version alignment in the private report.
+- Preserve single-step IPC, live safety checks, ownership, SQLite route learning and rollback compatibility.
+- Ask the production release API to revalidate its cached response and log the installed/advertised version before filtering. The owner-installed helper must be explicitly updated to gain this diagnostic; no deployment policy change.
+
 ## v1.3.19 — Verified productive prerequisites
 
 - Distinguish immediate recipe ingredients from nominal storage safety permission; publish fresh directed approaches to owned stock and the installed workbench.
