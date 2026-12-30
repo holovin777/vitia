@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.19 — Verified productive prerequisites
+
+- Distinguish immediate recipe ingredients from nominal storage safety permission; publish fresh directed approaches to owned stock and the installed workbench.
+- Allow navigation after a pre-reservation craft refusal; never after an uncertain or pending delivery.
+- Admit only collision-free, already-open paired owned home doors without changing door state, using the same edge guard during motion.
+- Separate measured Core exploration steps from the retired survey counter.
+
 ## v1.3.18 — Productive work approaches
 
 - Offer maintenance, recorded repair and stock transfer from a bounded search to a physically verified interaction stand, not only when already within reach. Retain the selected Intelligence intent across movement and revalidate every edge and transaction.
