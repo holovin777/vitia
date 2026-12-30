@@ -27,12 +27,13 @@ public final class SpatialMissionPlanner {
         // Keep the parent goal across prerequisite movement. No generic exploration
         // fallback for farm/repair/storage: the destination must remain physically useful.
         String workDomain=switch(intent.goal()){
-            case MAINTAIN->"maintenance";case BUILD->"build";case STORE->"store";default->null;
+            case MAINTAIN->"maintenance";case BUILD->"build";case STORE->"store";case CRAFT->"craft";default->null;
         };
         if(workDomain!=null){
             boolean ready=switch(intent.goal()){
                 case MAINTAIN->snapshot.permitted().contains(InventorySkills.HARVEST)||snapshot.permitted().contains(InventorySkills.PLANT);
                 case BUILD->snapshot.permitted().contains(InventorySkills.PLACE);
+                case CRAFT->CraftOpportunity.next(snapshot,now).isPresent();
                 case STORE->snapshot.permitted().contains(InventorySkills.STOW)
                     &&snapshot.world().truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT;
                 default->false;

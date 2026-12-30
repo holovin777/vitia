@@ -26,7 +26,7 @@ class SpatialMissionPlannerTest {
             assertEquals(SpatialMissionPlanner.Status.AT_TARGET,SpatialMissionPlanner.plan(s,intent,now,store).status());
         }
     }
-    @Test void plansToRememberedWorkshopButAvoidsFailure()throws Exception{
+    @Test void rememberedWorkshopAloneIsNotAProductiveCraftRoute()throws Exception{
         String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64),c="d".repeat(64);
         long now=5000;
         var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000);
@@ -36,10 +36,8 @@ class SpatialMissionPlannerTest {
             store.rememberLandmark(new LandmarkMemory.Entry("vitia",w,SpatialGoalBinding.Place.WORKSHOP,c,100));
             store.observeTopology(new RouteRevalidation.Evidence("vitia",w,new RoutePlanner.Edge(b,c),100,true,true),100);
             var result=SpatialMissionPlanner.plan(snapshot,intent,now,store);
-            assertEquals(SpatialMissionPlanner.Status.ROUTE_HYPOTHESIS,result.status());
-            assertEquals(List.of(b,c),result.steps());assertTrue(result.rememberedTarget());
-            var memory=new RouteMemory(10);memory.failed(new RoutePlanner.Edge(b,c),now);store.save("vitia",w,memory);
-            assertEquals(SpatialMissionPlanner.Status.UNREACHABLE,SpatialMissionPlanner.plan(snapshot,intent,now,store).status());
+            assertEquals(SpatialMissionPlanner.Status.TARGET_UNKNOWN,result.status());
+            assertTrue(result.steps().isEmpty());
         }
     }
     @Test void exploresLessConnectedNeighborAndAvoidsDeferredEdge()throws Exception{

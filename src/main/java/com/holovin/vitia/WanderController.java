@@ -2395,8 +2395,7 @@ final class WanderController {
             }
         }
         if(result.isPresent()){
-            if(inbox!=null&&command.cursor()!=com.holovin.vitia.runtime.HomeReturn.CURSOR&&command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)
-                inbox.measuredCoreArrival(command.cursor(),command.issued(),result.get().outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED);
+            recordCoreExploreArrival(inbox,command,result.get());
             externalTerminal=result.get();externalCommand=null;externalPhysicalPort=null;
             return "TERMINAL";
         }
@@ -2422,8 +2421,7 @@ final class WanderController {
         if(returning)current=com.holovin.vitia.runtime.HomeReturn.validate(externalCommand,latestShadowSnapshot,now).isPresent();
         var result=navigationExecution.tick(now,safety,current,externalPhysicalPort);
         if(result.isPresent()){
-            if(inbox!=null&&externalCommand.cursor()!=com.holovin.vitia.runtime.HomeReturn.CURSOR&&externalCommand.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)
-                inbox.measuredCoreArrival(externalCommand.cursor(),externalCommand.issued(),result.get().outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED);
+            recordCoreExploreArrival(inbox,externalCommand,result.get());
             externalTerminal=result.get();
             externalCommand=null;
             externalPhysicalPort=null;
@@ -2528,9 +2526,9 @@ final class WanderController {
         if(returning&&(!com.holovin.vitia.runtime.HomeReturn.edgeAllowed(evidence,command,now)
                 ||!coreDaylight(w.getTime())&&(here.getBlock().getLightLevel()<8||target.orElseThrow().at(w).getBlock().getLightLevel()<8)))return ExternalStep.REJECTED;
         var from=Cell.of(here);var to=target.orElseThrow();
-        // Keep this first execution path dry and free of door/gate side effects.
-        if(!canStand(here)||!canStand(to.at(w))||isHomeDoorCell(here)||isHomeDoorCell(to.at(w))
-                ||managedGardenGate(here.getBlock())||managedGardenGate(to.at(w).getBlock()))return ExternalStep.REJECTED;
+        // No door/gate side effects: the shared live edge check admits only
+        // a genuinely open, collision-free owned home doorway.
+        if(!canStand(here)||!canStand(to.at(w)))return ExternalStep.REJECTED;
         // The admitted Core step owns movement; do not re-enter legacy behavioral vetoes.
         if(!coreNavigationEdge(w,from,to)||!centered(here,from))return ExternalStep.REJECTED;
         Location next=to.at(w);
@@ -2776,19 +2774,34 @@ final class WanderController {
     private void observeProductiveApproaches(Mannequin body,Backpack bag,
             java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
         double eyeHeight=body.getEyeLocation().getY()-body.getLocation().getY();
-        if(coreWheatTarget==null&&corePlantTarget==null&&activeFarming!=null&&bag.plainCapacity(Material.WHEAT)>0){
+        if(Boolean.getBoolean("vitia.task.execute")&&coreWheatTarget==null&&corePlantTarget==null&&activeFarming!=null&&bag.plainCapacity(Material.WHEAT)>0){
             var crops=activeFarming.coreRipeWheat(shelterSite,sampledAt);
             observeWorkApproach(body,"maintenance",crops,pos->crops.stream().anyMatch(crop->
                 pos.getWorld().equals(crop.getWorld())&&pos.distanceSquared(crop)<=16
                 &&crop.getWorld().isChunkLoaded(crop.getBlockX()>>4,crop.getBlockZ()>>4)
                 &&coreWheatAtEye(bag,crop.getBlock(),pos.clone().add(0,eyeHeight,0))),facts,sampledAt);
         }
-        if(corePlacementTarget==null&&repair!=null){
+        if(Boolean.getBoolean("vitia.task.execute")&&corePlacementTarget==null&&repair!=null){
             var targets=repair.corePlacementTargets(body.getWorld(),bag,shelterSite);
             observeWorkApproach(body,"build",targets,pos->repair.corePlacementReach(body,this,bag,shelterSite,pos,
                 pos.clone().add(0,eyeHeight,0)),facts,sampledAt);
         }
+        if(Boolean.getBoolean("vitia.craft.execute")&&shelterSite!=null&&workshopIsland!=null
+                &&workshopIsland.complete()&&installedWorkbench()&&bag.count(Material.IRON_INGOT)>=3
+                &&bag.count(Material.STICK)>=2&&bag.plainCapacity(Material.IRON_PICKAXE)>0
+                &&shadowWorkbench(body)!=com.holovin.vitia.runtime.WorldModel.Truth.PRESENT){
+            observeWorkApproach(body,"craft",java.util.List.of(shelterSite),
+                pos->pos.distanceSquared(shelterSite)<=.12&&canStand(pos),facts,sampledAt);
+        }
         if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")){
+            for(var material:java.util.List.of(Material.IRON_INGOT,Material.STICK)){
+                int count=material==Material.IRON_INGOT?3:2;
+                if(bag.count(material)>=count||bag.plainCapacity(material)<count)continue;
+                var supplies=storage.coreRecipeTargets(shelterSite,bag,material,count);
+                if(supplies.stream().noneMatch(t->storage.coreRecipeReach(this,bag,t,body.getLocation(),body.getEyeLocation(),material,count)))
+                    observeWorkApproach(body,"craft",supplies,pos->supplies.stream().anyMatch(t->
+                        storage.coreRecipeReach(this,bag,t,pos,pos.clone().add(0,eyeHeight,0),material,count)),facts,sampledAt);
+            }
             var targets=storage.coreSurplusTargets(shelterSite,bag);
             if(targets.stream().noneMatch(t->storage.coreSurplusReach(this,bag,t,body.getLocation(),body.getEyeLocation())))
                 observeWorkApproach(body,"store",targets,pos->targets.stream().anyMatch(t->
@@ -3197,12 +3210,27 @@ final class WanderController {
         // the ENTIRE affordance packet if any unsupported goal (including OBSERVE) is present.
         inbox.capabilities(physical.offers(),physical);
     }
+    private long coreExploreArrivals;
+    private final java.util.Set<String> coreExploreDestinations=new java.util.HashSet<>();
+    private void recordCoreExploreArrival(GoalInbox inbox,com.holovin.vitia.runtime.NavigationCommand command,
+            com.holovin.vitia.runtime.NavigationFeedback feedback){
+        if(command.cursor()==com.holovin.vitia.runtime.HomeReturn.CURSOR
+                ||command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)return;
+        boolean arrived=feedback.outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED;
+        if(arrived){
+            coreExploreArrivals++;
+            // Bounded process-local diagnostic; persistent route learning stays in SQLite.
+            if(coreExploreDestinations.size()<10000)coreExploreDestinations.add(command.to());
+        }
+        if(inbox!=null)inbox.measuredCoreArrival(command.cursor(),command.issued(),arrived);
+    }
     String coreFoodDiagnostics(){
         var s=latestShadowSnapshot;long now=System.currentTimeMillis();
         if(s==null||now<s.sampledAt()||now-s.sampledAt()>=3000)return "Core food: STALE";
         return "Core food: route="+lastCoreFoodApproach+" | navigation="+lastCoreNavigationReason
             +" | precipitation="+s.world().truth("world.storm",now)+" | thunder="+s.world().truth("world.thunder",now)
              +" | skills="+new java.util.TreeSet<>(s.permitted())+" | snapshot age ms="+(now-s.sampledAt())
+            +" | Core EXPLORE step arrivals (process)="+coreExploreArrivals+" | distinct destinations (cap 10000)="+coreExploreDestinations.size()
             +" | task busy="+coreTask.busy()+" | motion="+(motion!=null)+" | navigation receipt="+(externalTerminal!=null);
     }
     // Normalize only a tiny, physically clear displacement inside the current cell.
@@ -3344,7 +3372,7 @@ final class WanderController {
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                     else if(enabled&&candidate!=null)observeTimberApproach(entity,candidate.stand(),facts,observed.sampledAt());
                 }
-                if(enabled&&Boolean.getBoolean("vitia.task.execute")&&idle&&coreStorageSafe(entity,backpack,needs,island,gear))
+                if(enabled&&idle&&coreStorageSafe(entity,backpack,needs,island,gear))
                     observeProductiveApproaches(entity,backpack,facts,observed.sampledAt());
                 facts.put("refuge.open.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
                     coreRefugeOpen!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
@@ -3401,7 +3429,16 @@ final class WanderController {
                         if(port.safe(skill))allowed.add(skill);
                 }
                 if(Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")&&idle
-                    &&coreInventoryStorageSafe(entity,backpack,needs,island,gear))allowed.addAll(java.util.Set.of(com.holovin.vitia.runtime.InventorySkills.STOW,com.holovin.vitia.runtime.InventorySkills.TAKE_IRON,com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS));
+                    &&coreInventoryStorageSafe(entity,backpack,needs,island,gear)){
+                    var model=observed.world();long at=observed.sampledAt();
+                    var present=com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
+                    if(model.truth("storage.room_recipe_one_stack",at)==present)
+                        allowed.add(com.holovin.vitia.runtime.InventorySkills.STOW);
+                    if(model.truth("storage.iron3.near",at)==present&&backpack.plainCapacity(Material.IRON_INGOT)>=3)
+                        allowed.add(com.holovin.vitia.runtime.InventorySkills.TAKE_IRON);
+                    if(model.truth("storage.stick2.near",at)==present&&backpack.plainCapacity(Material.STICK)>=2)
+                        allowed.add(com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS);
+                }
                 latestShadowSnapshot=new com.holovin.vitia.runtime.BridgeContract.Snapshot(
                     observed.protocol(),observed.session(),observed.world(),allowed,observed.sampledAt());
                 shadowPublisher.publish(latestShadowSnapshot);
@@ -3991,7 +4028,7 @@ final class WanderController {
         if(!canStand(b))return "TARGET_STAND";
         if(!coreDryColumn(a)||!coreDryColumn(b))return "WATER";
         // Light is a risk observation, not a physical collision constraint.
-        if(coreDoorOrGate(a)||coreDoorOrGate(b))return "DOOR_OR_GATE";
+        if(coreDoorOrGate(a)||coreDoorOrGate(b)||!coreOpenDoorSweep(a,b))return "DOOR_OR_GATE";
         if(from.y()!=to.y()){
             var lower=from.y()<to.y()?a:b;
             var upperClearance=lower.clone().add(0,1,0);
@@ -4015,7 +4052,21 @@ final class WanderController {
     private boolean coreDoorOrGate(Location p){
         if(p.getBlockY()+1>=p.getWorld().getMaxHeight())return true;
         var feet=p.getBlock().getBlockData();var head=p.clone().add(0,1,0).getBlock().getBlockData();
-        return isHomeDoorCell(p)||feet instanceof Door||feet instanceof Gate||head instanceof Door||head instanceof Gate;
+        if(isHomeDoorCell(p)&&feet instanceof Door bottom&&head instanceof Door top)
+            return !bottom.isOpen()||!top.isOpen();
+        return feet instanceof Door||feet instanceof Gate||head instanceof Door||head instanceof Gate;
+    }
+    // A managed door is passable to legacy movement even when closed. Core
+    // must independently check the live pair and the entire swept body box.
+    private boolean coreOpenDoorSweep(Location a,Location b){
+        if(!isHomeDoorCell(a)&&!isHomeDoorCell(b))return true;
+        if(a.getBlockY()!=b.getBlockY())return false;
+        Location door=isHomeDoorCell(a)?a:b;
+        if(coreDoorOrGate(door))return false;
+        var sweep=new BoundingBox(Math.min(a.getX(),b.getX())-HALF_WIDTH,a.getY(),
+            Math.min(a.getZ(),b.getZ())-HALF_WIDTH,Math.max(a.getX(),b.getX())+HALF_WIDTH,
+            a.getY()+2,Math.max(a.getZ(),b.getZ())+HALF_WIDTH);
+        return CoreDoorTraversal.clear(sweep,door.getBlock().getBoundingBox(),door.clone().add(0,1,0).getBlock().getBoundingBox());
     }
     // Same enumerator for observation, search and live command resolution. At most four neighbors.
     private java.util.List<Cell> coreNavigationNeighbors(World world,Cell from){

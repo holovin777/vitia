@@ -604,10 +604,13 @@ final class StorageBrain {
     private boolean coreSurplusRoom(Backpack bag,Chest chest){
         if(bag.usedSlots()<20||movingStock()||!owned(chest))return false;
         for(ItemStack item:bag.snapshot()){
-            if(item==null)continue;
+            if(item==null||item.hasItemMeta())continue;
             Material m=item.getType();
-            if(StockAccessPolicy.roomMaterial(m.name())&&!reservedSupply(m)
-                    &&exactRoom(chest.getBlockInventory(),item)>=item.getAmount())return true;
+            if(!StockAccessPolicy.roomMaterial(m.name())||reservedSupply(m))continue;
+            // Execution transfers to one plain slot; aggregated capacity
+            // across partial slots cannot prove that a whole stack fits.
+            for(ItemStack slot:chest.getBlockInventory().getStorageContents())
+                if((empty(slot)||plain(slot,m))&&item.getAmount()<=item.getMaxStackSize()-(empty(slot)?0:slot.getAmount()))return true;
         }
         return false;
     }
@@ -621,6 +624,25 @@ final class StorageBrain {
                 ||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return false;
         Chest c=chestAt(p);
         if(!coreSurplusRoom(bag,c)||!nav.repairStandSafe(stand,c.getBlock()))return false;
+        var delta=c.getBlock().getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
+        if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
+        var hit=p.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit!=null&&c.getBlock().equals(hit.getHitBlock());
+    }
+
+    java.util.List<Location> coreRecipeTargets(Location home,Backpack bag,Material material,int count){
+        if(home==null||movingStock()||bag.plainCapacity(material)<count)return java.util.List.of();
+        return ownedSlots(home).stream().limit(16).filter(p->{
+            if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))return false;
+            Chest c=chestAt(p);
+            return owned(c)&&amount(c.getBlockInventory(),material)>=count;
+        }).toList();
+    }
+    boolean coreRecipeReach(WanderController nav,Backpack bag,Location p,Location stand,Location eye,Material material,int count){
+        if(!stand.getWorld().equals(p.getWorld())||stand.distanceSquared(p)>16
+                ||!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)||bag.plainCapacity(material)<count||movingStock())return false;
+        Chest c=chestAt(p);
+        if(!owned(c)||amount(c.getBlockInventory(),material)<count||!nav.repairStandSafe(stand,c.getBlock()))return false;
         var delta=c.getBlock().getLocation().add(.5,.5,.5).toVector().subtract(eye.toVector());
         if(delta.lengthSquared()<.001||delta.lengthSquared()>9)return false;
         var hit=p.getWorld().rayTraceBlocks(eye,delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);

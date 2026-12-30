@@ -5,6 +5,11 @@ import java.util.*;
 
 /** Offline/stream shadow runtime; dispatch requires explicit configuration and bridge permission. */
 public final class ShadowRuntime {
+    // FORBIDDEN is returned before journal reservation or send; it cannot own
+    // the body. Pending/uncertain deliveries must still block navigation.
+    static boolean navigationMayFollowCraft(String status){
+        return Set.of("IDLE","DISABLED","FORBIDDEN").contains(status);
+    }
     private static final long MAX_AGE=3000;
     private static final Set<String> OBSERVABLE=Set.of("body.alive","body.health.ready","body.food.ready",
         "inventory.food.reserve30","inventory.free6","inventory.iron","inventory.stick","inventory.crafting_table");
@@ -210,7 +215,8 @@ public final class ShadowRuntime {
                                 prerequisites=PrerequisiteDiagnostics.explain(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog()).toString();
                                 var candidates=AutonomousSubgoals.find(snapshot.world(),now,IntentPlanner.goal(i.goal()),InventorySkills.catalog(),snapshot.permitted(),learned);
                                 subgoals=candidates.toString();
-                                if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))){
+                                if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))
+                                        &&(i.goal()!=IntelligenceIntent.Goal.CRAFT||CraftOpportunity.next(snapshot,now).isEmpty())){
                                     var selected=AutonomousSubgoals.executable(candidates,snapshot.permitted());
                                     if(selected.isPresent()){
                                         activeSubgoal=selected.get().goal().toString();
@@ -220,6 +226,10 @@ public final class ShadowRuntime {
                                 }
                             }
                             if(craft!=null&&crafting.equals("IDLE")&&(navigation.equals("IDLE")||navigation.equals("DISABLED"))){
+                                if(i.goal()==IntelligenceIntent.Goal.CRAFT){
+                                    var next=CraftOpportunity.next(snapshot,now);
+                                    if(next.isPresent())a=new Assessment("INTENT_READY",IntentPlanner.goal(i.goal()),List.of(next.get()),Set.of());
+                                }
                                 try{crafting=craft.dispatch(snapshot,a,System.currentTimeMillis());}
                                 catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
                             }
@@ -227,7 +237,7 @@ public final class ShadowRuntime {
                                 try{
                                     var spatial=SpatialMissionPlanner.plan(snapshot,i,now,routes);
                                     spatialMission=spatial.status()+":"+spatial.steps().size()+":"+spatial.rememberedTarget();
-                                    if(!spatial.steps().isEmpty()&&decision.steps().isEmpty())
+                                    if(!spatial.steps().isEmpty()&&navigationMayFollowCraft(crafting))
                                         a=new Assessment("INTENT_ROUTE_PLANNED",IntentPlanner.goal(i.goal()),List.of(),Set.of());
                                     if(craft!=null&&crafting.equals("IDLE")&&navigation.equals("IDLE")
                                             &&i.goal()==IntelligenceIntent.Goal.MINE&&spatial.steps().isEmpty()
@@ -236,7 +246,7 @@ public final class ShadowRuntime {
                                         try{crafting=craft.dispatch(snapshot,new Assessment("READY",Set.of("work.excavation.completed"),List.of(InventorySkills.EXCAVATE),Set.of()),System.currentTimeMillis());}
                                         catch(IOException|java.sql.SQLException|RuntimeException e){crafting="UNAVAILABLE";}
                                     }
-                                    if(dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
+                                    if(dispatch!=null&&navigation.equals("IDLE")&&navigationMayFollowCraft(crafting)){
                                         try{navigation=dispatch.dispatch(snapshot,i,spatial,System.currentTimeMillis()).name();}
                                         catch(IOException|java.sql.SQLException|RuntimeException e){navigation="UNAVAILABLE";}
                                     }
