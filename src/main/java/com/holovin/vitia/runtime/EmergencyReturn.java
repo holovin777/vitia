@@ -23,6 +23,11 @@ public final class EmergencyReturn<T> {
         return Optional.of(next);
     }
     public int remaining(){return remaining.size();}
+    /** A temporary hold must not bounce back to the same blocked frontier.
+     * Resume at night only with a complete lit route or new closer lit progress. */
+    public static <T> boolean resumeFromHold(ExpeditionSafety.Route<T> route,int blockedHint,ToIntFunction<T> hint){
+        return route.reachesShelter()||!route.steps().isEmpty()&&hint.applyAsInt(route.steps().getLast())<blockedHint;
+    }
     /** Nearby already-lit natural alcove, not a claim that a room is sealed.
      * Every traversed edge must be independently reversible and lit. */
     public static <T> List<T> temporaryHold(T origin,Function<T,List<T>> safeNeighbors,Predicate<T> hold){

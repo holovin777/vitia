@@ -51,6 +51,11 @@ class EmergencyReturnTest {
         assertEquals(Optional.of(40),cursor.next(42,(a,b)->true));
         assertFalse(lit.contains(40));
     }
+    @Test void temporaryHoldDoesNotBounceBackToSameBlockedFrontier(){
+        assertFalse(EmergencyReturn.resumeFromHold(new ExpeditionSafety.Route<>(List.of(43,41),false),41,n->n));
+        assertTrue(EmergencyReturn.resumeFromHold(new ExpeditionSafety.Route<>(List.of(43,41,40),false),41,n->n));
+        assertTrue(EmergencyReturn.resumeFromHold(new ExpeditionSafety.Route<>(List.of(43,41,40),true),41,n->n));
+    }
     @Test void temporaryHoldUsesOnlyBoundedLitReversibleEdges(){
         var graph=Map.of(0,List.of(1),1,List.of(0,2),2,List.of(1,3),3,List.of(2,4),4,List.of(3,5),5,List.of(4));
         assertEquals(List.of(1,2),EmergencyReturn.temporaryHold(0,graph::get,n->n==2));

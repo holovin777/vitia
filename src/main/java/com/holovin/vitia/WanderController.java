@@ -2966,6 +2966,9 @@ final class WanderController {
     // load chunks, traverse dark cells at night or turn a heuristic into authority.
     private Block coreHomeLightTarget;
     private final com.holovin.vitia.runtime.EmergencyReturn<Cell> emergencyReturn=new com.holovin.vitia.runtime.EmergencyReturn<>();
+    private final com.holovin.vitia.runtime.EmergencyReturn<Cell> temporaryReturn=new com.holovin.vitia.runtime.EmergencyReturn<>();
+    private Cell temporaryHoldTarget;
+    private int temporaryBlockedHint;
     private java.util.UUID emergencyReturnWorld;
     private Cell emergencyReturnHome;
     private com.holovin.vitia.runtime.EmergencyReturn.LightPermit<Cell> emergencyLight;
@@ -3191,7 +3194,30 @@ final class WanderController {
         }
         var home=Cell.of(homeDoor!=null&&world.equals(homeDoor.getWorld())?homeDoor:shelterSite);
         if(!world.getUID().equals(emergencyReturnWorld)||!home.equals(emergencyReturnHome)){
-            emergencyReturn.clear();emergencyReturnWorld=world.getUID();emergencyReturnHome=home;
+            emergencyReturn.clear();temporaryReturn.clear();temporaryHoldTarget=null;
+            emergencyReturnWorld=world.getUID();emergencyReturnHome=home;
+        }
+        java.util.function.ToIntFunction<Cell> homeHint=c->Math.abs(c.x()-home.x())+Math.abs(c.y()-home.y())+Math.abs(c.z()-home.z());
+        if(daylight){temporaryReturn.clear();temporaryHoldTarget=null;}
+        if(temporaryHoldTarget!=null){
+            var litRoute=expeditionRoute(body,island,true,true);
+            if(com.holovin.vitia.runtime.EmergencyReturn.resumeFromHold(litRoute,temporaryBlockedHint,homeHint)){
+                temporaryReturn.clear();temporaryHoldTarget=null;emergencyReturn.commit(origin,litRoute.steps());
+            }else if(temporaryHoldTarget.equals(origin)&&temporaryTunnelAlcove(world,origin)){
+                emergencyReturnState="TEMPORARY_LIT_ALCOVE_HOLD";return false;
+            }else{
+                var holdEdge=temporaryReturn.next(origin,(from,to)->coreNavigationEdge(world,from,to)
+                    &&naturalTunnelCell(from.at(world))&&naturalTunnelCell(to.at(world))
+                    &&from.at(world).getBlock().getLightLevel()>=8&&to.at(world).getBlock().getLightLevel()>=8);
+                if(holdEdge.isPresent()){
+                    var to=holdEdge.get();
+                    var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
+                    facts.put(com.holovin.vitia.runtime.HomeReturn.fact(identity.world(world.getUID()),edge.from(),edge.to()),
+                        new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
+                    emergencyReturnState="TEMPORARY_LIT_ALCOVE_APPROACH";return true;
+                }
+                temporaryReturn.clear();temporaryHoldTarget=null;
+            }
         }
         // Keep a detour committed until an observed arrival, not a planned move.
         var next=emergencyReturn.next(origin,(from,to)->coreNavigationEdge(world,from,to));
@@ -3219,7 +3245,10 @@ final class WanderController {
         // Never call it a sealed home/refuge; retry home on each fresh sample.
         if(steps.isEmpty()&&coreHomeLightTarget==null&&expeditionReturning&&!daylight&&naturalTunnelCell(here)){
             java.util.function.Predicate<Cell> hold=c->temporaryTunnelAlcove(world,c);
-            if(hold.test(origin))emergencyReturnState="TEMPORARY_LIT_ALCOVE_HOLD";
+            if(hold.test(origin)){
+                temporaryHoldTarget=origin;temporaryBlockedHint=homeHint.applyAsInt(origin);
+                emergencyReturn.clear();emergencyReturnState="TEMPORARY_LIT_ALCOVE_HOLD";
+            }
             else{
                 var refuge=com.holovin.vitia.runtime.EmergencyReturn.temporaryHold(origin,
                     from->coreNavigationNeighbors(world,from).stream()
@@ -3228,6 +3257,7 @@ final class WanderController {
                             &&to.at(world).distanceSquared(shelterSite)<=64*64).toList(),hold);
                 if(!refuge.isEmpty()){
                     steps=refuge.stream().limit(1).toList();
+                    temporaryReturn.commit(origin,refuge);temporaryHoldTarget=refuge.getLast();temporaryBlockedHint=homeHint.applyAsInt(origin);
                     emergencyReturn.clear();emergencyReturnState="TEMPORARY_LIT_ALCOVE_APPROACH";
                 }
             }
@@ -3794,7 +3824,7 @@ final class WanderController {
                 boolean foodDoorWindow=foodDoorWindow(entity,backpack,needs,island,gear);
                 boolean departingForFood=foodDoorWindow&&backpack.count(Material.WHEAT)<3
                     &&(island.inside(entity.getLocation())||isHomeDoorCell(entity.getLocation()));
-                if(sheltered){expeditionReturning=false;emergencyReturn.clear();emergencyReturnState="SHELTERED";}
+                if(sheltered){expeditionReturning=false;emergencyReturn.clear();temporaryReturn.clear();temporaryHoldTarget=null;emergencyReturnState="SHELTERED";}
                 String departureWork=enabled&&idle&&workDepartureWindow(entity,backpack,needs,island,gear)
                     ?observedDepartureWork(entity,backpack,observed.sampledAt()):null;
                 boolean departingForWork=departureWork!=null;
