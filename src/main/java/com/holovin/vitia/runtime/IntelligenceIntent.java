@@ -22,10 +22,14 @@ public record IntelligenceIntent(long cursor,long issued,Goal goal) {
     // A satiety reading is not a food stock. Acquire the first meal while
     // healthy during safe daylight or a verified stationary shelter window.
     // Navigation still has its own daylight, weather, route and admission gates.
+    public static String foodReserveTarget(WorldModel world,long now){
+        return world.truth("inventory.pick.ready",now)==WorldModel.Truth.PRESENT&&world.truth("inventory.free6",now)==WorldModel.Truth.PRESENT
+            &&world.truth("inventory.food.reserve55",now)!=WorldModel.Truth.UNKNOWN?"inventory.food.reserve55":"inventory.food.reserve30";
+    }
     public static boolean daytimeProvisionNeeded(WorldModel world,long now){
         return world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
-            &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.ABSENT
+            &&world.truth(foodReserveTarget(world,now),now)==WorldModel.Truth.ABSENT
             &&world.truth("inventory.bread",now)!=WorldModel.Truth.UNKNOWN
             &&(world.truth("body.sheltered",now)==WorldModel.Truth.PRESENT
                 ||world.truth("world.daylight",now)==WorldModel.Truth.PRESENT&&NavigationPermission.weatherClear(world,now));

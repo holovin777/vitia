@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.23 — Executable home and equipment prerequisites
+
+- Plan bounded geometric home approaches and execute only a freshly verified lit edge. If the next edge is dark, authorize a local supported torch placement with actual inventory and block verification; resample the route after the edit.
+- Approach an owned closed wooden door, execute scoped opening and closing transactions, and retain live geometry, lighting, threat, guest and inventory fences.
+- When wheat is carried and a workshop is unavailable, allow a safe home approach before ordinary work. Prepare a worn iron pick at a secure workbench from real recipe ingredients; provision toward 55 nutrition when the pick and six-slot capacity are ready, without making this a global work gate.
+- Report verified home lights, door changes, pick renewals, mine blocks and harvests separately from navigation attempts. Preserve SQLite and protocol 1.
+
 ## v1.3.22 — Food reserves and safe preparation
 
 - Permit a healthy body with low carried nutrition to follow only a verified home-return edge; keep the shelter window, lighting, threat, geometry, and live admission checks.
