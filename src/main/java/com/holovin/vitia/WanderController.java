@@ -3089,8 +3089,19 @@ final class WanderController {
         boolean known=island.secureShelter()&&doorPair();
         boolean daylight=coreDaylight(world.getTime()),open=known&&homeDoorOpen();
         if(known&&island.inside(here)){
-            if(open&&homeDoorActionSafe(body,island,false))coreHomeDoorTarget=false;
-            return false;
+            if(!open)return false;
+            if(homeDoorActionSafe(body,island,false)){coreHomeDoorTarget=false;return false;}
+            var door=Cell.of(homeDoor);
+            var plan=com.holovin.vitia.runtime.HomePreparation.plan(origin,from->coreNavigationNeighbors(world,from),
+                stand->homeInsideDoorstep(stand,island),from->Math.abs(from.x()-door.x())+Math.abs(from.y()-door.y())+Math.abs(from.z()-door.z()),
+                (from,to)->daylight||from.at(world).getBlock().getLightLevel()>=8&&to.at(world).getBlock().getLightLevel()>=8);
+            for(var to:plan.steps()){
+                var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
+                facts.put(com.holovin.vitia.runtime.HomeReturn.fact(identity.world(world.getUID()),edge.from(),edge.to()),
+                    new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
+            }
+            if(plan.steps().isEmpty()&&plan.light().isPresent())coreHomeLightTarget=probeHomeLight(body,bag,origin,plan.light().get());
+            return !plan.steps().isEmpty();
         }
         boolean doorstep=known&&homeDoorstep(origin,island);
         if(!open&&doorstep){
@@ -4516,7 +4527,7 @@ final class WanderController {
         boolean bread=com.holovin.vitia.runtime.InventorySkills.CRAFT_BREAD.equals(skill);
         if((bread||portable)&&food<=6)return !thunder||sheltered;
         if(sheltered&&!portable&&(bread||food>=16&&java.util.Set.of(com.holovin.vitia.runtime.InventorySkills.CRAFT_PICK,
-                com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS).contains(skill)))return true;
+                com.holovin.vitia.runtime.InventorySkills.PLANKS,com.holovin.vitia.runtime.InventorySkills.STICKS,com.holovin.vitia.runtime.InventorySkills.BAMBOO_STICKS).contains(skill)))return true;
         return !thunder&&coreOutdoorWorkAllowed(time,night,false);
     }
 
@@ -9019,3 +9030,4 @@ final class WanderController {
         };
     }
 }
+

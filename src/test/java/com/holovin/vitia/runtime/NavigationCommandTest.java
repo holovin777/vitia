@@ -19,4 +19,23 @@ class NavigationCommandTest {
         assertEquals(NavigationCommand.Admission.STALE,command.admit(live,intent,2101,Set.of(),false));
         assertTrue(NavigationCommand.propose(live,intent,new SpatialMissionPlanner.Decision(SpatialMissionPlanner.Status.ROUTE_HYPOTHESIS,List.of(c),true),101).isEmpty());
     }
+    @Test void newAdapterRequiresFreshReturnEvidenceForOptionalMovement(){
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64);
+        var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,100,3000);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String key:List.of("body.alive","body.health.ready","body.food.ready",ExpeditionSafety.POLICY,
+            "private.route.clear."+w+"."+a+"."+b+".100"))facts.put(key,present);
+        var session=UUID.randomUUID();
+        var intent=new IntelligenceIntent(1,100,IntelligenceIntent.Goal.EXPLORE);
+        var plan=new SpatialMissionPlanner.Decision(SpatialMissionPlanner.Status.ROUTE_HYPOTHESIS,List.of(b),false);
+        var live=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),Set.of(NavigationCommand.SKILL),100);
+        var cmd=NavigationCommand.propose(live,intent,plan,101).orElseThrow();
+        assertEquals(NavigationCommand.Admission.FORBIDDEN,cmd.admit(live,intent,102,Set.of(),false));
+        facts.put(ExpeditionSafety.fact(w,b,a),present);
+        live=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),Set.of(NavigationCommand.SKILL),100);
+        assertEquals(NavigationCommand.Admission.FORBIDDEN,cmd.admit(live,intent,102,Set.of(),false));
+        facts.put(ExpeditionSafety.fact(w,a,b),present);
+        live=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),Set.of(NavigationCommand.SKILL),100);
+        assertEquals(NavigationCommand.Admission.ACCEPT,cmd.admit(live,intent,102,Set.of(),false));
+    }
 }
