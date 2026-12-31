@@ -14,8 +14,10 @@ public final class HomePreparation {
         var bright=FoodApproach.directedHops(origin,from->geometry.apply(from).stream().filter(to->lit.test(from,to)).toList(),home,hint);
         if(!bright.isEmpty())return new Plan<>(bright,Optional.empty());
         var possible=FoodApproach.workHops(origin,geometry,home,hint);
-        var safe=possible.stream().filter(to->lit.test(origin,to)).toList();
-        if(!safe.isEmpty())return new Plan<>(safe,Optional.empty());
-        return new Plan<>(List.of(),possible.stream().findFirst());
+        // Do not repeatedly choose a bright detour just to avoid preparing the primary edge.
+        // A completely lit alternative was already searched above.
+        var first=possible.stream().findFirst();
+        if(first.isPresent()&&lit.test(origin,first.get()))return new Plan<>(List.of(first.get()),Optional.empty());
+        return new Plan<>(List.of(),first);
     }
 }

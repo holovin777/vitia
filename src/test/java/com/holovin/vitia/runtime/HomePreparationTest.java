@@ -41,6 +41,12 @@ class HomePreparationTest {
         assertTrue(blocked.steps().isEmpty());assertTrue(blocked.light().isEmpty());
         assertEquals(BridgeContract.Admission.DUPLICATE,executor.start(request,live,103,3000,catalog,false,port));
     }
+    @Test void brightBacktrackDoesNotPreventPreparingPrimaryRoute(){
+        // 0 -> 1 -> 2 is the direct route; 0 -> 3 -> 4 -> 2 is longer and starts lit.
+        var graph=Map.of(0,List.of(1,3),1,List.of(0,2),2,List.of(1,4),3,List.of(0,4),4,List.of(3,2));
+        var plan=HomePreparation.plan(0,graph::get,x->x==2,x->x==2?0:x==1?1:2,(a,b)->a==0&&b==3||a==3&&b==0);
+        assertTrue(plan.steps().isEmpty());assertEquals(Optional.of(1),plan.light());
+    }
     @Test void pickPreparationUsesActualIngredientsAndHomePermission(){
         var session=UUID.randomUUID();var present=WorldModel.Truth.PRESENT;var absent=WorldModel.Truth.ABSENT;
         var facts=new HashMap<String,WorldModel.Truth>();

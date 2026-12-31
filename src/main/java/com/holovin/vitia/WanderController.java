@@ -2928,11 +2928,19 @@ final class WanderController {
         return doorPair()&&((Door)homeDoor.getBlock().getBlockData()).isOpen()
             &&((Door)homeDoor.getBlock().getRelative(0,1,0).getBlockData()).isOpen();
     }
+    private boolean homeDoorstep(Cell stand,IslandBuilder island){
+        if(!doorPair())return false;
+        World world=homeDoor.getWorld();var door=Cell.of(homeDoor);
+        int dx=door.x()-stand.x(),dz=door.z()-stand.z();
+        if(stand.y()!=door.y()||Math.abs(dx)+Math.abs(dz)!=1||island.inside(stand.at(world)))return false;
+        var inside=new Cell(door.x()+dx,door.y(),door.z()+dz).at(world);
+        return island.inside(inside)&&coreNavigationCell(inside)&&coreDryColumn(inside)&&canStand(inside);
+    }
     private boolean homeDoorActionSafe(Mannequin body,IslandBuilder island,boolean open){
         if(!doorPair()||!island.secureShelter()||!body.getWorld().equals(homeDoor.getWorld())
                 ||homeDoorOpen()==open||body.getLocation().distanceSquared(homeDoor)>2.25
                 ||!canStand(body.getLocation())||!coreDryColumn(body.getLocation())
-                ||open==island.inside(body.getLocation()))return false;
+                ||open==island.inside(body.getLocation())||open&&!homeDoorstep(Cell.of(body.getLocation()),island))return false;
         if(!coreDaylight(body.getWorld().getTime())&&body.getLocation().getBlock().getLightLevel()<8)return false;
         var lower=(Door)homeDoor.getBlock().getBlockData();
         var upper=(Door)homeDoor.getBlock().getRelative(0,1,0).getBlockData();
@@ -2986,7 +2994,7 @@ final class WanderController {
             if(open&&homeDoorActionSafe(body,island,false))coreHomeDoorTarget=false;
             return false;
         }
-        boolean doorstep=origin.y()==target.y()&&Math.abs(origin.x()-target.x())+Math.abs(origin.z()-target.z())==1;
+        boolean doorstep=homeDoorstep(origin,island);
         if(!open&&doorstep){
             if(homeDoorActionSafe(body,island,true))coreHomeDoorTarget=true;
             else if(!daylight&&here.getBlock().getLightLevel()<8)coreHomeLightTarget=probeHomeLight(body,bag,origin,origin);
@@ -2994,8 +3002,7 @@ final class WanderController {
         }
         java.util.function.Predicate<Cell> ready=stand->coreNavigationCell(stand.at(world))
             &&(open?island.inside(stand.at(world)):
-                stand.y()==target.y()&&Math.abs(stand.x()-target.x())+Math.abs(stand.z()-target.z())==1
-                    &&!island.inside(stand.at(world)));
+                homeDoorstep(stand,island));
         var plan=com.holovin.vitia.runtime.HomePreparation.plan(origin,from->coreNavigationNeighbors(world,from),ready,
             from->Math.abs(from.x()-target.x())+Math.abs(from.y()-target.y())+Math.abs(from.z()-target.z()),
             (from,to)->daylight||from.at(world).getBlock().getLightLevel()>=8&&to.at(world).getBlock().getLightLevel()>=8);
