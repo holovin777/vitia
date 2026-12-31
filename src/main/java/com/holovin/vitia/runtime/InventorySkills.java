@@ -4,6 +4,7 @@ import java.util.*;
 /** Recipe model only: never authorizes or performs inventory mutation. */
 public final class InventorySkills {
     private InventorySkills(){}
+    public static final String HOME_LIGHT="survival.home_light", HOME_DOOR="survival.home_door", RENEW_PICK="craft.renew_iron_pickaxe";
     public static final String DEFEND="survival.defend_melee";
     public static final String REST="survival.rest_refuge";
     public static final String REFUGE_OPEN="build.open_refuge";
@@ -25,11 +26,14 @@ public final class InventorySkills {
     public static final String TIMBER="resource.timber";
     public static long executionWindow(String skill){return executableTaskSkills().contains(skill)?300000:3000;}
     public static Set<String> executableSkills(){var all=new HashSet<>(executableCraftSkills());all.addAll(executableTaskSkills());return Set.copyOf(all);}
-    public static Set<String> executableTaskSkills(){return Set.of(TIMBER,MINE,EXCAVATE,HARVEST,PLANT,PLACE,REFUGE_SITE,REFUGE_CUT,REFUGE_SEAL,REFUGE_OPEN,REST,DEFEND);}
+    public static Set<String> executableTaskSkills(){return Set.of(TIMBER,MINE,EXCAVATE,HARVEST,PLANT,PLACE,REFUGE_SITE,REFUGE_CUT,REFUGE_SEAL,REFUGE_OPEN,REST,DEFEND,HOME_LIGHT,HOME_DOOR,RENEW_PICK);}
     public static Set<String> executableCraftSkills(){return Set.of(EAT_BREAD,CRAFT_PICK,CRAFT_BREAD,PORTABLE_BREAD,STOW,PLANKS,STICKS,TAKE_IRON,TAKE_STICKS,TAKE_WHEAT);}
     public static Set<String> shadowSkills(){return Set.of(DEFEND,REST,REFUGE_OPEN,REFUGE_SEAL,REFUGE_CUT,REFUGE_SITE,PLACE,PLANT,HARVEST,EAT_BREAD,CRAFT_PICK,TAKE_IRON,TAKE_STICKS,TAKE_WHEAT,STOW,CRAFT_BREAD,PORTABLE_BREAD,MINE,PLANKS,STICKS,TIMBER,EXCAVATE);}
     public static List<ActionPlanner.Action> catalog(){
         return List.of(
+            new ActionPlanner.Action(HOME_LIGHT,Set.of("home.light.reachable"),Set.of("home.light.placed"),Set.of("home.light.reachable"),1),
+            new ActionPlanner.Action(HOME_DOOR,Set.of("home.door.reachable"),Set.of("home.door.changed"),Set.of("home.door.reachable"),1),
+            new ActionPlanner.Action(RENEW_PICK,Set.of("inventory.pick.worn","inventory.iron3","inventory.stick2","workbench.access"),Set.of("inventory.pick.ready","work.crafting.completed"),Set.of("inventory.pick.worn","inventory.iron3","inventory.stick2"),3),
             new ActionPlanner.Action(DEFEND,Set.of("defense.melee.reachable"),Set.of("defense.strike.completed"),Set.of("defense.melee.reachable"),1),
             new ActionPlanner.Action(REST,Set.of("refuge.rest.reachable"),Set.of("body.rest.interval"),Set.of(),1),
             new ActionPlanner.Action(REFUGE_OPEN,Set.of("refuge.open.reachable"),Set.of("refuge.exit.progress"),Set.of("refuge.open.reachable"),1),

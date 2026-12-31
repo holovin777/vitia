@@ -32,6 +32,7 @@ final class PaperObserver {
             put(facts,"body.health.ready",needs.health()>=16,now);
             put(facts,"body.food.ready",needs.food()>=16,now);
             put(facts,"inventory.food.reserve30",bag.foodReserve()>=30,now);
+            put(facts,"inventory.food.reserve55",bag.foodReserve()>=55,now);
             put(facts,"inventory.free6",bag.usedSlots()<=21,now);
             put(facts,"inventory.wheat3",bag.count(Material.WHEAT)>=3,now);
             int missing=WheatWithdrawal.missing(bag.count(Material.WHEAT));
@@ -49,6 +50,9 @@ final class PaperObserver {
             put(facts,"inventory.recipe_room3",bag.usedSlots()<=24,now);
             put(facts,"inventory.pick_room",bag.plainCapacity(Material.IRON_PICKAXE)>0,now);
             put(facts,"inventory.iron_pickaxe",bag.has(Material.IRON_PICKAXE),now);
+            int durability=WanderController.corePickDurability(bag);
+            put(facts,"inventory.pick.worn",bag.count(Material.IRON_PICKAXE)==1&&durability>0&&durability<72,now);
+            put(facts,"inventory.pick.ready",durability>=72,now);
             facts.put("workbench.access",new WorldModel.Observation(workbench,now,VALID_MS));
             for(String key:List.of("storage.wheat_recipe.near","storage.iron3","storage.stick2","storage.iron3.near","storage.stick2.near","storage.room_recipe_one_stack"))facts.put(key,new WorldModel.Observation(stock.contains(key)?WorldModel.Truth.PRESENT:WorldModel.Truth.UNKNOWN,now,VALID_MS));
             for(String obstacle:obstacles)put(facts,obstacle,true,now);

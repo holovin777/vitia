@@ -32,6 +32,11 @@ public final class ShadowRuntime {
         if(snapshot.permitted().contains(InventorySkills.EAT_BREAD)&&world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT)
             return new Assessment("FOOD_READY",Set.of("body.food.improved"),List.of(InventorySkills.EAT_BREAD),Set.of());
+        for(String skill:List.of(InventorySkills.HOME_DOOR,InventorySkills.HOME_LIGHT)){
+            String requirement=skill.equals(InventorySkills.HOME_DOOR)?"home.door.reachable":"home.light.reachable";
+            if(snapshot.permitted().contains(skill)&&world.truth(requirement,now)==WorldModel.Truth.PRESENT)
+                return new Assessment("READY",Set.of(skill.equals(InventorySkills.HOME_DOOR)?"home.door.changed":"home.light.placed"),List.of(skill),Set.of());
+        }
         if(snapshot.permitted().contains(InventorySkills.REFUGE_OPEN)&&world.truth("refuge.open.reachable",now)==WorldModel.Truth.PRESENT)
             return new Assessment("READY",Set.of("refuge.exit.progress"),List.of(InventorySkills.REFUGE_OPEN),Set.of());
         if(snapshot.permitted().contains(InventorySkills.REST)&&world.truth("refuge.rest.reachable",now)==WorldModel.Truth.PRESENT)
@@ -51,13 +56,15 @@ public final class ShadowRuntime {
                 if((skill.equals(InventorySkills.TAKE_WHEAT)||skill.equals(InventorySkills.HARVEST))
                         &&world.truth("inventory.wheat3",now)!=WorldModel.Truth.ABSENT)continue;
                 if(InventorySkills.catalog().stream().anyMatch(a->a.id().equals(skill)&&facts.containsAll(a.requires())))
-                    return new Assessment("FOOD_PROVISION",Set.of("inventory.food.reserve30"),List.of(skill),Set.of());
+                    return new Assessment("FOOD_PROVISION",Set.of(IntelligenceIntent.foodReserveTarget(world,now)),List.of(skill),Set.of());
             }
             if(snapshot.permitted().contains(InventorySkills.STOW)
                     &&world.truth("inventory.bread_room",now)==WorldModel.Truth.ABSENT
                     &&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT)
                 return new Assessment("FOOD_STORAGE",Set.of("work.storage.transferred"),List.of(InventorySkills.STOW),Set.of());
-            return new Assessment("FOOD_PROVISION_BLOCKED",Set.of("inventory.food.reserve30"),List.of(),Set.of());
+            var preparation=minePreparation(snapshot,now);
+            if(preparation.isPresent())return preparation.get();
+            return new Assessment("FOOD_PROVISION_BLOCKED",Set.of(IntelligenceIntent.foodReserveTarget(world,now)),List.of(),Set.of());
         }
         // Food acquisition is an intermediate goal, not proof of restored hunger.
         if((world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT||IntelligenceIntent.daytimeProvisionNeeded(world,now))
@@ -84,6 +91,8 @@ public final class ShadowRuntime {
             return new Assessment("FOOD_"+food.status().name(),Set.of("inventory.bread"),
                 food.steps().stream().map(ActionPlanner.Action::id).toList(),food.observe());
         }
+        var preparation=minePreparation(snapshot,now);
+        if(preparation.isPresent())return preparation.get();
         // A verified one-stack deposit can create recipe space, not six free slots.
         boolean inventoryPressure=target.equals("inventory.free6")&&world.truth(target,now)==WorldModel.Truth.ABSENT;
         if(inventoryPressure&&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.PRESENT){
@@ -98,6 +107,26 @@ public final class ShadowRuntime {
         var skills=new SkillLibrary(world.character(),recovery?InventorySkills.catalog():List.of());
         var decision=ProblemSolver.solve(world,skills,now,goal,recovery?Set.of(InventorySkills.STOW):Set.of(),recovery?InventorySkills.observable():OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
+    }
+    static Optional<Assessment> minePreparation(BridgeContract.Snapshot snapshot,long now){
+        var world=snapshot.world();
+        if(world.truth("body.sheltered",now)!=WorldModel.Truth.PRESENT
+                ||world.truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
+                ||world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT
+                ||world.truth("inventory.pick.worn",now)!=WorldModel.Truth.PRESENT)return Optional.empty();
+        for(String skill:List.of(InventorySkills.RENEW_PICK,InventorySkills.TAKE_STICKS,InventorySkills.TAKE_IRON,InventorySkills.STICKS,InventorySkills.PLANKS)){
+            if(!snapshot.permitted().contains(skill))continue;
+            String missing=switch(skill){
+                case InventorySkills.TAKE_STICKS,InventorySkills.STICKS -> "inventory.stick2";
+                case InventorySkills.TAKE_IRON -> "inventory.iron3";
+                case InventorySkills.PLANKS -> "inventory.oak_planks2";
+                default -> null;
+            };
+            if(missing!=null&&world.truth(missing,now)!=WorldModel.Truth.ABSENT)continue;
+            var action=InventorySkills.catalog().stream().filter(a->a.id().equals(skill)).findFirst().orElseThrow();
+            if(world.facts(now).containsAll(action.requires()))return Optional.of(new Assessment("READY",Set.of("inventory.pick.ready"),List.of(skill),Set.of()));
+        }
+        return Optional.empty();
     }
     static boolean homeReturnMayFollow(BridgeContract.Snapshot snapshot,Assessment a,long now,String crafting){
         return navigationMayFollowCraft(crafting)&&(!a.status().startsWith("FOOD_")||mayYieldFood(snapshot,a,now));

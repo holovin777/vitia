@@ -2825,7 +2825,7 @@ final class WanderController {
     private void observeFoodApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt,java.util.List<Location> stockTargets,boolean harvestEnabled,boolean stockNear){
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
         var here=body.getLocation();var world=body.getWorld();var origin=Cell.of(here);
-        if(identity==null||!centered(here,origin)||bag.foodReserve()>=30||bag.plainCapacity(Material.BREAD)<=0)return;
+        if(identity==null||!centered(here,origin)||bag.foodReserve()>=coreProvisionTarget(bag)||bag.plainCapacity(Material.BREAD)<=0)return;
         boolean ingredients=bag.count(Material.WHEAT)>=3;
         if(!ingredients&&(coreWheatTarget!=null||stockNear||bag.plainCapacity(Material.WHEAT)<=0))return;
         if(!ingredients&&!harvestEnabled&&stockTargets.isEmpty())return;
@@ -2921,23 +2921,154 @@ final class WanderController {
     }
     // A return is a bounded route to an actual secure interior; never open a door,
     // load chunks, traverse dark cells at night or turn a heuristic into authority.
-    private boolean observeHomeApproach(Mannequin body,IslandBuilder island,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
+    private Block coreHomeLightTarget;
+    private Boolean coreHomeDoorTarget;
+    private int coreHomeLights,coreHomeDoorChanges,corePicksRenewed,coreMineVerified,coreHarvestVerified;
+    private boolean homeDoorOpen(){
+        return doorPair()&&((Door)homeDoor.getBlock().getBlockData()).isOpen()
+            &&((Door)homeDoor.getBlock().getRelative(0,1,0).getBlockData()).isOpen();
+    }
+    private boolean homeDoorstep(Cell stand,IslandBuilder island){
+        if(!doorPair())return false;
+        World world=homeDoor.getWorld();var door=Cell.of(homeDoor);
+        int dx=door.x()-stand.x(),dz=door.z()-stand.z();
+        if(stand.y()!=door.y()||Math.abs(dx)+Math.abs(dz)!=1||island.inside(stand.at(world)))return false;
+        var inside=new Cell(door.x()+dx,door.y(),door.z()+dz).at(world);
+        return island.inside(inside)&&coreNavigationCell(inside)&&coreDryColumn(inside)&&canStand(inside);
+    }
+    private boolean homeDoorActionSafe(Mannequin body,IslandBuilder island,boolean open){
+        if(!doorPair()||!island.secureShelter()||!body.getWorld().equals(homeDoor.getWorld())
+                ||homeDoorOpen()==open||body.getLocation().distanceSquared(homeDoor)>2.25
+                ||!canStand(body.getLocation())||!coreDryColumn(body.getLocation())
+                ||open==island.inside(body.getLocation())||open&&!homeDoorstep(Cell.of(body.getLocation()),island))return false;
+        if(!coreDaylight(body.getWorld().getTime())&&body.getLocation().getBlock().getLightLevel()<8)return false;
+        var lower=(Door)homeDoor.getBlock().getBlockData();
+        var upper=(Door)homeDoor.getBlock().getRelative(0,1,0).getBlockData();
+        if(lower.isPowered()||upper.isPowered()||lower.isOpen()!=upper.isOpen())return false;
+        int x=homeDoor.getBlockX(),y=homeDoor.getBlockY(),z=homeDoor.getBlockZ();
+        var box=new BoundingBox(x,y,z,x+1,y+2,z+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getWorld().getNearbyEntities(homeDoor.clone().add(0,.5,0),2,2,2)){
+            if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return false;
+            if(e instanceof org.bukkit.entity.Player player&&player.getGameMode()!=org.bukkit.GameMode.SPECTATOR
+                    &&player.getLocation().distanceSquared(homeDoor)<=4)return false;
+        }
+        // Only the identified owned wooden door, never a remote door or gate.
+        var delta=homeDoor.clone().add(0,.8,0).toVector().subtract(body.getEyeLocation().toVector());
+        if(delta.lengthSquared()>9||delta.lengthSquared()<.001)return false;
+        var hit=body.getWorld().rayTraceBlocks(body.getEyeLocation(),delta.clone().normalize(),delta.length(),FluidCollisionMode.NEVER,true);
+        return hit==null||managedDoorPart(hit.getHitBlock());
+    }
+    private boolean homeLightSafe(Mannequin body,Backpack bag,Block block){
+        if(block==null||bag.count(Material.TORCH)<=1||!body.getWorld().equals(block.getWorld()))return false;
+        var p=block.getLocation().add(.5,0,.5);
+        // Only empty, supported, visible cells in the local owned work area.
+        boolean ownedDoorstep=homeDoor!=null&&homeDoor.getWorld().equals(p.getWorld())
+            &&p.getBlockY()==homeDoor.getBlockY()&&Math.abs(p.getBlockX()-homeDoor.getBlockX())+Math.abs(p.getBlockZ()-homeDoor.getBlockZ())==1
+            &&workshopIsland!=null&&!workshopIsland.inside(p)&&!farmArea(p,shelterSite)&&!estateReserved(p)
+            &&!linkProtected(block)&&(pen==null||!pen.protects(p,shelterSite));
+        if(!localWorkCell(p)||(!privateEditAllowed(block)&&!ownedDoorstep)||!torchPosition(block)||!canStand(p)
+                ||!coreDryColumn(p)||!torchVisible(body.getEyeLocation(),block))return false;
+        var box=new BoundingBox(block.getX(),block.getY(),block.getZ(),block.getX()+1,block.getY()+1,block.getZ()+1);
+        if(body.getBoundingBox().overlaps(box))return false;
+        for(var e:body.getNearbyEntities(4,4,4))if(e instanceof LivingEntity&&e.getBoundingBox().overlaps(box))return false;
+        return true;
+    }
+    private Block probeHomeLight(Mannequin body,Backpack bag,Cell origin,Cell next){
+        World w=body.getWorld();
+        // Prefer lighting the next verified stand; a nearby support can light a dark origin.
+        var candidates=new java.util.LinkedHashSet<Cell>();
+        candidates.add(next);
+        for(var c:coreNavigationNeighbors(w,origin))candidates.add(c);
+        for(var c:candidates)if(homeLightSafe(body,bag,c.at(w).getBlock()))return c.at(w).getBlock();
+        return null;
+    }
+    private boolean observeHomeApproach(Mannequin body,Backpack bag,IslandBuilder island,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
-        var here=body.getLocation();var world=here.getWorld();var origin=Cell.of(here);
+        var here=body.getLocation();var world=body.getWorld();var origin=Cell.of(here);
         if(identity==null||shelterSite==null||!centered(here,origin)||!world.equals(shelterSite.getWorld())
-                ||here.distanceSquared(shelterSite)>48*48)return false;
-        boolean daylight=coreDaylight(world.getTime());
-        var target=Cell.of(shelterSite);
-        var hops=com.holovin.vitia.runtime.FoodApproach.directedHops(origin,
-            from->coreNavigationNeighbors(world,from).stream().filter(to->daylight||from.at(world).getBlock().getLightLevel()>=8&&to.at(world).getBlock().getLightLevel()>=8).toList(),
-            stand->coreNavigationCell(stand.at(world))&&island.secureInterior(stand.at(world)),
-            from->Math.abs(from.x()-target.x())+Math.abs(from.y()-target.y())+Math.abs(from.z()-target.z()));
-        for(var to:hops){
+                ||here.distanceSquared(shelterSite)>48*48||!island.secureShelter()||!doorPair())return false;
+        boolean daylight=coreDaylight(world.getTime()),open=homeDoorOpen();
+        var target=Cell.of(homeDoor);
+        if(island.inside(here)){
+            if(open&&homeDoorActionSafe(body,island,false))coreHomeDoorTarget=false;
+            return false;
+        }
+        boolean doorstep=homeDoorstep(origin,island);
+        if(!open&&doorstep){
+            if(homeDoorActionSafe(body,island,true))coreHomeDoorTarget=true;
+            else if(!daylight&&here.getBlock().getLightLevel()<8)coreHomeLightTarget=probeHomeLight(body,bag,origin,origin);
+            return false;
+        }
+        java.util.function.Predicate<Cell> ready=stand->coreNavigationCell(stand.at(world))
+            &&(open?island.inside(stand.at(world)):
+                homeDoorstep(stand,island));
+        var plan=com.holovin.vitia.runtime.HomePreparation.plan(origin,from->coreNavigationNeighbors(world,from),ready,
+            from->Math.abs(from.x()-target.x())+Math.abs(from.y()-target.y())+Math.abs(from.z()-target.z()),
+            (from,to)->daylight||from.at(world).getBlock().getLightLevel()>=8&&to.at(world).getBlock().getLightLevel()>=8);
+        if(plan.steps().isEmpty()&&plan.light().isPresent())coreHomeLightTarget=probeHomeLight(body,bag,origin,plan.light().get());
+        for(var to:plan.steps()){
             var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
             facts.put(com.holovin.vitia.runtime.HomeReturn.fact(identity.world(world.getUID()),edge.from(),edge.to()),
                 new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
         }
-        return !hops.isEmpty();
+        return !plan.steps().isEmpty();
+    }
+    private com.holovin.vitia.runtime.CoreTaskExecutor.Port homePreparationPort(Mannequin body,Backpack bag,IslandBuilder island,Block torch,Boolean door){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return door!=null?homeDoorActionSafe(body,island,door):homeLightSafe(body,bag,torch);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                if(door!=null){
+                    if(door)openHomeDoor();else closeHomeDoor(body);
+                    return homeDoorOpen()==door?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                }
+                int before=bag.count(Material.TORCH);
+                if(!placeWorkTorch(body,bag,torch))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                return torch.getType()==Material.TORCH&&bag.count(Material.TORCH)==before-1
+                    ?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+            }
+            public void interrupt(){}
+        };
+    }
+    static int coreProvisionTarget(Backpack bag){return corePickDurability(bag)>=72&&bag.usedSlots()<=21?55:30;}
+    static int corePickDurability(Backpack bag){
+        ItemStack pick=bag.tool(Material.IRON_PICKAXE);
+        return pick!=null&&pick.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable d
+            ?Material.IRON_PICKAXE.getMaxDurability()-d.getDamage():0;
+    }
+    private static boolean corePlainWornPick(Backpack bag){
+        ItemStack pick=bag.tool(Material.IRON_PICKAXE);
+        if(pick==null||!(pick.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable damage))return false;
+        var plain=new ItemStack(Material.IRON_PICKAXE);
+        var meta=(org.bukkit.inventory.meta.Damageable)plain.getItemMeta();meta.setDamage(damage.getDamage());plain.setItemMeta(meta);
+        return pick.isSimilar(plain);
+    }
+    private boolean coreRenewPickSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        return coreShelteredInventorySafeForTask(body,bag,needs,island,gear)&&body.getHealth()>=16&&needs.health()>=16&&needs.food()>=16
+            &&bag.count(Material.IRON_PICKAXE)==1&&corePlainWornPick(bag)&&corePickDurability(bag)>0&&corePickDurability(bag)<72
+            &&bag.count(Material.IRON_INGOT)>=3&&bag.count(Material.STICK)>=2
+            &&shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT;
+    }
+    private boolean coreShelteredInventorySafeForTask(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(!coreRefugeOperationSafe(body,bag,needs,island,gear)||forestReturning||forestTrip)return false;
+        var here=body.getLocation();
+        return localWorkCell(here)&&coreNavigationCell(here)&&canStand(here)&&island.secureInterior(here)
+            &&(pirateLedger==null||!pirateLedger.secrets.refugeSheltered(here)&&!pirateLedger.secrets.refugeOwns(here,this));
+    }
+    private com.holovin.vitia.runtime.CoreTaskExecutor.Port renewPickPort(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
+            public boolean safe(){return coreRenewPickSafe(body,bag,needs,island,gear);}
+            public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
+                if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                int iron=bag.count(Material.IRON_INGOT),sticks=bag.count(Material.STICK);
+                // Keep inventory capacity atomic; only replace a single worn plain pick.
+                if(!bag.replaceWornTool(Material.IRON_PICKAXE,Map.of(Material.IRON_INGOT,3,Material.STICK,2),Material.IRON_PICKAXE,71))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
+                return corePickDurability(bag)==Material.IRON_PICKAXE.getMaxDurability()&&bag.count(Material.IRON_INGOT)==iron-3&&bag.count(Material.STICK)==sticks-2
+                    ?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+            }
+            public void interrupt(){}
+        };
     }
     static boolean coreWheatStandReach(int x,int y,int z,int cropX,int cropY,int cropZ){
         return Math.abs(x-cropX)<=3&&Math.abs(y-cropY)<=1&&Math.abs(z-cropZ)<=3;
@@ -3028,6 +3159,16 @@ final class WanderController {
             case REFUSED -> com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
             default -> com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
         };
+        if(progress.state()==com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED){
+            switch(c.skill()){
+                case com.holovin.vitia.runtime.InventorySkills.HOME_LIGHT -> coreHomeLights++;
+                case com.holovin.vitia.runtime.InventorySkills.HOME_DOOR -> coreHomeDoorChanges++;
+                case com.holovin.vitia.runtime.InventorySkills.RENEW_PICK -> corePicksRenewed++;
+                case com.holovin.vitia.runtime.InventorySkills.MINE,com.holovin.vitia.runtime.InventorySkills.EXCAVATE -> coreMineVerified++;
+                case com.holovin.vitia.runtime.InventorySkills.HARVEST -> coreHarvestVerified++;
+                default -> {}
+            }
+        }
         if(now>=c.deadline())
             result=com.holovin.vitia.runtime.BreadExecution.Result.UNCERTAIN;
         coreTaskReceipt=new com.holovin.vitia.runtime.CraftFeedback(request.protocol(),request.session(),c.id(),c.character(),c.revision(),now,result);
@@ -3072,7 +3213,15 @@ final class WanderController {
         var skills=new java.util.HashMap<String,com.holovin.vitia.runtime.ActionPlanner.Action>();
         for(var skill:com.holovin.vitia.runtime.InventorySkills.catalog())skills.put(skill.id(),skill);
         com.holovin.vitia.runtime.CoreTaskExecutor.Port port;
-        if(com.holovin.vitia.runtime.InventorySkills.DEFEND.equals(request.command().skill())){
+        if(com.holovin.vitia.runtime.InventorySkills.HOME_LIGHT.equals(request.command().skill())){
+            if(!homeLightSafe(body,bag,coreHomeLightTarget))return false;
+            port=homePreparationPort(body,bag,island,coreHomeLightTarget,null);
+        }else if(com.holovin.vitia.runtime.InventorySkills.HOME_DOOR.equals(request.command().skill())){
+            if(coreHomeDoorTarget==null||!homeDoorActionSafe(body,island,coreHomeDoorTarget))return false;
+            port=homePreparationPort(body,bag,island,null,coreHomeDoorTarget);
+        }else if(com.holovin.vitia.runtime.InventorySkills.RENEW_PICK.equals(request.command().skill())){
+            port=renewPickPort(body,bag,needs,island,gear);
+        }else if(com.holovin.vitia.runtime.InventorySkills.DEFEND.equals(request.command().skill())){
             if(coreDefenseTarget==null||!coreDefenseTarget.equals(gear.coreDefenseTarget(body,bag,needs)))return false;
             port=gear.coreDefensePort(body,bag,needs,coreDefenseTarget);
         }else if(com.holovin.vitia.runtime.InventorySkills.REST.equals(request.command().skill())){
@@ -3150,6 +3299,9 @@ final class WanderController {
     }
 
     private boolean coreTaskSafe(String skill,Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(com.holovin.vitia.runtime.InventorySkills.HOME_LIGHT.equals(skill)||com.holovin.vitia.runtime.InventorySkills.HOME_DOOR.equals(skill))
+            return coreReturnSafe(body,needs,bag,island,gear)&&coreRefugeOperationSafe(body,bag,needs,island,gear);
+        if(com.holovin.vitia.runtime.InventorySkills.RENEW_PICK.equals(skill))return coreRenewPickSafe(body,bag,needs,island,gear);
         if(com.holovin.vitia.runtime.InventorySkills.DEFEND.equals(skill))return coreDefenseOperationSafe(body,bag,needs,island,gear);
         if(com.holovin.vitia.runtime.InventorySkills.HARVEST.equals(skill))return coreRefugeOperationSafe(body,bag,needs,island,gear);
         if(com.holovin.vitia.runtime.InventorySkills.REST.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_SEAL.equals(skill)||com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN.equals(skill))
@@ -3181,7 +3333,7 @@ final class WanderController {
     private boolean coreFoodStockSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         return Boolean.getBoolean("vitia.storage.execute")&&Boolean.getBoolean("vitia.craft.execute")
             &&!coreTask.busy()&&coreRefugeOperationSafe(body,bag,needs,island,gear)
-            &&(needs.food()<16||bag.foodReserve()<30)
+            &&(needs.food()<16||bag.foodReserve()<coreProvisionTarget(bag))
             &&bag.plainCapacity(Material.BREAD)>0
             &&(coreShelteredInventorySafe(body,bag,needs,island,gear)||!navigationSafetyRequired(body,needs,bag,island,gear,true));
     }
@@ -3196,7 +3348,9 @@ final class WanderController {
     private boolean coreInventoryStorageSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,String skill){
         if(coreStorageSafe(body,bag,needs,island,gear))return true;
         return coreShelteredInventorySafe(body,bag,needs,island,gear)&&body.getHealth()>=16&&needs.health()>=16
-            &&needs.food()>=16&&(bag.foodReserve()>=30||com.holovin.vitia.runtime.InventorySkills.STOW.equals(skill)&&bag.usedSlots()>21);
+            &&needs.food()>=16&&(bag.foodReserve()>=30||com.holovin.vitia.runtime.InventorySkills.STOW.equals(skill)&&bag.usedSlots()>21
+                ||com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS.equals(skill)&&corePickDurability(bag)>0&&corePickDurability(bag)<72&&bag.count(Material.STICK)<2
+                ||com.holovin.vitia.runtime.InventorySkills.TAKE_IRON.equals(skill)&&corePickDurability(bag)>0&&corePickDurability(bag)<72&&bag.count(Material.IRON_INGOT)<3);
     }
     private boolean coreStorageSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         return motion==null&&externalCommand==null&&externalTerminal==null&&localRequest==null&&miningRequest==null&&directorRequest==null
@@ -3257,6 +3411,7 @@ final class WanderController {
             +" | precipitation="+s.world().truth("world.storm",now)+" | thunder="+s.world().truth("world.thunder",now)
              +" | skills="+new java.util.TreeSet<>(s.permitted())+" | snapshot age ms="+(now-s.sampledAt())
             +" | Core EXPLORE step arrivals (process)="+coreExploreArrivals+" | distinct destinations (cap 10000)="+coreExploreDestinations.size()
+            +" | verified home lights/door changes/pick renewals/mine blocks/harvests="+coreHomeLights+"/"+coreHomeDoorChanges+"/"+corePicksRenewed+"/"+coreMineVerified+"/"+coreHarvestVerified
             +" | task busy="+coreTask.busy()+" | motion="+(motion!=null)+" | navigation receipt="+(externalTerminal!=null);
     }
     // Normalize only a tiny, physically clear displacement inside the current cell.
@@ -3338,13 +3493,22 @@ final class WanderController {
                     &&surveyReturn.isEmpty()&&!idleReturn&&!harvestReturn;
                 var facts=new java.util.HashMap<>(observed.world().observations());
                 boolean sheltered=island.secureInterior(entity.getLocation());
-                boolean returnWindow=!coreDaylight(entity.getWorld().getTime())||duskDue(entity.getLocation(),needs);
+                boolean foodWorkshop=backpack.foodReserve()<coreProvisionTarget(backpack)&&backpack.count(Material.WHEAT)>=3
+                    &&shadowWorkbench(entity)!=com.holovin.vitia.runtime.WorldModel.Truth.PRESENT&&emergencyBreadTable(entity,backpack)==null;
+                boolean returnWindow=!coreDaylight(entity.getWorld().getTime())||duskDue(entity.getLocation(),needs)||foodWorkshop
+                    ||island.inside(entity.getLocation())&&!sheltered;
                 facts.put("body.sheltered",new com.holovin.vitia.runtime.WorldModel.Observation(sheltered?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 facts.put("home.return.window",new com.holovin.vitia.runtime.WorldModel.Observation(returnWindow?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 lastCoreReturnReason=!enabled?"DISABLED":!idle?"BUSY":sheltered?"SHELTERED":!returnWindow?"OUTSIDE_WINDOW":
                     navigationSafetyReason(entity,needs,backpack,island,gear,false,true);
-                boolean returnRoute=lastCoreReturnReason.equals("CLEAR")&&observeHomeApproach(entity,island,facts,observed.sampledAt());
-                if(lastCoreReturnReason.equals("CLEAR"))lastCoreReturnReason=returnRoute?"VERIFIED_ROUTE":"NO_VERIFIED_LIT_ROUTE";
+                coreHomeLightTarget=null;coreHomeDoorTarget=null;
+                boolean returnRoute=lastCoreReturnReason.equals("CLEAR")&&observeHomeApproach(entity,backpack,island,facts,observed.sampledAt());
+                boolean prepareHome=Boolean.getBoolean("vitia.task.execute")&&lastCoreReturnReason.equals("CLEAR");
+                facts.put("home.light.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    prepareHome&&coreHomeLightTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
+                facts.put("home.door.reachable",new com.holovin.vitia.runtime.WorldModel.Observation(
+                    prepareHome&&coreHomeDoorTarget!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
+                if(lastCoreReturnReason.equals("CLEAR"))lastCoreReturnReason=returnRoute?"VERIFIED_ROUTE":coreHomeDoorTarget!=null?"DOOR_PREREQUISITE":coreHomeLightTarget!=null?"LIGHT_PREREQUISITE":"NO_VERIFIED_LIT_ROUTE";
                 facts.put("workbench.portable_site",new com.holovin.vitia.runtime.WorldModel.Observation(
                     emergencyBreadTable(entity,backpack)!=null?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
@@ -3368,7 +3532,7 @@ final class WanderController {
                     stockNear?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
                 if(enabled&&idle&&(Boolean.getBoolean("vitia.task.execute")||stockSafe)
                     &&coreRefugeOperationSafe(entity,backpack,needs,island,gear)
-                    &&(needs.food()<16||backpack.foodReserve()<30))observeFoodApproach(entity,backpack,facts,observed.sampledAt(),stockTargets,Boolean.getBoolean("vitia.task.execute"),stockNear);
+                    &&(needs.food()<16||backpack.foodReserve()<coreProvisionTarget(backpack)))observeFoodApproach(entity,backpack,facts,observed.sampledAt(),stockTargets,Boolean.getBoolean("vitia.task.execute"),stockNear);
                 corePlantTarget=null;
                 coreRefugeTarget=null;
                 coreRefugeCut=null;
@@ -3425,7 +3589,7 @@ final class WanderController {
                 observed=new com.holovin.vitia.runtime.BridgeContract.Snapshot(observed.protocol(),observed.session(),
                     new com.holovin.vitia.runtime.WorldModel(observed.world().character(),observed.world().revision(),facts),
                     observed.permitted(),observed.sampledAt());
-                boolean foodRecovery=needs.food()<16||backpack.foodReserve()<30;
+                boolean foodRecovery=needs.food()<16||backpack.foodReserve()<coreProvisionTarget(backpack);
                 // Critical hunger is published below through the same fresh snapshot.
                 String navigationReason=!enabled?"DISABLED":!idle?"BUSY":navigationSafetyReason(entity,needs,backpack,island,gear,foodRecovery);
                 if(!navigationReason.equals(lastCoreNavigationReason)){
@@ -3437,6 +3601,10 @@ final class WanderController {
                     idle,observed,System.currentTimeMillis(),foodRecovery);
                 var allowed=new java.util.HashSet<>(permitted);
                 if(returnRoute)allowed.add(com.holovin.vitia.runtime.HomeReturn.SKILL);
+                if(prepareHome&&coreHomeLightTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.HOME_LIGHT);
+                if(prepareHome&&coreHomeDoorTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.HOME_DOOR);
+                if(Boolean.getBoolean("vitia.task.execute")&&idle&&coreRenewPickSafe(entity,backpack,needs,island,gear))
+                    allowed.add(com.holovin.vitia.runtime.InventorySkills.RENEW_PICK);
                 if(coreDefenseTarget!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.DEFEND);
                 if(restReady)allowed.add(com.holovin.vitia.runtime.InventorySkills.REST);
                 if(coreRefugeOpen!=null)allowed.add(com.holovin.vitia.runtime.InventorySkills.REFUGE_OPEN);
