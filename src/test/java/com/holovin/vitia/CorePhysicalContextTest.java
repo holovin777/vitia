@@ -64,4 +64,9 @@ class CorePhysicalContextTest {
         assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,false,true,2000,false));
         assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.PLANKS,20,false,true,2000,true));
     }
+    @Test void bambooSticksAreStationaryShelteredWorkNotNightTravel(){
+        assertTrue(WanderController.coreCraftTimeAllowed(InventorySkills.BAMBOO_STICKS,20,true,true,18000,true));
+        assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.BAMBOO_STICKS,20,true,false,18000,false));
+        assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.BAMBOO_STICKS,15,true,false,18000,true));
+    }
 }

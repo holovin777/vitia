@@ -13,6 +13,14 @@ class ResourceCraftTest {
         Stock s=new Stock();assertEquals(BreadExecution.Result.VERIFIED,ResourceCraft.execute(1,s));
         s.cost=2;assertEquals(BreadExecution.Result.VERIFIED,ResourceCraft.execute(2,s));assertEquals(8,s.out);
     }
+    @Test void bambooBatchVerifiesExactTwoStickYield(){
+        Stock s=new Stock(){@Override public boolean craft(){in-=4;out+=2;return true;}};
+        s.in=4;
+        assertEquals(BreadExecution.Result.VERIFIED,ResourceCraft.execute(4,2,s));
+        assertEquals(0,s.in);assertEquals(2,s.out);
+        Stock wrong=new Stock();wrong.in=4;wrong.cost=4;
+        assertEquals(BreadExecution.Result.UNCERTAIN,ResourceCraft.execute(4,2,wrong));
+    }
     @Test void refusesUnsafe(){Stock s=new Stock();s.allowed=false;assertEquals(BreadExecution.Result.REFUSED,ResourceCraft.execute(1,s));assertEquals(3,s.in);}
     @Test void partialMutationIsUncertain(){Stock s=new Stock();s.partial=true;assertEquals(BreadExecution.Result.UNCERTAIN,ResourceCraft.execute(1,s));}
     static class Pick implements ResourceCraft.PickPort {

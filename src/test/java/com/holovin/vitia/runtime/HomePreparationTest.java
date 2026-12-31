@@ -66,6 +66,18 @@ class HomePreparationTest {
         live=snapshot(4,Set.of(),facts,session);
         assertFalse(IntelligenceIntent.daytimeProvisionNeeded(live.world(),101));
     }
+    @Test void storedBambooCanCompleteMissingPickPrerequisite(){
+        var session=UUID.randomUUID();var present=WorldModel.Truth.PRESENT;var absent=WorldModel.Truth.ABSENT;
+        var facts=new HashMap<String,WorldModel.Truth>();
+        for(String key:List.of("body.sheltered","body.health.ready","body.food.ready","inventory.pick.worn","inventory.iron3","inventory.bamboo_room4","inventory.sticks_room2","storage.bamboo4.near","workbench.access","inventory.food.reserve30","inventory.free6"))facts.put(key,present);
+        facts.put("inventory.stick2",absent);facts.put("inventory.bamboo4",absent);
+        var allowed=Set.of(InventorySkills.TAKE_BAMBOO,InventorySkills.BAMBOO_STICKS,InventorySkills.RENEW_PICK);
+        assertEquals(List.of(InventorySkills.TAKE_BAMBOO),ShadowRuntime.assess(snapshot(1,allowed,facts,session),101).hypotheticalSteps());
+        facts.put("inventory.bamboo4",present);
+        assertEquals(List.of(InventorySkills.BAMBOO_STICKS),ShadowRuntime.assess(snapshot(2,allowed,facts,session),101).hypotheticalSteps());
+        facts.put("inventory.stick2",present);
+        assertEquals(List.of(InventorySkills.RENEW_PICK),ShadowRuntime.assess(snapshot(3,allowed,facts,session),101).hypotheticalSteps());
+    }
     @Test void doorActionNeverFollowsMissingPermission(){
         var facts=Map.of("home.door.reachable",WorldModel.Truth.PRESENT);
         var id=UUID.randomUUID();

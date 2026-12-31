@@ -23,6 +23,11 @@ public final class SpatialMissionPlanner {
         if(clear.isEmpty())return empty(Status.ORIGIN_UNKNOWN);
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
+        if(intent.goal()==IntelligenceIntent.Goal.MINE&&!ExpeditionSafety.mineReady(snapshot.world(),now))return empty(Status.UNREACHABLE);
+        if(intent.goal()!=IntelligenceIntent.Goal.EAT){
+            clear=clear.stream().filter(e->ExpeditionSafety.allowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)).toList();
+            if(clear.isEmpty())return empty(Status.UNREACHABLE);
+        }
         if(intent.goal()==IntelligenceIntent.Goal.EXPLORE)return explore(snapshot,now,store,clear,world);
         // Keep the parent goal across prerequisite movement. No generic exploration
         // fallback for farm/repair/storage: the destination must remain physically useful.
@@ -140,4 +145,3 @@ public final class SpatialMissionPlanner {
             .orElseGet(()->empty(Status.UNREACHABLE));
     }
 }
-

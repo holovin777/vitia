@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.25 — Prove the return before leaving
+
+- Require fresh reversible home-route evidence, a 24-block local expedition envelope and a conservative daylight budget for optional external movement. Commit to retreat when the proof is lost; retain scoped food and emergency operations. Permit a separate daytime owned-door prerequisite for a known farm or prepared mine goal. A partial homeward path never authorizes departure.
+- Allow bounded, strictly homeward progress through loaded geometry when the shelter itself is unloaded; keep night lighting, ownership, collision, threat and inventory gates. Prepare supported lights on verified local mine approach edges without consuming the last five commute torches.
+- Add owned bamboo withdrawal and verified four-bamboo to two-stick crafting as a prerequisite for iron pick renewal. Keep the existing workbench and exact recipe checks. Admit local mining only with a verified return and existing 72-durability, 55-nutrition, six-torch and six-slot preparation thresholds.
+- Discover bare house-level wheat-row farmland during the existing census and publish verified approaches; distinguish actual reseeding from harvest age resets. Preserve protocol 1 and SQLite.
+
 ## v1.3.24 — Food access through the owned doorway
 
 - Permit scoped daytime food access from the interior doorstep and, with wheat, from the exterior doorstep toward an installed workshop. Preserve guest, weather, dusk, threat, geometry, material and receipt fences.
