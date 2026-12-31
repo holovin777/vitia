@@ -28,6 +28,27 @@ class FoodRecoveryIpcTest {
             var craft=new CraftDispatch(craftJournal,craftMailbox,socket);
             String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64);
             long now=System.currentTimeMillis();
+            var doorSnapshot=snapshot(session,0,now,Set.of(InventorySkills.HOME_DOOR),
+                Set.of("body.alive","home.door.reachable",FoodAccess.DOOR,FoodAccess.CONSTRAINED),
+                Set.of("body.food.ready","inventory.bread","inventory.wheat3"));
+            assertEquals("SENT_UNCONFIRMED",craft.dispatch(doorSnapshot,ShadowRuntime.assess(doorSnapshot,now),now));
+            BridgeContract.Request door=null;
+            for(int i=0;i<100&&door==null;i++){door=server.pollTask();if(door==null)Thread.sleep(10);}
+            assertNotNull(door);assertEquals(InventorySkills.HOME_DOOR,door.command().skill());
+            var trustedDoor=new HashMap<String,ActionPlanner.Action>();
+            InventorySkills.catalog().forEach(action->trustedDoor.put(action.id(),action));
+            var task=new CoreTaskExecutor();
+            boolean[] opened={false};
+            assertEquals(BridgeContract.Admission.ACCEPT,task.start(door,doorSnapshot,System.currentTimeMillis(),3000,trustedDoor,false,new CoreTaskExecutor.Port(){
+                public boolean safe(){return !opened[0];}
+                public CoreTaskExecutor.State step(){opened[0]=true;return CoreTaskExecutor.State.VERIFIED;}
+                public void interrupt(){}
+            }));
+            assertEquals(CoreTaskExecutor.State.VERIFIED,task.tick(session,System.currentTimeMillis(),true).orElseThrow().state());
+            assertTrue(opened[0]);
+            assertTrue(craftMailbox.publishConfirmed(new CraftFeedback(1,session,door.command().id(),"vitia",door.command().revision(),System.currentTimeMillis(),BreadExecution.Result.VERIFIED)));
+            assertEquals("VERIFIED",craft.reconcile(doorSnapshot,System.currentTimeMillis()));
+            now=System.currentTimeMillis();
             var s=snapshot(session,1,now,Set.of(NavigationCommand.SKILL),
                 Set.of("body.alive","private.route.clear."+w+"."+a+"."+b+"."+now,"private.route.food."+w+"."+a+"."+b),
                 Set.of("body.food.ready","inventory.bread","inventory.wheat3"));
@@ -235,3 +256,4 @@ class FoodRecoveryIpcTest {
         }
     }
 }
+
