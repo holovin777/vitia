@@ -1,0 +1,62 @@
+package com.holovin.vitia.runtime;
+
+import java.util.*;
+import java.util.function.*;
+
+/** Bounded route proof, not a promise that changing terrain will remain safe. */
+public final class ExpeditionSafety {
+    private ExpeditionSafety(){}
+    public static final String POLICY="navigation.expedition.policy";
+    public static final int MAX_RADIUS=24;
+    private static final int MAX_STEPS=48, MAX_EXPANSIONS=384;
+    private record Node<T>(T cell,int steps,int hint,long order){}
+    public record Route<T>(List<T> steps,boolean reachesShelter){
+        public Route {steps=List.copyOf(steps);}
+    }
+    public static String fact(String world,String from,String to){return "private.route.expedition."+world+"."+from+"."+to;}
+    public static boolean allowed(WorldModel world,String w,String from,String to,long now){
+        // Compatibility with a previous adapter; a stale advertised policy fails closed.
+        return !world.observations().containsKey(POLICY)
+            ||world.truth(POLICY,now)==WorldModel.Truth.PRESENT&&world.truth(fact(w,from,to),now)==WorldModel.Truth.PRESENT;
+    }
+    public static boolean daylightBudget(long time,int returnSteps){
+        if(returnSteps<0||returnSteps>MAX_STEPS||time<0||time>=24000)return false;
+        long day=time>=23000?time-24000:time;
+        // Allow one extra reversible edge plus a conservative planning/door margin.
+        return day<12000&&day+100L*(returnSteps+1)+1000<12000;
+    }
+    /** Prefer a verified complete route and otherwise only a locally verified,
+     * strictly closer first edge. Partial progress is never a departure proof. */
+    public static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
+        var queue=new PriorityQueue<Node<T>>(Comparator.<Node<T>>comparingLong(n->n.steps()+2L*n.hint()).thenComparingLong(Node::order));
+        var distance=new HashMap<T,Integer>();var parents=new HashMap<T,T>();
+        int initial=Math.max(0,hint.applyAsInt(origin));long order=0;
+        queue.add(new Node<>(origin,0,initial,order++));distance.put(origin,0);
+        T best=origin;int bestHint=initial;
+        for(int expanded=0;!queue.isEmpty()&&expanded<MAX_EXPANSIONS;){
+            var n=queue.remove();
+            if(n.steps()!=distance.getOrDefault(n.cell(),Integer.MAX_VALUE))continue;
+            expanded++;
+            if(shelter.test(n.cell()))return new Route<>(path(origin,n.cell(),parents),true);
+            if(n.hint()<bestHint){
+                var path=path(origin,n.cell(),parents);
+                if(!path.isEmpty()&&hint.applyAsInt(path.getFirst())<initial){best=n.cell();bestHint=n.hint();}
+            }
+            if(n.steps()>=MAX_STEPS)continue;
+            for(var next:neighbors.apply(n.cell())){
+                int d=n.steps()+1;
+                if(d>=distance.getOrDefault(next,Integer.MAX_VALUE)||distance.size()>=1024&&!distance.containsKey(next))continue;
+                distance.put(next,d);parents.put(next,n.cell());
+                queue.add(new Node<>(next,d,Math.max(0,hint.applyAsInt(next)),order++));
+            }
+        }
+        // Only one step of partial progress; re-observe before doing anything else.
+        var partial=path(origin,best,parents);
+        return new Route<>(partial.isEmpty()?List.of():List.of(partial.getFirst()),false);
+    }
+    private static <T> List<T> path(T origin,T end,Map<T,T> parents){
+        var path=new ArrayList<T>();
+        for(T cell=end;!cell.equals(origin);cell=parents.get(cell))path.add(cell);
+        Collections.reverse(path);return path;
+    }
+}

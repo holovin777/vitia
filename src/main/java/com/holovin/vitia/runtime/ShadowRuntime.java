@@ -114,10 +114,11 @@ public final class ShadowRuntime {
                 ||world.truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
                 ||world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT
                 ||world.truth("inventory.pick.worn",now)!=WorldModel.Truth.PRESENT)return Optional.empty();
-        for(String skill:List.of(InventorySkills.RENEW_PICK,InventorySkills.TAKE_STICKS,InventorySkills.TAKE_IRON,InventorySkills.STICKS,InventorySkills.PLANKS)){
+        for(String skill:List.of(InventorySkills.RENEW_PICK,InventorySkills.TAKE_STICKS,InventorySkills.TAKE_IRON,InventorySkills.STICKS,InventorySkills.BAMBOO_STICKS,InventorySkills.TAKE_BAMBOO,InventorySkills.PLANKS)){
             if(!snapshot.permitted().contains(skill))continue;
+            if(skill.equals(InventorySkills.TAKE_BAMBOO)&&world.truth("inventory.bamboo4",now)!=WorldModel.Truth.ABSENT)continue;
             String missing=switch(skill){
-                case InventorySkills.TAKE_STICKS,InventorySkills.STICKS -> "inventory.stick2";
+                case InventorySkills.TAKE_STICKS,InventorySkills.STICKS,InventorySkills.BAMBOO_STICKS,InventorySkills.TAKE_BAMBOO -> "inventory.stick2";
                 case InventorySkills.TAKE_IRON -> "inventory.iron3";
                 case InventorySkills.PLANKS -> "inventory.oak_planks2";
                 default -> null;
@@ -367,4 +368,3 @@ public final class ShadowRuntime {
         }
     }
 }
-

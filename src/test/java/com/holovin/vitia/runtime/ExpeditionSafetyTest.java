@@ -1,0 +1,38 @@
+package com.holovin.vitia.runtime;
+
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class ExpeditionSafetyTest {
+    @Test void completeRouteMayDetourButUnloadedShelterOnlyAllowsHomewardProgress(){
+        var graph=Map.of(4,List.of(5,3),5,List.of(4,2),3,List.of(4),2,List.of(5,1),1,List.of(2,0),0,List.of(1));
+        var complete=ExpeditionSafety.search(4,graph::get,n->n==0,n->n);
+        assertTrue(complete.reachesShelter());
+        assertEquals(List.of(5,2,1,0),complete.steps());
+        var incomplete=ExpeditionSafety.search(4,graph::get,n->false,n->n);
+        assertFalse(incomplete.reachesShelter());
+        assertEquals(List.of(3),incomplete.steps());
+    }
+    @Test void noCloserLoadedEdgeIsNotAProof(){
+        var result=ExpeditionSafety.search(4,n->n==4?List.of(5):List.of(4),n->false,n->n);
+        assertFalse(result.reachesShelter());assertTrue(result.steps().isEmpty());
+    }
+    @Test void routeLengthAndDaylightBothMatter(){
+        assertTrue(ExpeditionSafety.daylightBudget(7000,24));
+        assertFalse(ExpeditionSafety.daylightBudget(10000,24));
+        assertFalse(ExpeditionSafety.daylightBudget(13000,1));
+        assertTrue(ExpeditionSafety.daylightBudget(23500,24));
+        assertFalse(ExpeditionSafety.daylightBudget(0,49));
+    }
+    @Test void policyIsBackwardCompatibleButRequiresFreshEdgeSpecificProof(){
+        String w="world",a="a",b="b";
+        var old=new WorldModel("vitia",1,Map.of());
+        assertTrue(ExpeditionSafety.allowed(old,w,a,b,100));
+        var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,100,3000);
+        var world=new WorldModel("vitia",2,Map.of(ExpeditionSafety.POLICY,present,ExpeditionSafety.fact(w,a,b),present));
+        assertTrue(ExpeditionSafety.allowed(world,w,a,b,101));
+        assertFalse(ExpeditionSafety.allowed(world,w,b,a,101));
+        assertFalse(ExpeditionSafety.allowed(world,w,a,b,3100));
+    }
+}

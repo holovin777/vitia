@@ -11,11 +11,12 @@ public final class CraftOpportunity {
         var world=snapshot.world();
         for(String skill:List.of(InventorySkills.CRAFT_PICK,InventorySkills.CRAFT_BREAD,
                 InventorySkills.PORTABLE_BREAD,InventorySkills.TAKE_IRON,InventorySkills.TAKE_STICKS,
-                InventorySkills.STICKS,InventorySkills.PLANKS)){
+                InventorySkills.STICKS,InventorySkills.BAMBOO_STICKS,InventorySkills.TAKE_BAMBOO,InventorySkills.PLANKS)){
             if(!snapshot.permitted().contains(skill))continue;
+            if(skill.equals(InventorySkills.TAKE_BAMBOO)&&world.truth("inventory.bamboo4",now)!=WorldModel.Truth.ABSENT)continue;
             String missing=switch(skill){
                 case InventorySkills.TAKE_IRON -> "inventory.iron3";
-                case InventorySkills.TAKE_STICKS,InventorySkills.STICKS -> "inventory.stick2";
+                case InventorySkills.TAKE_STICKS,InventorySkills.STICKS,InventorySkills.BAMBOO_STICKS,InventorySkills.TAKE_BAMBOO -> "inventory.stick2";
                 case InventorySkills.PLANKS -> "inventory.oak_planks2";
                 default -> null;
             };

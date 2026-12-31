@@ -19,7 +19,11 @@ final class FarmingBrain {
     static final int GARDEN_TARGET=140, SEED_RESERVE=6;
     private static final int SECONDARY_CROP_TARGET=8;
     private long nextCensus,lastCensus;
-    private final java.util.List<Location> coreRipeWheat=new java.util.ArrayList<>();
+    private final java.util.List<Location> coreRipeWheat=new java.util.ArrayList<>(),coreBareWheat=new java.util.ArrayList<>();
+    java.util.List<Location> coreBareWheat(Location home,long now){
+        if(layoutHome==null||home==null||!layoutHome.equals(home)||now<lastCensus||now-lastCensus>=15000)return java.util.List.of();
+        return coreBareWheat.stream().map(Location::clone).toList();
+    }
     java.util.List<Location> coreRipeWheat(Location home,long now){
         if(layoutHome==null||home==null||!layoutHome.equals(home)||now<lastCensus||now-lastCensus>=15000)return java.util.List.of();
         return coreRipeWheat.stream().map(Location::clone).toList();
@@ -272,6 +276,7 @@ final class FarmingBrain {
     int harvested(){return harvestedCrops;}
     void coreHarvestVerified(){harvestedCrops++;ripeObserved=Math.max(0,ripeObserved-1);}
     void coreBreadVerified(){breadMade++;}
+    void corePlantVerified(){plantedCrops++;nextCensus=0;}
     // The home anchor is not the only legal work position at a real table.
     private Location breadStand(Location home,Location here,WanderController nav,Backpack bag){
         if(bag.count(Material.WHEAT)<3||bag.foodReserve()>=foodTarget
@@ -646,7 +651,7 @@ final class FarmingBrain {
     private void census(Location home){
         World w=home.getWorld();
         int hx=home.getBlockX(),hy=home.getBlockY(),hz=home.getBlockZ();
-        layoutHome=home.clone();gardenFootprint.clear();coreRipeWheat.clear();
+        layoutHome=home.clone();gardenFootprint.clear();coreRipeWheat.clear();coreBareWheat.clear();
         lastCensus=System.currentTimeMillis();nextCensus=lastCensus+10_000L;
         berries=0; carrots=0; wheat=0; organized=0; ripeObserved=0;nearlyRipe=0;loadedColumns=0;
         int[] heights=new int[2*LEVEL_RANGE+1],wet=new int[heights.length],potential=new int[heights.length];
@@ -670,6 +675,8 @@ final class FarmingBrain {
                 }
                 else if(m.isAir()&&Math.max(Math.abs(dx),Math.abs(dz))>=5&&plannedCrop(x,hx)!=null&&w.getBlockAt(x,y+1,z).getType().isAir()){
                     Material soil=w.getBlockAt(x,y-1,z).getType();
+                    if(soil==Material.FARMLAND&&y==hy&&plannedCrop(x,hx)==Material.WHEAT&&coreBareWheat.size()<512)
+                        coreBareWheat.add(new Location(w,x,y,z));
                     if((soil==Material.DIRT||soil==Material.GRASS_BLOCK||soil==Material.FARMLAND)&&waterNearby(w,x,y-1,z))potential[index]++;
                     else if(soil==Material.WATER&&waterNearbyExcept(w,x,y-1,z,true)){
                         for(int[] d:SIDES){int a=x+d[0],b=z+d[1];if(w.isChunkLoaded(a>>4,b>>4)&&w.getBlockAt(a,y-1,b).getType().isOccluding()){potential[index]++;break;}}

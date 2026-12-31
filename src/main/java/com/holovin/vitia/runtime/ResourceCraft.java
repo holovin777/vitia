@@ -28,13 +28,16 @@ public final class ResourceCraft {
         }catch(RuntimeException failure){return BreadExecution.Result.UNCERTAIN;}
     }
     public static BreadExecution.Result execute(int cost,Port port){
-        if(cost<1||!port.safe())return BreadExecution.Result.REFUSED;
+        return execute(cost,4,port);
+    }
+    public static BreadExecution.Result execute(int cost,int produced,Port port){
+        if(cost<1||produced<1||!port.safe())return BreadExecution.Result.REFUSED;
         int input=port.input(),output=port.output();
         if(input<cost)return BreadExecution.Result.REFUSED;
         try {
             boolean reported=port.craft();
             int afterInput=port.input(),afterOutput=port.output();
-            if(reported&&afterInput==input-cost&&afterOutput==output+4)return BreadExecution.Result.VERIFIED;
+            if(reported&&afterInput==input-cost&&afterOutput==output+produced)return BreadExecution.Result.VERIFIED;
             if(!reported&&afterInput==input&&afterOutput==output)return BreadExecution.Result.REFUSED;
             return BreadExecution.Result.UNCERTAIN;
         }catch(RuntimeException failure){return BreadExecution.Result.UNCERTAIN;}

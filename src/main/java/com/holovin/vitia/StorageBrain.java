@@ -492,7 +492,7 @@ final class StorageBrain {
             WanderController nav, Backpack bag, Material material, int count) {
         var refused=com.holovin.vitia.runtime.BreadExecution.Result.REFUSED;
         if(!org.bukkit.Bukkit.isPrimaryThread()||home==null||body==null||movingStock()
-                ||!((material==Material.IRON_INGOT&&count==3)||(material==Material.STICK&&count==2))
+                ||!((material==Material.IRON_INGOT&&count==3)||(material==Material.STICK&&count==2)||(material==Material.BAMBOO&&count==4))
                 ||bag.plainCapacity(material)<count)return refused;
         for(Location p:ownedSlots(home)) {
             Chest c=chestAt(p);
@@ -651,7 +651,7 @@ final class StorageBrain {
 
     java.util.Set<String> shadowRecipeStock(Location home,Mannequin body,WanderController nav,Backpack bag){
         if(home==null)return java.util.Set.of();
-        int iron=0,sticks=0,checked=0,nearIron=0,nearSticks=0;
+        int iron=0,sticks=0,checked=0,nearIron=0,nearSticks=0,nearBamboo=0;
         boolean room=false;
         for(Location p:ownedSlots(home)){
             if(checked++>=16)break;
@@ -667,6 +667,7 @@ final class StorageBrain {
                     if(hit!=null&&c.getBlock().equals(hit.getHitBlock())){
                         nearIron=Math.max(nearIron,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("IRON_INGOT",0));
                         nearSticks=Math.max(nearSticks,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("STICK",0));
+                        nearBamboo=Math.max(nearBamboo,corePlainStock(java.util.Arrays.asList(c.getBlockInventory().getStorageContents())).getOrDefault("BAMBOO",0));
                         if(coreSurplusRoom(bag,c))room=true;
                     }
                 }
@@ -677,6 +678,7 @@ final class StorageBrain {
         if(sticks>=2)facts.add("storage.stick2");
         if(nearIron>=3)facts.add("storage.iron3.near");
         if(nearSticks>=2)facts.add("storage.stick2.near");
+        if(nearBamboo>=4)facts.add("storage.bamboo4.near");
         if(room)facts.add("storage.room_recipe_one_stack");
         return java.util.Set.copyOf(facts);
     }
