@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.27 — Provision and renew equipment without circular prerequisites
+
+- Use the established four-block crop visibility check for actual mature wheat and prospective stands. Prioritize fresh census candidates; allow resetting an existing mature wheat plant on farmland in the home buffer without changing protected infrastructure. Retain mine, pen, annex, estate and support protections. Report authorized crop counts and distinct missing food prerequisites.
+- Publish ingredient-specific preparation edges to real owned stock even below the ordinary expedition food reserve. Require a healthy body, daylight, clear weather, a complete reversible route home, fresh scoped permissions, and live geometry. Never allow this scope to authorize mining or arbitrary exploration.
+- Allow verified withdrawal of only missing pick ingredients in that scope; keep existing bamboo-to-sticks receipts. Return for verified workbench renewal once actual ingredients are carried. Mining still requires the full expedition kit. Preserve protocol 1 and SQLite.
+
 ## v1.3.26 — Recover a committed return
 
 - Permit a single supported, visible torch on a verified reversible emergency return edge in a natural stone tunnel outside the ordinary work radius. Recheck the exact target, geometry, threat, ownership, inventory and lighting before physical execution.

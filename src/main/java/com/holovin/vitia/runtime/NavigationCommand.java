@@ -25,6 +25,8 @@ public record NavigationCommand(int protocol,UUID id,UUID session,String charact
                 ||(goal!=IntelligenceIntent.Goal.EAT&&(live.world().truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
                 ||live.world().truth("body.food.ready",now)!=WorldModel.Truth.PRESENT)))return Admission.FORBIDDEN;
         if(goal==IntelligenceIntent.Goal.MINE&&!ExpeditionSafety.mineReady(live.world(),now))return Admission.FORBIDDEN;
+        if(goal==IntelligenceIntent.Goal.CRAFT&&live.world().truth("inventory.food.reserve30",now)==WorldModel.Truth.ABSENT
+                &&!PreparationAccess.edgeAllowed(live.world(),world,from,to,now))return Admission.FORBIDDEN;
         if(cursor!=HomeReturn.CURSOR&&goal!=IntelligenceIntent.Goal.EAT&&!ExpeditionSafety.allowed(live.world(),world,from,to,now))return Admission.FORBIDDEN;
         return RouteRevalidation.read(live,now).stream().anyMatch(e->world.equals(e.world())&&from.equals(e.edge().from())&&to.equals(e.edge().to()))
                 ?Admission.ACCEPT:Admission.UNVERIFIED;
@@ -41,3 +43,4 @@ public record NavigationCommand(int protocol,UUID id,UUID session,String charact
                         snapshot.world().revision(),intent.cursor(),intent.issued(),intent.goal(),e.world(),e.edge().from(),e.edge().to(),Math.addExact(now,2000)));
     }
 }
+

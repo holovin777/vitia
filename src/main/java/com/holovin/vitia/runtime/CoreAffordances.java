@@ -51,8 +51,10 @@ public final class CoreAffordances {
                 ||world.truth("private.place.MINE_ENTRANCE."+e.world()+"."+e.edge().from(),now)==WorldModel.Truth.PRESENT)));
         if(miningRoute||allowed.contains(InventorySkills.MINE)||allowed.contains(InventorySkills.EXCAVATE))r.add(IntelligenceIntent.Goal.MINE);
         if(allowed.contains(InventorySkills.PLACE)||productiveNavigation&&hasRoute(snapshot,now,"build"))r.add(IntelligenceIntent.Goal.BUILD);
+        boolean preparationNavigation=navigation&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
+            PreparationAccess.edgeAllowed(world,e.world(),e.edge().from(),e.edge().to(),now));
         if(craft||CraftOpportunity.next(snapshot,now).isPresent()
-                ||productiveNavigation&&hasRoute(snapshot,now,"craft"))r.add(IntelligenceIntent.Goal.CRAFT);
+                ||preparationNavigation||productiveNavigation&&hasRoute(snapshot,now,"craft"))r.add(IntelligenceIntent.Goal.CRAFT);
         if(allowed.contains(InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT
                 ||productiveNavigation&&hasRoute(snapshot,now,"store"))r.add(IntelligenceIntent.Goal.STORE);
         return Set.copyOf(r);
@@ -62,3 +64,4 @@ public final class CoreAffordances {
             ExpeditionSafety.allowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)&&snapshot.world().truth("private.route."+domain+"."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT);
     }
 }
+

@@ -110,7 +110,7 @@ public final class ShadowRuntime {
     }
     static Optional<Assessment> minePreparation(BridgeContract.Snapshot snapshot,long now){
         var world=snapshot.world();
-        if(world.truth("body.sheltered",now)!=WorldModel.Truth.PRESENT
+        if(world.truth("body.sheltered",now)!=WorldModel.Truth.PRESENT&&!PreparationAccess.window(world,now)
                 ||world.truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
                 ||world.truth("body.food.ready",now)!=WorldModel.Truth.PRESENT
                 ||world.truth("inventory.pick.worn",now)!=WorldModel.Truth.PRESENT)return Optional.empty();
@@ -368,3 +368,4 @@ public final class ShadowRuntime {
         }
     }
 }
+
