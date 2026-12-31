@@ -35,7 +35,7 @@ public final class ShadowRuntime {
         for(String skill:List.of(InventorySkills.HOME_DOOR,InventorySkills.HOME_LIGHT)){
             String requirement=skill.equals(InventorySkills.HOME_DOOR)?"home.door.reachable":"home.light.reachable";
             if(snapshot.permitted().contains(skill)&&world.truth(requirement,now)==WorldModel.Truth.PRESENT)
-                return new Assessment("READY",Set.of(skill.equals(InventorySkills.HOME_DOOR)?"home.door.changed":"home.light.placed"),List.of(skill),Set.of());
+                return new Assessment(skill.equals(InventorySkills.HOME_DOOR)&&world.truth(FoodAccess.DOOR,now)==WorldModel.Truth.PRESENT?"FOOD_DOOR":"READY",Set.of(skill.equals(InventorySkills.HOME_DOOR)?"home.door.changed":"home.light.placed"),List.of(skill),Set.of());
         }
         if(snapshot.permitted().contains(InventorySkills.REFUGE_OPEN)&&world.truth("refuge.open.reachable",now)==WorldModel.Truth.PRESENT)
             return new Assessment("READY",Set.of("refuge.exit.progress"),List.of(InventorySkills.REFUGE_OPEN),Set.of());
@@ -367,3 +367,4 @@ public final class ShadowRuntime {
         }
     }
 }
+

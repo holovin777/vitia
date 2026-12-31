@@ -13,6 +13,27 @@ public final class FoodApproach {
     public static <T> Optional<T> directedHop(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint){
         return directedHop(origin,neighbors,ready,distanceHint,512,Set.of());
     }
+    /** A single shortest verified route. Unlike the independent alternative,
+     * its first edge cannot intentionally take a longer detour back to the last cell.
+     * The hint only breaks equal-depth ties; it cannot turn movement into progress. */
+    public static <T> Optional<T> progressHop(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint){
+        var queue=new PriorityQueue<Ranked<T>>(Comparator.<Ranked<T>>comparingInt(Ranked::distance)
+            .thenComparingInt(Ranked::hint).thenComparingLong(Ranked::order));
+        var seen=new HashSet<T>();seen.add(origin);
+        long order=0;
+        queue.add(new Ranked<>(origin,origin,0,Math.max(0,distanceHint.applyAsInt(origin)),order++));
+        for(int expanded=0;!queue.isEmpty()&&expanded<768;expanded++){
+            var n=queue.remove();
+            if(n.distance()>0&&ready.test(n.cell()))return Optional.of(n.first());
+            if(n.distance()>=48)continue;
+            for(var next:neighbors.apply(n.cell())){
+                if(seen.size()>=1024||!seen.add(next))continue;
+                queue.add(new Ranked<>(next,n.distance()==0?next:n.first(),n.distance()+1,
+                    Math.max(0,distanceHint.applyAsInt(next)),order++));
+            }
+        }
+        return Optional.empty();
+    }
     /** One primary route and one independently verified alternative; total search budget <= 768 expansions. */
     public static <T> List<T> directedHops(T origin,Function<T,List<T>> neighbors,Predicate<T> ready,ToIntFunction<T> distanceHint){
         var primary=directedHop(origin,neighbors,ready,distanceHint);
@@ -67,3 +88,4 @@ public final class FoodApproach {
         return Optional.empty();
     }
 }
+

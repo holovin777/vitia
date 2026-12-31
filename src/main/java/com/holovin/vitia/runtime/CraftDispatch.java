@@ -28,7 +28,7 @@ public final class CraftDispatch {
     }
     public String dispatch(BridgeContract.Snapshot snapshot,ShadowRuntime.Assessment plan,long now)throws SQLException,IOException{
         if(!reconcile(snapshot,now).equals("IDLE"))return "WAITING";
-        if(!Set.of("FOOD_READY","FOOD_HARVEST","FOOD_STORAGE","FOOD_PROVISION","READY","INTENT_READY").contains(plan.status())||plan.hypotheticalSteps().isEmpty())return "IDLE";
+        if(!Set.of("FOOD_DOOR","FOOD_READY","FOOD_HARVEST","FOOD_STORAGE","FOOD_PROVISION","READY","INTENT_READY").contains(plan.status())||plan.hypotheticalSteps().isEmpty())return "IDLE";
         String skill=plan.hypotheticalSteps().getFirst();
         var skills=new HashMap<String,ActionPlanner.Action>();
         for(var a:InventorySkills.catalog())if(InventorySkills.executableSkills().contains(a.id()))skills.put(a.id(),a);
@@ -42,3 +42,4 @@ public final class CraftDispatch {
         return result.name();
     }
 }
+

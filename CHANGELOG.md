@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.24 — Food access through the owned doorway
+
+- Permit scoped daytime food access from the interior doorstep and, with wheat, from the exterior doorstep toward an installed workshop. Preserve guest, weather, dusk, threat, geometry, material and receipt fences.
+- Do not immediately reseal the house during a food departure. Publish a single shortest verified food step, including an approach to a closed owned door, and stop undirected hungry walking when a known food prerequisite or shelter is blocked.
+- Advertise an executable food-door prerequisite and distinguish door approach, refusal and readiness in private diagnostics. No IPC or SQLite migration.
+
 ## v1.3.23 — Executable home and equipment prerequisites
 
 - Plan bounded geometric home approaches and execute only a freshly verified lit edge. If the next edge is dark, authorize a local supported torch placement with actual inventory and block verification; resample the route after the edit.
@@ -1284,3 +1290,4 @@ Renewal: after the shelter is complete and food is above fourteen, Vitia gathers
 World memory: the plugin stores up to 256 recent observations in plugins/Vitia/memory.yml. Entries include world UUID, resource coordinates, observed approach position and last-seen timestamp. Perception records wood, water, ripe crops, nearby animals, detected monsters and the selected shelter. Observations expire according to type (danger three minutes, animals ten minutes, wood/crops seven days, water thirty days; home remains until replaced or evicted). When local jobs fail to find food or building materials, Vitia may revisit a remembered observation position using local A*; stale loaded resource blocks are checked and discarded, recently dangerous destinations are avoided, and failed or completed trips are briefly deferred. Observations are proximity-based and not guaranteed reachable or still present. No global terrain map, chunk generation, or learned neural policy. Memory is saved every 600 ticks and on clean shutdown, independently of position/inventory. A corrupt file is preserved and memory becomes session-only. /vitia memory displays counts and nearest known coordinates.
 
 Life planner: utility-ranked goals replace fixed-order task selection. Immediate threat avoidance still preempts all jobs. Food scarcity raises foraging/hunting/memory priority, while shelter progress, reserves, available tools and day/night affect construction, cooking, farming and renewable work. At night, when settled, food is at least 14 and reserves at least 8, Vitia may return to shelter and rest; this is not vanilla bed sleep and does not skip the night. If a candidate cannot act, the next is tried, then exploration. A small continuity bonus and a capped learned preference based on successful inventory transactions per active tick influence ranking. These are measurable activity statistics, not full outcome learning, neural training or GOAP. Experience is persisted in plugins/Vitia/experience.yml every 600 ticks and at shutdown; a corrupt file is preserved. /vitia plan shows selected goal, ranked scores and activity totals. This first integrated version still requires build and runtime testing. Existing limitations (loaded chunks, flat house sites, discrete navigation, simulated invulnerable body, no guaranteed survival, no pens/swimming) remain.
+
