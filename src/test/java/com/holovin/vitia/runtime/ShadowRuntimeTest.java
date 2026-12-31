@@ -102,6 +102,32 @@ class ShadowRuntimeTest {
         facts.put("body.food.ready",WorldModel.Truth.PRESENT);
         assertFalse(ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps().contains(InventorySkills.EAT_BREAD));
     }
+    @Test void optionalReserveCannotPreventSafeReturnButHungerAndPendingCraftCan(){
+        var a=new ShadowRuntime.Assessment("FOOD_PROVISION_BLOCKED",Set.of("inventory.food.reserve30"),List.of(),Set.of());
+        var healthy=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"body.food.ready",WorldModel.Truth.PRESENT,"body.health.ready",WorldModel.Truth.PRESENT));
+        assertTrue(ShadowRuntime.homeReturnMayFollow(healthy,a,101,"IDLE"));
+        assertTrue(ShadowRuntime.homeReturnMayFollow(healthy,a,101,"FORBIDDEN"));
+        assertFalse(ShadowRuntime.homeReturnMayFollow(healthy,a,101,"WAITING"));
+        assertFalse(ShadowRuntime.homeReturnMayFollow(healthy,new ShadowRuntime.Assessment("FOOD_PROVISION",a.goal(),List.of(InventorySkills.CRAFT_BREAD),Set.of()),101,"IDLE"));
+        assertFalse(ShadowRuntime.homeReturnMayFollow(snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"body.food.ready",WorldModel.Truth.ABSENT,"body.health.ready",WorldModel.Truth.PRESENT)),a,101,"IDLE"));
+    }
+    @Test void shelteredFoodPreparationAndMineCapacityUseOneVerifiedDeposit(){
+        var facts=new HashMap<String,WorldModel.Truth>();
+        for(String key:List.of("body.alive","body.health.ready","body.food.ready","body.sheltered","inventory.bread","inventory.recipe_room3","storage.room_recipe_one_stack"))facts.put(key,WorldModel.Truth.PRESENT);
+        for(String key:List.of("inventory.food.reserve30","inventory.bread_room","inventory.free6"))facts.put(key,WorldModel.Truth.ABSENT);
+        var base=snapshot(facts);
+        var allowed=new BridgeContract.Snapshot(1,base.session(),base.world(),Set.of(InventorySkills.STOW),100);
+        assertEquals(List.of(InventorySkills.STOW),ShadowRuntime.assess(allowed,101).hypotheticalSteps());
+        assertTrue(ShadowRuntime.assess(base,101).hypotheticalSteps().isEmpty());
+        facts.put("inventory.food.reserve30",WorldModel.Truth.PRESENT);
+        base=snapshot(facts);
+        allowed=new BridgeContract.Snapshot(1,base.session(),base.world(),Set.of(InventorySkills.STOW),100);
+        var a=ShadowRuntime.assess(allowed,101);
+        assertEquals(Set.of("work.storage.transferred"),a.goal());
+        assertEquals(List.of(InventorySkills.STOW),a.hypotheticalSteps());
+        facts.put("inventory.free6",WorldModel.Truth.PRESENT);
+        assertTrue(ShadowRuntime.assess(snapshot(facts),101).hypotheticalSteps().isEmpty());
+    }
     @Test void blockedOptionalReserveCanYieldButNotHungerOrExecutableFood(){
         var a=new ShadowRuntime.Assessment("FOOD_PROVISION_BLOCKED",Set.of("inventory.food.reserve30"),List.of(),Set.of());
         var s=snapshot(Map.of("body.alive",WorldModel.Truth.PRESENT,"body.food.ready",WorldModel.Truth.PRESENT,"body.health.ready",WorldModel.Truth.PRESENT));

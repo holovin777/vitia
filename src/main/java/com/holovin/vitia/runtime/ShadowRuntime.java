@@ -53,6 +53,10 @@ public final class ShadowRuntime {
                 if(InventorySkills.catalog().stream().anyMatch(a->a.id().equals(skill)&&facts.containsAll(a.requires())))
                     return new Assessment("FOOD_PROVISION",Set.of("inventory.food.reserve30"),List.of(skill),Set.of());
             }
+            if(snapshot.permitted().contains(InventorySkills.STOW)
+                    &&world.truth("inventory.bread_room",now)==WorldModel.Truth.ABSENT
+                    &&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT)
+                return new Assessment("FOOD_STORAGE",Set.of("work.storage.transferred"),List.of(InventorySkills.STOW),Set.of());
             return new Assessment("FOOD_PROVISION_BLOCKED",Set.of("inventory.food.reserve30"),List.of(),Set.of());
         }
         // Food acquisition is an intermediate goal, not proof of restored hunger.
@@ -82,8 +86,11 @@ public final class ShadowRuntime {
         }
         // A verified one-stack deposit can create recipe space, not six free slots.
         boolean inventoryPressure=target.equals("inventory.free6")&&world.truth(target,now)==WorldModel.Truth.ABSENT;
-        if(inventoryPressure&&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.PRESENT)
+        if(inventoryPressure&&world.truth("inventory.recipe_room3",now)==WorldModel.Truth.PRESENT){
+            if(snapshot.permitted().contains(InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT)
+                return new Assessment("READY",Set.of("work.storage.transferred"),List.of(InventorySkills.STOW),Set.of());
             return new Assessment("CAPACITY_LIMITED",Set.of(target),List.of(),Set.of());
+        }
         boolean recovery=inventoryPressure;
         if(recovery)target="inventory.recipe_room3";
         var goal=Set.of(target);
@@ -91,6 +98,9 @@ public final class ShadowRuntime {
         var skills=new SkillLibrary(world.character(),recovery?InventorySkills.catalog():List.of());
         var decision=ProblemSolver.solve(world,skills,now,goal,recovery?Set.of(InventorySkills.STOW):Set.of(),recovery?InventorySkills.observable():OBSERVABLE,128);
         return new Assessment(decision.status().name(),goal,decision.steps().stream().map(ActionPlanner.Action::id).toList(),decision.observe());
+    }
+    static boolean homeReturnMayFollow(BridgeContract.Snapshot snapshot,Assessment a,long now,String crafting){
+        return navigationMayFollowCraft(crafting)&&(!a.status().startsWith("FOOD_")||mayYieldFood(snapshot,a,now));
     }
     static boolean mayYieldFood(BridgeContract.Snapshot snapshot,Assessment a,long now){
         return a.status().startsWith("FOOD_")&&a.hypotheticalSteps().isEmpty()
@@ -162,8 +172,7 @@ public final class ShadowRuntime {
                         boolean foodYield=false;
                         // Finish safe return steps before ordinary goals; an immediately executable
                         // food/defense transaction above still owns the body.
-                        try{if(routes!=null&&dispatch!=null&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))
-                                &&!a.status().startsWith("FOOD_")){
+                        try{if(routes!=null&&dispatch!=null&&navigation.equals("IDLE")&&homeReturnMayFollow(snapshot,a,now,crafting)){
                             var returning=HomeReturn.request(snapshot,now);
                             if(returning.isPresent()){
                                 var route=HomeReturn.plan(snapshot,now,routes);
@@ -187,7 +196,7 @@ public final class ShadowRuntime {
                         if(intent.isPresent()&&intent.get().goal()==IntelligenceIntent.Goal.EAT
                                 &&a.status().startsWith("FOOD_")&&a.hypotheticalSteps().isEmpty()
                                 &&routes!=null&&dispatch!=null&&navigation.equals("IDLE")
-                                &&(crafting.equals("IDLE")||crafting.equals("DISABLED"))){
+                                &&navigationMayFollowCraft(crafting)){
                             try{
                                 var spatial=SpatialMissionPlanner.plan(snapshot,intent.get(),now,routes);
                                 spatialMission="FOOD_"+spatial.status()+":"+spatial.steps().size();
@@ -197,7 +206,7 @@ public final class ShadowRuntime {
                         }
                         // With no safe reserve route or executable food step, let the current
                         // Intelligence work order use only its existing physical permissions.
-                        if(mayYieldFood(snapshot,a,now)&&navigation.equals("IDLE")&&(crafting.equals("IDLE")||crafting.equals("DISABLED"))
+                        if(mayYieldFood(snapshot,a,now)&&navigation.equals("IDLE")&&navigationMayFollowCraft(crafting)
                                 &&(intent.isEmpty()||!snapshot.permitted().contains(NavigationCommand.SKILL)))foodYield=true;
                         if(foodYield)intent=requested.filter(i->i.goal()!=IntelligenceIntent.Goal.EAT);
                         if(intent.isPresent()&&(!a.status().startsWith("FOOD_")||foodYield)&&snapshot.world().truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&snapshot.world().truth("body.food.ready",now)==WorldModel.Truth.PRESENT){

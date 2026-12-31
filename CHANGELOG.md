@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.22 — Food reserves and safe preparation
+
+- Permit a healthy body with low carried nutrition to follow only a verified home-return edge; keep the shelter window, lighting, threat, geometry, and live admission checks.
+- Allow blocked optional food provisioning to yield to safe return; retain priority for executable food and unresolved physical transactions.
+- Find verified ripe-wheat stands across the existing live harvest reach, without expanding the bounded route search or authorizing new edits.
+- Allow a sheltered, healthy body under inventory pressure to deposit authorized surplus despite a low food reserve; replan one measured deposit at a time for food and six-slot work preparation.
+- Report the separate home-return gate and shelter observation. Preserve SQLite, Intelligence autonomy and IPC.
+
 ## v1.3.21 — Navigation handoff latency
 
 - Expedite a fresh Paper observation after durable navigation receipt publication, bounded to one sample per 250 ms, retaining the usual one-second idle cadence.

@@ -27,6 +27,19 @@ class PhysicalCapabilitiesTest {
         assertEquals(LOW_RESERVE,production(true,true,true).reason(EXPLORE));
         assertEquals(NO_FOOD_SOURCE,production(true,true,true).reason(EAT));
     }
+    @Test void healthyRetreatDoesNotRequireExpeditionReserve(){
+        assertTrue(WanderController.coreTravelSuppliesReady(20,20,20,5,false,true));
+        assertFalse(WanderController.coreTravelSuppliesReady(20,20,20,5,false,false));
+        assertFalse(WanderController.coreTravelSuppliesReady(15,20,20,5,false,true));
+        assertFalse(WanderController.coreTravelSuppliesReady(20,15,20,5,false,true));
+        assertFalse(WanderController.coreTravelSuppliesReady(20,20,15,5,false,true));
+    }
+    @Test void foodRouteCanEndAtTheSameReachAsTheLiveHarvestProbe(){
+        assertTrue(WanderController.coreWheatStandReach(0,64,0,2,64,0));
+        assertTrue(WanderController.coreWheatStandReach(0,64,0,0,63,-3));
+        assertFalse(WanderController.coreWheatStandReach(0,64,0,4,64,0));
+        assertFalse(WanderController.coreWheatStandReach(0,64,0,0,62,0));
+    }
     @Test void fullHungerBarDoesNotBlockReserveProvisioning(){
         // Production report: health 20, food 19.5, 20 carried nutrition,
         // 22 occupied slots. Only a genuine food operation may be offered.
