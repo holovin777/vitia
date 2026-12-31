@@ -38,6 +38,13 @@ public final class ExpeditionSafety {
     /** Prefer a verified complete route and otherwise only a locally verified,
      * strictly closer first edge. Partial progress is never a departure proof. */
     public static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
+        return search(origin,neighbors,shelter,hint,false);
+    }
+    /** Retreat may take a detour to a strictly closer loaded waypoint. Never use as departure proof. */
+    public static <T> Route<T> retreat(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
+        return search(origin,neighbors,shelter,hint,true);
+    }
+    private static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint,boolean retreat){
         var queue=new PriorityQueue<Node<T>>(Comparator.<Node<T>>comparingLong(n->n.steps()+2L*n.hint()).thenComparingLong(Node::order));
         var distance=new HashMap<T,Integer>();var parents=new HashMap<T,T>();
         int initial=Math.max(0,hint.applyAsInt(origin));long order=0;
@@ -50,7 +57,7 @@ public final class ExpeditionSafety {
             if(shelter.test(n.cell()))return new Route<>(path(origin,n.cell(),parents),true);
             if(n.hint()<bestHint){
                 var path=path(origin,n.cell(),parents);
-                if(!path.isEmpty()&&hint.applyAsInt(path.getFirst())<initial){best=n.cell();bestHint=n.hint();}
+                if(!path.isEmpty()&&(retreat||hint.applyAsInt(path.getFirst())<initial)){best=n.cell();bestHint=n.hint();}
             }
             if(n.steps()>=MAX_STEPS)continue;
             for(var next:neighbors.apply(n.cell())){
@@ -62,7 +69,7 @@ public final class ExpeditionSafety {
         }
         // Only one step of partial progress; re-observe before doing anything else.
         var partial=path(origin,best,parents);
-        return new Route<>(partial.isEmpty()?List.of():List.of(partial.getFirst()),false);
+        return new Route<>(retreat||partial.isEmpty()?partial:List.of(partial.getFirst()),false);
     }
     private static <T> List<T> path(T origin,T end,Map<T,T> parents){
         var path=new ArrayList<T>();
