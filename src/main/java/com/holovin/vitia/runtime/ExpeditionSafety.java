@@ -19,6 +19,16 @@ public final class ExpeditionSafety {
         return !world.observations().containsKey(POLICY)
             ||world.truth(POLICY,now)==WorldModel.Truth.PRESENT&&world.truth(fact(w,from,to),now)==WorldModel.Truth.PRESENT;
     }
+    public static boolean mineKitReady(int durability,int nutrition,int torches,int freeSlots){
+        return durability>=72&&nutrition>=55&&torches>5&&freeSlots>=6;
+    }
+    public static boolean mineReady(WorldModel world,long now){
+        if(!world.observations().containsKey(POLICY))return true;
+        return world.truth("inventory.pick.ready",now)==WorldModel.Truth.PRESENT
+            &&world.truth("inventory.food.reserve55",now)==WorldModel.Truth.PRESENT
+            &&world.truth("inventory.torch6",now)==WorldModel.Truth.PRESENT
+            &&world.truth("inventory.free6",now)==WorldModel.Truth.PRESENT;
+    }
     public static boolean daylightBudget(long time,int returnSteps){
         if(returnSteps<0||returnSteps>MAX_STEPS||time<0||time>=24000)return false;
         long day=time>=23000?time-24000:time;

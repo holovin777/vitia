@@ -35,4 +35,17 @@ class ExpeditionSafetyTest {
         assertFalse(ExpeditionSafety.allowed(world,w,b,a,101));
         assertFalse(ExpeditionSafety.allowed(world,w,a,b,3100));
     }
+    @Test void miningRequiresActualEquipmentNutritionLightsAndSpace(){
+        assertTrue(ExpeditionSafety.mineKitReady(72,55,6,6));
+        assertFalse(ExpeditionSafety.mineKitReady(71,55,6,6));
+        assertFalse(ExpeditionSafety.mineKitReady(72,54,6,6));
+        assertFalse(ExpeditionSafety.mineKitReady(72,55,5,6));
+        assertFalse(ExpeditionSafety.mineKitReady(72,55,6,5));
+        var present=new WorldModel.Observation(WorldModel.Truth.PRESENT,100,3000);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String key:List.of(ExpeditionSafety.POLICY,"inventory.pick.ready","inventory.food.reserve55","inventory.free6"))facts.put(key,present);
+        assertFalse(ExpeditionSafety.mineReady(new WorldModel("vitia",1,facts),101));
+        facts.put("inventory.torch6",present);
+        assertTrue(ExpeditionSafety.mineReady(new WorldModel("vitia",2,facts),101));
+    }
 }

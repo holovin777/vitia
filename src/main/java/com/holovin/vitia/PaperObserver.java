@@ -33,6 +33,7 @@ final class PaperObserver {
             put(facts,"body.food.ready",needs.food()>=16,now);
             put(facts,"inventory.food.reserve30",bag.foodReserve()>=30,now);
             put(facts,"inventory.food.reserve55",bag.foodReserve()>=55,now);
+            put(facts,"inventory.torch6",bag.count(Material.TORCH)>5,now);
             put(facts,"inventory.free6",bag.usedSlots()<=21,now);
             put(facts,"inventory.wheat3",bag.count(Material.WHEAT)>=3,now);
             int missing=WheatWithdrawal.missing(bag.count(Material.WHEAT));

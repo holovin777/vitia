@@ -41,7 +41,7 @@ public final class CoreAffordances {
         if(allowed.contains(InventorySkills.TIMBER)||navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT&&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
                 ExpeditionSafety.allowed(world,e.world(),e.edge().from(),e.edge().to(),now)&&world.truth("private.route.timber."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT))r.add(IntelligenceIntent.Goal.GATHER);
-        boolean miningRoute=navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
+        boolean miningRoute=navigation&&ExpeditionSafety.mineReady(world,now)&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT
             &&world.truth("inventory.iron_pickaxe",now)==WorldModel.Truth.PRESENT
