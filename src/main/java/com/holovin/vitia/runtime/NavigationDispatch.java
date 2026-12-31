@@ -10,6 +10,8 @@ public final class NavigationDispatch {
     private final NavigationJournal journal;
     private final NavigationFeedbackMailbox mailbox;
     private final Path socket;
+    private NavigationCommand resolvedCommand;
+    private long resolvedAt;
     public NavigationDispatch(NavigationJournal journal,NavigationFeedbackMailbox mailbox,Path socket){
         this.journal=Objects.requireNonNull(journal);this.mailbox=Objects.requireNonNull(mailbox);this.socket=Objects.requireNonNull(socket);
     }
@@ -19,6 +21,7 @@ public final class NavigationDispatch {
         var command=pending.get();
         var receipt=mailbox.read(command);
         if(receipt.isPresent()&&journal.resolve(receipt.get(),now)){
+            resolvedCommand=command;resolvedAt=receipt.get().observedAt();
             mailbox.acknowledge(command,receipt.get());
             return Status.RESOLVED;
         }
@@ -27,7 +30,18 @@ public final class NavigationDispatch {
     public Status reconcile(BridgeContract.Snapshot snapshot,long now)throws SQLException,IOException{
         var status=poll(snapshot.world().character(),now);
         if(status==Status.RECONCILE&&journal.reconcileSession(snapshot,now))return Status.RESOLVED;
+        if(status==Status.IDLE&&resolvedCommand!=null&&resolvedCommand.character().equals(snapshot.world().character())){
+            // A journal receipt does not prove that the sensor has observed the new body position.
+            if(!postTerminalSnapshot(snapshot,resolvedCommand,resolvedAt,now))return Status.WAITING;
+            resolvedCommand=null;
+        }
         return status;
+    }
+    static boolean postTerminalSnapshot(BridgeContract.Snapshot snapshot,NavigationCommand command,long terminal,long now){
+        return snapshot.protocol()==BridgeContract.VERSION&&now>=snapshot.sampledAt()
+            &&now-snapshot.sampledAt()<3000&&snapshot.sampledAt()>=terminal
+            &&(!snapshot.session().equals(command.session())||snapshot.world().revision()>command.revision())
+            &&snapshot.world().truth("navigation.external.idle",now)==WorldModel.Truth.PRESENT;
     }
     public Status dispatch(BridgeContract.Snapshot snapshot,IntelligenceIntent intent,
                            SpatialMissionPlanner.Decision plan,long now)throws SQLException,IOException{

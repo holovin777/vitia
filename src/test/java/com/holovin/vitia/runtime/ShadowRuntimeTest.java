@@ -109,4 +109,10 @@ class ShadowRuntimeTest {
         assertFalse(ShadowRuntime.mayYieldFood(s,new ShadowRuntime.Assessment("FOOD_PROVISION",a.goal(),List.of(InventorySkills.CRAFT_BREAD),Set.of()),101));
         assertFalse(ShadowRuntime.mayYieldFood(snapshot(Map.of("body.food.ready",WorldModel.Truth.ABSENT,"body.health.ready",WorldModel.Truth.PRESENT)),a,101));
     }
+    @Test void resolvedReceiptTriggersOnlyOneBoundedFreshPoll(){
+        assertEquals(100,ShadowRuntime.pollDelay("RESOLVED","FRESH"));
+        assertEquals(500,ShadowRuntime.pollDelay("WAITING","FRESH"));
+        assertEquals(500,ShadowRuntime.pollDelay("RESOLVED","STALE"));
+        assertEquals(500,ShadowRuntime.pollDelay("IDLE","FRESH"));
+    }
 }

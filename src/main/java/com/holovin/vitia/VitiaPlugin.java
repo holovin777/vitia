@@ -473,7 +473,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         intelligenceGoals=new GoalInbox(getDataFolder().toPath().resolve("intelligence"));
         planner.gateway().attachGoalInbox(intelligenceGoals);
         actionLearning=new ActionLearning(intelligenceOutbox);
-        getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,20L,20L);
+        getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceGoals::poll,5L,5L);
         getServer().getScheduler().runTaskTimerAsynchronously(this,intelligenceOutbox::poll,20L,20L);
         getServer().getPluginManager().registerEvents(this, this);
         refreshNameTags();

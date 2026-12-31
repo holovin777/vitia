@@ -63,7 +63,10 @@ final class GoalInbox {
         try{Files.writeString(tmp,text);Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
         finally{Files.deleteIfExists(tmp);}
     }
-    synchronized void poll(){
+    private final java.util.concurrent.atomic.AtomicBoolean polling=new java.util.concurrent.atomic.AtomicBoolean();
+    void poll(){
+        // A slow filesystem must not accumulate queued asynchronous poll invocations.
+        if(!polling.compareAndSet(false,true))return;
         try{
             boolean sensor=Files.isRegularFile(directory.resolve("enabled"),LinkOption.NOFOLLOW_LINKS);
             enabled=sensor&&Files.isRegularFile(directory.resolve("goals-enabled"),LinkOption.NOFOLLOW_LINKS);
@@ -128,6 +131,7 @@ final class GoalInbox {
             else if(r.intent()!=Intent.EAT&&r.intent()!=Intent.GATHER&&r.intent()!=Intent.MAINTAIN
                     &&!((r.intent()==Intent.EXPLORE||r.intent()==Intent.MINE||r.intent().work())&&directorEnabled()))finish(r,"UNSUPPORTED",0,0);
         }catch(IOException|RuntimeException ex){enabled=false;status="ERROR";}
+        finally{polling.set(false);}
     }
     Request eligible(boolean settled,boolean night,double food,double health,boolean shortage){
         State s=state.get();
