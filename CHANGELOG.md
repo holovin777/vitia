@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.3.26 — Recover a committed return
+
+- Permit a single supported, visible torch on a verified reversible emergency return edge in a natural stone tunnel outside the ordinary work radius. Recheck the exact target, geometry, threat, ownership, inventory and lighting before physical execution.
+- Keep a bounded geometric detour toward a closer loaded waypoint until observed movement confirms each edge. Prefer a complete lit home route, and light dark tunnel edges even during daylight. No partial proof authorizes a new expedition.
+- If return and lighting are blocked, look for a nearby already-lit natural dead-end alcove through verified reversible edges; report it as temporary hold, not a sealed home. Do not excavate unknown terrain or bypass protected structures.
+- Expose committed edge count, emergency torch receipts and precise recovery state. Preserve protocol 1 and SQLite.
+
 ## v1.3.25 — Prove the return before leaving
 
 - Require fresh reversible home-route evidence, a 24-block local expedition envelope and a conservative daylight budget for optional external movement. Commit to retreat when the proof is lost; retain scoped food and emergency operations. Permit a separate daytime owned-door prerequisite for a known farm or prepared mine goal. A partial homeward path never authorizes departure.
