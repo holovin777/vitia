@@ -442,51 +442,37 @@ final class StorageBrain {
         return null;
     }
 
-    /** Tick-thread adapter. Only plain, explicitly surplus materials are eligible. */
+    /** Transfer one complete verified surplus stack, never a partial slot. */
     com.holovin.vitia.runtime.StorageExecution.Result executeCoreStorage(Location home, Mannequin body,
             WanderController nav, Backpack bag, Map<String,Integer> reserve) {
         var refused=com.holovin.vitia.runtime.StorageExecution.Result.REFUSED;
         if(!org.bukkit.Bukkit.isPrimaryThread()||home==null||body==null||movingStock())return refused;
-        for(Location p:ownedSlots(home)) {
+        for(Location p:ownedSlots(home).stream().limit(16).toList()){
+            if(!p.getWorld().isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))continue;
             Chest c=chestAt(p);
             if(!owned(c)||!coreStorageReach(body,nav,p))continue;
             Inventory inv=c.getBlockInventory();
-            var eligible=new java.util.HashMap<String,Integer>();
-            for(var entry:reserve.entrySet()) {
-                Material m=Material.getMaterial(entry.getKey());
-                if(m!=null&&StockAccessPolicy.roomMaterial(m.name())&&!reservedSupply(m))
-                    eligible.put(m.name(),entry.getValue());
-            }
-            var result=com.holovin.vitia.runtime.StorageExecution.execute(new com.holovin.vitia.runtime.StorageExecution.Port(){
-                public boolean safe(){return !movingStock()&&coreStorageReach(body,nav,p)&&owned(chestAt(p));}
-                public com.holovin.vitia.runtime.StorageExecution.Stock stock(){
-                    return new com.holovin.vitia.runtime.StorageExecution.Stock(corePlainStock(bag.snapshot()),corePlainStock(java.util.Arrays.asList(inv.getStorageContents())));
-                }
-                public int capacity(String item){
-                    Material m=Material.valueOf(item);int best=0;
-                    for(ItemStack slot:inv.getStorageContents())if(empty(slot)||plain(slot,m))
-                        best=Math.max(best,new ItemStack(m).getMaxStackSize()-(empty(slot)?0:slot.getAmount()));
-                    return best;
-                }
-                public boolean transfer(String item,int count){
-                    if(!safe())return false;
-                    Material m=Material.valueOf(item);
-                    if(reservedSupply(m))return false;
-                    for(int i=0;i<inv.getSize();i++){
-                        ItemStack old=inv.getItem(i);
-                        if(!empty(old)&&!plain(old,m))continue;
-                        int existing=empty(old)?0:old.getAmount();
-                        if(count>new ItemStack(m).getMaxStackSize()-existing)continue;
-                        if(!bag.consumePlain(m,count))return false;
-                        inv.setItem(i,new ItemStack(m,existing+count));
-                        return true;
-                    }
-                    return false;
-                }
-            },eligible);
-            if(result!=refused){nextProbe=0;nextPantryScan=0;return result;}
+            ItemStack item=coreSurplusStack(bag,c);
+            if(item==null)continue;
+            // Keep the existing explicit reserve for ordinary material deposits.
+            if(StockAccessPolicy.roomMaterial(item.getType().name())&&
+                    bag.count(item.getType())-item.getAmount()<reserve.getOrDefault(item.getType().name(),0))continue;
+            int slots=bag.usedSlots(),carried=coreExactAmount(bag.snapshot(),item);
+            int storedBefore=coreExactAmount(java.util.Arrays.asList(inv.getStorageContents()),item);
+            if(!owned(chestAt(p))||!coreStorageReach(body,nav,p))return refused;
+            try{
+                if(!storeExpeditionStack(bag,inv,item))return refused;
+                boolean verified=bag.usedSlots()==slots-1
+                    &&coreExactAmount(bag.snapshot(),item)==carried-item.getAmount()
+                    &&coreExactAmount(java.util.Arrays.asList(inv.getStorageContents()),item)==storedBefore+item.getAmount();
+                return verified?com.holovin.vitia.runtime.StorageExecution.Result.VERIFIED:
+                    com.holovin.vitia.runtime.StorageExecution.Result.UNCERTAIN;
+            }catch(RuntimeException failure){return com.holovin.vitia.runtime.StorageExecution.Result.UNCERTAIN;}
         }
         return refused;
+    }
+    private static int coreExactAmount(java.util.List<ItemStack> items,ItemStack expected){
+        return items.stream().filter(i->!empty(i)&&i.isSimilar(expected)).mapToInt(ItemStack::getAmount).sum();
     }
     com.holovin.vitia.runtime.BreadExecution.Result executeCoreTake(Location home, Mannequin body,
             WanderController nav, Backpack bag, Material material, int count) {
@@ -601,19 +587,34 @@ final class StorageBrain {
         return hit!=null&&block.equals(hit.getHitBlock());
     }
 
-    private boolean coreSurplusRoom(Backpack bag,Chest chest){
-        if(bag.usedSlots()<20||movingStock()||!owned(chest))return false;
-        for(ItemStack item:bag.snapshot()){
-            if(item==null||item.hasItemMeta())continue;
-            Material m=item.getType();
-            if(!StockAccessPolicy.roomMaterial(m.name())||reservedSupply(m))continue;
-            // Execution transfers to one plain slot; aggregated capacity
-            // across partial slots cannot prove that a whole stack fits.
-            for(ItemStack slot:chest.getBlockInventory().getStorageContents())
-                if((empty(slot)||plain(slot,m))&&item.getAmount()<=item.getMaxStackSize()-(empty(slot)?0:slot.getAmount()))return true;
-        }
-        return false;
+    private static int corePlainPickLife(ItemStack item){
+        if(item==null||item.getType()!=Material.IRON_PICKAXE||item.getAmount()!=1
+                ||!(item.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable damage))return 0;
+        var plain=new ItemStack(Material.IRON_PICKAXE);
+        var meta=(org.bukkit.inventory.meta.Damageable)plain.getItemMeta();meta.setDamage(damage.getDamage());plain.setItemMeta(meta);
+        return item.isSimilar(plain)?Material.IRON_PICKAXE.getMaxDurability()-damage.getDamage():0;
     }
+    private ItemStack coreSurplusStack(Backpack bag,Chest chest){
+        if(bag.usedSlots()<20||movingStock()||!owned(chest))return null;
+        var items=bag.snapshot();var inv=chest.getBlockInventory();
+        long plainPicks=items.stream().filter(i->corePlainPickLife(i)>0).count();
+        ItemStack best=null;int rank=Integer.MAX_VALUE;
+        for(ItemStack item:items){
+            if(empty(item)||reservedSupply(item.getType())||exactRoom(inv,item)<item.getAmount())continue;
+            Material m=item.getType();int candidate=Integer.MAX_VALUE;
+            if(bag.usedSlots()>21&&corePlainPickLife(item)>0&&plainPicks>1
+                    &&com.holovin.vitia.runtime.CapacityPreparation.sparePick(corePlainPickLife(item),
+                        items.stream().filter(other->other!=item).mapToInt(StorageBrain::corePlainPickLife).max().orElse(0))){
+                // Equal-quality spares are surplus too. At least one ready pick remains.
+                candidate=0;
+            }else if(!item.hasItemMeta()&&bag.usedSlots()>21&&m==Material.WHEAT_SEEDS
+                    &&com.holovin.vitia.runtime.CapacityPreparation.seedSurplus(bag.count(m),item.getAmount()))candidate=1;
+            else if(!item.hasItemMeta()&&StockAccessPolicy.roomMaterial(m.name()))candidate=2;
+            if(candidate<rank){rank=candidate;best=item;}
+        }
+        return best;
+    }
+    private boolean coreSurplusRoom(Backpack bag,Chest chest){return coreSurplusStack(bag,chest)!=null;}
     java.util.List<Location> coreSurplusTargets(Location home,Backpack bag){
         if(home==null||bag.usedSlots()<20||movingStock())return java.util.List.of();
         return ownedSlots(home).stream().limit(16).filter(p->
@@ -1743,3 +1744,4 @@ final class StorageBrain {
                 " | Warehouse chests: "+(estate==null?0:estate.storageSlots(home).size())+" | Total storage: "+(estate==null?used:estate.totalUsed(home))+"/"+(estate==null?27:estate.capacity(home))+(estate==null?"":" | "+estate.describe(home))+" | Deposited/withdrawn: "+stored+"/"+taken+" | Stored diamonds: "+stock(home,Material.DIAMOND)+" | Stored iron: "+stock(home,Material.IRON_INGOT)+" | Project withdrawals/items: "+projectWithdrawals+"/"+projectItems+" | Bones recycled: "+bonesRecycled+" | Composter retry ms: "+Math.max(0,compostRetry-System.currentTimeMillis())+" | Composter access stalls: "+compostAccessStalls+" | Seeds composted: "+composted+" | Bone meal produced: "+mealMade+" | Sorted stacks: "+sortedStacks+" | Outdoor chests reclaimed: "+relocatedChests+" | Spare tools stored: "+spareToolsStored+" | Pressure deposits: "+pressureDeposits+" | Backpack compactions/slots recovered: "+bagCompactions+"/"+slotsRecovered+" | Chest access deferrals: "+chestAccessDeferrals+economyDescription()+" | Chest contents: "+java.util.Arrays.stream(inv.getStorageContents()).filter(item->!empty(item)).map(item->item.getType().name()+" x"+item.getAmount()).toList();
     }
 }
+
