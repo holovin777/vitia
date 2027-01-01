@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.32 — Productive registered mine work
+
+- Prioritize a ray-verified ore target over generic wall work, sample already open lit side recesses adjoining the registered shaft, and keep the path within a complete conservative round-trip budget. Extend only the exact registered shaft and lit adjacent recess to the existing 64-block return envelope.
+- Renew the Core physical edit window from monotonic elapsed time, independent of the retired decision loop. Preserve real tools, drops, rate limit, privacy and safety.
+- Report maximum sampled shaft step, ore/repair/wall candidate counts, return budget and last physical work probe even after retreat. Stop exhausted shifts and re-evaluate after a bounded cooldown.
+
 ## v1.3.31 — Scope registered mine access
 
 - Separate the secret-site privacy buffer from its conservative entrance, staircase, room and expansion geometry. Only registered mine access may cross the buffer, with live reversible geometry and return proof; ordinary goals cannot use those edges.

@@ -22,7 +22,12 @@ class MineTransitTest {
         assertFalse(MineTransit.connector(0,5,0));
         assertTrue(MineTransit.shaftStand(16,30,34*34));
         assertFalse(MineTransit.shaftStand(31,30,34*34));
-        assertFalse(MineTransit.shaftStand(16,30,41*41));
+        assertTrue(MineTransit.shaftStand(16,30,41*41));
+        assertFalse(MineTransit.shaftStand(16,30,65*65));
+        assertTrue(MineTransit.sideStand(16,30,41*41,1,0));
+        assertFalse(MineTransit.sideStand(16,30,41*41,2,0));
+        assertFalse(MineTransit.sideStand(16,30,41*41,1,1));
+        assertFalse(MineTransit.sideStand(31,30,41*41,1,0));
         assertFalse(MineTransit.shaftStand(-1,30,0));
     }
     @Test void restrictedEdgeCannotBecomeAnOrdinaryGoalEvenWithReturnEvidence(){

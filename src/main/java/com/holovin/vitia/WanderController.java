@@ -2395,7 +2395,11 @@ final class WanderController {
                 &&command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT){
             var route=expeditionRoute(body,island,false);
             var target=resolveNavigationStep(body,command).orElseThrow().at(body.getWorld());
-            if(command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.MINE&&!coreMineKit(bag))return "MINE_KIT_NOT_READY";
+            if(command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.MINE){
+                if(expeditionReturning)return "RETURN_COMMITTED";
+                if(!coreMineKit(bag))return "MINE_KIT_NOT_READY";
+                if(com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(body.getWorld().getTime(),route.steps().size())<1)return "MINE_RETURN_BUDGET";
+            }
             if(!route.reachesShelter()||shelterSite==null||!coreMineEnvelope(target)
                     ||!com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),route.steps().size()))return "RETURN_NOT_VERIFIED";
         }
@@ -2693,6 +2697,7 @@ final class WanderController {
     }
 
     private final com.holovin.vitia.runtime.CoreTaskExecutor coreTask=new com.holovin.vitia.runtime.CoreTaskExecutor();
+    private final com.holovin.vitia.runtime.CoreMineEditBudget coreMineEditBudget=new com.holovin.vitia.runtime.CoreMineEditBudget();
     private record CoreOreTarget(Block block, Material expected, boolean passageRepair) {
         CoreOreTarget(Block block,Material expected){this(block,expected,false);}
     }
@@ -2712,7 +2717,7 @@ final class WanderController {
         Block b=target.block(); World w=b.getWorld();
         if(!w.equals(eye.getWorld())
             ||!w.isChunkLoaded(b.getX()>>4,b.getZ()>>4)||b.getType()!=target.expected()||!(coreOre(b.getType())||coreWall(b.getType()))
-            ||!bag.has(Material.IRON_PICKAXE)||!mineBudgetAvailable()||corePrivateBuffer(b.getLocation())
+            ||!bag.has(Material.IRON_PICKAXE)||!coreMineEditBudget.available(System.nanoTime())||corePrivateBuffer(b.getLocation())
             ||(target.passageRepair()?!corePassageRepairAllowed(b,stand):
                 !privateEditAllowed(b)||(mine!=null&&mine.protectRoute(b.getLocation()))||b.getY()<stand.getBlockY()))return false;
         for(BlockFace face:java.util.List.of(BlockFace.UP,BlockFace.DOWN,BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST)){
@@ -2771,7 +2776,7 @@ final class WanderController {
             public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
                 var b=target.block(); var drops=new ArrayList<>(b.getDrops(bag.tool(Material.IRON_PICKAXE)));
                 if(!safe()||drops.isEmpty()||!bag.useToolAll(Material.IRON_PICKAXE,drops))return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
-                b.setType(Material.AIR,true); countMineEdit(); groundsEdited(b); body.swingMainHand();
+                b.setType(Material.AIR,true); coreMineEditBudget.record(System.nanoTime()); countMineEdit(); groundsEdited(b); body.swingMainHand();
                 if(b.getType().isAir()&&target.passageRepair())corePassageRepairs++;
                 return b.getType().isAir()?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
             }
@@ -2963,6 +2968,9 @@ final class WanderController {
     private String lastCoreMineApproach="NOT_SAMPLED";
     private String coreMineMouth="NOT_SAMPLED";
     private long corePassageRepairs;
+    private int coreReturnSteps=-1,coreMineMaxStep=-1;
+    private long coreMineRetryAt;
+    private String coreMineWorkProbe="NOT_SAMPLED";
     private String coreMineStandReason(Location p){
         if(p==null||shelterSite==null||!p.getWorld().equals(shelterSite.getWorld()))return "WORLD_OR_HOME";
         var w=p.getWorld();int y=p.getBlockY();
@@ -3055,6 +3063,8 @@ final class WanderController {
         lastCoreMineApproach="CONTEXT_UNAVAILABLE";
         if(identity==null||mine==null||shelterSite==null||!centered(here,origin)||!coreMineKit(bag)
                 ||!world.equals(shelterSite.getWorld()))return;
+        if(sampledAt<coreMineRetryAt){lastCoreMineApproach="EXHAUSTED_SHIFT_COOLDOWN";return;}
+        if(!coreMineEditBudget.available(System.nanoTime())){lastCoreMineApproach="EDIT_WINDOW_WAIT";return;}
         var entry=mine.entrance(shelterSite);
         coreMineMouth=mine.coreEntranceRegistration(shelterSite);
         if(!coreMineMouth.equals("REGISTERED")||entry==null){lastCoreMineApproach=coreMineMouth;return;}
@@ -3066,30 +3076,63 @@ final class WanderController {
         var cells=stands.stream().map(Cell::of).toList();
         double eyeHeight=body.getEyeLocation().getY()-here.getY();
         var immediateRepair=probeCorePassageRepair(bag,here,body.getEyeLocation());
-        if(immediateRepair!=null){
-            coreWallTarget=immediateRepair;
-            lastCoreMineApproach="PASSAGE_REPAIR_IN_REACH";
-            return;
-        }
-        var work=new java.util.LinkedHashSet<Cell>();
+        var immediateWall=probeCoreWall(body,bag);
+        var ore=new java.util.LinkedHashSet<Cell>();
+        var repairs=new java.util.LinkedHashSet<Cell>();
+        var walls=new java.util.LinkedHashSet<Cell>();
+        if(immediateRepair!=null)repairs.add(origin);
+        if(immediateWall!=null)walls.add(origin);
+        int outbound=com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(world.getTime(),coreReturnSteps);
+        var candidates=new java.util.LinkedHashSet<Cell>();
+        // Sample actual registered steps and already open lit side recesses.
+        // Never load chunks or infer ore from unobserved solid rock.
         for(var p:stands){
-            if(coreMineStand(p)&&(probeCoreOreAt(bag,p,p.clone().add(0,eyeHeight,0),1)!=null
-                    ||probeCoreWallAt(bag,p,p.clone().add(0,eyeHeight,0))!=null))work.add(Cell.of(p));
-            // An adjacent safe work position can restore known obstructed
-            // headroom; bounded to the live local graph, not arbitrary rock.
-            String standReason=coreMineStandReason(p);
-            boolean repairable=standReason.equals("BLOCKED_HEADROOM")
-                ||standReason.equals("CLEAR")&&coreWall(p.clone().add(0,2,0).getBlock().getType());
-            if(repairable)for(int[] d:DIRECTIONS)for(int dy=-1;dy<=1;dy++){
-                var stand=Cell.of(p.clone().add(d[0],dy,d[1])).at(world);
-                if(coreMineStand(stand)&&probeCorePassageRepair(bag,stand,stand.clone().add(0,eyeHeight,0))!=null)
-                    work.add(Cell.of(stand));
+            var cell=Cell.of(p);
+            if(Math.abs(cell.x()-origin.x())+Math.abs(cell.z()-origin.z())>outbound+1||!coreMineStand(p))continue;
+            candidates.add(cell);
+            for(var side:coreNavigationNeighbors(world,cell)){
+                var q=side.at(world);
+                if(mine.coreRegisteredSideStand(shelterSite,q)&&coreMineSideWork(q))candidates.add(side);
             }
         }
-        var plan=com.holovin.vitia.runtime.MineApproach.plan(origin,Cell.of(entry),cells,work,
+        // A Manhattan lower bound is not authorization, only a cheap scan
+        // limit; the bounded search below must still find a reversible route.
+        for(var cell:candidates){
+            if(Math.abs(cell.x()-origin.x())+Math.abs(cell.z()-origin.z())>outbound)continue;
+            var p=cell.at(world);var eye=p.clone().add(0,eyeHeight,0);
+            if(!cell.equals(origin)&&probeCoreOreAt(bag,p,eye,2)!=null)ore.add(cell);
+            if(!cell.equals(origin)&&probeCoreWallAt(bag,p,eye)!=null)walls.add(cell);
+        }
+        for(var p:stands){
+            String reason=coreMineStandReason(p);
+            boolean repairable=reason.equals("BLOCKED_HEADROOM")
+                ||reason.equals("CLEAR")&&coreWall(p.clone().add(0,2,0).getBlock().getType());
+            if(!repairable)continue;
+            for(int[] d:DIRECTIONS)for(int dy=-1;dy<=1;dy++){
+                var stand=Cell.of(p.clone().add(d[0],dy,d[1])).at(world);var c=Cell.of(stand);
+                if(Math.abs(c.x()-origin.x())+Math.abs(c.z()-origin.z())>outbound)continue;
+                if(coreMineStand(stand)&&probeCorePassageRepair(bag,stand,stand.clone().add(0,eyeHeight,0))!=null)
+                    repairs.add(c);
+            }
+        }
+        var plan=com.holovin.vitia.runtime.MineApproach.productivePlan(origin,Cell.of(entry),cells,ore,repairs,walls,
             from->coreNavigationNeighbors(world,from).stream().filter(to->coreMineStand(to.at(world))).toList(),
-            (from,to)->Math.abs(from.x()-to.x())+Math.abs(from.y()-to.y())+Math.abs(from.z()-to.z()));
+            (from,to)->Math.abs(from.x()-to.x())+Math.abs(from.y()-to.y())+Math.abs(from.z()-to.z()),outbound);
+        if(plan.status()==com.holovin.vitia.runtime.MineApproach.Status.AT_REPAIR)coreWallTarget=immediateRepair;
+        if(plan.status()==com.holovin.vitia.runtime.MineApproach.Status.AT_WALL)coreWallTarget=immediateWall;
+        int step=mine.coreRegisteredStep(shelterSite,here);
+        int index=cells.indexOf(origin);
+        String next=index>=0&&index+1<cells.size()?coreNavigationEdgeReason(world,origin,cells.get(index+1)):"NO_NEXT_SAMPLED";
+        coreMineWorkProbe="ore/repair/wall="+ore.size()+"/"+repairs.size()+"/"+walls.size()
+            +" step="+step+" next="+next+" return="+coreReturnSteps+" outbound="+outbound+" decision="+plan.status();
         lastCoreMineApproach=plan.status().name();
+        // Do not repeatedly leave home for a shaft with no provable next
+        // work. Retreat using the existing home-return authority and resample.
+        if(plan.hop().isEmpty()&&coreWallTarget==null&&step>=0&&coreMineEditBudget.available(System.nanoTime())
+                &&plan.status()!=com.holovin.vitia.runtime.MineApproach.Status.AT_ORE){
+            expeditionReturning=true;
+            coreMineRetryAt=sampledAt+60_000;
+        }
         plan.hop().ifPresent(to->{
             var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
             String suffix=identity.world(world.getUID())+"."+edge.from()+"."+edge.to();
@@ -3316,6 +3359,7 @@ final class WanderController {
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
         var here=body.getLocation();var world=here.getWorld();var from=Cell.of(here);
         var route=expeditionRoute(body,island,false);
+        coreReturnSteps=route.reachesShelter()?route.steps().size():-1;
         boolean ready=identity!=null&&route.reachesShelter()&&shelterSite!=null&&world.equals(shelterSite.getWorld())
             &&coreMineEnvelope(here)
             &&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(world.getTime(),route.steps().size());
@@ -3829,7 +3873,7 @@ final class WanderController {
             if(targets.stream().anyMatch(t->storage.coreSurplusReach(this,bag,t,body.getLocation(),body.getEyeLocation())))return null;
             if(!targets.isEmpty())return "store";
         }
-        if(mine!=null&&coreMineKit(bag)){
+        if(mine!=null&&coreMineKit(bag)&&now>=coreMineRetryAt){
             var entry=mine.entrance(shelterSite);
             if(entry!=null&&entry.getWorld().equals(body.getWorld())&&entry.distanceSquared(shelterSite)<=24*24
                     &&coreMineDeparturePossible(entry,body,bag))return "mine";
@@ -3995,7 +4039,7 @@ final class WanderController {
         return "Core food: route="+lastCoreFoodApproach+" | navigation="+lastCoreNavigationReason
             +" | ripe candidates/authorized="+lastCoreRipeCandidates+"/"+lastCoreEligibleCrops
             +" | mine arrivals/verified ore cuts/wall cuts="+coreMineArrivals+"/"+coreOreVerified+"/"+coreExcavationVerified
-            +" | mine approach="+lastCoreMineApproach+" | mine mouth="+coreMineMouth+" | mine privacy="+coreMinePrivacy()+" | verified passage repairs="+corePassageRepairs+" | home return="+lastCoreReturnReason+" | expedition="+lastExpeditionProof+" | sheltered="+s.world().truth("body.sheltered",now)
+            +" | mine max verified body step="+coreMineMaxStep+" | last mine work probe="+coreMineWorkProbe+" | mine edit window="+coreMineEditBudget.used(System.nanoTime())+" | mine approach="+lastCoreMineApproach+" | mine mouth="+coreMineMouth+" | mine privacy="+coreMinePrivacy()+" | verified passage repairs="+corePassageRepairs+" | home return="+lastCoreReturnReason+" | expedition="+lastExpeditionProof+" | sheltered="+s.world().truth("body.sheltered",now)
             +" | emergency return="+emergencyReturnState+" | committed edges="+emergencyReturn.remaining()+" | verified emergency lights="+emergencyLights
             +" | precipitation="+s.world().truth("world.storm",now)+" | thunder="+s.world().truth("world.thunder",now)
              +" | skills="+new java.util.TreeSet<>(s.permitted())+" | snapshot age ms="+(now-s.sampledAt())
@@ -4063,6 +4107,8 @@ final class WanderController {
                 // Refresh the loaded shelter and owned garden before advertising capabilities.
                 if(island!=null)island.refresh();
                 bindCorePhysicalContext(backpack,island,woodwork,farming,memory);
+                if(mine!=null&&entity!=null&&entity.isValid()&&!entity.isDead())
+                    coreMineMaxStep=Math.max(coreMineMaxStep,mine.coreRegisteredStep(shelterSite,entity.getLocation()));
                 // The retired decision loop no longer updates these report-only
                 // observations. Read actual world time without invoking its policy.
                 if(entity!=null&&entity.isValid()&&!entity.isDead()){
@@ -4173,9 +4219,9 @@ final class WanderController {
                     if(repair!=null)corePlacementTarget=repair.probeCorePlacement(entity,this,backpack,shelterSite);
                     if(expeditionReady&&!returnWindow&&coreMineKit(backpack)){
                         coreOreTarget=probeCoreOre(entity,backpack);
-                        if(coreOreTarget==null)coreWallTarget=probeCoreWall(entity,backpack);
-                        if(enabled&&coreOreTarget==null&&coreWallTarget==null)observeMineApproach(entity,backpack,facts,observed.sampledAt());
-                        else if(coreOreTarget!=null||coreWallTarget!=null)lastCoreMineApproach=coreOreTarget!=null?"ORE_IN_REACH":"WALL_IN_REACH";
+                        if(coreOreTarget!=null)lastCoreMineApproach="ORE_IN_REACH";
+                        else if(enabled)observeMineApproach(entity,backpack,facts,observed.sampledAt());
+                        else coreWallTarget=probeCoreWall(entity,backpack);
                     }
                     var candidate=woodwork.probeTimber(entity,this,memory);
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
@@ -4854,14 +4900,18 @@ final class WanderController {
     private boolean coreMineTransit(Location p){
         return mine!=null&&pirateLedger!=null&&pirateLedger.secrets.mineTransitAllowed(p,mine.coreRegisteredAccess(shelterSite,p));
     }
+    private boolean coreMineSideWork(Location p){
+        return mine!=null&&mine.coreRegisteredSideStand(shelterSite,p)&&!corePrivateBuffer(p)
+            &&naturalTunnelCell(p)&&p.getBlock().getLightLevel()>=8;
+    }
     private boolean coreMineEnvelope(Location p){
         return shelterSite!=null&&shelterSite.getWorld().equals(p.getWorld())
-            &&(p.distanceSquared(shelterSite)<=24*24||mine!=null&&mine.coreRegisteredStand(shelterSite,p));
+            &&(p.distanceSquared(shelterSite)<=24*24||mine!=null&&(mine.coreRegisteredStand(shelterSite,p)||coreMineSideWork(p)));
     }
     private boolean coreMineOnlyEdge(Location a,Location b){
         return corePrivateBuffer(a)||corePrivateBuffer(b)||mine!=null&&shelterSite!=null&&shelterSite.getWorld().equals(a.getWorld())
-            &&(a.distanceSquared(shelterSite)>24*24&&mine.coreRegisteredStand(shelterSite,a)
-                ||b.distanceSquared(shelterSite)>24*24&&mine.coreRegisteredStand(shelterSite,b));
+            &&(a.distanceSquared(shelterSite)>24*24&&(mine.coreRegisteredStand(shelterSite,a)||mine.coreRegisteredSideStand(shelterSite,a))
+                ||b.distanceSquared(shelterSite)>24*24&&(mine.coreRegisteredStand(shelterSite,b)||mine.coreRegisteredSideStand(shelterSite,b)));
     }
     private boolean coreNavigationCell(Location p){
         World w=p.getWorld();

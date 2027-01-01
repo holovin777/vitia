@@ -45,16 +45,27 @@ public final class ExpeditionSafety {
         // Allow one extra reversible edge plus a conservative planning/door margin.
         return day<12000&&day+100L*(returnSteps+1)+1000<12000;
     }
+    /** Bound an entire proposed work approach plus its reverse, not merely
+     * the first hop. Keep the existing maximum homeward route and daylight margin. */
+    public static int outboundAllowance(long time,int returnSteps){
+        if(!daylightBudget(time,returnSteps))return 0;
+        long day=time>=23000?time-24000:time;
+        long remaining=12000-day-1000-100L*(returnSteps+1)-1;
+        return (int)Math.max(0,Math.min(MAX_STEPS-returnSteps,remaining/200));
+    }
     /** Prefer a verified complete route and otherwise only a locally verified,
      * strictly closer first edge. Partial progress is never a departure proof. */
     public static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
-        return search(origin,neighbors,shelter,hint,false);
+        return search(origin,neighbors,shelter,hint,false,MAX_STEPS);
     }
     /** Retreat may take a detour to a strictly closer loaded waypoint. Never use as departure proof. */
     public static <T> Route<T> retreat(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
-        return search(origin,neighbors,shelter,hint,true);
+        return search(origin,neighbors,shelter,hint,true,MAX_STEPS);
     }
-    private static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint,boolean retreat){
+    public static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint,int maxSteps){
+        return search(origin,neighbors,shelter,hint,false,Math.max(0,Math.min(MAX_STEPS,maxSteps)));
+    }
+    private static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint,boolean retreat,int maxSteps){
         var queue=new PriorityQueue<Node<T>>(Comparator.<Node<T>>comparingLong(n->n.steps()+2L*n.hint()).thenComparingLong(Node::order));
         var distance=new HashMap<T,Integer>();var parents=new HashMap<T,T>();
         int initial=Math.max(0,hint.applyAsInt(origin));long order=0;
@@ -69,7 +80,7 @@ public final class ExpeditionSafety {
                 var path=path(origin,n.cell(),parents);
                 if(!path.isEmpty()&&(retreat||hint.applyAsInt(path.getFirst())<initial)){best=n.cell();bestHint=n.hint();}
             }
-            if(n.steps()>=MAX_STEPS)continue;
+            if(n.steps()>=maxSteps)continue;
             for(var next:neighbors.apply(n.cell())){
                 int d=n.steps()+1;
                 if(d>=distance.getOrDefault(next,Integer.MAX_VALUE)||distance.size()>=1024&&!distance.containsKey(next))continue;

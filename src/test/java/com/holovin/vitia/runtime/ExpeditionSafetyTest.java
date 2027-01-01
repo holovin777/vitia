@@ -48,4 +48,13 @@ class ExpeditionSafetyTest {
         facts.put("inventory.torch6",present);
         assertTrue(ExpeditionSafety.mineReady(new WorldModel("vitia",2,facts),101));
     }
+    @Test void workApproachAndReverseFitActualReturnBudget(){
+        assertEquals(0,ExpeditionSafety.outboundAllowance(0,48));
+        assertEquals(1,ExpeditionSafety.outboundAllowance(0,47));
+        assertEquals(2,ExpeditionSafety.outboundAllowance(9300,10));
+        assertEquals(0,ExpeditionSafety.outboundAllowance(13000,1));
+        assertEquals(0,ExpeditionSafety.outboundAllowance(0,-1));
+        var shortRoute=ExpeditionSafety.search(0,n->n==0?List.of(1):n==1?List.of(0,2):List.of(1),n->n==2,n->2-n,1);
+        assertFalse(shortRoute.reachesShelter());
+    }
 }
