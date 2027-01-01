@@ -103,6 +103,7 @@ public final class SpatialMissionPlanner {
                 .filter(e->snapshot.world().truth("private.route.mine."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
                 .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L)).thenComparing(e->e.edge().to()));
             if(hint.isPresent())return new Decision(Status.ROUTE_HYPOTHESIS,List.of(hint.get().edge().to()),false);
+            if(snapshot.world().observations().containsKey(ExpeditionSafety.POLICY))return empty(Status.TARGET_UNKNOWN);
         }
         String target;boolean remembered=binding.target().isEmpty();
         if(remembered){

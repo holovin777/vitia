@@ -104,7 +104,10 @@ final class GoalInbox {
             }
             long now=System.currentTimeMillis();
             if(s!=null){
-                if(s.request().intent()==Intent.EXPLORE&&!s.arrivals().isEmpty()
+                if(s.request().intent()==Intent.EXPLORE&&freshCapabilities(c,now)&&c.available().contains(Intent.MINE)){
+                    if(!s.arrivals().isEmpty())completeExplore(s);
+                    else finish(s.request(),"PROBED",0,0);
+                }else if(s.request().intent()==Intent.EXPLORE&&!s.arrivals().isEmpty()
                         &&now>=s.request().issued()&&now-s.request().issued()>=EXPLORE_SOFT_LIMIT){
                     // Report only already verified arrivals. A blocked or expired
                     // remaining step cannot erase them or invent a new arrival.
@@ -249,4 +252,5 @@ final class GoalInbox {
         state.compareAndSet(s,new State(r,new Feedback(r,result,foodDelta,reserveDelta,woodDelta,minedDelta)));
     }
 }
+
 

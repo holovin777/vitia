@@ -19,6 +19,10 @@ public final class ExpeditionSafety {
         return !world.observations().containsKey(POLICY)
             ||world.truth(POLICY,now)==WorldModel.Truth.PRESENT&&world.truth(fact(w,from,to),now)==WorldModel.Truth.PRESENT;
     }
+    public static boolean mineEdgeAllowed(WorldModel world,String w,String from,String to,long now){
+        return !world.observations().containsKey(POLICY)
+            ||world.truth("private.route.mine."+w+"."+from+"."+to,now)==WorldModel.Truth.PRESENT;
+    }
     public static boolean mineKitReady(int durability,int nutrition,int torches,int freeSlots){
         return durability>=72&&nutrition>=55&&torches>5&&freeSlots>=6;
     }

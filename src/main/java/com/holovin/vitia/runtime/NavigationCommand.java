@@ -24,7 +24,7 @@ public record NavigationCommand(int protocol,UUID id,UUID session,String charact
         if((cursor==HomeReturn.CURSOR?!HomeReturn.edgeAllowed(live,this,now):!live.permitted().contains(SKILL))||live.world().truth("body.alive",now)!=WorldModel.Truth.PRESENT
                 ||(goal!=IntelligenceIntent.Goal.EAT&&(live.world().truth("body.health.ready",now)!=WorldModel.Truth.PRESENT
                 ||live.world().truth("body.food.ready",now)!=WorldModel.Truth.PRESENT)))return Admission.FORBIDDEN;
-        if(goal==IntelligenceIntent.Goal.MINE&&!ExpeditionSafety.mineReady(live.world(),now))return Admission.FORBIDDEN;
+        if(goal==IntelligenceIntent.Goal.MINE&&(!ExpeditionSafety.mineReady(live.world(),now)||!ExpeditionSafety.mineEdgeAllowed(live.world(),world,from,to,now)))return Admission.FORBIDDEN;
         if(goal==IntelligenceIntent.Goal.CRAFT&&live.world().truth("inventory.food.reserve30",now)==WorldModel.Truth.ABSENT
                 &&!PreparationAccess.edgeAllowed(live.world(),world,from,to,now))return Admission.FORBIDDEN;
         if(cursor!=HomeReturn.CURSOR&&goal!=IntelligenceIntent.Goal.EAT&&!ExpeditionSafety.allowed(live.world(),world,from,to,now))return Admission.FORBIDDEN;

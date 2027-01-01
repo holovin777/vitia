@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.29 — Bind mining to verified physical work routes
+
+- Route to live reachable excavation stands or the remembered shaft mouth, then advance only on the verified prefix within the existing return envelope. Report explicit mine approach blockers. Never substitute generic exploration for a policy-aware mining route.
+- Require fresh mine-specific edge proof at admission; yield surveys to verified mining offers without claiming resource gains. Preserve SQLite, existing return checks, task scope and night safety.
+
 ## v1.3.28 — Make actual room for mining and finish doorway departures
 
 - Recover occupied slots through verified whole-stack deposits into registered, reachable owned chests. Allow redundant ordinary iron picks (retain a ready best pick) and surplus seeds (retain 24), including safe stationary shelter work. Verify slot and exact item deltas; distinguish actual preparation from speculative capacity.

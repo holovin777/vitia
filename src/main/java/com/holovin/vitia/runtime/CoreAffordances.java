@@ -47,9 +47,12 @@ public final class CoreAffordances {
             &&world.truth("inventory.iron_pickaxe",now)==WorldModel.Truth.PRESENT
             &&world.truth("inventory.free6",now)==WorldModel.Truth.PRESENT
             &&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
-                (ExpeditionSafety.allowed(world,e.world(),e.edge().from(),e.edge().to(),now)&&(world.truth("private.route.mine."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT
-                ||world.truth("private.place.MINE_ENTRANCE."+e.world()+"."+e.edge().from(),now)==WorldModel.Truth.PRESENT)));
-        if(miningRoute||allowed.contains(InventorySkills.MINE)||allowed.contains(InventorySkills.EXCAVATE))r.add(IntelligenceIntent.Goal.MINE);
+                ExpeditionSafety.allowed(world,e.world(),e.edge().from(),e.edge().to(),now)&&(world.truth("private.route.mine."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT
+                    ||!world.observations().containsKey(ExpeditionSafety.POLICY)&&world.truth("private.place.MINE_ENTRANCE."+e.world()+"."+e.edge().from(),now)==WorldModel.Truth.PRESENT));
+        if(miningRoute||allowed.contains(InventorySkills.MINE)||allowed.contains(InventorySkills.EXCAVATE)){
+            r.add(IntelligenceIntent.Goal.MINE);
+            r.remove(IntelligenceIntent.Goal.EXPLORE);
+        }
         if(allowed.contains(InventorySkills.PLACE)||productiveNavigation&&hasRoute(snapshot,now,"build"))r.add(IntelligenceIntent.Goal.BUILD);
         boolean preparationNavigation=navigation&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
             PreparationAccess.edgeAllowed(world,e.world(),e.edge().from(),e.edge().to(),now));
