@@ -37,8 +37,11 @@ class PhysicalCapabilitiesTest {
     @Test void foodRouteCanEndAtTheSameReachAsTheLiveHarvestProbe(){
         assertTrue(WanderController.coreWheatStandReach(0,64,0,2,64,0));
         assertTrue(WanderController.coreWheatStandReach(0,64,0,0,63,-3));
-        assertFalse(WanderController.coreWheatStandReach(0,64,0,4,64,0));
-        assertFalse(WanderController.coreWheatStandReach(0,64,0,0,62,0));
+        // Candidate envelope; the live four-block ray still rejects obstructed or distant crops.
+        assertTrue(WanderController.coreWheatStandReach(0,64,0,4,64,0));
+        assertTrue(WanderController.coreWheatStandReach(0,64,0,0,62,0));
+        assertFalse(WanderController.coreWheatStandReach(0,64,0,5,64,0));
+        assertFalse(WanderController.coreWheatStandReach(0,64,0,0,61,0));
     }
     @Test void fullHungerBarDoesNotBlockReserveProvisioning(){
         // Production report: health 20, food 19.5, 20 carried nutrition,
