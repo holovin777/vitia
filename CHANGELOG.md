@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.30 — Recover registered shaft access
+
+- Verify the mouth as well as the remembered staircase; distinguish live mouth failure from historical depth. Search reachable alternate entries and real ore or excavation stands without filtering away blocked stair indices.
+- Allow only exact natural headroom restoration in registered shaft cells, from a loaded adjacent reversible work stand with current return proof, real tools and drops. Retain secret-site, crop, estate, footing, fluid, collision and ownership checks. Report verified repairs separately from ore cuts.
+- Preserve the existing expedition radius, IPC, SQLite, and autonomous goal authority. Live mining yield still requires a production report.
+
 ## v1.3.29 — Bind mining to verified physical work routes
 
 - Route to live reachable excavation stands or the remembered shaft mouth, then advance only on the verified prefix within the existing return envelope. Report explicit mine approach blockers. Never substitute generic exploration for a policy-aware mining route.

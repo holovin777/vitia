@@ -1597,6 +1597,12 @@ final class MineBrain {
         }
         return List.copyOf(result);
     }
+    String coreEntranceRegistration(Location home){
+        if(!readable)return "LEDGER_UNREADABLE";
+        if(shaft==null)return "NO_REGISTERED_SHAFT";
+        if(!shaft.matches(home))return "HOME_BINDING_MISMATCH";
+        return "REGISTERED";
+    }
     Location entrance(Location home){return home!=null&&shaft!=null&&shaft.matches(home)?shaft.cell(home.getWorld(),0):null;}
     List<Location> knownCorridor(Location home,Location here){
         if(home==null||shaft==null||!shaft.matches(home)||!here.getWorld().equals(home.getWorld()))return List.of();
@@ -5436,13 +5442,15 @@ final class MineBrain {
         long now=System.currentTimeMillis();if(now<nextGeometryCheck)return;nextGeometryCheck=now+10000;
         World w=home.getWorld();int n=0;
         maxVerifiedFrontier=Math.min(maxVerifiedFrontier,shaft.limit(w));
-        if(!loaded(w,shaft.x(),shaft.y(),shaft.z())){geometryKnown=false;minObservedLight=-1;adequateLightCells=0;return;}
+        // Include step zero: a lit, remembered lower shaft does not prove a
+        // usable mouth. Keep the historical verified frontier for recovery.
+        if(!readyStep(shaft,0,w,nav)){frontier=0;geometryKnown=false;minObservedLight=-1;adequateLightCells=0;return;}
         while(n<shaft.limit(w)){
             Location q=shaft.cell(w,n+1);
             if(!loaded(w,q.getBlockX(),q.getBlockY(),q.getBlockZ())){frontier=n;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,n);geometryKnown=false;nextLightCheck=0;lightNeeded(w,now);return;}
-            if(!readyStep(shaft,n+1,w,nav))break;n++;
+            if(!readyStep(shaft,n+1,w,nav)||!nav.mineEdge(shaft.cell(w,n),q))break;n++;
         }
-        frontier=n;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,n);geometryKnown=true;nextLightCheck=0;lightNeeded(w,now);
+        frontier=n;geometryKnown=n>=maxVerifiedFrontier;maxVerifiedFrontier=Math.max(maxVerifiedFrontier,n);nextLightCheck=0;lightNeeded(w,now);
     }
     String describe(){
         return "Mine: "+state+" | Eligibility: "+eligibility+" | Entrance: "+(shaft==null?"not chosen":shaft.x()+","+shaft.y()+","+shaft.z())+
