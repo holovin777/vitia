@@ -1606,6 +1606,18 @@ final class MineBrain {
             Math.min(shaft.limit(p.getWorld()),Math.max(frontier,maxVerifiedFrontier)),(long)Math.ceil(p.distanceSquared(home)))
             &&CaveCell.of(shaft.cell(p.getWorld(),n)).equals(CaveCell.of(p));
     }
+    int coreRegisteredStep(Location home,Location p){
+        if(!coreRegisteredStand(home,p))return -1;
+        return (p.getBlockX()-shaft.x())*shaft.dx()+(p.getBlockZ()-shaft.z())*shaft.dz();
+    }
+    boolean coreRegisteredSideStand(Location home,Location p){
+        if(!readable||home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(p.getWorld()))return false;
+        int dx=p.getBlockX()-shaft.x(),dz=p.getBlockZ()-shaft.z();
+        int n=dx*shaft.dx()+dz*shaft.dz();
+        return com.holovin.vitia.runtime.MineTransit.sideStand(n,
+            Math.min(shaft.limit(p.getWorld()),Math.max(frontier,maxVerifiedFrontier)),(long)Math.ceil(p.distanceSquared(home)),
+            dx*shaft.dz()-dz*shaft.dx(),p.getBlockY()-(shaft.y()-shaft.slope()*n));
+    }
     boolean coreRegisteredAccess(Location home,Location p){
         if(coreRegisteredStand(home,p))return true;
         if(!readable||home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(p.getWorld())
