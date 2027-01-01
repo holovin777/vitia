@@ -57,4 +57,19 @@ class ExpeditionSafetyTest {
         var shortRoute=ExpeditionSafety.search(0,n->n==0?List.of(1):n==1?List.of(0,2):List.of(1),n->n==2,n->2-n,1);
         assertFalse(shortRoute.reachesShelter());
     }
+    @Test void registeredReturnChainRequiresBothDirectionsAndCompleteSurfaceReturn(){
+        var graph=Map.of(4,List.of(3),3,List.of(4,2),2,List.of(3,1),1,List.of(2,0),0,List.of(1));
+        var proof=ExpeditionSafety.viaVerifiedChain(4,n->n>2?Optional.of(n-1):Optional.empty(),graph::get,n->n==0,n->n);
+        assertTrue(proof.reachesShelter());assertEquals(List.of(3,2,1,0),proof.steps());
+        assertFalse(ExpeditionSafety.viaVerifiedChain(4,n->n>2?Optional.of(n-1):Optional.empty(),
+            n->n==3?List.of(2):graph.get(n),n->n==0,n->n).reachesShelter());
+        assertFalse(ExpeditionSafety.viaVerifiedChain(4,n->n>2?Optional.of(n-1):Optional.empty(),
+            graph::get,n->false,n->n).reachesShelter());
+    }
+    @Test void fullReturnBudgetCannotOfferAnotherOutboundEdge(){
+        assertTrue(ExpeditionSafety.daylightBudget(0,48));
+        assertFalse(ExpeditionSafety.outboundEdgeAllowed(0,48));
+        assertTrue(ExpeditionSafety.outboundEdgeAllowed(0,47));
+        assertFalse(ExpeditionSafety.outboundEdgeAllowed(10900,0));
+    }
 }
