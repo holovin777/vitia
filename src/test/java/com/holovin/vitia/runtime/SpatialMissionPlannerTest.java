@@ -177,4 +177,27 @@ class SpatialMissionPlannerTest {
             assertEquals(SpatialMissionPlanner.Status.AT_TARGET,SpatialMissionPlanner.plan(snapshot,intent,now,store).status());
         }
     }
+    @Test void expeditionMiningRequiresSpecificFreshRouteAndYieldsSurvey()throws Exception{
+        String w="a".repeat(64),a="b".repeat(64),b="c".repeat(64);long now=5000;
+        var yes=new WorldModel.Observation(WorldModel.Truth.PRESENT,now,3000);
+        var facts=new HashMap<String,WorldModel.Observation>();
+        for(String key:List.of("body.alive","body.health.ready","body.food.ready","inventory.food.reserve30","inventory.food.reserve55","inventory.iron_pickaxe","inventory.pick.ready","inventory.torch6","inventory.free6",ExpeditionSafety.POLICY,ExpeditionSafety.fact(w,a,b),"private.route.clear."+w+"."+a+"."+b+"."+now,"private.place.MINE_ENTRANCE."+w+"."+a))facts.put(key,yes);
+        var session=UUID.randomUUID();var intent=new IntelligenceIntent(1,now,IntelligenceIntent.Goal.MINE);
+        try(var store=new RouteStore(root.resolve("mine-proof.db"))){
+            var snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",1,facts),Set.of(NavigationCommand.SKILL),now);
+            assertFalse(CoreAffordances.evaluate(snapshot,now).contains(IntelligenceIntent.Goal.MINE));
+            assertTrue(SpatialMissionPlanner.plan(snapshot,intent,now,store).steps().isEmpty());
+            facts.put("private.route.mine."+w+"."+a+"."+b,yes);
+            snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",2,facts),Set.of(NavigationCommand.SKILL),now);
+            var offers=CoreAffordances.evaluate(snapshot,now);
+            assertTrue(offers.contains(IntelligenceIntent.Goal.MINE));
+            assertFalse(offers.contains(IntelligenceIntent.Goal.EXPLORE));
+            var command=NavigationCommand.propose(snapshot,intent,SpatialMissionPlanner.plan(snapshot,intent,now,store),now).orElseThrow();
+            assertEquals(NavigationCommand.Admission.ACCEPT,command.admit(snapshot,intent,now,Set.of(),false));
+            facts.remove("private.route.mine."+w+"."+a+"."+b);
+            snapshot=new BridgeContract.Snapshot(1,session,new WorldModel("vitia",2,facts),Set.of(NavigationCommand.SKILL),now);
+            assertEquals(NavigationCommand.Admission.FORBIDDEN,command.admit(snapshot,intent,now,Set.of(),false));
+        }
+    }
 }
+
