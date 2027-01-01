@@ -25,6 +25,12 @@ public final class MineApproach {
         if(repair.contains(origin))return new Plan<>(Status.AT_REPAIR,Optional.empty());
         route=workRoute(origin,repair,neighbors,distance,outbound);
         if(route.isPresent())return new Plan<>(Status.APPROACH_REPAIR,route);
+        // A shallow generic stone face must not monopolize a productive
+        // shaft. Continue the verified descent while a round trip fits.
+        if(outbound>0){
+            var progress=plan(origin,entrance,prefix,Set.of(),neighbors,distance,outbound);
+            if(progress.hop().isPresent())return progress;
+        }
         if(wall.contains(origin))return new Plan<>(Status.AT_WALL,Optional.empty());
         route=workRoute(origin,wall,neighbors,distance,outbound);
         if(route.isPresent())return new Plan<>(Status.APPROACH_WALL,route);

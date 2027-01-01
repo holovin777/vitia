@@ -1610,6 +1610,48 @@ final class MineBrain {
         if(!coreRegisteredStand(home,p))return -1;
         return (p.getBlockX()-shaft.x())*shaft.dx()+(p.getBlockZ()-shaft.z())*shaft.dz();
     }
+    Location coreNextRegisteredStand(Location home,Location p){
+        int n=coreRegisteredStep(home,p);
+        if(n<0||n>=Math.min(shaft.limit(p.getWorld()),Math.max(frontier,maxVerifiedFrontier)))return null;
+        return shaft.cell(p.getWorld(),n+1);
+    }
+    Location corePreviousRegisteredStand(Location home,Location p){
+        int n=coreRegisteredStep(home,p);
+        return n>0?shaft.cell(p.getWorld(),n-1):null;
+    }
+    // A cached read-only set of remembered passages is a candidate index,
+    // never a movement or excavation authorization.
+    private Shaft coreMappedShaft;
+    private Set<CaveCell> coreMappedCells=Set.of();
+    private long coreMappedRefresh;
+    void refreshCoreMappedStands(Location home){
+        if(!readable||home==null||shaft==null||!shaft.matches(home)){
+            coreMappedShaft=null;coreMappedCells=Set.of();return;
+        }
+        long now=System.nanoTime();
+        if(shaft.equals(coreMappedShaft)&&now-coreMappedRefresh<5_000_000_000L)return;
+        var cells=new java.util.LinkedHashSet<CaveCell>();
+        for(var e:mappedPassages.entrySet()){
+            if(!e.getKey().shaft().equals(shaft))continue;
+            for(var c:e.getValue()){
+                if(c.at(home.getWorld()).distanceSquared(home)<=64*64)cells.add(c);
+                if(cells.size()>=8192)break;
+            }
+            if(cells.size()>=8192)break;
+        }
+        coreMappedCells=Set.copyOf(cells);coreMappedShaft=shaft;coreMappedRefresh=now;
+    }
+    boolean coreRegisteredMappedStand(Location home,Location p){
+        return readable&&home!=null&&shaft!=null&&shaft.equals(coreMappedShaft)&&shaft.matches(home)
+            &&home.getWorld().equals(p.getWorld())&&p.distanceSquared(home)<=64*64&&coreMappedCells.contains(CaveCell.of(p));
+    }
+    List<Location> coreMappedWorkStands(Location home,Location here){
+        if(home==null||!home.getWorld().equals(here.getWorld())||shaft==null||!shaft.equals(coreMappedShaft))return List.of();
+        World w=here.getWorld();
+        return coreMappedCells.stream().map(c->c.at(w)).filter(p->here.distanceSquared(p)<=24*24)
+            .filter(p->w.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4))
+            .sorted(java.util.Comparator.comparingDouble(here::distanceSquared)).limit(24).toList();
+    }
     boolean coreRegisteredSideStand(Location home,Location p){
         if(!readable||home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(p.getWorld()))return false;
         int dx=p.getBlockX()-shaft.x(),dz=p.getBlockZ()-shaft.z();

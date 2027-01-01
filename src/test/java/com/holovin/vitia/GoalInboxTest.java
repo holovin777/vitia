@@ -314,4 +314,18 @@ class GoalInboxTest {
             com.holovin.vitia.runtime.IntelligenceIntent.inspect(dir.resolve("goal.tsv"),now).state());
         assertTrue(Files.readString(dir.resolve("goal-result.tsv")).endsWith("\tEXPLORE\tHANDLED\t0.0\t0\n"));
     }
+    @Test void exhaustedMineCanYieldWithoutInventingResourceGain()throws Exception{
+        for(String marker:java.util.Set.of("enabled","goals-enabled","director-enabled"))Files.createFile(dir.resolve(marker));
+        Files.writeString(dir.resolve("ack.txt"),"40\n");
+        long issued=System.currentTimeMillis()-10_000;
+        Files.writeString(dir.resolve("goal.tsv"),"VITIA-GOAL\t1\t40\t"+issued+"\tMINE\n");
+        var inbox=new GoalInbox(dir);inbox.poll();
+        assertFalse(inbox.completeMiningProbe(issued-1));
+        assertFalse(inbox.completeMiningProbe(System.currentTimeMillis()-4000));
+        assertTrue(inbox.completeMiningProbe(System.currentTimeMillis()));
+        assertFalse(inbox.completeMiningProbe(System.currentTimeMillis()));
+        inbox.poll();
+        assertEquals("VITIA-GOAL-RESULT\t3\t40\t"+issued+"\tMINE\tPROBED\t0.0\t0\t0\n",
+            Files.readString(dir.resolve("goal-result.tsv")));
+    }
 }

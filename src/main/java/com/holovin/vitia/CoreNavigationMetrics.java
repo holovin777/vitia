@@ -22,7 +22,7 @@ final class CoreNavigationMetrics {
     private Binding activeBinding,lastBinding;
     private long start,activeSample,lastEnd=-1,arrived,failed;
     private final Mean movement=new Mean(),gaps=new Mean(),within=new Mean(),between=new Mean(),safety=new Mean(),
-        firstGoalAge=new Mean(),snapshotAge=new Mean(),receiptDelay=new Mean();
+        beforeGoalIssued=new Mean(),afterGoalIssued=new Mean(),firstGoalAge=new Mean(),snapshotAge=new Mean(),receiptDelay=new Mean();
     void started(NavigationCommand command,long now,long sampledAt){
         if(command==null||now<0||active!=null)return;
         var binding=Binding.of(command);
@@ -36,7 +36,13 @@ final class CoreNavigationMetrics {
             gaps.add(gap);
             if(binding==null||lastBinding==null)safety.add(gap);
             else if(binding.equals(lastBinding))within.add(gap);
-            else between.add(gap);
+            else {
+                between.add(gap);
+                // Navigation gaps can include night, other physical work,
+                // or no offer. Split at the actual new intent issue time.
+                long before=Math.max(0,Math.min(gap,binding.issued()-lastEnd));
+                beforeGoalIssued.add(before);afterGoalIssued.add(gap-before);
+            }
         }
         if(binding!=null&&!binding.equals(lastBinding))firstGoalAge.add(now-binding.issued());
         snapshotAge.add(now-activeSample);
@@ -62,6 +68,7 @@ final class CoreNavigationMetrics {
             +" | mean between commands ms="+gaps.value()
             +" | within goal gaps="+within.count+" | mean within goal ms="+within.value()
             +" | between goal gaps="+between.count+" | mean between goals ms="+between.value()
+            +" | mean between before issue ms="+beforeGoalIssued.value()+" | mean between after issue ms="+afterGoalIssued.value()
             +" | safety/mixed gaps="+safety.count+" | mean safety/mixed ms="+safety.value()
             +" | first goal admission age ms="+firstGoalAge.value()+" | first goal samples="+firstGoalAge.count
             +" | snapshot age at admission ms="+snapshotAge.value()
