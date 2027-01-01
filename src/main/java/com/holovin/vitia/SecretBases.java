@@ -275,9 +275,32 @@ final class SecretBases {
         }
         return mainPriority(body,nav,bag,spawn,true);
     }
-    boolean railExcluded(Location p){
-        for(Base base:bases){Location entry=base.entry().at(p.getWorld());if(entry!=null&&entry.distanceSquared(p)<12*12)return true;}
-        return false;
+    int mineBufferOverlaps(Location p){
+        int count=0;
+        for(Base base:bases){Location entry=base.entry().at(p.getWorld());if(entry!=null&&entry.distanceSquared(p)<12*12)count++;}
+        return count;
+    }
+    boolean railExcluded(Location p){return mineBufferOverlaps(p)>0;}
+    // The full privacy buffer still applies to construction and unrelated
+    // movement. Only the registered mine's public access may cross it, and
+    // never through the actual secret entrance, shaft, shell or expansion.
+    boolean mineTransitAllowed(Location p,boolean registeredAccess){
+        if(!com.holovin.vitia.runtime.MineTransit.bufferTransit(readable,registeredAccess,false))return false;
+        for(Base base:bases)if(privateGeometry(base,p))return false;
+        return active==null||!privateGeometry(active,p);
+    }
+    private static boolean privateGeometry(Base b,Location p){
+        World w=p.getWorld();
+        if(w==null||!b.entry().world().equals(w.getUID()))return false;
+        if(privateColumn(b.entry().at(w),p))return true;
+        if(b.stairs())for(int i=1;i<=b.steps();i++)if(privateColumn(b.stair(w,i),p))return true;
+        for(Location floor:b.floor(w))if(privateColumn(floor,p))return true;
+        // An expanded refuge retains its original chamber and connecting shell.
+        return b.expanded()&&privateColumn(b.at(w,1,0,0),p);
+    }
+    private static boolean privateColumn(Location anchor,Location p){
+        return com.holovin.vitia.runtime.MineTransit.protectedColumn(
+            p.getBlockX()-anchor.getBlockX(),p.getBlockY()-anchor.getBlockY(),p.getBlockZ()-anchor.getBlockZ());
     }
     private static boolean loaded(Location p){return WarMemory.loaded(p);}
     static boolean withinPrivacyRadius(double dx,double dz){

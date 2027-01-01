@@ -24,6 +24,10 @@ public final class SpatialMissionPlanner {
         String world=clear.getFirst().world(),origin=clear.getFirst().edge().from();
         if(clear.stream().anyMatch(e->!world.equals(e.world())||!origin.equals(e.edge().from())))return empty(Status.ORIGIN_UNKNOWN);
         if(intent.goal()==IntelligenceIntent.Goal.MINE&&!ExpeditionSafety.mineReady(snapshot.world(),now))return empty(Status.UNREACHABLE);
+        if(intent.goal()!=IntelligenceIntent.Goal.MINE){
+            clear=clear.stream().filter(e->ExpeditionSafety.ordinaryEdgeAllowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)).toList();
+            if(clear.isEmpty())return empty(Status.UNREACHABLE);
+        }
         if(intent.goal()!=IntelligenceIntent.Goal.EAT){
             clear=clear.stream().filter(e->ExpeditionSafety.allowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)).toList();
             if(clear.isEmpty())return empty(Status.UNREACHABLE);

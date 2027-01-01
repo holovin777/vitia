@@ -19,6 +19,12 @@ public final class ExpeditionSafety {
         return !world.observations().containsKey(POLICY)
             ||world.truth(POLICY,now)==WorldModel.Truth.PRESENT&&world.truth(fact(w,from,to),now)==WorldModel.Truth.PRESENT;
     }
+    public static String mineOnlyFact(String w,String from,String to){return "private.route.mineOnly."+w+"."+from+"."+to;}
+    public static boolean ordinaryEdgeAllowed(WorldModel world,String w,String from,String to,long now){
+        // Presence of a restriction is fail-closed, even if its observation
+        // is stale. Fresh snapshots replace all per-edge facts.
+        return !world.observations().containsKey(mineOnlyFact(w,from,to));
+    }
     public static boolean mineEdgeAllowed(WorldModel world,String w,String from,String to,long now){
         return !world.observations().containsKey(POLICY)
             ||world.truth("private.route.mine."+w+"."+from+"."+to,now)==WorldModel.Truth.PRESENT;

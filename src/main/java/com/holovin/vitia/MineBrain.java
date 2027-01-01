@@ -1597,6 +1597,22 @@ final class MineBrain {
         }
         return List.copyOf(result);
     }
+    // Ledger identity is a candidate, not permission to move. The adapter
+    // still checks every live bidirectional edge and complete return route.
+    boolean coreRegisteredStand(Location home,Location p){
+        if(!readable||home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(p.getWorld()))return false;
+        int n=(p.getBlockX()-shaft.x())*shaft.dx()+(p.getBlockZ()-shaft.z())*shaft.dz();
+        return com.holovin.vitia.runtime.MineTransit.shaftStand(n,
+            Math.min(shaft.limit(p.getWorld()),Math.max(frontier,maxVerifiedFrontier)),(long)Math.ceil(p.distanceSquared(home)))
+            &&CaveCell.of(shaft.cell(p.getWorld(),n)).equals(CaveCell.of(p));
+    }
+    boolean coreRegisteredAccess(Location home,Location p){
+        if(coreRegisteredStand(home,p))return true;
+        if(!readable||home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(p.getWorld())
+                ||p.distanceSquared(home)>24*24)return false;
+        return surfaceApproaches.getOrDefault(shaft,new java.util.LinkedHashSet<>()).contains(CaveCell.of(p))
+            ||com.holovin.vitia.runtime.MineTransit.connector(p.getBlockX()-shaft.x(),p.getBlockY()-shaft.y(),p.getBlockZ()-shaft.z());
+    }
     String coreEntranceRegistration(Location home){
         if(!readable)return "LEDGER_UNREADABLE";
         if(shaft==null)return "NO_REGISTERED_SHAFT";

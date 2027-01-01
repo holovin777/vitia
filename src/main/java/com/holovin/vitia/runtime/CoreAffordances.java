@@ -14,6 +14,7 @@ public final class CoreAffordances {
     public static Set<IntelligenceIntent.Goal> evaluate(BridgeContract.Snapshot snapshot,long now){
         if(!fresh(snapshot,now))return Set.of();
         var world=snapshot.world();
+        var ordinary=RouteRevalidation.read(snapshot,now).stream().filter(e->ExpeditionSafety.ordinaryEdgeAllowed(world,e.world(),e.edge().from(),e.edge().to(),now)).toList();
         if(world.truth("body.alive",now)!=WorldModel.Truth.PRESENT)return Set.of();
         var allowed=snapshot.permitted();
         var r=EnumSet.noneOf(IntelligenceIntent.Goal.class);
@@ -25,7 +26,7 @@ public final class CoreAffordances {
         // A generic movement edge is not a food opportunity.
         var food=ShadowRuntime.assess(snapshot,now);
         boolean foodStep=food.status().startsWith("FOOD_")&&!food.hypotheticalSteps().isEmpty();
-        boolean foodRoute=navigation&&RouteRevalidation.read(snapshot,now).stream()
+        boolean foodRoute=navigation&&ordinary.stream()
             .anyMatch(e->world.truth("private.route.food."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)
                 ==WorldModel.Truth.PRESENT);
         if(foodStep||((hungry||IntelligenceIntent.daytimeProvisionNeeded(world,now))
@@ -33,13 +34,13 @@ public final class CoreAffordances {
         if(navigation&&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT&&!reserveLow
                 &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT
-                &&(!world.observations().containsKey(ExpeditionSafety.POLICY)||RouteRevalidation.read(snapshot,now).stream().anyMatch(e->ExpeditionSafety.allowed(world,e.world(),e.edge().from(),e.edge().to(),now))))r.add(IntelligenceIntent.Goal.EXPLORE);
+                &&(!world.observations().containsKey(ExpeditionSafety.POLICY)||ordinary.stream().anyMatch(e->ExpeditionSafety.allowed(world,e.world(),e.edge().from(),e.edge().to(),now))))r.add(IntelligenceIntent.Goal.EXPLORE);
         boolean productiveNavigation=navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT;
         if(harvest||allowed.contains(InventorySkills.PLANT)||productiveNavigation&&hasRoute(snapshot,now,"maintenance"))r.add(IntelligenceIntent.Goal.MAINTAIN);
         if(allowed.contains(InventorySkills.TIMBER)||navigation&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
-                &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT&&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
+                &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT&&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT&&ordinary.stream().anyMatch(e->
                 ExpeditionSafety.allowed(world,e.world(),e.edge().from(),e.edge().to(),now)&&world.truth("private.route.timber."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT))r.add(IntelligenceIntent.Goal.GATHER);
         boolean miningRoute=navigation&&ExpeditionSafety.mineReady(world,now)&&world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
             &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
@@ -54,7 +55,7 @@ public final class CoreAffordances {
             r.remove(IntelligenceIntent.Goal.EXPLORE);
         }
         if(allowed.contains(InventorySkills.PLACE)||productiveNavigation&&hasRoute(snapshot,now,"build"))r.add(IntelligenceIntent.Goal.BUILD);
-        boolean preparationNavigation=navigation&&RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
+        boolean preparationNavigation=navigation&&ordinary.stream().anyMatch(e->
             PreparationAccess.edgeAllowed(world,e.world(),e.edge().from(),e.edge().to(),now));
         if(craft||CraftOpportunity.next(snapshot,now).isPresent()
                 ||preparationNavigation||productiveNavigation&&hasRoute(snapshot,now,"craft"))r.add(IntelligenceIntent.Goal.CRAFT);
@@ -68,7 +69,7 @@ public final class CoreAffordances {
     }
     private static boolean hasRoute(BridgeContract.Snapshot snapshot,long now,String domain){
         return RouteRevalidation.read(snapshot,now).stream().anyMatch(e->
-            ExpeditionSafety.allowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)&&snapshot.world().truth("private.route."+domain+"."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT);
+            ExpeditionSafety.ordinaryEdgeAllowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)&&ExpeditionSafety.allowed(snapshot.world(),e.world(),e.edge().from(),e.edge().to(),now)&&snapshot.world().truth("private.route."+domain+"."+e.world()+"."+e.edge().from()+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT);
     }
 }
 
