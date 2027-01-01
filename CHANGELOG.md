@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.31 — Scope registered mine access
+
+- Separate the secret-site privacy buffer from its conservative entrance, staircase, room and expansion geometry. Only registered mine access may cross the buffer, with live reversible geometry and return proof; ordinary goals cannot use those edges.
+- Extend the work envelope only on the registered shaft, with the existing bounded daylight and return checks. Keep ordinary mining cuts outside the privacy buffer and restrict lighting to verified shaft or emergency-return permits.
+- Report the mouth privacy classification without disclosing secret coordinates. Runtime gameplay verification remains pending.
+
 ## v1.3.30 — Recover registered shaft access
 
 - Verify the mouth as well as the remembered staircase; distinguish live mouth failure from historical depth. Search reachable alternate entries and real ore or excavation stands without filtering away blocked stair indices.
