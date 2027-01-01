@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.28 — Make actual room for mining and finish doorway departures
+
+- Recover occupied slots through verified whole-stack deposits into registered, reachable owned chests. Allow redundant ordinary iron picks (retain a ready best pick) and surplus seeds (retain 24), including safe stationary shelter work. Verify slot and exact item deltas; distinguish actual preparation from speculative capacity.
+- Prefer storage access when slots are missing, advertise only the real storage opportunity instead of generic exploration, and avoid manufacturing extra iron picks or retrieving their ingredients when a ready pick exists.
+- Publish the work route through the open owned doorway; do not end the departure plan at the interior stand. Throttle repeated stationary departure openings without delaying safety closures or emergency returns. Report suppressed retries; maintain route proof, night policy, SQLite and protocol 1.
+
 ## v1.3.27 — Provision and renew equipment without circular prerequisites
 
 - Use the established four-block crop visibility check for actual mature wheat and prospective stands. Prioritize fresh census candidates; allow resetting an existing mature wheat plant on farmland in the home buffer without changing protected infrastructure. Retain mine, pen, annex, estate and support protections. Report authorized crop counts and distinct missing food prerequisites.

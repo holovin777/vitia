@@ -32,6 +32,15 @@ public final class ShadowRuntime {
         if(snapshot.permitted().contains(InventorySkills.EAT_BREAD)&&world.truth("inventory.bread",now)==WorldModel.Truth.PRESENT
                 &&world.truth("body.food.ready",now)==WorldModel.Truth.ABSENT)
             return new Assessment("FOOD_READY",Set.of("body.food.improved"),List.of(InventorySkills.EAT_BREAD),Set.of());
+        if(world.truth("body.health.ready",now)==WorldModel.Truth.PRESENT
+                &&world.truth("body.food.ready",now)==WorldModel.Truth.PRESENT
+                &&world.truth("inventory.food.reserve30",now)==WorldModel.Truth.PRESENT
+                &&world.truth("inventory.free6",now)==WorldModel.Truth.ABSENT
+                &&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT
+                &&snapshot.permitted().contains(InventorySkills.STOW)
+                &&(world.truth("body.sheltered",now)==WorldModel.Truth.PRESENT
+                    ||world.truth("home.return.window",now)!=WorldModel.Truth.PRESENT))
+            return new Assessment("CAPACITY_PREPARATION",Set.of("work.storage.transferred"),List.of(InventorySkills.STOW),Set.of());
         for(String skill:List.of(InventorySkills.HOME_DOOR,InventorySkills.HOME_LIGHT)){
             String requirement=skill.equals(InventorySkills.HOME_DOOR)?"home.door.reachable":"home.light.reachable";
             if(snapshot.permitted().contains(skill)&&world.truth(requirement,now)==WorldModel.Truth.PRESENT)

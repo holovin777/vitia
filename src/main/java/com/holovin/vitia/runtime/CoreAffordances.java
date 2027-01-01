@@ -57,6 +57,10 @@ public final class CoreAffordances {
                 ||preparationNavigation||productiveNavigation&&hasRoute(snapshot,now,"craft"))r.add(IntelligenceIntent.Goal.CRAFT);
         if(allowed.contains(InventorySkills.STOW)&&world.truth("storage.room_recipe_one_stack",now)==WorldModel.Truth.PRESENT
                 ||productiveNavigation&&hasRoute(snapshot,now,"store"))r.add(IntelligenceIntent.Goal.STORE);
+        // A verified storage prerequisite is productive; undirected walks
+        // cannot create capacity and must not compete with this recovery.
+        if(r.contains(IntelligenceIntent.Goal.STORE)&&world.truth("inventory.free6",now)==WorldModel.Truth.ABSENT)
+            r.remove(IntelligenceIntent.Goal.EXPLORE);
         return Set.copyOf(r);
     }
     private static boolean hasRoute(BridgeContract.Snapshot snapshot,long now,String domain){

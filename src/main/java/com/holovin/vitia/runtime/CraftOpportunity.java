@@ -13,6 +13,9 @@ public final class CraftOpportunity {
                 InventorySkills.PORTABLE_BREAD,InventorySkills.TAKE_IRON,InventorySkills.TAKE_STICKS,
                 InventorySkills.STICKS,InventorySkills.BAMBOO_STICKS,InventorySkills.TAKE_BAMBOO,InventorySkills.PLANKS)){
             if(!snapshot.permitted().contains(skill))continue;
+            if(skill.equals(InventorySkills.CRAFT_PICK)&&world.truth("inventory.iron_pickaxe",now)==WorldModel.Truth.PRESENT)continue;
+            if(world.truth("inventory.pick.ready",now)==WorldModel.Truth.PRESENT
+                    &&List.of(InventorySkills.TAKE_IRON,InventorySkills.TAKE_STICKS,InventorySkills.TAKE_BAMBOO).contains(skill))continue;
             if(skill.equals(InventorySkills.TAKE_BAMBOO)&&world.truth("inventory.bamboo4",now)!=WorldModel.Truth.ABSENT)continue;
             String missing=switch(skill){
                 case InventorySkills.TAKE_IRON -> "inventory.iron3";
