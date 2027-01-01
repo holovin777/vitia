@@ -31,4 +31,25 @@ class MineApproachTest {
         assertEquals(MineApproach.Status.NO_VERIFIED_PATH,plan.status());
         assertTrue(plan.hop().isEmpty());
     }
+    @Test void blockedMouthDoesNotDiscardReachableAlternateStairEntry(){
+        // Mouth 2 is inaccessible. A separate verified surface opening leads
+        // through 5 to step 3 and then the deeper registered step 4.
+        var graph=Map.of(0,List.of(5),5,List.of(0,3),2,List.<Integer>of(),3,List.of(5,4),4,List.of(3));
+        var prefix=List.of(2,3,4);
+        var plan=MineApproach.plan(0,2,prefix,Set.of(),graph::get,(a,b)->Math.abs(a-b));
+        assertEquals(MineApproach.Status.APPROACH_ENTRANCE,plan.status());
+        assertEquals(5,plan.hop().orElseThrow());
+        assertEquals(4,MineApproach.plan(3,2,prefix,Set.of(),graph::get,(a,b)->Math.abs(a-b)).hop().orElseThrow());
+        assertTrue(MineApproach.plan(0,2,prefix,Set.of(4),graph::get,(a,b)->Math.abs(a-b)).hop().isPresent());
+    }
+    @Test void registeredObstructionRepairCannotBecomeFloorOrArbitraryRoofCut(){
+        assertTrue(MineApproach.repairClearance(0,true,true,"TARGET_STAND"));
+        assertTrue(MineApproach.repairClearance(1,false,true,"TARGET_STAND"));
+        assertTrue(MineApproach.repairClearance(2,true,false,"RETURN_GEOMETRY"));
+        assertFalse(MineApproach.repairClearance(-1,true,true,"TARGET_STAND"));
+        assertFalse(MineApproach.repairClearance(2,false,false,"RETURN_GEOMETRY"));
+        assertFalse(MineApproach.repairClearance(2,true,false,"CLEAR"));
+        assertFalse(MineApproach.repairClearance(1,true,true,"CELL_UNAVAILABLE"));
+        assertFalse(MineApproach.repairClearance(1,true,true,"WATER"));
+    }
 }
