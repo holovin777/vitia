@@ -24,6 +24,7 @@ class CoreNavigationMetricsTest {
         assertTrue(report.contains("mean between commands ms=900"));
         assertTrue(report.contains("within goal gaps=1 | mean within goal ms=1700"));
         assertTrue(report.contains("between goal gaps=1 | mean between goals ms=100"));
+        assertTrue(report.contains("mean between before issue ms=0 | mean between after issue ms=100"));
         assertTrue(report.contains("first goal admission age ms=100 | first goal samples=2"));
         assertTrue(report.contains("receipt publish delay ms=100 | published receipts=1"));
         assertTrue(report.contains("last terminal age ms=400"));
@@ -36,5 +37,13 @@ class CoreNavigationMetricsTest {
         m.finished(c.id(),2000,NavigationFeedback.Outcome.ARRIVED);
         assertTrue(m.describe(2100).contains("safety/mixed gaps=2"));
         assertTrue(m.describe(2100).contains("arrivals=3"));
+    }
+    @Test void separatesTimeBeforeIntentFromPostIssueAdmission(){
+        var m=new CoreNavigationMetrics();var a=command(1,900);var b=command(2,8100);
+        m.started(a,1000,950);m.finished(a.id(),1200,NavigationFeedback.Outcome.ARRIVED);
+        m.started(b,8200,8150);m.finished(b.id(),8400,NavigationFeedback.Outcome.ARRIVED);
+        var report=m.describe(8500);
+        assertTrue(report.contains("mean between goals ms=7000"));
+        assertTrue(report.contains("mean between before issue ms=6900 | mean between after issue ms=100"));
     }
 }

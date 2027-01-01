@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.33 — Deep shaft progress and terminal work evidence
+
+- Prefer verified deeper shaft progress over generic shallow wall cuts; retain priority for visible ore and exact passage repairs. Preserve exact registered stair edges when generic height selection differs. Inspect bounded remembered lit natural branch stands without authorizing private structures, unverified terrain or new passages.
+- Preserve deepest physical edge and underground probe independently of later home samples. Complete a stably exhausted idle MINE lease as PROBED with zero resource gain, without waiting the full lease or overriding actual work. Separate inter-goal delay before issue from post-issue admission.
+- Preserve the existing return distance, daylight, collision, edit, ownership, inventory and lighting checks; actual production yield requires live verification.
+
 ## v1.3.32 — Productive registered mine work
 
 - Prioritize a ray-verified ore target over generic wall work, sample already open lit side recesses adjoining the registered shaft, and keep the path within a complete conservative round-trip budget. Extend only the exact registered shaft and lit adjacent recess to the existing 64-block return envelope.

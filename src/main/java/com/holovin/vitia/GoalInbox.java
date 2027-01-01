@@ -241,6 +241,14 @@ final class GoalInbox {
     void finish(Request r,String result,double foodDelta,int reserveDelta,int woodDelta){
         finish(r,result,foodDelta,reserveDelta,woodDelta,0);
     }
+    /** A physically exhausted idle shift is terminal, but not a resource gain.
+     * Adapter supplies fresh observation time after a stable no-work window. */
+    boolean completeMiningProbe(long observedAt){
+        var s=state.get();long now=System.currentTimeMillis();
+        if(!directorEnabled()||s==null||s.feedback()!=null||s.request().intent()!=Intent.MINE
+                ||!s.request().fresh(now)||observedAt<s.request().issued()||now<observedAt||now-observedAt>=3000)return false;
+        return state.compareAndSet(s,new State(s.request(),new Feedback(s.request(),"PROBED",0,0,0,0)));
+    }
     void finishMine(Request r,int mined){finish(r,mined>0?"HANDLED":"PROBED",0,0,0,mined);}
     void finishMaintenance(Request r,boolean changed){if(r.intent()==Intent.MAINTAIN)finish(r,changed?"HANDLED":"PROBED",0,0,0,changed?1:0);}
     void finishWork(Request r,int units){if(r.intent().work())finish(r,units>0?"HANDLED":"PROBED",0,0,0,units);}

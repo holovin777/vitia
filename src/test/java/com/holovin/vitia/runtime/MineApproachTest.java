@@ -70,8 +70,27 @@ class MineApproachTest {
         var graph=Map.of(0,List.of(1),1,List.of(0,2),2,List.of(1,3),3,List.of(2));
         var plan=MineApproach.productivePlan(0,0,List.of(0,1,2,3),Set.of(3),Set.of(),Set.of(0),
             graph::get,(a,b)->Math.abs(a-b),2);
-        assertEquals(MineApproach.Status.AT_WALL,plan.status());assertTrue(plan.hop().isEmpty());
+        assertEquals(MineApproach.Status.DESCEND_VERIFIED_PREFIX,plan.status());assertEquals(1,plan.hop().orElseThrow());
         assertEquals(MineApproach.Status.RETURN_BUDGET,MineApproach.productivePlan(0,0,List.of(0,1,2,3),
             Set.of(3),Set.of(),Set.of(),graph::get,(a,b)->Math.abs(a-b),0).status());
+    }
+    @Test void shallowWallDoesNotTrapSurveyAtStepTen(){
+        var graph=new HashMap<Integer,List<Integer>>();
+        for(int i=0;i<=18;i++){
+            var neighbors=new ArrayList<Integer>();
+            if(i>0)neighbors.add(i-1);if(i<18)neighbors.add(i+1);
+            graph.put(i,neighbors);
+        }
+        var shaft=java.util.stream.IntStream.rangeClosed(0,18).boxed().toList();
+        for(int origin=10;origin<18;origin++){
+            var p=MineApproach.productivePlan(origin,0,shaft,Set.of(),Set.of(),Set.of(origin),
+                graph::get,(a,b)->Math.abs(a-b),18-origin);
+            assertEquals(MineApproach.Status.DESCEND_VERIFIED_PREFIX,p.status());
+            assertEquals(origin+1,p.hop().orElseThrow());
+        }
+        var end=MineApproach.productivePlan(18,0,shaft,Set.of(),Set.of(),Set.of(18),
+            graph::get,(a,b)->Math.abs(a-b),0);
+        assertEquals(MineApproach.Status.AT_WALL,end.status());
+        assertTrue(ExpeditionSafety.search(18,graph::get,n->n==0,n->n).reachesShelter());
     }
 }
