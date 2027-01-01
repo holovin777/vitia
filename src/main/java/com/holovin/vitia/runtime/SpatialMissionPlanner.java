@@ -51,6 +51,8 @@ public final class SpatialMissionPlanner {
                 clear.stream().map(e->e.edge().to()).toList());
             return clear.stream().filter(e->!blocked.contains(e.edge())&&!blocked.contains(e.edge().reverse()))
                 .filter(e->snapshot.world().truth("private.route."+workDomain+"."+world+"."+origin+"."+e.edge().to(),now)==WorldModel.Truth.PRESENT)
+                .filter(e->intent.goal()!=IntelligenceIntent.Goal.CRAFT||snapshot.world().truth("inventory.food.reserve30",now)!=WorldModel.Truth.ABSENT
+                    ||PreparationAccess.edgeAllowed(snapshot.world(),world,origin,e.edge().to(),now))
                 .min(Comparator.<RouteRevalidation.Evidence>comparingLong(e->visits.getOrDefault(e.edge().to(),-1L)).thenComparing(e->e.edge().to()))
                 .map(e->new Decision(Status.ROUTE_HYPOTHESIS,List.of(e.edge().to()),false)).orElseGet(()->empty(Status.TARGET_UNKNOWN));
         }
@@ -145,3 +147,4 @@ public final class SpatialMissionPlanner {
             .orElseGet(()->empty(Status.UNREACHABLE));
     }
 }
+

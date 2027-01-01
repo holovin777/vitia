@@ -1087,7 +1087,7 @@ final class FarmingBrain {
         return false;
     }
 
-    private static boolean cropVisible(Location eye,Location point){return visibleWithin(eye,point,4.0);}
+    static boolean cropVisible(Location eye,Location point){return visibleWithin(eye,point,4.0);}
     private static boolean visible(Location eye,Location point){return visibleWithin(eye,point,3.0);}
     private static boolean visibleWithin(Location eye,Location point,double reach) {
         World w=eye.getWorld();

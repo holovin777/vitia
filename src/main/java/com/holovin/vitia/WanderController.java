@@ -2366,6 +2366,7 @@ final class WanderController {
     }
 
     // Admission remains fail-closed while the published snapshot has no navigation permission.
+    private boolean corePreparationNavigation;
     String beginExternalNavigation(Mannequin body,SurvivalNeeds needs,Backpack bag,
             IslandBuilder island,GearBrain gear,GoalInbox inbox,
             com.holovin.vitia.runtime.NavigationCommand command){
@@ -2373,7 +2374,10 @@ final class WanderController {
         if(!Boolean.getBoolean("vitia.navigation.execute"))return "DISABLED";
         if(localRequest!=null||miningRequest!=null||directorRequest!=null||!surveyReturn.isEmpty()||idleReturn||harvestReturn)return "BUSY";
         if(externalCommand!=null||externalTerminal!=null||motion!=null)return "BUSY";
-        if(command.cursor()==com.holovin.vitia.runtime.HomeReturn.CURSOR
+        var currentSnapshot=latestShadowSnapshot;
+        boolean preparing=command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.CRAFT&&currentSnapshot!=null
+            &&com.holovin.vitia.runtime.PreparationAccess.edgeAllowed(currentSnapshot.world(),command.world(),command.from(),command.to(),System.currentTimeMillis());
+        if(preparing?!corePreparationTravelSafe(body,bag,needs,island,gear):command.cursor()==com.holovin.vitia.runtime.HomeReturn.CURSOR
                 ?!coreReturnSafe(body,needs,bag,island,gear)
                 :navigationSafetyRequired(body,needs,bag,island,gear,command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT))return "SAFETY";
         long now=System.currentTimeMillis();
@@ -2397,6 +2401,7 @@ final class WanderController {
         }
         var port=navigationPhysicalPort(body);
         navigationExecution.tick(now,false,true,port);
+        corePreparationNavigation=preparing;
         externalCommand=command;externalPhysicalPort=port;
         coreNavigationMetrics.started(command,now,snapshot.sampledAt());
         java.util.Optional<com.holovin.vitia.runtime.NavigationFeedback> result;
@@ -2426,7 +2431,7 @@ final class WanderController {
         if(externalPhysicalPort==null||externalCommand==null)return;
         long now=System.currentTimeMillis();
         boolean returning=externalCommand.cursor()==com.holovin.vitia.runtime.HomeReturn.CURSOR;
-        boolean safety=returning?!coreReturnSafe(body,needs,bag,island,gear)
+        boolean safety=corePreparationNavigation?!corePreparationTravelSafe(body,bag,needs,island,gear):returning?!coreReturnSafe(body,needs,bag,island,gear)
                 :navigationSafetyRequired(body,needs,bag,island,gear,externalCommand.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.EAT);
         boolean current=inbox!=null&&inbox.navigationIntent(now).filter(i->
                 i.cursor()==externalCommand.cursor()&&i.issued()==externalCommand.issued()
@@ -2767,8 +2772,21 @@ final class WanderController {
             &&block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)
             &&block.getType()==Material.WHEAT&&block.getBlockData() instanceof org.bukkit.block.data.Ageable age
             &&age.getAge()==age.getMaximumAge()&&bag.plainCapacity(Material.WHEAT)>0
-            &&farmArea(block.getLocation(),shelterSite)&&gardenEditAllowed(block.getLocation())
-            &&landscapeVisible(eye,block,false);
+            &&coreMatureCropAllowed(block)&&FarmingBrain.cropVisible(eye,block.getLocation());
+    }
+    private boolean coreMatureCropAllowed(Block block){
+        var p=block.getLocation();
+        if(shelterSite==null||!farmArea(p,shelterSite)||p.getBlockY()<=p.getWorld().getMinHeight()
+                ||!p.getWorld().getWorldBorder().isInside(p.clone().add(.5,.5,.5))
+                ||block.getRelative(0,-1,0).getType()!=Material.FARMLAND)return false;
+        if(gardenEditAllowed(p))return true;
+        // A mature plant can be reset on its existing farmland in the home
+        // buffer. Never authorize terrain edits, reserved structures or paths.
+        return Math.abs(p.getBlockX()-shelterSite.getBlockX())<=4&&Math.abs(p.getBlockZ()-shelterSite.getBlockZ())<=4
+            &&!(p.getWorld().equals(home.getWorld())&&Math.abs(p.getBlockX()-home.getBlockX())<=1&&Math.abs(p.getBlockZ()-home.getBlockZ())<=1)
+            &&(activeWoodwork==null||!activeWoodwork.ownsSupport(p))&&!annexReserved(p)
+            &&(pen==null||!pen.protects(p,shelterSite))&&(mine==null||!mine.protectRoute(p))
+            &&(workshopIsland==null||!workshopIsland.upperReserved(p))&&!estateReserved(p);
     }
     // A work route is only a hint to Intelligence; every step and transaction
     // remains independently authorized against the live Paper snapshot.
@@ -2797,7 +2815,7 @@ final class WanderController {
         if(Boolean.getBoolean("vitia.task.execute")&&coreWheatTarget==null&&corePlantTarget==null&&activeFarming!=null&&bag.plainCapacity(Material.WHEAT)>0){
             var crops=activeFarming.coreRipeWheat(shelterSite,sampledAt);
             observeWorkApproach(body,"maintenance",crops,pos->crops.stream().anyMatch(crop->
-                pos.getWorld().equals(crop.getWorld())&&pos.distanceSquared(crop)<=16
+                pos.getWorld().equals(crop.getWorld())&&pos.distanceSquared(crop.clone().add(.5,0,.5))<=25
                 &&crop.getWorld().isChunkLoaded(crop.getBlockX()>>4,crop.getBlockZ()>>4)
                 &&coreWheatAtEye(bag,crop.getBlock(),pos.clone().add(0,eyeHeight,0))),facts,sampledAt);
         }
@@ -2838,6 +2856,7 @@ final class WanderController {
     }
 
     private String lastCoreFoodApproach="NOT_SAMPLED";
+    private int lastCoreRipeCandidates,lastCoreEligibleCrops;
     // Publish only the first reversible edge toward a loaded, usable food prerequisite.
     private void observeFoodApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt,java.util.List<Location> stockTargets,boolean harvestEnabled,boolean stockNear,boolean foodDoorWindow){
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
@@ -2851,7 +2870,11 @@ final class WanderController {
         if(!ingredients&&!harvestEnabled&&stockTargets.isEmpty())return;
         if(ingredients&&((localWorkCell(here)&&emergencyBreadTable(body,bag)!=null)||shadowWorkbench(body)==com.holovin.vitia.runtime.WorldModel.Truth.PRESENT))return;
         double eyeHeight=body.getEyeLocation().getY()-here.getY();
-        var targets=ingredients||!harvestEnabled||activeFarming==null?java.util.List.<Location>of():activeFarming.coreRipeWheat(shelterSite,sampledAt);
+        var observedCrops=ingredients||!harvestEnabled||activeFarming==null?java.util.List.<Location>of():activeFarming.coreRipeWheat(shelterSite,sampledAt);
+        var targets=observedCrops.stream().filter(p->world.equals(p.getWorld())&&world.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)
+                &&p.getBlock().getType()==Material.WHEAT&&p.getBlock().getBlockData() instanceof org.bukkit.block.data.Ageable age
+                &&age.getAge()==age.getMaximumAge()&&coreMatureCropAllowed(p.getBlock())).toList();
+        lastCoreRipeCandidates=observedCrops.size();lastCoreEligibleCrops=targets.size();
         java.util.function.ToIntFunction<Cell> hint=stand->{
             if(ingredients||(targets.isEmpty()&&stockTargets.isEmpty()))return shelterSite!=null&&world.equals(shelterSite.getWorld())
                 ?Math.abs(stand.x()-shelterSite.getBlockX())+Math.abs(stand.y()-shelterSite.getBlockY())+Math.abs(stand.z()-shelterSite.getBlockZ()):0;
@@ -2862,7 +2885,7 @@ final class WanderController {
                 Math.abs(stand.x()-chest.getBlockX())+Math.abs(stand.y()-chest.getBlockY())+Math.abs(stand.z()-chest.getBlockZ()));
             return nearest==Integer.MAX_VALUE?0:Math.max(0,nearest-1);
         };
-        boolean constrained=ingredients||!targets.isEmpty()||!stockTargets.isEmpty()
+        boolean constrained=ingredients||!observedCrops.isEmpty()||!stockTargets.isEmpty()
             ||workshopIsland!=null&&(workshopIsland.inside(here)||isHomeDoorCell(here));
         if(constrained)facts.put(com.holovin.vitia.runtime.FoodAccess.CONSTRAINED,
             new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
@@ -2891,7 +2914,9 @@ final class WanderController {
             }
             return false;
         },hint);
-        lastCoreFoodApproach=hop.isEmpty()?"NO_VERIFIED_ROUTE":"TARGET_ROUTE";
+        lastCoreFoodApproach=hop.isPresent()?"TARGET_ROUTE":ingredients?"NO_VERIFIED_WORKBENCH_ROUTE":
+            !observedCrops.isEmpty()&&targets.isEmpty()?"NO_AUTHORIZED_CROP":!targets.isEmpty()?"NO_VERIFIED_CROP_STAND":
+            !stockTargets.isEmpty()?"NO_VERIFIED_STOCK_STAND":"NO_OBSERVED_FOOD_TARGET";
         // Closed owned doorway is a prerequisite, not a walkable edge. Only
         // approach a verified stand on the correct side, then resample after opening.
         if(hop.isEmpty()&&foodDoorWindow&&workshopIsland!=null&&doorPair()&&!homeDoorOpen()
@@ -3333,10 +3358,16 @@ final class WanderController {
         };
     }
     static boolean coreWheatStandReach(int x,int y,int z,int cropX,int cropY,int cropZ){
-        return Math.abs(x-cropX)<=3&&Math.abs(y-cropY)<=1&&Math.abs(z-cropZ)<=3;
+        return Math.abs(x-cropX)<=4&&Math.abs(y-cropY)<=2&&Math.abs(z-cropZ)<=4;
     }
     private Block probeCoreWheat(Mannequin body,Backpack bag){
         var here=body.getLocation();var world=body.getWorld();
+        if(activeFarming!=null){
+            var candidates=activeFarming.coreRipeWheat(shelterSite,System.currentTimeMillis()).stream()
+                .filter(p->world.equals(p.getWorld())&&coreWheatStandReach(here.getBlockX(),here.getBlockY(),here.getBlockZ(),p.getBlockX(),p.getBlockY(),p.getBlockZ()))
+                .sorted(java.util.Comparator.comparingDouble(here::distanceSquared)).toList();
+            for(var p:candidates)if(world.isChunkLoaded(p.getBlockX()>>4,p.getBlockZ()>>4)&&coreWheatSafe(body,bag,p.getBlock()))return p.getBlock();
+        }
         for(int dx=-3;dx<=3;dx++)for(int dz=-3;dz<=3;dz++)for(int dy=-1;dy<=1;dy++){
             int x=here.getBlockX()+dx,y=here.getBlockY()+dy,z=here.getBlockZ()+dz;
             if(y<world.getMinHeight()||y>=world.getMaxHeight()||!world.isChunkLoaded(x>>4,z>>4))continue;
@@ -3623,11 +3654,25 @@ final class WanderController {
     }
     private boolean workDepartureWindow(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
         return Boolean.getBoolean("vitia.task.execute")&&Boolean.getBoolean("vitia.navigation.execute")
-            &&!expeditionReturning&&coreStorageSafe(body,bag,needs,island,gear)
+            &&!expeditionReturning&&(coreStorageSafe(body,bag,needs,island,gear)
+                ||hasRemotePickStock(body,bag)&&corePreparationSafe(body,bag,needs,island,gear))
             &&island.inside(body.getLocation())&&island.secureShelter()&&doorPair()
             &&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),12);
     }
+    private boolean hasRemotePickStock(Mannequin body,Backpack bag){
+        if(!Boolean.getBoolean("vitia.storage.execute")||!Boolean.getBoolean("vitia.craft.execute"))return false;
+        for(var material:java.util.List.of(Material.IRON_INGOT,Material.STICK,Material.BAMBOO)){
+            String skill=material==Material.IRON_INGOT?com.holovin.vitia.runtime.InventorySkills.TAKE_IRON:
+                material==Material.STICK?com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS:com.holovin.vitia.runtime.InventorySkills.TAKE_BAMBOO;
+            int count=material==Material.IRON_INGOT?3:material==Material.STICK?2:4;
+            if(!missingPickIngredient(bag,skill)||bag.plainCapacity(material)<count)continue;
+            var targets=storage.coreRecipeTargets(shelterSite,bag,material,count);
+            if(!targets.isEmpty()&&targets.stream().noneMatch(t->storage.coreRecipeReach(this,bag,t,body.getLocation(),body.getEyeLocation(),material,count)))return true;
+        }
+        return false;
+    }
     private String observedDepartureWork(Mannequin body,Backpack bag,long now){
+        if(bag.foodReserve()<30)return hasRemotePickStock(body,bag)?"craft":null;
         if(activeFarming!=null&&((bag.plainCapacity(Material.WHEAT)>0&&!activeFarming.coreRipeWheat(shelterSite,now).isEmpty())
                 ||bag.count(Material.WHEAT_SEEDS)>0&&!activeFarming.coreBareWheat(shelterSite,now).isEmpty()))return "maintenance";
         if(mine!=null&&coreMineKit(bag)){
@@ -3652,6 +3697,11 @@ final class WanderController {
                 var edge=identity.edge(world.getUID(),origin.x(),origin.y(),origin.z(),to.x(),to.y(),to.z());
                 facts.put("private.route."+domain+"."+identity.world(world.getUID())+"."+edge.from()+"."+edge.to(),
                     new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000));
+                if(domain.equals("craft")){
+                    var present=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000);
+                    facts.put(com.holovin.vitia.runtime.PreparationAccess.WINDOW,present);
+                    facts.put(com.holovin.vitia.runtime.PreparationAccess.fact(identity.world(world.getUID()),edge.from(),edge.to()),present);
+                }
             });
     }
     private boolean coreFoodStockSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
@@ -3669,8 +3719,53 @@ final class WanderController {
         return localWorkCell(here)&&coreNavigationCell(here)&&canStand(here)&&island.secureInterior(here)
             &&(pirateLedger==null||!pirateLedger.secrets.refugeSheltered(here)&&!pirateLedger.secrets.refugeOwns(here,this));
     }
+    private boolean corePreparationTravelSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        return bag!=null&&needs!=null&&body!=null&&body.isValid()&&!body.isDead()&&!expeditionReturning
+            &&corePickDurability(bag)>0&&corePickDurability(bag)<72&&corePlainWornPick(bag)
+            &&body.getHealth()>=16&&needs.health()>=16&&needs.food()>=16
+            &&shelterSite!=null&&body.getWorld().equals(shelterSite.getWorld())&&body.getLocation().distanceSquared(shelterSite)<=24*24
+            &&coreOutdoorWorkAllowed(body.getWorld().getTime(),nightActive,duskDue(body.getLocation(),needs))
+            &&!navigationSafetyRequired(body,needs,bag,island,gear,true);
+    }
+    private boolean corePreparationSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear){
+        if(!coreRefugeOperationSafe(body,bag,needs,island,gear)||!corePreparationTravelSafe(body,bag,needs,island,gear))return false;
+        var route=expeditionRoute(body,island,false);
+        return route.reachesShelter()&&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),route.steps().size());
+    }
+    private boolean missingPickIngredient(Backpack bag,String skill){
+        return com.holovin.vitia.runtime.PreparationAccess.missingIngredient(skill,corePickDurability(bag)>0&&corePickDurability(bag)<72
+            &&corePlainWornPick(bag),bag.count(Material.IRON_INGOT),bag.count(Material.STICK),bag.count(Material.BAMBOO));
+    }
+    private void observePickPreparation(Mannequin body,Backpack bag,
+            java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
+        if(!Boolean.getBoolean("vitia.storage.execute")||!Boolean.getBoolean("vitia.craft.execute"))return;
+        var eyeHeight=body.getEyeLocation().getY()-body.getLocation().getY();
+        var present=new com.holovin.vitia.runtime.WorldModel.Observation(com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,sampledAt,3000);
+        facts.put(com.holovin.vitia.runtime.PreparationAccess.WINDOW,present);
+        for(var material:java.util.List.of(Material.IRON_INGOT,Material.STICK,Material.BAMBOO)){
+            String skill=material==Material.IRON_INGOT?com.holovin.vitia.runtime.InventorySkills.TAKE_IRON:
+                material==Material.STICK?com.holovin.vitia.runtime.InventorySkills.TAKE_STICKS:com.holovin.vitia.runtime.InventorySkills.TAKE_BAMBOO;
+            int count=material==Material.IRON_INGOT?3:material==Material.STICK?2:4;
+            if(!missingPickIngredient(bag,skill)||bag.plainCapacity(material)<count)continue;
+            var targets=storage.coreRecipeTargets(shelterSite,bag,material,count);
+            if(targets.isEmpty())continue;
+            if(targets.stream().anyMatch(t->storage.coreRecipeReach(this,bag,t,body.getLocation(),body.getEyeLocation(),material,count)))return;
+            // Keep the ingredient-specific route distinct from generic work.
+            var routeFacts=new java.util.HashMap<String,com.holovin.vitia.runtime.WorldModel.Observation>();
+            observeWorkApproach(body,"craft",targets,pos->targets.stream().anyMatch(t->
+                storage.coreRecipeReach(this,bag,t,pos,pos.clone().add(0,eyeHeight,0),material,count)),routeFacts,sampledAt);
+            if(!routeFacts.isEmpty()){
+                for(var entry:routeFacts.entrySet()){
+                    facts.put(entry.getKey(),entry.getValue());
+                    facts.put(entry.getKey().replace("private.route.craft.","private.route.preparation."),entry.getValue());
+                }
+                return;
+            }
+        }
+    }
     private boolean coreInventoryStorageSafe(Mannequin body,Backpack bag,SurvivalNeeds needs,IslandBuilder island,GearBrain gear,String skill){
         if(coreStorageSafe(body,bag,needs,island,gear))return true;
+        if(missingPickIngredient(bag,skill)&&corePreparationSafe(body,bag,needs,island,gear))return true;
         return coreShelteredInventorySafe(body,bag,needs,island,gear)&&body.getHealth()>=16&&needs.health()>=16
             &&needs.food()>=16&&(bag.foodReserve()>=30||com.holovin.vitia.runtime.InventorySkills.STOW.equals(skill)&&bag.usedSlots()>21
                 ||com.holovin.vitia.runtime.InventorySkills.TAKE_BAMBOO.equals(skill)&&corePickDurability(bag)>0&&corePickDurability(bag)<72&&bag.count(Material.STICK)<2&&bag.count(Material.BAMBOO)<4
@@ -3732,13 +3827,14 @@ final class WanderController {
         var s=latestShadowSnapshot;long now=System.currentTimeMillis();
         if(s==null||now<s.sampledAt()||now-s.sampledAt()>=3000)return "Core food: STALE";
         return "Core food: route="+lastCoreFoodApproach+" | navigation="+lastCoreNavigationReason
+            +" | ripe candidates/authorized="+lastCoreRipeCandidates+"/"+lastCoreEligibleCrops
             +" | home return="+lastCoreReturnReason+" | expedition="+lastExpeditionProof+" | sheltered="+s.world().truth("body.sheltered",now)
             +" | emergency return="+emergencyReturnState+" | committed edges="+emergencyReturn.remaining()+" | verified emergency lights="+emergencyLights
             +" | precipitation="+s.world().truth("world.storm",now)+" | thunder="+s.world().truth("world.thunder",now)
              +" | skills="+new java.util.TreeSet<>(s.permitted())+" | snapshot age ms="+(now-s.sampledAt())
             +" | Core EXPLORE step arrivals (process)="+coreExploreArrivals+" | distinct destinations (cap 10000)="+coreExploreDestinations.size()
             +" | verified home lights/door changes/pick renewals/mine blocks/harvests="+coreHomeLights+"/"+coreHomeDoorChanges+"/"+corePicksRenewed+"/"+coreMineVerified+"/"+coreHarvestVerified
-            +" | verified bare farmland replants="+corePlantVerified+" | task busy="+coreTask.busy()+" | motion="+(motion!=null)+" | navigation receipt="+(externalTerminal!=null);
+            +" | verified harvested crops reseeded="+coreHarvestVerified+" | verified bare farmland replants="+corePlantVerified+" | task busy="+coreTask.busy()+" | motion="+(motion!=null)+" | navigation receipt="+(externalTerminal!=null);
     }
     // Normalize only a tiny, physically clear displacement inside the current cell.
     // No doors, block changes, chunk loading or autonomous travel.
@@ -3821,6 +3917,8 @@ final class WanderController {
                 boolean sheltered=island.secureInterior(entity.getLocation());
                 boolean foodWorkshop=backpack.foodReserve()<coreProvisionTarget(backpack)&&backpack.count(Material.WHEAT)>=3
                     &&shadowWorkbench(entity)!=com.holovin.vitia.runtime.WorldModel.Truth.PRESENT&&emergencyBreadTable(entity,backpack)==null;
+                boolean equipmentWorkshop=corePickDurability(backpack)>0&&corePickDurability(backpack)<72&&corePlainWornPick(backpack)
+                    &&backpack.count(Material.IRON_INGOT)>=3&&backpack.count(Material.STICK)>=2&&!sheltered;
                 boolean foodDoorWindow=foodDoorWindow(entity,backpack,needs,island,gear);
                 boolean departingForFood=foodDoorWindow&&backpack.count(Material.WHEAT)<3
                     &&(island.inside(entity.getLocation())||isHomeDoorCell(entity.getLocation()));
@@ -3831,7 +3929,7 @@ final class WanderController {
                 boolean expeditionReady=enabled&&idle&&coreDaylight(entity.getWorld().getTime())
                     &&observeExpedition(entity,island,facts,observed.sampledAt());
                 if(enabled&&idle&&!sheltered&&!departingForFood&&!departingForWork&&!expeditionReady)expeditionReturning=true;
-                boolean returnWindow=expeditionReturning||!coreDaylight(entity.getWorld().getTime())||duskDue(entity.getLocation(),needs)||foodWorkshop
+                boolean returnWindow=expeditionReturning||!coreDaylight(entity.getWorld().getTime())||duskDue(entity.getLocation(),needs)||foodWorkshop||equipmentWorkshop
                     ||enabled&&idle&&!sheltered&&!departingForFood&&!departingForWork&&!expeditionReady
                     ||island.inside(entity.getLocation())&&!sheltered&&!departingForFood&&!departingForWork;
                 facts.put("body.sheltered",new com.holovin.vitia.runtime.WorldModel.Observation(sheltered?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,observed.sampledAt(),3000));
@@ -3859,7 +3957,7 @@ final class WanderController {
                     !coreTask.busy()&&coreTaskReceipt==null&&craftReceiptIdle
                     ?com.holovin.vitia.runtime.WorldModel.Truth.PRESENT:com.holovin.vitia.runtime.WorldModel.Truth.ABSENT,
                     observed.sampledAt(),3000));
-                lastCoreFoodApproach="NOT_SEARCHING";
+                lastCoreFoodApproach="NOT_SEARCHING";lastCoreRipeCandidates=0;lastCoreEligibleCrops=0;
                 if(island.inside(entity.getLocation())||isHomeDoorCell(entity.getLocation())||backpack.count(Material.WHEAT)>=3)
                     facts.put(com.holovin.vitia.runtime.FoodAccess.CONSTRAINED,new com.holovin.vitia.runtime.WorldModel.Observation(
                         com.holovin.vitia.runtime.WorldModel.Truth.PRESENT,observed.sampledAt(),3000));
@@ -3910,6 +4008,8 @@ final class WanderController {
                     if(candidate!=null&&entity.getLocation().distanceSquared(candidate.stand())<=.12)coreTimberTarget=candidate;
                     else if(enabled&&candidate!=null)observeTimberApproach(entity,candidate.stand(),facts,observed.sampledAt());
                 }
+                if(enabled&&idle&&expeditionReady&&!returnWindow&&corePreparationSafe(entity,backpack,needs,island,gear))
+                    observePickPreparation(entity,backpack,facts,observed.sampledAt());
                 if(enabled&&idle&&coreStorageSafe(entity,backpack,needs,island,gear))
                     observeProductiveApproaches(entity,backpack,facts,observed.sampledAt());
                 boolean prepareCommute=false;

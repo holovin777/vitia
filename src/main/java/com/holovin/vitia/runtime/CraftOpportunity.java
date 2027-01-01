@@ -9,7 +9,7 @@ public final class CraftOpportunity {
     public static Optional<String> next(BridgeContract.Snapshot snapshot,long now){
         if(!CoreAffordances.fresh(snapshot,now))return Optional.empty();
         var world=snapshot.world();
-        for(String skill:List.of(InventorySkills.CRAFT_PICK,InventorySkills.CRAFT_BREAD,
+        for(String skill:List.of(InventorySkills.RENEW_PICK,InventorySkills.CRAFT_PICK,InventorySkills.CRAFT_BREAD,
                 InventorySkills.PORTABLE_BREAD,InventorySkills.TAKE_IRON,InventorySkills.TAKE_STICKS,
                 InventorySkills.STICKS,InventorySkills.BAMBOO_STICKS,InventorySkills.TAKE_BAMBOO,InventorySkills.PLANKS)){
             if(!snapshot.permitted().contains(skill))continue;
@@ -27,3 +27,4 @@ public final class CraftOpportunity {
         return Optional.empty();
     }
 }
+

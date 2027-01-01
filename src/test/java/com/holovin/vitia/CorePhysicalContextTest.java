@@ -69,4 +69,10 @@ class CorePhysicalContextTest {
         assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.BAMBOO_STICKS,20,true,false,18000,false));
         assertFalse(WanderController.coreCraftTimeAllowed(InventorySkills.BAMBOO_STICKS,15,true,false,18000,true));
     }
+    @Test void cropStandCandidateEnvelopeMatchesFourBlockVisibilitySearch(){
+        assertTrue(WanderController.coreWheatStandReach(0,64,0,4,64,0));
+        assertTrue(WanderController.coreWheatStandReach(0,64,0,2,62,0));
+        assertFalse(WanderController.coreWheatStandReach(0,64,0,5,64,0));
+        assertFalse(WanderController.coreWheatStandReach(0,64,0,0,61,0));
+    }
 }
