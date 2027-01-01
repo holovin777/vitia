@@ -2949,6 +2949,12 @@ final class WanderController {
         return shelterSite!=null&&p.getWorld().equals(shelterSite.getWorld())
             &&p.distanceSquared(shelterSite)<=24*24&&coreNavigationCell(p)&&canStand(p)&&coreDryColumn(p);
     }
+    private boolean coreMineEntranceReady(Location entry){
+        if(mine==null||entry==null||!coreMineStand(entry))return false;
+        var prefix=mine.coreMineStands(shelterSite,entry);
+        return prefix.size()>1&&Cell.of(prefix.getFirst()).equals(Cell.of(entry))
+            &&coreMineStand(prefix.get(1))&&coreNavigationEdge(entry.getWorld(),Cell.of(entry),Cell.of(prefix.get(1)));
+    }
     private void observeMineApproach(Mannequin body,Backpack bag,java.util.Map<String,com.holovin.vitia.runtime.WorldModel.Observation> facts,long sampledAt){
         var identity=shadowIdentity==null?null:shadowIdentity.getNow(null);
         var here=body.getLocation();var world=here.getWorld();var origin=Cell.of(here);
@@ -3015,6 +3021,7 @@ final class WanderController {
 
     private boolean coreFoodDoorTarget,coreActiveFoodDoor,coreWorkDoorTarget,coreActiveWorkDoor;
     private int coreHomeLights,coreHomeDoorChanges,corePicksRenewed,coreMineVerified,coreHarvestVerified,corePlantVerified;
+    private long coreMineArrivals,coreOreVerified,coreExcavationVerified;
     private boolean homeDoorOpen(){
         return doorPair()&&((Door)homeDoor.getBlock().getBlockData()).isOpen()
             &&((Door)homeDoor.getBlock().getRelative(0,1,0).getBlockData()).isOpen();
@@ -3486,7 +3493,8 @@ final class WanderController {
                 case com.holovin.vitia.runtime.InventorySkills.HOME_LIGHT -> coreHomeLights++;
                 case com.holovin.vitia.runtime.InventorySkills.HOME_DOOR -> coreHomeDoorChanges++;
                 case com.holovin.vitia.runtime.InventorySkills.RENEW_PICK -> corePicksRenewed++;
-                case com.holovin.vitia.runtime.InventorySkills.MINE,com.holovin.vitia.runtime.InventorySkills.EXCAVATE -> coreMineVerified++;
+                case com.holovin.vitia.runtime.InventorySkills.MINE -> {coreMineVerified++;coreOreVerified++;}
+                case com.holovin.vitia.runtime.InventorySkills.EXCAVATE -> {coreMineVerified++;coreExcavationVerified++;}
                 case com.holovin.vitia.runtime.InventorySkills.HARVEST -> coreHarvestVerified++;
                 case com.holovin.vitia.runtime.InventorySkills.PLANT -> {corePlantVerified++;if(activeFarming!=null)activeFarming.corePlantVerified();}
                 default -> {}
@@ -3708,7 +3716,7 @@ final class WanderController {
         if(mine!=null&&coreMineKit(bag)){
             var entry=mine.entrance(shelterSite);
             if(entry!=null&&entry.getWorld().equals(body.getWorld())&&entry.distanceSquared(shelterSite)<=24*24
-                    &&coreMineStand(entry))return "mine";
+                    &&coreMineEntranceReady(entry))return "mine";
         }
         if(hasRemotePickStock(body,bag))return "craft";
         if(activeFarming!=null&&((bag.plainCapacity(Material.WHEAT)>0&&!activeFarming.coreRipeWheat(shelterSite,now).isEmpty())
@@ -3853,6 +3861,7 @@ final class WanderController {
     private void recordCoreExploreArrival(GoalInbox inbox,com.holovin.vitia.runtime.NavigationCommand command,
             com.holovin.vitia.runtime.NavigationFeedback feedback){
         coreNavigationMetrics.finished(command.id(),feedback.observedAt(),feedback.outcome());
+        if(command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.MINE&&feedback.outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED)coreMineArrivals++;
         if(command.cursor()==com.holovin.vitia.runtime.HomeReturn.CURSOR
                 ||command.goal()!=com.holovin.vitia.runtime.IntelligenceIntent.Goal.EXPLORE)return;
         boolean arrived=feedback.outcome()==com.holovin.vitia.runtime.NavigationFeedback.Outcome.ARRIVED;
@@ -3869,6 +3878,7 @@ final class WanderController {
         if(s==null||now<s.sampledAt()||now-s.sampledAt()>=3000)return "Core food: STALE";
         return "Core food: route="+lastCoreFoodApproach+" | navigation="+lastCoreNavigationReason
             +" | ripe candidates/authorized="+lastCoreRipeCandidates+"/"+lastCoreEligibleCrops
+            +" | mine arrivals/verified ore cuts/wall cuts="+coreMineArrivals+"/"+coreOreVerified+"/"+coreExcavationVerified
             +" | mine approach="+lastCoreMineApproach+" | home return="+lastCoreReturnReason+" | expedition="+lastExpeditionProof+" | sheltered="+s.world().truth("body.sheltered",now)
             +" | emergency return="+emergencyReturnState+" | committed edges="+emergencyReturn.remaining()+" | verified emergency lights="+emergencyLights
             +" | precipitation="+s.world().truth("world.storm",now)+" | thunder="+s.world().truth("world.thunder",now)

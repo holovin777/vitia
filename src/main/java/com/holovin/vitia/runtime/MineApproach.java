@@ -20,6 +20,11 @@ public final class MineApproach {
         }
         int current=prefix.indexOf(origin);
         if(current<0&&!origin.equals(entrance)){
+            int mouth=prefix.indexOf(entrance);
+            // Do not lead a prepared miner to a known mouth with no live
+            // continuation. A verified work stand above already won if present.
+            if(mouth<0||mouth+1>=prefix.size()||!neighbors.apply(entrance).contains(prefix.get(mouth+1)))
+                return new Plan<>(Status.NO_VERIFIED_PATH,Optional.empty());
             var route=ExpeditionSafety.search(origin,neighbors,entrance::equals,cell->distance.applyAsInt(cell,entrance));
             if(route.reachesShelter()&&!route.steps().isEmpty())
                 return new Plan<>(Status.APPROACH_ENTRANCE,Optional.of(route.steps().getFirst()));
