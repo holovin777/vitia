@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.34 — Verified staircase return and scoped mining movement
+
+- Preserve the ordered registered shaft separately from local loaded work candidates. When general route search cannot prove return, verify the existing staircase in both directions and the remaining shelter route within the unchanged total budget.
+- Exclude actual underground shaft steps from ordinary exploration, and suppress new outbound edge offers when the reverse step exceeds the round-trip allowance. Report return length, allowance and distinct safety gates. No radius, daylight, privacy, tool, memory or real-edit authority is weakened.
+
 ## v1.3.33 — Deep shaft progress and terminal work evidence
 
 - Prefer verified deeper shaft progress over generic shallow wall cuts; retain priority for visible ore and exact passage repairs. Preserve exact registered stair edges when generic height selection differs. Inspect bounded remembered lit natural branch stands without authorizing private structures, unverified terrain or new passages.

@@ -53,6 +53,29 @@ public final class ExpeditionSafety {
         long remaining=12000-day-1000-100L*(returnSteps+1)-1;
         return (int)Math.max(0,Math.min(MAX_STEPS-returnSteps,remaining/200));
     }
+    /** Recheck a registered chain edge by edge, then prove the remaining
+     * surface route within the original total bound. Never return partial proof. */
+    public static <T> Route<T> viaVerifiedChain(T origin,Function<T,Optional<T>> previous,
+            Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
+        var chain=new ArrayList<T>();var seen=new HashSet<T>();T cell=origin;
+        seen.add(cell);
+        while(!shelter.test(cell)){
+            var next=previous.apply(cell);
+            if(next.isEmpty())break;
+            if(chain.size()>=MAX_STEPS||!seen.add(next.get())
+                    ||!neighbors.apply(cell).contains(next.get())
+                    ||!neighbors.apply(next.get()).contains(cell))return new Route<>(List.of(),false);
+            cell=next.get();chain.add(cell);
+        }
+        var rest=search(cell,neighbors,shelter,hint,MAX_STEPS-chain.size());
+        if(!rest.reachesShelter())return new Route<>(List.of(),false);
+        chain.addAll(rest.steps());
+        return new Route<>(chain,true);
+    }
+    /** A new edge requires enough budget to reverse it and still return. */
+    public static boolean outboundEdgeAllowed(long time,int returnSteps){
+        return outboundAllowance(time,returnSteps)>=1;
+    }
     /** Prefer a verified complete route and otherwise only a locally verified,
      * strictly closer first edge. Partial progress is never a departure proof. */
     public static <T> Route<T> search(T origin,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){

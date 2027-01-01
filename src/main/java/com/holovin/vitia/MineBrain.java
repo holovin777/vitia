@@ -1597,6 +1597,19 @@ final class MineBrain {
         }
         return List.copyOf(result);
     }
+    /** Preserve original registered indices even when local probe cells are
+     * outside the scan window or unloaded. The physical graph rejects them. */
+    List<Location> coreMinePrefix(Location home,Location here){
+        if(!readable||home==null||shaft==null||!shaft.matches(home)||!home.getWorld().equals(here.getWorld()))return List.of();
+        var result=new ArrayList<Location>();
+        int depth=Math.min(shaft.limit(here.getWorld()),Math.max(frontier,maxVerifiedFrontier));
+        for(int n=0;n<=depth;n++){
+            var stand=shaft.cell(here.getWorld(),n);
+            if(stand.distanceSquared(home)>64*64)break;
+            result.add(stand);
+        }
+        return List.copyOf(result);
+    }
     // Ledger identity is a candidate, not permission to move. The adapter
     // still checks every live bidirectional edge and complete return route.
     boolean coreRegisteredStand(Location home,Location p){
