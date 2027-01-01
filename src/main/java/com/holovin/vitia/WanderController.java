@@ -2983,7 +2983,7 @@ final class WanderController {
         if(mine==null||shelterSite==null||!coreMineStand(stand)||!coreWall(b.getType())
                 ||!stand.getWorld().equals(b.getWorld())||!mineEditAllowed(b)
                 ||linkProtected(b,false)||estateReserved(b.getLocation())||farmArea(b.getLocation(),shelterSite)
-                ||!b.getWorld().getWorldBorder().isInside(b.getLocation().add(.5,.5,.5)))return false;
+                ||!coreNavigationCell(b.getLocation().add(.5,0,.5)))return false;
         for(var next:mine.coreMineStands(shelterSite,stand)){
             var cell=Cell.of(next);var from=Cell.of(stand);
             if(Math.abs(cell.x()-from.x())+Math.abs(cell.z()-from.z())!=1||Math.abs(cell.y()-from.y())>1
@@ -3067,7 +3067,10 @@ final class WanderController {
                     ||probeCoreWallAt(bag,p,p.clone().add(0,eyeHeight,0))!=null))work.add(Cell.of(p));
             // An adjacent safe work position can restore known obstructed
             // headroom; bounded to the live local graph, not arbitrary rock.
-            if(!coreMineStand(p))for(int[] d:DIRECTIONS)for(int dy=-1;dy<=1;dy++){
+            String standReason=coreMineStandReason(p);
+            boolean repairable=standReason.equals("BLOCKED_HEADROOM")
+                ||standReason.equals("CLEAR")&&coreWall(p.clone().add(0,2,0).getBlock().getType());
+            if(repairable)for(int[] d:DIRECTIONS)for(int dy=-1;dy<=1;dy++){
                 var stand=Cell.of(p.clone().add(d[0],dy,d[1])).at(world);
                 if(coreMineStand(stand)&&probeCorePassageRepair(bag,stand,stand.clone().add(0,eyeHeight,0))!=null)
                     work.add(Cell.of(stand));
