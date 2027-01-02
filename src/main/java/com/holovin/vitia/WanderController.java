@@ -2720,7 +2720,7 @@ final class WanderController {
         if(!w.equals(eye.getWorld())
             ||!w.isChunkLoaded(b.getX()>>4,b.getZ()>>4)||b.getType()!=target.expected()||!(coreOre(b.getType())||coreWall(b.getType()))
             ||!bag.has(Material.IRON_PICKAXE)||!coreMineEditBudget.available(System.nanoTime())||corePrivateBuffer(b.getLocation())
-            ||target.frontierCut()&&!coreFrontierCutAllowed(b,stand)
+            ||coreFrontierRoofOrFloor(b)||target.frontierCut()&&!coreFrontierCutAllowed(b,stand)
             ||(target.passageRepair()?!corePassageRepairAllowed(b,stand):
                 !privateEditAllowed(b)||(mine!=null&&mine.protectRoute(b.getLocation()))||b.getY()<stand.getBlockY()))return false;
         for(BlockFace face:java.util.List.of(BlockFace.UP,BlockFace.DOWN,BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST)){
@@ -2746,6 +2746,13 @@ final class WanderController {
             if(d<distance&&coreOreAt(bag,candidate,p,eye)){best=candidate;distance=d;}
         }
         return best;
+    }
+    private boolean coreFrontierRoofOrFloor(Block b){
+        var end=mine==null?null:mine.coreTerminalStand(shelterSite);
+        if(end==null||!end.getWorld().equals(b.getWorld()))return false;
+        int dy=b.getY()-end.getBlockY();
+        if(dy!=-1&&dy!=2)return false;
+        return com.holovin.vitia.runtime.DeepMineFrontier.distance(b.getX()-end.getBlockX(),0,b.getZ()-end.getBlockZ())>0;
     }
     private boolean coreFrontierCutAllowed(Block b,Location stand){
         var target=new Location(b.getWorld(),b.getX()+.5,stand.getBlockY(),b.getZ()+.5);
