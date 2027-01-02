@@ -1267,7 +1267,7 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
                 &&event.getEntity() instanceof org.bukkit.entity.AbstractArrow)arrowContacts++;
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
-    public void onVitiaGuard(EntityDamageEvent event){
+    public void onConfirmedPhysicalShieldHit(EntityDamageEvent event){
         if(vitia==null||backpack==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())
                 ||event.getFinalDamage()<=0||!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit))return;
         var damager=hit.getDamager();
