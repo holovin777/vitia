@@ -8,7 +8,8 @@ public final class ExpeditionSafety {
     private ExpeditionSafety(){}
     public static final String POLICY="navigation.expedition.policy";
     public static final int MAX_RADIUS=24;
-    private static final int MAX_STEPS=48, MAX_EXPANSIONS=384;
+    public static final int MAX_STEPS=48, MAX_MINE_RETURN_STEPS=96;
+    private static final int MAX_EXPANSIONS=384;
     private record Node<T>(T cell,int steps,int hint,long order){}
     public record Route<T>(List<T> steps,boolean reachesShelter){
         public Route {steps=List.copyOf(steps);}
@@ -40,7 +41,10 @@ public final class ExpeditionSafety {
             &&world.truth("inventory.free6",now)==WorldModel.Truth.PRESENT;
     }
     public static boolean daylightBudget(long time,int returnSteps){
-        if(returnSteps<0||returnSteps>MAX_STEPS||time<0||time>=24000)return false;
+        return daylightBudget(time,returnSteps,false);
+    }
+    public static boolean daylightBudget(long time,int returnSteps,boolean registeredMine){
+        if(returnSteps<0||returnSteps>(registeredMine?MAX_MINE_RETURN_STEPS:MAX_STEPS)||time<0||time>=24000)return false;
         long day=time>=23000?time-24000:time;
         // Allow one extra reversible edge plus a conservative planning/door margin.
         return day<12000&&day+100L*(returnSteps+1)+1000<12000;
@@ -48,26 +52,39 @@ public final class ExpeditionSafety {
     /** Bound an entire proposed work approach plus its reverse, not merely
      * the first hop. Keep the existing maximum homeward route and daylight margin. */
     public static int outboundAllowance(long time,int returnSteps){
-        if(!daylightBudget(time,returnSteps))return 0;
+        return outboundAllowance(time,returnSteps,false);
+    }
+    public static int outboundAllowance(long time,int returnSteps,boolean registeredMine){
+        if(!daylightBudget(time,returnSteps,registeredMine))return 0;
         long day=time>=23000?time-24000:time;
         long remaining=12000-day-1000-100L*(returnSteps+1)-1;
-        return (int)Math.max(0,Math.min(MAX_STEPS-returnSteps,remaining/200));
+        return (int)Math.max(0,Math.min((registeredMine?MAX_MINE_RETURN_STEPS:MAX_STEPS)-returnSteps,remaining/200));
     }
     /** Recheck a registered chain edge by edge, then prove the remaining
      * surface route within the original total bound. Never return partial proof. */
     public static <T> Route<T> viaVerifiedChain(T origin,Function<T,Optional<T>> previous,
             Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint){
+        return chain(origin,previous,(a,b)->neighbors.apply(a).contains(b),neighbors,shelter,hint,MAX_STEPS);
+    }
+    /** Extend only a registered chain; the unregistered surface search keeps its old bound.
+     * The caller supplies live reciprocal geometry and lighting verification. */
+    public static <T> Route<T> viaVerifiedMineChain(T origin,Function<T,Optional<T>> previous,
+            BiPredicate<T,T> clear,Function<T,List<T>> surfaceNeighbors,Predicate<T> shelter,ToIntFunction<T> hint){
+        return chain(origin,previous,clear,surfaceNeighbors,shelter,hint,MAX_MINE_RETURN_STEPS);
+    }
+    private static <T> Route<T> chain(T origin,Function<T,Optional<T>> previous,
+            BiPredicate<T,T> clear,Function<T,List<T>> neighbors,Predicate<T> shelter,ToIntFunction<T> hint,int maxSteps){
         var chain=new ArrayList<T>();var seen=new HashSet<T>();T cell=origin;
         seen.add(cell);
         while(!shelter.test(cell)){
             var next=previous.apply(cell);
             if(next.isEmpty())break;
-            if(chain.size()>=MAX_STEPS||!seen.add(next.get())
-                    ||!neighbors.apply(cell).contains(next.get())
-                    ||!neighbors.apply(next.get()).contains(cell))return new Route<>(List.of(),false);
+            if(chain.size()>=maxSteps||!seen.add(next.get())
+                    ||!clear.test(cell,next.get())
+                    ||!clear.test(next.get(),cell))return new Route<>(List.of(),false);
             cell=next.get();chain.add(cell);
         }
-        var rest=search(cell,neighbors,shelter,hint,MAX_STEPS-chain.size());
+        var rest=search(cell,neighbors,shelter,hint,maxSteps-chain.size());
         if(!rest.reachesShelter())return new Route<>(List.of(),false);
         chain.addAll(rest.steps());
         return new Route<>(chain,true);

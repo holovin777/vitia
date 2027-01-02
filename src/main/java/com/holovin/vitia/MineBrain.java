@@ -1605,7 +1605,7 @@ final class MineBrain {
         int depth=Math.min(shaft.limit(here.getWorld()),Math.max(frontier,maxVerifiedFrontier));
         for(int n=0;n<=depth;n++){
             var stand=shaft.cell(here.getWorld(),n);
-            if(stand.distanceSquared(home)>64*64)break;
+            if(stand.distanceSquared(home)>com.holovin.vitia.runtime.MineTransit.SHAFT_RADIUS*com.holovin.vitia.runtime.MineTransit.SHAFT_RADIUS)break;
             result.add(stand);
         }
         return List.copyOf(result);

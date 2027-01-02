@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.35 — Bounded deep registered shaft expeditions
+
+- Permit up to 96 verified return steps only for the exact registered shaft, with a fully lit reversible work return and the original daylight margin. Keep ordinary route searches and mapped/side work at their prior bounds.
+- Recheck the next exact shaft edge at publication and physical admission; preserve geometric emergency return when lighting changes. Report the active return policy. Kit, ownership, real edits, SQLite and Intelligence authority remain unchanged.
+
 ## v1.3.34 — Verified staircase return and scoped mining movement
 
 - Preserve the ordered registered shaft separately from local loaded work candidates. When general route search cannot prove return, verify the existing staircase in both directions and the remaining shelter route within the unchanged total budget.

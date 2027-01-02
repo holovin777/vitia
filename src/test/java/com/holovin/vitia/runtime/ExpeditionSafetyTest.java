@@ -72,4 +72,29 @@ class ExpeditionSafetyTest {
         assertTrue(ExpeditionSafety.outboundEdgeAllowed(0,47));
         assertFalse(ExpeditionSafety.outboundEdgeAllowed(10900,0));
     }
+    @Test void deepRegisteredChainExtendsOnlyTheVerifiedShaftAndPreservesDaylight(){
+        java.util.function.Function<Integer,List<Integer>> graph=n->n==0?List.of(1):List.of(n-1,n+1);
+        java.util.function.Function<Integer,Optional<Integer>> previous=n->n>19?Optional.of(n-1):Optional.empty();
+        var ordinary=ExpeditionSafety.viaVerifiedChain(90,previous,graph,n->n==0,n->n);
+        assertFalse(ordinary.reachesShelter());
+        var deep=ExpeditionSafety.viaVerifiedMineChain(90,previous,(a,b)->graph.apply(a).contains(b),graph,n->n==0,n->n);
+        assertTrue(deep.reachesShelter());
+        assertEquals(90,deep.steps().size());
+        assertEquals(89,deep.steps().getFirst());
+        assertEquals(0,deep.steps().getLast());
+        assertTrue(ExpeditionSafety.daylightBudget(0,90,true));
+        assertFalse(ExpeditionSafety.daylightBudget(2000,90,true));
+        assertFalse(ExpeditionSafety.daylightBudget(0,90));
+        assertTrue(ExpeditionSafety.outboundAllowance(0,48,true)>0);
+        assertEquals(0,ExpeditionSafety.outboundAllowance(0,48));
+        assertEquals(0,ExpeditionSafety.outboundAllowance(0,96,true));
+        assertEquals(0,ExpeditionSafety.outboundAllowance(13000,48,true));
+        // A missing, dark or blocked reciprocal edge invalidates the entire proof.
+        assertFalse(ExpeditionSafety.viaVerifiedMineChain(90,previous,
+            (a,b)->graph.apply(a).contains(b)&&!(a==60&&b==61),graph,n->n==0,n->n).reachesShelter());
+        assertFalse(ExpeditionSafety.viaVerifiedMineChain(97,previous,
+            (a,b)->graph.apply(a).contains(b),graph,n->n==0,n->n).reachesShelter());
+        assertFalse(ExpeditionSafety.viaVerifiedMineChain(90,n->n>49?Optional.of(n-1):Optional.empty(),
+            (a,b)->graph.apply(a).contains(b),graph,n->n==0,n->n).reachesShelter());
+    }
 }
