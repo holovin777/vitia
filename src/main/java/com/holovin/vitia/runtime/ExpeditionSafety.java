@@ -44,10 +44,16 @@ public final class ExpeditionSafety {
         return daylightBudget(time,returnSteps,false);
     }
     public static boolean daylightBudget(long time,int returnSteps,boolean registeredMine){
-        if(returnSteps<0||returnSteps>(registeredMine?MAX_MINE_RETURN_STEPS:MAX_STEPS)||time<0||time>=24000)return false;
+        return daylightBudget(time,returnSteps,registeredMine,0);
+    }
+    /** Only the live, fully lit registered underground prefix receives the
+     * calibrated 3-second-per-edge margin. Surface and ordinary edges keep 5 seconds. */
+    public static boolean daylightBudget(long time,int returnSteps,boolean registeredMine,int litMineSteps){
+        if(returnSteps<0||returnSteps>(registeredMine?MAX_MINE_RETURN_STEPS:MAX_STEPS)||time<0||time>=24000
+                ||litMineSteps<0||litMineSteps>returnSteps||!registeredMine&&litMineSteps!=0)return false;
         long day=time>=23000?time-24000:time;
         // Allow one extra reversible edge plus a conservative planning/door margin.
-        return day<12000&&day+100L*(returnSteps+1)+1000<12000;
+        return day<12000&&day+100L*(returnSteps+1)-40L*litMineSteps+1000<12000;
     }
     /** Bound an entire proposed work approach plus its reverse, not merely
      * the first hop. Keep the existing maximum homeward route and daylight margin. */
@@ -55,9 +61,12 @@ public final class ExpeditionSafety {
         return outboundAllowance(time,returnSteps,false);
     }
     public static int outboundAllowance(long time,int returnSteps,boolean registeredMine){
-        if(!daylightBudget(time,returnSteps,registeredMine))return 0;
+        return outboundAllowance(time,returnSteps,registeredMine,0);
+    }
+    public static int outboundAllowance(long time,int returnSteps,boolean registeredMine,int litMineSteps){
+        if(!daylightBudget(time,returnSteps,registeredMine,litMineSteps))return 0;
         long day=time>=23000?time-24000:time;
-        long remaining=12000-day-1000-100L*(returnSteps+1)-1;
+        long remaining=12000-day-1000-100L*(returnSteps+1)+40L*litMineSteps-1;
         return (int)Math.max(0,Math.min((registeredMine?MAX_MINE_RETURN_STEPS:MAX_STEPS)-returnSteps,remaining/200));
     }
     /** Recheck a registered chain edge by edge, then prove the remaining

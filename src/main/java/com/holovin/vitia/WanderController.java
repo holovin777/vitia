@@ -2399,10 +2399,10 @@ final class WanderController {
             if(command.goal()==com.holovin.vitia.runtime.IntelligenceIntent.Goal.MINE){
                 if(expeditionReturning)return "RETURN_COMMITTED";
                 if(!coreMineKit(bag))return "MINE_KIT_NOT_READY";
-                if(!route.reachesShelter()||!coreWorkEdgeBudget(body.getLocation(),target,route.steps().size(),extended))return "MINE_RETURN_BUDGET";
+                if(!route.reachesShelter()||!coreWorkEdgeBudget(body.getLocation(),target,route.steps().size(),extended,extended?coreLitMineReturnSteps(body.getLocation(),route):0))return "MINE_RETURN_BUDGET";
             }
             if(!route.reachesShelter()||shelterSite==null||!coreMineEnvelope(target)
-                    ||!com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),route.steps().size(),extended))return "RETURN_NOT_VERIFIED";
+                    ||!com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),route.steps().size(),extended,extended?coreLitMineReturnSteps(body.getLocation(),route):0))return "RETURN_NOT_VERIFIED";
         }
         var port=navigationPhysicalPort(body);
         navigationExecution.tick(now,false,true,port);
@@ -2856,7 +2856,7 @@ final class WanderController {
                     if(workshopIsland==null||expeditionReturning||!coreMineKit(bag))return false;
                     var route=coreWorkReturnRoute(body,workshopIsland);
                     if(!route.reachesShelter()||com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(
-                        body.getWorld().getTime(),route.steps().size(),true)<=0)return false;
+                        body.getWorld().getTime(),route.steps().size(),true,coreLitMineReturnSteps(body.getLocation(),route))<=0)return false;
                 }
                 var b=target.block();
                 var box=new BoundingBox(b.getX(),b.getY(),b.getZ(),b.getX()+1,b.getY()+1,b.getZ()+1);
@@ -3059,7 +3059,7 @@ final class WanderController {
     private String lastCoreMineApproach="NOT_SAMPLED";
     private String coreMineMouth="NOT_SAMPLED";
     private long corePassageRepairs;
-    private int coreReturnSteps=-1,coreMineMaxStep=-1;
+    private int coreReturnSteps=-1,coreMineMaxStep=-1,coreReturnLitMineSteps;
     private boolean coreReturnExtended;
     private long coreMineRetryAt;
     private final com.holovin.vitia.runtime.MineProbeHistory coreMineProbes=new com.holovin.vitia.runtime.MineProbeHistory();
@@ -3176,7 +3176,7 @@ final class WanderController {
         var walls=new java.util.LinkedHashSet<Cell>();
         if(immediateRepair!=null)repairs.add(origin);
         if(immediateWall!=null)walls.add(origin);
-        int outbound=com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(world.getTime(),coreReturnSteps,coreReturnExtended);
+        int outbound=com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(world.getTime(),coreReturnSteps,coreReturnExtended,coreReturnLitMineSteps);
         if(coreBranchDepth(here)>=0&&observeCoreFrontier(body,bag,facts,sampledAt,outbound)){
             lastCoreMineApproach=coreFrontierState;return;
         }
@@ -3219,7 +3219,7 @@ final class WanderController {
         }
         var plan=com.holovin.vitia.runtime.MineApproach.productivePlan(origin,Cell.of(entry),cells,ore,repairs,walls,
             from->coreNavigationNeighbors(world,from).stream().filter(to->coreMineStand(to.at(world)))
-                .filter(to->!coreReturnExtended||coreAdjacentShaft(from.at(world),to.at(world))||coreReturnSteps<com.holovin.vitia.runtime.ExpeditionSafety.MAX_STEPS&&from.equals(origin)&&coreWorkEdgeBudget(from.at(world),to.at(world),coreReturnSteps,true)).toList(),
+                .filter(to->!coreReturnExtended||coreAdjacentShaft(from.at(world),to.at(world))||coreReturnSteps<com.holovin.vitia.runtime.ExpeditionSafety.MAX_STEPS&&from.equals(origin)&&coreWorkEdgeBudget(from.at(world),to.at(world),coreReturnSteps,true,coreReturnLitMineSteps)).toList(),
             (from,to)->Math.abs(from.x()-to.x())+Math.abs(from.y()-to.y())+Math.abs(from.z()-to.z()),outbound);
         if(plan.status()==com.holovin.vitia.runtime.MineApproach.Status.AT_REPAIR)coreWallTarget=immediateRepair;
         if(plan.status()==com.holovin.vitia.runtime.MineApproach.Status.AT_WALL)coreWallTarget=immediateWall;
@@ -3228,7 +3228,7 @@ final class WanderController {
         String next=nextStand==null?"NO_NEXT_REGISTERED_STEP":coreMineStandReason(nextStand)+"/"
             +coreNavigationEdgeReason(world,origin,Cell.of(nextStand));
         coreMineProbes.observe(step,"ore/repair/wall="+ore.size()+"/"+repairs.size()+"/"+walls.size()
-            +" step="+step+" next="+next+" return="+coreReturnSteps+" outbound="+outbound+" decision="+plan.status());
+            +" step="+step+" next="+next+" return="+coreReturnSteps+" outbound="+outbound+" tick="+world.getTime()+" decision="+plan.status());
         lastCoreMineApproach=plan.status().name();
         // Do not repeatedly leave home for a shaft with no provable next
         // work. Retreat using the existing home-return authority and resample.
@@ -3397,8 +3397,8 @@ final class WanderController {
         if(workshopIsland==null||!branch&&(!mine.protectRoute(p)
                 ||mine.coreMineStands(shelterSite,body.getLocation()).stream().noneMatch(q->Cell.of(q).equals(Cell.of(p)))))return false;
         var route=coreWorkReturnRoute(body,workshopIsland);
-        return route.reachesShelter()&&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(p.getWorld().getTime(),route.steps().size(),coreDeepStand(body.getLocation()))
-            &&(!branch||com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(p.getWorld().getTime(),route.steps().size(),true)>0);
+        return route.reachesShelter()&&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(p.getWorld().getTime(),route.steps().size(),coreDeepStand(body.getLocation()),coreLitMineReturnSteps(body.getLocation(),route))
+            &&(!branch||com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(p.getWorld().getTime(),route.steps().size(),true,coreLitMineReturnSteps(body.getLocation(),route))>0);
     }
     private boolean homeLightSafe(Mannequin body,Backpack bag,Block block,
             com.holovin.vitia.runtime.EmergencyReturn.LightPermit<Cell> permit){
@@ -3512,13 +3512,23 @@ final class WanderController {
     private com.holovin.vitia.runtime.ExpeditionSafety.Route<Cell> coreWorkReturnRoute(Mannequin body,IslandBuilder island){
         return expeditionRoute(body,island,coreDeepStand(body.getLocation()));
     }
-    private boolean coreWorkEdgeBudget(Location from,Location to,int steps,boolean registeredMine){
+    private int coreLitMineReturnSteps(Location here,com.holovin.vitia.runtime.ExpeditionSafety.Route<Cell> route){
+        if(!route.reachesShelter()||!coreDeepStand(here))return 0;
+        int verified=0;var from=here;var world=here.getWorld();
+        for(var step:route.steps()){
+            var to=step.at(world);
+            if(!coreDeepAdjacent(from,to)||from.getBlock().getLightLevel()<8||to.getBlock().getLightLevel()<8)break;
+            verified++;from=to;
+        }
+        return verified;
+    }
+    private boolean coreWorkEdgeBudget(Location from,Location to,int steps,boolean registeredMine,int litMineSteps){
         // Longer work excursions are legal only along the exact lit staircase or its bounded terminal ray.
         // Ordinary edges retain their original budget and work radius.
         boolean shaftEdge=registeredMine&&coreDeepAdjacent(from,to)
             &&from.getBlock().getLightLevel()>=8&&to.getBlock().getLightLevel()>=8;
         if(!shaftEdge&&(from.distanceSquared(shelterSite)>64*64||to.distanceSquared(shelterSite)>64*64))return false;
-        return com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(from.getWorld().getTime(),steps,shaftEdge)>0;
+        return com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(from.getWorld().getTime(),steps,shaftEdge,shaftEdge?litMineSteps:0)>0;
     }
 
     private String lastExpeditionProof="NOT_SAMPLED";
@@ -3532,9 +3542,10 @@ final class WanderController {
         var route=coreWorkReturnRoute(body,island);
         coreReturnExtended=coreDeepStand(here);
         coreReturnSteps=route.reachesShelter()?route.steps().size():-1;
+        coreReturnLitMineSteps=coreLitMineReturnSteps(here,route);
         boolean ready=identity!=null&&route.reachesShelter()&&shelterSite!=null&&world.equals(shelterSite.getWorld())
             &&coreMineEnvelope(here)
-            &&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(world.getTime(),route.steps().size(),coreReturnExtended);
+            &&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(world.getTime(),route.steps().size(),coreReturnExtended,coreReturnLitMineSteps);
         lastExpeditionProof=ready?"VERIFIED_RETURN_"+route.steps().size():identity==null?"IDENTITY_UNAVAILABLE":
             !route.reachesShelter()?"NO_COMPLETE_RETURN":!coreMineEnvelope(here)?"OUTSIDE_WORK_RADIUS":
                 "DAYLIGHT_BUDGET return="+route.steps().size()+" tick="+world.getTime();
@@ -3544,7 +3555,7 @@ final class WanderController {
         // retreat hypothesis. Recheck the edge at execution and refresh every step.
         for(var to:coreNavigationNeighbors(world,from)){
             var stand=to.at(world);
-            if(!coreMineEnvelope(stand)||!coreWorkEdgeBudget(here,stand,coreReturnSteps,coreReturnExtended))continue;
+            if(!coreMineEnvelope(stand)||!coreWorkEdgeBudget(here,stand,coreReturnSteps,coreReturnExtended,coreReturnLitMineSteps))continue;
             // An indoor proof does not authorize exiting through an open door unless
             // that same open doorway can be traversed in reverse.
             var edge=identity.edge(world.getUID(),from.x(),from.y(),from.z(),to.x(),to.y(),to.z());
@@ -3805,7 +3816,7 @@ final class WanderController {
         };
     }
     private Woodwork.TimberJob coreTimberTarget;
-    private org.bukkit.entity.Monster coreDefenseTarget;
+    private org.bukkit.entity.LivingEntity coreDefenseTarget;
     private com.holovin.vitia.runtime.BridgeContract.Request coreTaskRequest;
     private com.holovin.vitia.runtime.CraftFeedback coreTaskReceipt;
     com.holovin.vitia.runtime.CraftFeedback takeCoreTaskReceipt(){var receipt=coreTaskReceipt;coreTaskReceipt=null;return receipt;}
@@ -3982,7 +3993,7 @@ final class WanderController {
                     ||shelterSite==null||!body.getWorld().equals(shelterSite.getWorld())
                     ||!coreMineEnvelope(body.getLocation()))return false;
             var route=coreWorkReturnRoute(body,island);
-            return route.reachesShelter()&&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),route.steps().size(),coreDeepStand(body.getLocation()));
+            return route.reachesShelter()&&com.holovin.vitia.runtime.ExpeditionSafety.daylightBudget(body.getWorld().getTime(),route.steps().size(),coreDeepStand(body.getLocation()),coreLitMineReturnSteps(body.getLocation(),route));
         }
         if(com.holovin.vitia.runtime.InventorySkills.DEFEND.equals(skill))return coreDefenseOperationSafe(body,bag,needs,island,gear);
         if(com.holovin.vitia.runtime.InventorySkills.HARVEST.equals(skill))return coreRefugeOperationSafe(body,bag,needs,island,gear);
@@ -4225,7 +4236,7 @@ final class WanderController {
         return "Core food: route="+lastCoreFoodApproach+" | navigation="+lastCoreNavigationReason
             +" | ripe candidates/authorized="+lastCoreRipeCandidates+"/"+lastCoreEligibleCrops
             +" | mine arrivals/verified ore cuts/wall cuts="+coreMineArrivals+"/"+coreOreVerified+"/"+coreExcavationVerified
-            +" | mine max verified body step="+coreMineMaxStep+" | last mine work probe="+coreMineProbes.latest()+" | last underground mine probe="+coreMineProbes.underground()+" | deepest mine work probe="+coreMineProbes.deepest()+" | deepest mine edge="+coreDeepestMineEdge+" | return steps="+coreReturnSteps+" | outbound allowance="+com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(observedDayTime,coreReturnSteps,coreReturnExtended)+" | return policy="+(coreReturnExtended?"REGISTERED_MINE":"ORDINARY")+" | frontier state="+coreFrontierState+" | frontier verified cuts="+coreFrontierCuts+" | mine no-work completions="+coreMineProbeCompletions+" | mine edit window="+coreMineEditBudget.used(System.nanoTime())+" | mine approach="+lastCoreMineApproach+" | mine mouth="+coreMineMouth+" | mine privacy="+coreMinePrivacy()+" | verified passage repairs="+corePassageRepairs+" | home return="+lastCoreReturnReason+" | expedition="+lastExpeditionProof+" | sheltered="+s.world().truth("body.sheltered",now)
+            +" | mine max verified body step="+coreMineMaxStep+" | last mine work probe="+coreMineProbes.latest()+" | last underground mine probe="+coreMineProbes.underground()+" | deepest mine work probe="+coreMineProbes.deepest()+" | deepest mine edge="+coreDeepestMineEdge+" | return steps="+coreReturnSteps+" | outbound allowance="+com.holovin.vitia.runtime.ExpeditionSafety.outboundAllowance(observedDayTime,coreReturnSteps,coreReturnExtended,coreReturnLitMineSteps)+" | lit mine return steps="+coreReturnLitMineSteps+" | return policy="+(coreReturnExtended?"REGISTERED_MINE":"ORDINARY")+" | frontier state="+coreFrontierState+" | frontier verified cuts="+coreFrontierCuts+" | mine no-work completions="+coreMineProbeCompletions+" | mine edit window="+coreMineEditBudget.used(System.nanoTime())+" | mine approach="+lastCoreMineApproach+" | mine mouth="+coreMineMouth+" | mine privacy="+coreMinePrivacy()+" | verified passage repairs="+corePassageRepairs+" | home return="+lastCoreReturnReason+" | expedition="+lastExpeditionProof+" | sheltered="+s.world().truth("body.sheltered",now)
             +" | emergency return="+emergencyReturnState+" | committed edges="+emergencyReturn.remaining()+" | verified emergency lights="+emergencyLights
             +" | precipitation="+s.world().truth("world.storm",now)+" | thunder="+s.world().truth("world.thunder",now)
              +" | skills="+new java.util.TreeSet<>(s.permitted())+" | snapshot age ms="+(now-s.sampledAt())

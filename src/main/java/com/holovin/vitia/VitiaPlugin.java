@@ -125,6 +125,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
     private UUID lastPlayerDamager,respawnAttacker;
     private int playerDeaths,guardedHitsSession,reactiveGuardsSession,respawnDetours,respawnWaits,playerDamageHits;
     private double playerDamageTaken,guardDamageReduced;
+    private long arrowContacts,arrowCancelled,arrowDamageEvents,arrowShieldBlocks;
+    private double arrowDamageTaken;
     private String respawnDecision="none";
     private final java.util.ArrayDeque<String> reportHistory=new java.util.ArrayDeque<>();
     private boolean reportWriting;
@@ -183,6 +185,8 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         out.append("Deaths this session: ").append(sessionDeaths).append(" | Last death: ").append(lastDeath).append(" | Death attacker: ").append(deathAttackerType).append(" | Last damage: ").append(lastDamage).append('\n');
         out.append(String.format(Locale.ROOT,"Combat session: Player damage hits: %d | Player damage taken: %.2f | Player-caused deaths: %d | Shield blocks across lives: %d | Reactive blocks across lives: %d | Shield damage reduced: %.2f | Safer respawns: %d | Unsafe spawn delays: %d | Respawn decision: %s%n",
                 playerDamageHits,playerDamageTaken,playerDeaths,guardedHitsSession,reactiveGuardsSession,guardDamageReduced,respawnDetours,respawnWaits,respawnDecision));
+        out.append(String.format(Locale.ROOT,"Projectile session: Arrow contacts: %d | Arrow cancelled damage: %d | Arrow damaging hits: %d | Arrow damage taken: %.2f | Arrow shield blocks: %d%n",
+                arrowContacts,arrowCancelled,arrowDamageEvents,arrowDamageTaken,arrowShieldBlocks));
         if(isActive())out.append("Combat rules: PvP enabled: ").append(vitia.getWorld().getPVP())
                 .append(" | Armor pieces equipped: ").append(java.util.Arrays.stream(ARMOR_SLOTS)
                         .filter(slot->vitia.getEquipment()!=null&&vitia.getEquipment().getItem(slot)!=null
@@ -1256,6 +1260,41 @@ public final class VitiaPlugin extends JavaPlugin implements Listener {
         if(player.getGameMode()!=org.bukkit.GameMode.SPECTATOR&&near(player,4.0))gear.recordAttempt(player);
     }
 
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=false)
+    public void onVitiaArrowContact(org.bukkit.event.entity.ProjectileHitEvent event){
+        if(vitia!=null&&event.getHitEntity()!=null&&event.getHitEntity().getUniqueId().equals(vitia.getUniqueId())
+                &&event.getEntity() instanceof org.bukkit.entity.AbstractArrow)arrowContacts++;
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void onConfirmedPhysicalShieldHit(EntityDamageEvent event){
+        if(vitia==null||backpack==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())
+                ||event.getFinalDamage()<=0||!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit))return;
+        var damager=hit.getDamager();
+        boolean arrow=damager instanceof org.bukkit.entity.AbstractArrow;
+        double before=event.getFinalDamage();
+        boolean guarded=false;int reactive=gear.reactiveShieldBlocks();
+        if(arrow&&damager instanceof org.bukkit.entity.Projectile projectile
+                &&projectile.getShooter() instanceof org.bukkit.entity.LivingEntity shooter)
+            guarded=gear.guardProjectile(vitia,backpack,shooter,projectile.getVelocity());
+        else if(damager instanceof org.bukkit.entity.LivingEntity attacker
+                &&(!(attacker instanceof Player)||vitia.getWorld().getPVP()))
+            guarded=gear.guardHit(vitia,backpack,attacker);
+        if(!guarded)return;
+        // A real shield use reduces a live, uncancelled hit; never synthesize damage.
+        event.setDamage(event.getDamage()*.45);
+        guardedHitsSession++;reactiveGuardsSession+=gear.reactiveShieldBlocks()-reactive;
+        guardDamageReduced+=Math.max(0,before-event.getFinalDamage());
+        if(arrow)arrowShieldBlocks++;
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=false)
+    public void onVitiaArrowDamage(EntityDamageEvent event){
+        if(vitia==null||!event.getEntity().getUniqueId().equals(vitia.getUniqueId())
+                ||!(event instanceof org.bukkit.event.entity.EntityDamageByEntityEvent hit)
+                ||!(hit.getDamager() instanceof org.bukkit.entity.AbstractArrow))return;
+        if(event.isCancelled())arrowCancelled++;
+        else if(event.getFinalDamage()>0){arrowDamageEvents++;arrowDamageTaken+=event.getFinalDamage();}
+    }
 
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onVitiaDamage(EntityDamageEvent event){
