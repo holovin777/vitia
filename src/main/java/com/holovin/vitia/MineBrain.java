@@ -1623,6 +1623,12 @@ final class MineBrain {
         if(!coreRegisteredStand(home,p))return -1;
         return (p.getBlockX()-shaft.x())*shaft.dx()+(p.getBlockZ()-shaft.z())*shaft.dz();
     }
+    Location coreTerminalStand(Location home){
+        if(!readable||home==null||shaft==null||!shaft.matches(home))return null;
+        int n=Math.min(shaft.limit(home.getWorld()),Math.max(frontier,maxVerifiedFrontier));
+        var end=shaft.cell(home.getWorld(),n);
+        return n>0&&coreRegisteredStand(home,end)?end:null;
+    }
     Location coreNextRegisteredStand(Location home,Location p){
         int n=coreRegisteredStep(home,p);
         if(n<0||n>=Math.min(shaft.limit(p.getWorld()),Math.max(frontier,maxVerifiedFrontier)))return null;
