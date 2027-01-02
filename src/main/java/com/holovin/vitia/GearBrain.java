@@ -203,6 +203,21 @@ final class GearBrain {
         }
         shieldReadyAt=now+750;shieldBlocks++;return true;
     }
+    boolean guardProjectile(Mannequin body,Backpack bag,LivingEntity attacker,org.bukkit.util.Vector velocity){
+        if(!bag.has(Material.SHIELD)||attacker==null||!attacker.getWorld().equals(body.getWorld()))return false;
+        if(attacker instanceof Player p&&(!playable(p)||!body.getWorld().getPVP()))return false;
+        long now=System.currentTimeMillis();
+        if(now<shieldReadyAt)return false;
+        var facing=body.getLocation().getDirection();facing.setY(0);
+        var incoming=velocity.clone().multiply(-1);incoming.setY(0);
+        if(facing.lengthSquared()<.001||incoming.lengthSquared()<.001)return false;
+        double dot=facing.normalize().dot(incoming.normalize());
+        if(!DefensePolicy.canGuard(dot,attacker.equals(recentAttacker(body))))return false;
+        if(!bag.useTool(Material.SHIELD,null))return false;
+        shieldReadyAt=now+750;shieldBlocks++;
+        if(dot<.4){reactiveShieldBlocks++;var look=body.getLocation().setDirection(incoming);body.setRotation(look.getYaw(),look.getPitch());}
+        return true;
+    }
     private String mineCombatDecision="not evaluated";
     private final Map<org.bukkit.entity.EntityType,Integer> killsByType=new EnumMap<>(org.bukkit.entity.EntityType.class);
     private LivingEntity lastAttacker, nearbyThreat;
@@ -223,8 +238,8 @@ final class GearBrain {
         defenseState="player attack attempt";
         if(playable(player)){
             long now=System.currentTimeMillis();playerAttemptTimes.entrySet().removeIf(e->now-e.getValue()>8000);
-            Long previous=playerAttemptTimes.put(player.getUniqueId(),now);
-            if(previous!=null&&now-previous>=100&&now-previous<=8000)markEnemy(player);
+            playerAttemptTimes.put(player.getUniqueId(),now);
+            // Attempts inform avoidance, but only confirmed damage creates a persistent enemy.
         }
     }
     private Player recentAttempt(Mannequin body){
@@ -714,9 +729,21 @@ final class GearBrain {
         return true;
     }
 
-    Monster coreDefenseTarget(Mannequin body,Backpack bag,SurvivalNeeds needs){
+    LivingEntity coreDefenseTarget(Mannequin body,Backpack bag,SurvivalNeeds needs){
         if(!org.bukkit.Bukkit.isPrimaryThread()||body==null||!body.isValid()||body.isDead()||bag==null||needs==null)return null;
-        if(creeperThreat(body,false)!=null||recentAttempt(body)!=null||recentAttacker(body) instanceof Player)return null;
+        if(creeperThreat(body,false)!=null)return null;
+        var attacker=recentAttacker(body);
+        if(attacker instanceof Player player){
+            var memory=enemies.get(player.getUniqueId());long now=System.currentTimeMillis();
+            boolean otherThreat=body.getNearbyEntities(5,4,5).stream().anyMatch(e->e instanceof Monster m&&dangerous(body,m));
+            if(!com.holovin.vitia.runtime.ConfirmedDefense.playerCounter(
+                    memory!=null&&now>=memory.truceUntil(),player.getUniqueId().equals(confirmedPlayer)&&now-lastPlayerHit<=12000,
+                    body.getWorld().getPVP(),playable(player)&&valid(body,player),near(body,player),
+                    needs.health(),needs.food(),sword(bag)!=null,otherThreat,
+                    body.getWorld().getFullTime()>=nextDefenseTick))return null;
+            return player;
+        }
+        if(recentAttempt(body)!=null)return null;
         if(needs.health()<8||sword(bag)==null)return null;
         if(body.getWorld().getFullTime()<nextDefenseTick)return null;
         Monster foe=null;double best=6.25;int nearby=0;
@@ -730,18 +757,20 @@ final class GearBrain {
         return nearby==1?foe:null;
     }
 
-    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreDefensePort(Mannequin body,Backpack bag,SurvivalNeeds needs,Monster foe){
+    com.holovin.vitia.runtime.CoreTaskExecutor.Port coreDefensePort(Mannequin body,Backpack bag,SurvivalNeeds needs,LivingEntity foe){
         return new com.holovin.vitia.runtime.CoreTaskExecutor.Port(){
             public boolean safe(){return foe!=null&&foe.equals(coreDefenseTarget(body,bag,needs));}
             public com.holovin.vitia.runtime.CoreTaskExecutor.State step(){
                 if(!safe())return com.holovin.vitia.runtime.CoreTaskExecutor.State.REFUSED;
-                double before=foe.getHealth();
+                double before=foe.getHealth()+foe.getAbsorptionAmount();
                 var delta=foe.getEyeLocation().toVector().subtract(body.getEyeLocation().toVector());
                 if(delta.lengthSquared()>.001){var look=body.getLocation().setDirection(delta);body.setRotation(look.getYaw(),look.getPitch());}
                 nextDefenseTick=body.getWorld().getFullTime()+24;
                 attacking=foe.getUniqueId();
                 try{body.swingMainHand();foe.damage(attackDamage(bag),body);combatStrikes++;counterattacks++;}finally{attacking=null;}
-                return foe.isDead()||foe.getHealth()<before?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
+                boolean verified=foe.isDead()||foe.getHealth()+foe.getAbsorptionAmount()<before;
+                if(foe instanceof Player player&&verified){playerCounters++;enemyStrikes++;if(player.isDead())playerDefeated(player);}
+                return verified?com.holovin.vitia.runtime.CoreTaskExecutor.State.VERIFIED:com.holovin.vitia.runtime.CoreTaskExecutor.State.UNCERTAIN;
             }
             public void interrupt(){}
         };

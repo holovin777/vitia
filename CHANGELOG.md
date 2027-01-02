@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.37 — Confirmed combat and measured mine return
+
+- Expose bounded melee counterattacks against a remembered player only after recent confirmed damage, within reach, with health, sword, PvP and truce gates. Attempts inform avoidance without creating persistent enemies. Real shields reduce incoming uncancelled melee/arrow damage and consume durability. Report arrow contacts, cancelled damage and actual hits separately; no synthetic projectile hits or collision changes.
+- Calibrate the return allowance to 60 ticks per live verified illuminated mine edge (compared with observed sub-second intra-goal gaps), retaining 100 ticks for other edges, the 96-step limit, 1000-tick margin, and 200 ticks per proposed outbound/reverse edge. Revalidate at publication and physical admission. Report verified mine prefix length and deepest probe world tick.
+
 ## v1.3.36 — Productive terminal mine frontiers
 
 - At the registered shaft end, inspect bounded horizontal natural-rock rays (up to six cells) for real ore, a reachable face or a lighting prerequisite. Open only one visible authorized face block at a time; never cut floor or roof.
