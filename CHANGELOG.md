@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.36 — Productive terminal mine frontiers
+
+- At the registered shaft end, inspect bounded horizontal natural-rock rays (up to six cells) for real ore, a reachable face or a lighting prerequisite. Open only one visible authorized face block at a time; never cut floor or roof.
+- Admit new branch movement only after live reciprocal geometry, light and the complete 96-step return proof; existing ordinary work bounds, tool, inventory, privacy and daylight gates remain unchanged. Actual navigation and edit receipts continue through the existing Intelligence/SQLite feedback path.
+- Report frontier state and verified cuts; no arbitrary cave expansion or guaranteed ore yield.
+
 ## v1.3.35 — Bounded deep registered shaft expeditions
 
 - Permit up to 96 verified return steps only for the exact registered shaft, with a fully lit reversible work return and the original daylight margin. Keep ordinary route searches and mapped/side work at their prior bounds.
